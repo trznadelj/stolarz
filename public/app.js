@@ -294,7 +294,7 @@ function boot() {
   scene.updateRoom();
   afterStateChange();
   store.setUser(store.token, store.username);
-  if (store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
+  if (!store.DEMO && store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
   function loop() { requestAnimationFrame(loop); scene.controls.update(); scene.updateAnimations(); scene.renderer.render(scene.scene, scene.camera); }
   loop();
 }

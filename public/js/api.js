@@ -48,6 +48,7 @@ export async function logout() {
 export async function saveProject() {
   const name = $('project-name').value.trim() || 'Bez nazwy';
   store.state.name = name;
+  if (store.DEMO) { downloadProject(); return; }
   if (!store.token) { openAuth('login'); alert('Zaloguj się, aby zapisywać projekty na serwerze.'); return; }
   try {
     const body = { name, data: store.state };
@@ -60,6 +61,7 @@ export async function saveProject() {
 export async function openProjects() {
   $('overlay-projects').classList.remove('hidden');
   const c = $('projects-content');
+  if (store.DEMO) { c.innerHTML = '<p>Tryb demo: zapisuj i wczytuj projekty jako pliki JSON (Pobierz / Wgraj).</p>'; return; }
   if (!store.token) { c.innerHTML = '<p>Zaloguj się, aby zobaczyć projekty na serwerze.</p>'; return; }
   c.innerHTML = '<p>Ładowanie…</p>';
   try {

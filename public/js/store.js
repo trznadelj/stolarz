@@ -1,6 +1,8 @@
 import { t } from './i18n.js';
 // Wspólny stan, narzędzia, fabryki elementów, undo/redo.
 export const UNITS = 'mm';
+// Tryb demo: ustawiane na true przez workflow GitHub Pages (statyczna wersja).
+export const DEMO = false;
 
 export const HW_NAMES = {
   confirmat: 'Konfirmat',
@@ -144,6 +146,13 @@ export function setUser(t, u) {
     if (t) { localStorage.setItem('stolarz_token', t); localStorage.setItem('stolarz_user', u); }
     else { localStorage.removeItem('stolarz_token'); localStorage.removeItem('stolarz_user'); }
   } catch (e) {}
+  if (DEMO) {
+    $('user-name').textContent = 'Tryb demo';
+    $('btn-login').classList.add('hidden');
+    $('btn-register').classList.add('hidden');
+    $('btn-logout').classList.add('hidden');
+    return;
+  }
   $('user-name').textContent = u || 'niezalogowany';
   $('btn-login').classList.toggle('hidden', !!t);
   $('btn-register').classList.toggle('hidden', !!t);
