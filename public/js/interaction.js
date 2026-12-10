@@ -263,6 +263,7 @@ export function onPointerMove(e) {
       g.assembly.origin.z = store.round(drag.asmOrigin.z + totalDz * tFinal, 1);
     }
   }
+  updateDimensions();
   store.hooks.refreshProps();
 }
 
