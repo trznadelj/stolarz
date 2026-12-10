@@ -161,13 +161,16 @@ export function elementGroup(el) {
       addEdgeBands(panel, el);
       g.add(panel);
     } else if (el.type === 'drawer') {
+      const pivot = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.depth), mat);
       body.castShadow = true; body.receiveShadow = true;
-      g.add(body);
+      pivot.add(body);
       const frontMat = materialFor(el);
       const front = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.frontThickness || el.thickness || 18), frontMat);
       front.position.z = (el.depth || 300) / 2 - (el.frontThickness || 18) / 2 + (el.frontThickness || 18);
-      g.add(front);
+      pivot.add(front);
+      g.add(pivot);
+      doorPivots.set(el.id, pivot);
     } else if (el.type === 'frame') {
       const box = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.depth || 18), mat);
       box.castShadow = true; box.receiveShadow = true;
@@ -300,13 +303,16 @@ function detectCollisions() {
 
 export function updateAnimations() {
   store.state.elements.forEach((el) => {
-    if (el.type !== 'door') return;
     const pivot = doorPivots.get(el.id);
     if (!pivot) return;
     if (el._open === undefined) el._open = el.open || 0;
     el._open += ((el.open || 0) - el._open) * 0.15;
-    const hingeSign = el.hingeSide === 'right' ? 1 : -1;
-    pivot.rotation.y = hingeSign * el._open * (Math.PI * 110 / 180);
+    if (el.type === 'door') {
+      const hingeSign = el.hingeSide === 'right' ? 1 : -1;
+      pivot.rotation.y = hingeSign * el._open * (Math.PI * 110 / 180);
+    } else if (el.type === 'drawer') {
+      pivot.position.z = el._open * ((el.depth || 300) * 0.7);
+    }
   });
 }
 

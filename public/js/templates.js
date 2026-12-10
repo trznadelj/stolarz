@@ -88,8 +88,8 @@ export function addFrameGroup() {
 }
 
 export const PARAM_DEFS = {
-  szafka: { label: tr('tpl.cabinet'), params: { materialId: null, width: 600, height: 720, depth: 300, thickness: 18, shelfCount: 1, doors: 1, connectionTop: 'eccentric', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
-  szafa: { label: tr('tpl.wardrobe'), params: { materialId: null, width: 1200, height: 2000, depth: 600, thickness: 18, shelfCount: 1, doors: 2, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
+  szafka: { label: tr('tpl.cabinet'), params: { materialId: null, width: 600, height: 720, depth: 300, thickness: 18, shelfCount: 1, doors: 1, drawers: 0, connectionTop: 'eccentric', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
+  szafa: { label: tr('tpl.wardrobe'), params: { materialId: null, width: 1200, height: 2000, depth: 600, thickness: 18, shelfCount: 1, doors: 2, drawers: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
   regal: { label: tr('tpl.shelf'), params: { materialId: null, width: 800, height: 1800, depth: 300, thickness: 18, shelfCount: 3, doors: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } }
 };
 
@@ -129,9 +129,21 @@ export function generateAssemblyPanels(kind, p) {
       els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
     }
   }
+  const drawers = [];
+  const drawerCount = p.drawers || 0;
+  if (drawerCount > 0) {
+    const gap = 3;
+    const dw = innerW - 4;
+    const dh = (h - 2 * t - (drawerCount - 1) * gap) / drawerCount;
+    const dd = innerD - 4;
+    for (let i = 0; i < drawerCount; i++) {
+      const y = -h / 2 + t + dh / 2 + i * (dh + gap);
+      drawers.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1), width: dw, height: dh, depth: dd, frontThickness: t, materialId: matId, grain: 0, transform: { x: 0, y, z: d / 2 - dd / 2 - t, rx: 0, ry: 0, rz: 0 } });
+    }
+  }
   const doors = generateDoors(w, h, d, t, matId, p.doors || 0, p.doorMount || 'external', p.doorOpenDir || 'left');
   const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap);
-  const all = els.concat(doors).concat(conns);
+  const all = els.concat(doors).concat(drawers).concat(conns);
   all.forEach((e) => { e.transform.y += h / 2; });
   const rot = p.rotation || 0;
   if (rot) {
@@ -235,15 +247,18 @@ export function updateAssemblyParams(groupId, newParams) {
   const params = Object.assign({}, grp.assembly.params, newParams);
   const origin = grp.assembly.origin || { x: 0, y: 0, z: 0 };
   const doorStates = store.state.elements.filter((e) => e.groupId === groupId && e.type === 'door').map((d) => d.open || 0);
+  const drawerStates = store.state.elements.filter((e) => e.groupId === groupId && e.type === 'drawer').map((d) => d.open || 0);
   store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
   const els = generateAssemblyPanels(kind, params);
   let di = 0;
+  let ddi = 0;
   els.forEach((e) => {
     e.groupId = groupId;
     e.transform.x += origin.x;
     e.transform.y += origin.y;
     e.transform.z += origin.z;
     if (e.type === 'door' && di < doorStates.length) { const st = doorStates[di++]; e.open = st; e._open = st; }
+    if (e.type === 'drawer' && ddi < drawerStates.length) { const st = drawerStates[ddi++]; e.open = st; e._open = st; }
   });
   store.state.elements = store.state.elements.concat(els);
   grp.memberIds = els.map((e) => e.id);

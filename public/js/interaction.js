@@ -305,7 +305,7 @@ export function onDoubleClick(e) {
   const hit = pick(e);
   if (!hit || !hit.elId) return;
   const el = store.getEl(hit.elId);
-  if (!el || el.type !== 'door') return;
+  if (!el || (el.type !== 'door' && el.type !== 'drawer')) return;
   el.open = el.open ? 0 : 1;
   store.hooks.refreshProps();
 }

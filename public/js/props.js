@@ -82,6 +82,7 @@ export function refreshProps() {
         '<div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="as-depth" value="' + p.depth + '"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="as-thickness" value="' + p.thickness + '"></div></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="as-ox" value="' + o.x + '"></div><div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="as-oy" value="' + o.y + '"></div><div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="as-oz" value="' + o.z + '"></div></div>' +
         '<div class="props-field"><label>' + t('a.shelves') + '</label><input type="number" id="as-shelfcount" value="' + p.shelfCount + '" min="0"></div>' +
+        '<div class="props-field"><label>' + t('a.drawers') + '</label><input type="number" id="as-drawers" value="' + (p.drawers || 0) + '" min="0"></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('a.connTop') + '</label><select id="as-connection-top"><option value="confirmat"' + (p.connectionTop === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (p.connectionTop === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div><div class="props-field"><label>' + t('a.connBottom') + '</label><select id="as-connection-bottom"><option value="confirmat"' + (p.connectionBottom === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (p.connectionBottom === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div></div>' +
         '<div class="props-field"><label>' + t('a.construction') + '</label><select id="as-topoverlap"><option value="sides"' + (p.topOverlap === 'top' ? '' : ' selected') + '>' + t('a.sidesCover') + '</option><option value="top"' + (p.topOverlap === 'top' ? ' selected' : '') + '>' + t('a.topCovers') + '</option></select></div>' +
         '<div class="props-field"><label>' + t('a.backType') + '</label><select id="as-backtype"><option value="board"' + (p.backType === 'mdf' ? '' : ' selected') + '>' + t('a.back.board') + '</option><option value="mdf"' + (p.backType === 'mdf' ? ' selected' : '') + '>' + t('a.back.mdf') + '</option></select></div>' +
@@ -100,7 +101,7 @@ export function refreshProps() {
     '<button id="rot-x" title="Obróć wokół osi X">↻ X</button><button id="rot-y" title="Obróć wokół osi Y">↻ Y</button><button id="rot-z" title="Obróć wokół osi Z">↻ Z</button></div></div>';
 
   let doorOpenHtml = '';
-  if (el.type === 'door') {
+  if (el.type === 'door' || el.type === 'drawer') {
     doorOpenHtml = '<div class="props-field"><button id="btn-door-open" class="wide">' + (el.open ? t('p.closeDoor') : t('p.openDoor')) + '</button></div>';
   }
 
@@ -197,6 +198,7 @@ export function refreshProps() {
           depth: Number($('as-depth').value) || 0,
           thickness: Number($('as-thickness').value) || 18,
           shelfCount: Math.max(0, Number($('as-shelfcount').value) || 0),
+          drawers: $('as-drawers') ? Math.max(0, Number($('as-drawers').value) || 0) : grp.assembly.params.drawers,
           doors: $('as-doors') ? Number($('as-doors').value) : grp.assembly.params.doors,
           connectionTop: $('as-connection-top').value,
           connectionBottom: $('as-connection-bottom').value,
@@ -214,6 +216,7 @@ export function refreshProps() {
       $('as-thickness').onchange = applyParams;
       $('as-material').onchange = applyParams;
       $('as-shelfcount').onchange = applyParams;
+      if ($('as-drawers')) $('as-drawers').onchange = applyParams;
       $('as-connection-top').onchange = applyParams;
       $('as-connection-bottom').onchange = applyParams;
       $('as-topoverlap').onchange = applyParams;
@@ -243,7 +246,7 @@ export function refreshProps() {
       if (delAsm) delAsm.onclick = () => store.hooks.deleteAssembly(el.groupId);
     }
   }
-  if (el.type === 'door') { $('btn-door-open').onclick = () => { el.open = el.open ? 0 : 1; refreshProps(); }; }
+  if (el.type === 'door' || el.type === 'drawer') { $('btn-door-open').onclick = () => { el.open = el.open ? 0 : 1; refreshProps(); }; }
   $('rot-x').onclick = () => rotateSelected('x');
   $('rot-y').onclick = () => rotateSelected('y');
   $('rot-z').onclick = () => rotateSelected('z');
