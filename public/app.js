@@ -257,6 +257,11 @@ function bindEvents() {
     $('btn-edges').classList.toggle('active', store.edgeHighlight);
     scene.buildScene();
   };
+  $('btn-photo').onclick = () => {
+    const on = !scene.isPhotoreal();
+    scene.setPhotoreal(on);
+    $('btn-photo').classList.toggle('active', on);
+  };
 
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => $(b.dataset.close).classList.add('hidden')));
   document.querySelectorAll('.overlay').forEach((o) => o.addEventListener('mousedown', (e) => { if (e.target === o) o.classList.add('hidden'); }));

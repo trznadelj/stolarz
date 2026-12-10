@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as store from './store.js';
 import { materialFor } from './materials.js';
 
@@ -58,6 +59,33 @@ export function updateSize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+}
+
+let photoreal = false;
+let pmrem = null;
+let envTexture = null;
+
+export function isPhotoreal() { return photoreal; }
+
+export function setPhotoreal(v) {
+  photoreal = !!v;
+  if (photoreal) {
+    if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
+    if (!envTexture) envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTexture;
+    scene.background = new THREE.Color(0xf2f2f5);
+    scene.fog = null;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    if (gridHelper) gridHelper.visible = false;
+  } else {
+    scene.environment = null;
+    scene.background = new THREE.Color(0x17181c);
+    scene.fog = new THREE.Fog(0x17181c, 4000, 12000);
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    if (gridHelper) gridHelper.visible = true;
+  }
 }
 
 function connMaterial(color) {
