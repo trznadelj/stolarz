@@ -119,7 +119,7 @@ function showHelp() {
     '<p><b>Commands (English):</b></p>' +
     '<div class="help-row"><code>panel</code> <code>door</code> <code>drawer</code> <code>frame</code> — add element</div>' +
     '<div class="help-row"><code>confirmat</code> <code>eccentric</code> — add connector</div>' +
-    '<div class="help-row"><code>cabinet</code> <code>wardrobe</code> <code>shelf</code> — add template</div>' +
+    '<div class="help-row"><code>cabinet</code> <code>wardrobe</code> <code>shelf</code> <code>chest</code> — add template</div>' +
     '<div class="help-row"><code>move [x] [y] [z]</code> — move selected (mm, relative)</div>' +
     '<div class="help-row"><code>size [w] [h] [d]</code> — resize selected</div>' +
     '<div class="help-row"><code>rotate [x|y|z]</code> — rotate selected 90°</div>' +
@@ -142,7 +142,7 @@ function runCommand(text) {
   const elMap = { panel: 'panel', door: 'door', drawer: 'drawer', frame: 'frame', confirmat: 'confirmat', eccentric: 'eccentric' };
   if (elMap[cmd] && args.length === 0) { addElement(elMap[cmd]); return i18n.t('cmd.added') + ': ' + elMap[cmd]; }
 
-  const tplMap = { cabinet: 'szafka', wardrobe: 'szafa', shelf: 'regal' };
+  const tplMap = { cabinet: 'szafka', wardrobe: 'szafa', shelf: 'regal', chest: 'komoda' };
   if (tplMap[cmd] && args.length === 0) { templates.applyTemplate(tplMap[cmd]); return i18n.t('cmd.template') + ': ' + tplMap[cmd]; }
 
   if (cmd === 'delete' || cmd === 'del') {

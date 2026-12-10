@@ -90,7 +90,8 @@ export function addFrameGroup() {
 export const PARAM_DEFS = {
   szafka: { label: tr('tpl.cabinet'), params: { materialId: null, width: 600, height: 720, depth: 300, thickness: 18, shelfCount: 1, doors: 1, drawers: 0, connectionTop: 'eccentric', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
   szafa: { label: tr('tpl.wardrobe'), params: { materialId: null, width: 1200, height: 2000, depth: 600, thickness: 18, shelfCount: 1, doors: 2, drawers: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
-  regal: { label: tr('tpl.shelf'), params: { materialId: null, width: 800, height: 1800, depth: 300, thickness: 18, shelfCount: 3, doors: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } }
+  regal: { label: tr('tpl.shelf'), params: { materialId: null, width: 800, height: 1800, depth: 300, thickness: 18, shelfCount: 3, doors: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
+  komoda: { label: tr('tpl.chest'), params: { materialId: null, width: 1000, height: 800, depth: 420, thickness: 18, shelfCount: 0, doors: 0, drawers: 4, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } }
 };
 
 function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap) {
