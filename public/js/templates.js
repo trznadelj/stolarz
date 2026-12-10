@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { setSelected } from './scene.js';
-import { t } from './i18n.js';
+import { t as tr } from './i18n.js';
 
 export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
   return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, edgeBanding: eb ? { top: eb.top, bottom: eb.bottom, left: eb.left, right: eb.right } : { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: rx || 0, ry: ry || 0, rz: rz || 0 } };
@@ -26,19 +26,19 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap) {
   const ebNone = { top: false, bottom: false, left: false, right: false };
   const sideH = topCovers ? innerH : h;
   const flatW = topCovers ? w : innerW;
-  els.push(tplPanel(t('n.leftSide'), d, sideH, t, matId, -w / 2 + t / 2, 0, 0, 0, Math.PI / 2, 0, ebSide));
-  els.push(tplPanel(t('n.rightSide'), d, sideH, t, matId, w / 2 - t / 2, 0, 0, 0, Math.PI / 2, 0, ebSide));
+  els.push(tplPanel(tr('n.leftSide'), d, sideH, t, matId, -w / 2 + t / 2, 0, 0, 0, Math.PI / 2, 0, ebSide));
+  els.push(tplPanel(tr('n.rightSide'), d, sideH, t, matId, w / 2 - t / 2, 0, 0, 0, Math.PI / 2, 0, ebSide));
   if (backType === 'mdf') {
     if (backMount === 'groove') {
-      els.push(tplPanel(t('n.backMDF'), innerW, innerH, 3, 'm-mdf3', 0, 0, -d / 2 + 12, 0, 0, 0, ebNone));
+      els.push(tplPanel(tr('n.backMDF'), innerW, innerH, 3, 'm-mdf3', 0, 0, -d / 2 + 12, 0, 0, 0, ebNone));
     } else {
-      els.push(tplPanel(t('n.backMDF'), w, h, 3, 'm-mdf3', 0, 0, -d / 2 - 1.5, 0, 0, 0, ebNone));
+      els.push(tplPanel(tr('n.backMDF'), w, h, 3, 'm-mdf3', 0, 0, -d / 2 - 1.5, 0, 0, 0, ebNone));
     }
   } else {
-    els.push(tplPanel(t('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebAll));
+    els.push(tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebAll));
   }
-  els.push(tplPanel(t('n.bottom'), flatW, d, t, matId, 0, -h / 2 + t / 2, 0, -Math.PI / 2, 0, 0, ebFlat));
-  els.push(tplPanel(t('n.top'), flatW, d, t, matId, 0, h / 2 - t / 2, 0, Math.PI / 2, 0, 0, ebFlat));
+  els.push(tplPanel(tr('n.bottom'), flatW, d, t, matId, 0, -h / 2 + t / 2, 0, -Math.PI / 2, 0, 0, ebFlat));
+  els.push(tplPanel(tr('n.top'), flatW, d, t, matId, 0, h / 2 - t / 2, 0, Math.PI / 2, 0, 0, ebFlat));
   return els;
 }
 
@@ -52,11 +52,11 @@ function generateDoors(w, h, d, t, matId, doors, doorMount, doorOpenDir) {
   const els = [];
   if (doors === 1) {
     const side = doorOpenDir === 'right' ? 'right' : 'left';
-    els.push(tplDoor(t('n.door'), dw, dh, t, matId, 0, 0, z, 2, side));
+    els.push(tplDoor(tr('n.door'), dw, dh, t, matId, 0, 0, z, 2, side));
   } else if (doors >= 2) {
     const half = (dw - 12) / 2;
-    els.push(tplDoor(t('n.doorLeft'), half, dh, t, matId, -half / 2 - 3, 0, z, 2, 'left'));
-    els.push(tplDoor(t('n.doorRight'), half, dh, t, matId, half / 2 + 3, 0, z, 2, 'right'));
+    els.push(tplDoor(tr('n.doorLeft'), half, dh, t, matId, -half / 2 - 3, 0, z, 2, 'left'));
+    els.push(tplDoor(tr('n.doorRight'), half, dh, t, matId, half / 2 + 3, 0, z, 2, 'right'));
   }
   return els;
 }
@@ -74,23 +74,23 @@ export function addFrameGroup() {
     return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: d, materialId: matId, grain: 0, edgeBanding: Object.assign({}, eb), transform: { x, y, z: z0, rx: 0, ry: 0, rz: 0 }, groupId: gid };
   }
   const els = [
-    barPanel(t('n.leftSide'), bar, H, x0 - W / 2 + bar / 2, y0),
-    barPanel(t('n.rightSide'), bar, H, x0 + W / 2 - bar / 2, y0),
-    barPanel(t('n.beamTop'), W, bar, x0, y0 + H / 2 - bar / 2),
-    barPanel(t('n.beamBottom'), W, bar, x0, y0 - H / 2 + bar / 2)
+    barPanel(tr('n.leftSide'), bar, H, x0 - W / 2 + bar / 2, y0),
+    barPanel(tr('n.rightSide'), bar, H, x0 + W / 2 - bar / 2, y0),
+    barPanel(tr('n.beamTop'), W, bar, x0, y0 + H / 2 - bar / 2),
+    barPanel(tr('n.beamBottom'), W, bar, x0, y0 - H / 2 + bar / 2)
   ];
   els.forEach((e) => store.state.elements.push(e));
   store.state.groups = store.state.groups || [];
-  store.state.groups.push({ id: gid, name: t('n.frame') + ' ' + (store.state.groups.length + 1), memberIds: els.map((e) => e.id) });
+  store.state.groups.push({ id: gid, name: tr('n.frame') + ' ' + (store.state.groups.length + 1), memberIds: els.map((e) => e.id) });
   store.state.hardware.push({ id: store.newId('h'), type: 'confirmat', count: 8 });
   store.hooks.afterStateChange();
   setSelected(els[0].id);
 }
 
 export const PARAM_DEFS = {
-  szafka: { label: t('tpl.cabinet'), params: { materialId: null, width: 600, height: 720, depth: 300, thickness: 18, shelfCount: 1, doors: 1, connectionTop: 'eccentric', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
-  szafa: { label: t('tpl.wardrobe'), params: { materialId: null, width: 1200, height: 2000, depth: 600, thickness: 18, shelfCount: 1, doors: 2, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
-  regal: { label: t('tpl.shelf'), params: { materialId: null, width: 800, height: 1800, depth: 300, thickness: 18, shelfCount: 3, doors: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } }
+  szafka: { label: tr('tpl.cabinet'), params: { materialId: null, width: 600, height: 720, depth: 300, thickness: 18, shelfCount: 1, doors: 1, connectionTop: 'eccentric', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
+  szafa: { label: tr('tpl.wardrobe'), params: { materialId: null, width: 1200, height: 2000, depth: 600, thickness: 18, shelfCount: 1, doors: 2, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
+  regal: { label: tr('tpl.shelf'), params: { materialId: null, width: 800, height: 1800, depth: 300, thickness: 18, shelfCount: 3, doors: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } }
 };
 
 function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap) {
@@ -126,7 +126,7 @@ export function generateAssemblyPanels(kind, p) {
     const usable = h - 2 * t;
     for (let i = 0; i < shelfCount; i++) {
       const y = -h / 2 + t + (i + 1) * (usable / (shelfCount + 1));
-      els.push(tplPanel(t('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
+      els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
     }
   }
   const doors = generateDoors(w, h, d, t, matId, p.doors || 0, p.doorMount || 'external', p.doorOpenDir || 'left');
