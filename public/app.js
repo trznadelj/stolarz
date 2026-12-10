@@ -204,6 +204,9 @@ function bindEvents() {
   $('btn-open').onclick = api.openProjects;
   $('btn-download').onclick = api.downloadProject;
   $('file-import').onchange = (e) => { if (e.target.files[0]) api.importProject(e.target.files[0]); e.target.value = ''; };
+  $('btn-file').onclick = (e) => { e.stopPropagation(); $('file-menu').classList.toggle('hidden'); };
+  $('file-menu').addEventListener('click', () => $('file-menu').classList.add('hidden'));
+  document.addEventListener('click', () => $('file-menu').classList.add('hidden'));
   $('btn-undo').onclick = store.undo;
   $('btn-redo').onclick = store.redo;
   const renderBOM = () => { $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked); };

@@ -1,7 +1,7 @@
 const STRINGS = {
   en: {
     'app.title': 'Stolarz — furniture designer',
-    'btn.new': 'New', 'btn.open': 'Open', 'btn.save': 'Save', 'btn.download': 'Download', 'btn.import': 'Import',
+    'btn.file': 'File', 'btn.new': 'New', 'btn.open': 'Open', 'btn.save': 'Save', 'btn.download': 'Download', 'btn.import': 'Import',
     'btn.undo': '↶ Undo', 'btn.redo': '↷ Redo',
     'axis': 'Axis', 'axis.free': 'Free', 'axis.dominant': 'Dominant',
     'grid': 'Grid', 'view': 'View', 'view.persp': 'Perspective', 'view.top': 'Top', 'view.front': 'Front', 'view.side': 'Side', 'collision.resist': 'Collision resist',
@@ -69,7 +69,7 @@ const STRINGS = {
   },
   pl: {
     'app.title': 'Stolarz — projektant mebli',
-    'btn.new': 'Nowy', 'btn.open': 'Otwórz', 'btn.save': 'Zapisz', 'btn.download': 'Pobierz', 'btn.import': 'Wgraj',
+    'btn.file': 'Plik', 'btn.new': 'Nowy', 'btn.open': 'Otwórz', 'btn.save': 'Zapisz', 'btn.download': 'Pobierz', 'btn.import': 'Wgraj',
     'btn.undo': '↶ Cofnij', 'btn.redo': '↷ Ponów',
     'axis': 'Oś', 'axis.free': 'Swobodnie', 'axis.dominant': 'Dominująca',
     'grid': 'Siatka', 'view': 'Widok', 'view.persp': 'Perspektywa', 'view.top': 'Góra', 'view.front': 'Przód', 'view.side': 'Bok', 'collision.resist': 'Opór kolizji',

@@ -19,12 +19,15 @@
 <header id="topbar">
   <div class="brand">🪚 <b>Stolarz</b></div>
   <input id="project-name" type="text" value="Nowy projekt" title="Nazwa projektu">
-  <div class="tb-group">
-    <button id="btn-new" data-i18n="btn.new">Nowy</button>
-    <button id="btn-open" data-i18n="btn.open">Otwórz</button>
-    <button id="btn-save" data-i18n="btn.save">Zapisz</button>
-    <button id="btn-download" data-i18n="btn.download">Pobierz</button>
-    <label class="btn-file" data-i18n="btn.import">Wgraj<input id="file-import" type="file" accept=".json,application/json"></label>
+  <div class="file-menu">
+    <button id="btn-file" data-i18n="btn.file">📁 Plik</button>
+    <div id="file-menu" class="file-menu-items hidden">
+      <button id="btn-new" data-i18n="btn.new">Nowy</button>
+      <button id="btn-open" data-i18n="btn.open">Otwórz</button>
+      <button id="btn-save" data-i18n="btn.save">Zapisz</button>
+      <button id="btn-download" data-i18n="btn.download">Pobierz</button>
+      <label class="file-item"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
+    </div>
   </div>
   <div class="tb-group">
     <button id="btn-undo" data-i18n="btn.undo">↶ Cofnij</button>
