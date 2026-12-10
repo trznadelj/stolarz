@@ -235,6 +235,7 @@ function bindEvents() {
   };
   $('axis-lock').onchange = (e) => interaction.setAxisLock(e.target.value);
   $('grid-size').onchange = (e) => store.setGridSize(Number(e.target.value) || 0);
+  $('view-select').onchange = (e) => scene.setView(e.target.value);
   $('collision-resist').onchange = (e) => store.setCollisionResist(e.target.checked);
   const applyRoom = () => {
     store.setRoom({ width: Number($('room-w').value) || 0, height: Number($('room-h').value) || 0, depth: Number($('room-d').value) || 0 });

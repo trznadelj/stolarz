@@ -5,6 +5,9 @@ import * as store from './store.js';
 import { materialFor } from './materials.js';
 
 export let renderer, scene, camera, controls, raycaster, pointer;
+let perspCam = null;
+let orthoCam = null;
+let activeView = 'persp';
 export const elementGroups = new Map();
 export const raycasterMeshes = [];
 export const connectionMeshes = [];
@@ -22,8 +25,10 @@ export function initThree() {
   scene.background = new THREE.Color(0x17181c);
   scene.fog = new THREE.Fog(0x17181c, 4000, 12000);
 
-  camera = new THREE.PerspectiveCamera(50, 1, 0.1, 30000);
-  camera.position.set(1400, 1200, 1600);
+  perspCam = new THREE.PerspectiveCamera(50, 1, 0.1, 30000);
+  perspCam.position.set(1400, 1200, 1600);
+  orthoCam = new THREE.OrthographicCamera(-1500, 1500, 1500, -1500, -10000, 10000);
+  camera = perspCam;
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x33333a, 0.9);
   scene.add(hemi);
@@ -57,8 +62,12 @@ export function updateSize() {
   const w = store.$('viewport-wrap').clientWidth;
   const h = store.$('viewport-wrap').clientHeight;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  if (activeView === 'persp') {
+    perspCam.aspect = w / h;
+    perspCam.updateProjectionMatrix();
+  } else {
+    fitOrtho();
+  }
 }
 
 let photoreal = false;
@@ -66,6 +75,59 @@ let pmrem = null;
 let envTexture = null;
 
 export function isPhotoreal() { return photoreal; }
+
+export function getView() { return activeView; }
+
+export function setView(mode) {
+  activeView = mode || 'persp';
+  const room = store.room || { width: 3000, height: 2500, depth: 4000 };
+  const midY = (room.height || 2500) / 2;
+  if (activeView === 'persp') {
+    camera = perspCam;
+    controls.object = camera;
+    controls.enableRotate = true;
+    controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.maxPolarAngle = Math.PI * 0.55;
+    controls.target.set(0, 400, 0);
+    controls.update();
+    updateSize();
+    return;
+  }
+  camera = orthoCam;
+  controls.object = camera;
+  controls.enableRotate = false;
+  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  controls.maxPolarAngle = Math.PI;
+  controls.target.set(0, midY, 0);
+  fitOrtho();
+  controls.update();
+}
+
+function fitOrtho() {
+  const room = store.room || { width: 3000, height: 2500, depth: 4000 };
+  const hh = room.height || 2500;
+  const m = 250;
+  let w, h, pos, up;
+  if (activeView === 'top') {
+    w = room.width / 2 + m; h = room.depth / 2 + m;
+    pos = new THREE.Vector3(0, hh + 5000, 0); up = new THREE.Vector3(0, 0, -1);
+  } else if (activeView === 'front') {
+    w = room.width / 2 + m; h = hh / 2 + m;
+    pos = new THREE.Vector3(0, hh / 2, room.depth / 2 + 5000); up = new THREE.Vector3(0, 1, 0);
+  } else {
+    w = room.depth / 2 + m; h = hh / 2 + m;
+    pos = new THREE.Vector3(room.width / 2 + 5000, hh / 2, 0); up = new THREE.Vector3(0, 1, 0);
+  }
+  const vw = store.$('viewport-wrap').clientWidth || 1;
+  const vh = store.$('viewport-wrap').clientHeight || 1;
+  const aspect = vw / vh;
+  if (w / h > aspect) h = w / aspect; else w = h * aspect;
+  orthoCam.left = -w; orthoCam.right = w; orthoCam.top = h; orthoCam.bottom = -h;
+  orthoCam.up.copy(up);
+  orthoCam.position.copy(pos);
+  orthoCam.lookAt(0, hh / 2, 0);
+  orthoCam.updateProjectionMatrix();
+}
 
 export function setPhotoreal(v) {
   photoreal = !!v;
