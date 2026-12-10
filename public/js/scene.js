@@ -319,6 +319,7 @@ export function updateAnimations() {
 let dimensionGroup = null;
 
 let roomGroup = null;
+let wallMeshes = [];
 
 let handlesGroup = null;
 
@@ -360,7 +361,6 @@ function updateAxes() {
 
 export function updateGrid() {
   if (gridHelper) { scene.remove(gridHelper); gridHelper = null; }
-  if (groundPlane) { scene.remove(groundPlane); groundPlane = null; }
   const w = (store.room && store.room.width) || 3000;
   const d = (store.room && store.room.depth) || 4000;
   const size = Math.max(w, d, 1);
@@ -368,25 +368,94 @@ export function updateGrid() {
   gridHelper = new THREE.GridHelper(size, divs, 0x3a3d47, 0x23252b);
   if (w !== d) gridHelper.scale.set(w / size, 1, d / size);
   scene.add(gridHelper);
-  groundPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: 0x1b1c21, roughness: 1 }));
-  groundPlane.rotation.x = -Math.PI / 2;
-  groundPlane.position.y = -0.5;
-  groundPlane.receiveShadow = true;
-  groundPlane.userData.isGround = true;
-  scene.add(groundPlane);
   updateAxes();
+}
+
+function floorMaterial(w, d) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#b5824d';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512; y += 128) { ctx.fillStyle = 'rgba(0,0,0,0.10)'; ctx.fillRect(0, y, 512, 3); }
+  for (let r = 0; r < 4; r++) {
+    const off = (r % 2) * 180;
+    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    for (let x = off; x < 512; x += 360) ctx.fillRect(x, r * 128, 3, 128);
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.06)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 120; i++) {
+    const y = Math.random() * 512;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y + (Math.random() * 30 - 15));
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(Math.max(1, Math.round(w / 600)), Math.max(1, Math.round(d / 600)));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.65, metalness: 0.0 });
+}
+
+function wallMaterial() {
+  return new THREE.MeshStandardMaterial({ color: 0xe9e3d6, roughness: 0.95, metalness: 0.0 });
 }
 
 export function updateRoom() {
   if (roomGroup) { scene.remove(roomGroup); roomGroup = null; }
+  wallMeshes = [];
   if (!store.showRoom || !store.room) return;
   const w = store.room.width || 0, h = store.room.height || 0, d = store.room.depth || 0;
   if (w <= 0 || d <= 0) return;
   const hh = h > 0 ? h : 2400;
-  const geo = new THREE.BoxGeometry(w, hh, d);
-  roomGroup = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x88aacc, transparent: true, opacity: 0.55, depthTest: false }));
-  roomGroup.position.set(0, hh / 2, 0);
+  roomGroup = new THREE.Group();
+  roomGroup.position.set(0, 0, 0);
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMaterial(w, d));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.5;
+  floor.receiveShadow = true;
+  floor.userData.isGround = true;
+  roomGroup.add(floor);
+
+  const wallMat = wallMaterial();
+  const th = 20;
+  const mkWall = (w2, h2, d2, x, y, z, nx, ny, nz) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, d2), wallMat);
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = true;
+    mesh.userData.wallNormal = { x: nx, y: ny, z: nz };
+    roomGroup.add(mesh);
+    wallMeshes.push(mesh);
+  };
+  mkWall(w, hh, th, 0, hh / 2, d / 2, 0, 0, 1);
+  mkWall(w, hh, th, 0, hh / 2, -d / 2, 0, 0, -1);
+  mkWall(th, hh, d, -w / 2, hh / 2, 0, -1, 0, 0);
+  mkWall(th, hh, d, w / 2, hh / 2, 0, 1, 0, 0);
+  mkWall(w, th, d, 0, hh, 0, 0, 1, 0);
+
   scene.add(roomGroup);
+  updateRoomVisibility();
+}
+
+export function updateRoomVisibility() {
+  const room = store.room;
+  if (!room || !room.width) return;
+  const hw = room.width / 2, hd = room.depth / 2, hh = room.height || 2400;
+  const cam = camera.position;
+  wallMeshes.forEach((m) => {
+    const n = m.userData.wallNormal;
+    if (!n) { m.visible = true; return; }
+    let outside = false;
+    if (n.z === 1) outside = cam.z > hd + 40;
+    else if (n.z === -1) outside = cam.z < -hd - 40;
+    else if (n.x === 1) outside = cam.x > hw + 40;
+    else if (n.x === -1) outside = cam.x < -hw - 40;
+    else if (n.y === 1) outside = cam.y > hh + 40;
+    m.visible = !outside;
+  });
 }
 
 export function updateDimensions() {
