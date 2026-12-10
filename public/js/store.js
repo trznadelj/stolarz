@@ -12,10 +12,11 @@ export const HW_NAMES = {
 };
 
 export const DEFAULT_MATERIALS = [
-  { id: 'm-white18', name: 'Biała 18', thickness: 18, kind: 'plain', color: '#e9e7e2' },
-  { id: 'm-beech18', name: 'Buk 18', thickness: 18, kind: 'wood', color: '#c9a06a' },
-  { id: 'm-oak18', name: 'Dąb 18', thickness: 18, kind: 'wood', color: '#b0803f' },
-  { id: 'm-grey14', name: 'Grafit 14', thickness: 14, kind: 'plain', color: '#5b5f66' },
+  { id: 'm-white18', name: 'Biała', thickness: 18, kind: 'plain', color: '#f2f1ec' },
+  { id: 'm-sonoma18', name: 'Dąb Sonoma', thickness: 18, kind: 'wood', color: '#d9b98c' },
+  { id: 'm-buk18', name: 'Buk Bawaria', thickness: 18, kind: 'wood', color: '#d2a268' },
+  { id: 'm-wenge18', name: 'Wenge', thickness: 18, kind: 'wood', color: '#4a3a30' },
+  { id: 'm-grafit18', name: 'Grafit', thickness: 18, kind: 'plain', color: '#5b5f66' },
   { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6' }
 ];
 
