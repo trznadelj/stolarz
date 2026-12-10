@@ -1,0 +1,55 @@
+import * as store from './store.js';
+import { buildScene } from './scene.js';
+import { t } from './i18n.js';
+const $ = store.$;
+
+export function refreshMaterialsList() {
+  const c = $('materials-list');
+  c.innerHTML = '';
+  store.state.materials.forEach((m) => {
+    const row = document.createElement('div');
+    row.className = 'material-row';
+    const sw = document.createElement('input');
+    sw.type = 'color'; sw.value = m.color; sw.className = 'swatch'; sw.title = t('mat.color');
+    const nm = document.createElement('input');
+    nm.type = 'text'; nm.value = m.name; nm.className = 'name';
+    const kd = document.createElement('select');
+    const o1 = document.createElement('option'); o1.value = 'plain'; o1.textContent = t('mat.plain');
+    const o2 = document.createElement('option'); o2.value = 'wood'; o2.textContent = t('mat.wood');
+    kd.append(o1, o2); kd.value = m.kind;
+    const th = document.createElement('input');
+    th.type = 'number'; th.value = m.thickness; th.min = 1; th.style.width = '56px'; th.title = t('mat.thickness');
+    const del = document.createElement('button'); del.textContent = '✕'; del.title = t('mat.delete');
+    row.append(sw, nm, kd, th, del);
+    sw.oninput = (e) => { m.color = e.target.value; buildScene(); };
+    nm.oninput = (e) => { m.name = e.target.value; };
+    kd.onchange = (e) => { m.kind = e.target.value; buildScene(); };
+    th.oninput = (e) => { m.thickness = Number(e.target.value) || 1; buildScene(); };
+    del.onclick = () => {
+      if (store.state.materials.length <= 1) { alert(t('mat.minOne')); return; }
+      store.pushUndo();
+      store.state.materials = store.state.materials.filter((x) => x.id !== m.id);
+      store.state.elements.forEach((el) => { if (el.materialId === m.id) el.materialId = store.state.materials[0].id; });
+      store.hooks.afterStateChange();
+    };
+    c.appendChild(row);
+  });
+}
+
+export function refreshHardwareList() {
+  const c = $('hardware-list');
+  c.innerHTML = '';
+  store.state.hardware.forEach((h) => {
+    const row = document.createElement('div');
+    row.className = 'material-row';
+    const nm = document.createElement('span');
+    nm.className = 'name'; nm.textContent = t('hw.' + h.type) || h.type;
+    const cnt = document.createElement('input');
+    cnt.type = 'number'; cnt.value = h.count; cnt.min = 0; cnt.style.width = '60px';
+    const del = document.createElement('button'); del.textContent = '✕';
+    cnt.oninput = (e) => { h.count = Math.max(0, Number(e.target.value) || 0); };
+    del.onclick = () => { store.pushUndo(); store.state.hardware = store.state.hardware.filter((x) => x.id !== h.id); store.hooks.afterStateChange(); };
+    row.append(nm, cnt, del);
+    c.appendChild(row);
+  });
+}

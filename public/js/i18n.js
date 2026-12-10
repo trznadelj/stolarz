@@ -1,0 +1,152 @@
+const STRINGS = {
+  en: {
+    'app.title': 'Stolarz — furniture designer',
+    'btn.new': 'New', 'btn.open': 'Open', 'btn.save': 'Save', 'btn.download': 'Download', 'btn.import': 'Import',
+    'btn.undo': '↶ Undo', 'btn.redo': '↷ Redo',
+    'axis': 'Axis', 'axis.free': 'Free', 'axis.dominant': 'Dominant',
+    'grid': 'Grid', 'collision.resist': 'Collision resist',
+    'btn.bom': '📋 Parts list', 'btn.drc': '🔍 Check', 'btn.help': 'Help',
+    'btn.xray': '👁 X-ray', 'btn.edges': '▦ Edges',
+    'user.loggedOut': 'not logged in', 'btn.login': 'Log in', 'btn.register': 'Register', 'btn.logout': 'Log out',
+    'project.name': 'New project',
+    'sec.elements': 'Elements', 'sec.hardware': 'Fittings & joints', 'sec.materials': 'Materials', 'sec.templates': 'Templates', 'sec.room': 'Room', 'sec.controls': 'Controls',
+    'el.panel': 'Panel', 'el.door': 'Door', 'el.drawer': 'Drawer', 'el.frame': 'Frame',
+    'btn.group': 'Group selected',
+    'hw.confirmat': 'Confirmat', 'hw.eccentric': 'Eccentric', 'hw.hinge': 'Hinge', 'hw.suspension': 'Suspension',
+    'btn.addMaterial': '+ New material',
+    'tpl.cabinet': 'Cabinet', 'tpl.wardrobe': 'Wardrobe', 'tpl.shelf': 'Shelving unit',
+    'room.width': 'Width mm', 'room.height': 'Height mm', 'room.depth': 'Depth mm', 'room.show': 'Show',
+    'hint.controls': '<b>Controls:</b> LMB — select, drag — move, wheel — zoom, RMB — orbit. <b>Ctrl+click</b> — multi-select.',
+    'hint.joints': '<b>Joints</b> (confirmat/eccentric) — added at the selected panel, semi-transparent; drag into place.',
+    'hint.grain': 'Wood panel — set grain direction in the properties panel.',
+    'props.empty': 'Select an element to edit its dimensions and properties.',
+    'cmd.placeholder': 'Command / JS — e.g. panel, cabinet, store.state.elements.length',
+    'bom.title': 'Parts list (BOM)', 'bom.group': 'Group identical (qty)', 'bom.copy': 'Copy text', 'bom.csv': 'Download CSV', 'bom.print': 'Print',
+    'drc.title': 'Design check (DRC)',
+    'help.title': 'Help — commands',
+    'projects.title': 'My projects', 'projects.empty': 'Log in to save projects on the server.',
+    'auth.login': 'Log in', 'auth.register': 'Register', 'auth.user': 'User', 'auth.pass': 'Password',
+    // props
+    'p.name': 'Name', 'p.width': 'Width (mm)', 'p.height': 'Height (mm)', 'p.thickness': 'Thickness (mm)', 'p.depth': 'Depth (mm)', 'p.front': 'Front thickness (mm)', 'p.profile': 'Profile thickness (mm)',
+    'p.material': 'Material', 'p.grain': 'Grain direction', 'p.grain.h': 'Horizontal', 'p.grain.v': 'Vertical',
+    'p.hinges': 'Number of hinges', 'p.hside': 'Hinge side', 'p.left': 'Left', 'p.right': 'Right',
+    'p.edge': 'Edge banding', 'p.edge.top': 'top', 'p.edge.bottom': 'bottom', 'p.edge.left': 'left', 'p.edge.right': 'right',
+    'p.posX': 'Position X (mm)', 'p.posY': 'Position Y (mm)', 'p.posZ': 'Position Z (mm)',
+    'p.rotate': 'Rotate 90°', 'p.delete': 'Delete',
+    'p.scope.group': 'whole assembly', 'p.scope.element': 'single element', 'p.scope.hint': '— click the element again to switch', 'p.scopeLabel': 'Selected',
+    'p.openDoor': 'Open door', 'p.closeDoor': 'Close door',
+    'p.assembly': 'Parametric assembly', 'p.elements': 'Elements', 'p.ungroup': 'Ungroup', 'p.elementParams': 'Element parameters',
+    'a.material': 'Material', 'a.width': 'Width (mm)', 'a.height': 'Height (mm)', 'a.depth': 'Depth (mm)', 'a.thickness': 'Thickness (mm)',
+    'a.posX': 'Position X (mm)', 'a.posY': 'Position Y (mm)', 'a.posZ': 'Position Z (mm)',
+    'a.shelves': 'Shelf count', 'a.connTop': 'Top joint', 'a.connBottom': 'Bottom joint', 'a.construction': 'Construction (top)',
+    'a.sidesCover': 'Sides cover top', 'a.topCovers': 'Top covers sides',
+    'a.backType': 'Back type', 'a.back.board': 'Board (like body)', 'a.back.mdf': 'MDF (3 mm)',
+    'a.backMount': 'MDF back mounting', 'a.back.rear': 'Fixed at rear', 'a.back.groove': 'In groove',
+    'a.doors': 'Doors', 'a.noDoors': 'No doors', 'a.doorMount': 'Door mounting', 'a.door.external': 'External', 'a.door.internal': 'Internal',
+    'a.doorOpen': 'Opening direction', 'a.doorOpen.left': 'Left', 'a.doorOpen.right': 'Right',
+    'a.deleteAssembly': 'Delete assembly',
+    'c.type': 'Type', 'c.confirmat': 'Confirmat (screw)', 'c.eccentric': 'Eccentric (cam)', 'c.rotate': 'Rotate 90°', 'c.posX': 'Position X (mm)', 'c.posY': 'Position Y (mm)', 'c.posZ': 'Position Z (mm)',
+    'c.hint': 'Joint is semi-transparent — drag it into place.',
+    // element names
+    'n.leftSide': 'Left side', 'n.rightSide': 'Right side', 'n.backMDF': 'Back (MDF)', 'n.back': 'Back', 'n.bottom': 'Bottom', 'n.top': 'Top', 'n.shelf': 'Shelf',
+    'n.door': 'Door', 'n.doorLeft': 'Left door', 'n.doorRight': 'Right door', 'n.drawer': 'Drawer', 'n.panel': 'Panel', 'n.frame': 'Frame', 'n.beamTop': 'Top beam', 'n.beamBottom': 'Bottom beam',
+    'n.group': 'Group',
+    // BOM
+    'bom.empty': 'No elements in the project.', 'bom.qty': 'Qty', 'bom.element': 'Element', 'bom.name': 'Name', 'bom.furniture': 'Furniture / assembly',
+    'bom.width': 'W (mm)', 'bom.height': 'H (mm)', 'bom.thickness': 'T (mm)', 'bom.material': 'Material', 'bom.grain': 'Grain', 'bom.edges': 'Edging',
+    'bom.fittings': 'Fittings & joints', 'bom.none': 'none', 'bom.pieces': 'pcs',
+    'bom.materials': 'Materials', 'bom.type': 'Type', 'bom.wood': 'Wood-look', 'bom.plain': 'Plain', 'bom.boardCount': 'Boards', 'bom.area': 'Area (m²)',
+    'bom.titleText': 'Parts list (BOM) — ', 'bom.grainLabel': 'grain', 'bom.edgesLabel': 'edging',
+    // DRC
+    'drc.ok': 'No issues.', 'drc.overlap': 'Overlap', 'drc.floating': 'Joint outside panel', 'drc.gap': 'Gap',
+    // cmd
+    'cmd.added': 'Added', 'cmd.template': 'Added template', 'cmd.nothing': 'Nothing selected.', 'cmd.deleted': 'Deleted.',
+    'cmd.moved': 'Moved by', 'cmd.resized': 'Resized.', 'cmd.rotated': 'Rotated', 'cmd.grouped': 'Grouped.', 'cmd.help': 'Opened help.',
+    'cmd.error': 'Error', 'cmd.helpHint': 'type "help" for commands',
+    // materials
+    'mat.color': 'Color', 'mat.plain': 'Plain', 'mat.wood': 'Wood', 'mat.thickness': 'Thickness (mm)', 'mat.delete': 'Delete',
+    'mat.minOne': 'At least one material must remain.'
+  },
+  pl: {
+    'app.title': 'Stolarz — projektant mebli',
+    'btn.new': 'Nowy', 'btn.open': 'Otwórz', 'btn.save': 'Zapisz', 'btn.download': 'Pobierz', 'btn.import': 'Wgraj',
+    'btn.undo': '↶ Cofnij', 'btn.redo': '↷ Ponów',
+    'axis': 'Oś', 'axis.free': 'Swobodnie', 'axis.dominant': 'Dominująca',
+    'grid': 'Siatka', 'collision.resist': 'Opór kolizji',
+    'btn.bom': '📋 Lista elementów', 'btn.drc': '🔍 Kontrola', 'btn.help': 'Pomoc',
+    'btn.xray': '👁 X-ray', 'btn.edges': '▦ Krawędzie',
+    'user.loggedOut': 'niezalogowany', 'btn.login': 'Zaloguj', 'btn.register': 'Rejestracja', 'btn.logout': 'Wyloguj',
+    'project.name': 'Nowy projekt',
+    'sec.elements': 'Elementy', 'sec.hardware': 'Okucia i połączenia', 'sec.materials': 'Materiały', 'sec.templates': 'Szablony', 'sec.room': 'Pomieszczenie', 'sec.controls': 'Sterowanie',
+    'el.panel': 'Płyta', 'el.door': 'Drzwi', 'el.drawer': 'Szuflada', 'el.frame': 'Rama',
+    'btn.group': 'Grupuj zaznaczone',
+    'hw.confirmat': 'Konfirmat', 'hw.eccentric': 'Mimośród', 'hw.hinge': 'Zawias', 'hw.suspension': 'Zawieszenie',
+    'btn.addMaterial': '+ Nowy materiał',
+    'tpl.cabinet': 'Szafka', 'tpl.wardrobe': 'Szafa', 'tpl.shelf': 'Regał',
+    'room.width': 'Szer. mm', 'room.height': 'Wys. mm', 'room.depth': 'Głęb. mm', 'room.show': 'Pokaż',
+    'hint.controls': '<b>Sterowanie:</b> LPM — zaznacz, przeciągnij — przesuń, kółko — zoom, PPM — obrót. <b>Ctrl+klik</b> — zaznaczanie wielu elementów.',
+    'hint.joints': '<b>Łączenia</b> (konfirmat/mimośród) — dodawane w miejscu zaznaczonej płyty, półprzezroczyste, przeciągnij na miejsce.',
+    'hint.grain': 'Płyta drewnopodobna — ustaw kierunek usłojenia w panelu właściwości.',
+    'props.empty': 'Zaznacz element, aby edytować jego wymiary i właściwości.',
+    'cmd.placeholder': 'Komenda / JS — np. panel, szafka, store.state.elements.length',
+    'bom.title': 'Lista elementów (BOM)', 'bom.group': 'Grupuj identyczne (ilość)', 'bom.copy': 'Kopiuj tekst', 'bom.csv': 'Pobierz CSV', 'bom.print': 'Drukuj',
+    'drc.title': 'Kontrola projektu (DRC)',
+    'help.title': 'Pomoc — komendy',
+    'projects.title': 'Moje projekty', 'projects.empty': 'Zaloguj się, aby zapisywać projekty na serwerze.',
+    'auth.login': 'Logowanie', 'auth.register': 'Rejestracja', 'auth.user': 'Użytkownik', 'auth.pass': 'Hasło',
+    'p.name': 'Nazwa', 'p.width': 'Szerokość (mm)', 'p.height': 'Wysokość (mm)', 'p.thickness': 'Grubość (mm)', 'p.depth': 'Głębokość (mm)', 'p.front': 'Gr. frontu (mm)', 'p.profile': 'Gr. profilu (mm)',
+    'p.material': 'Materiał', 'p.grain': 'Kierunek usłojenia', 'p.grain.h': 'Poziomo', 'p.grain.v': 'Pionowo',
+    'p.hinges': 'Liczba zawiasów', 'p.hside': 'Strona zawiasów', 'p.left': 'Lewa', 'p.right': 'Prawa',
+    'p.edge': 'Okleinowanie (obrzeże)', 'p.edge.top': 'góra', 'p.edge.bottom': 'dół', 'p.edge.left': 'lewy', 'p.edge.right': 'prawy',
+    'p.posX': 'Pozycja X (mm)', 'p.posY': 'Pozycja Y (mm)', 'p.posZ': 'Pozycja Z (mm)',
+    'p.rotate': 'Obrót o 90°', 'p.delete': 'Usuń',
+    'p.scope.group': 'cały zestaw', 'p.scope.element': 'pojedynczy element', 'p.scope.hint': '— kliknij element ponownie, aby przełączyć', 'p.scopeLabel': 'Zaznaczono',
+    'p.openDoor': 'Otwórz drzwi', 'p.closeDoor': 'Zamknij drzwi',
+    'p.assembly': 'Zestaw parametryczny', 'p.elements': 'Elementy', 'p.ungroup': 'Rozgrupuj', 'p.elementParams': 'Parametry elementu',
+    'a.material': 'Materiał', 'a.width': 'Szerokość (mm)', 'a.height': 'Wysokość (mm)', 'a.depth': 'Głębokość (mm)', 'a.thickness': 'Grubość (mm)',
+    'a.posX': 'Pozycja X (mm)', 'a.posY': 'Pozycja Y (mm)', 'a.posZ': 'Pozycja Z (mm)',
+    'a.shelves': 'Liczba półek', 'a.connTop': 'Łączenie góra', 'a.connBottom': 'Łączenie dół', 'a.construction': 'Konstrukcja (wieniec)',
+    'a.sidesCover': 'Boki obejmują wieniec', 'a.topCovers': 'Wieniec obejmuje boki',
+    'a.backType': 'Typ pleców', 'a.back.board': 'Płyta (jak korpus)', 'a.back.mdf': 'MDF (3 mm)',
+    'a.backMount': 'Montaż pleców MDF', 'a.back.rear': 'Nabijana z tyłu', 'a.back.groove': 'We frez (rowek)',
+    'a.doors': 'Drzwi', 'a.noDoors': 'Bez drzwi', 'a.doorMount': 'Montaż drzwi', 'a.door.external': 'Zewnętrzny', 'a.door.internal': 'Wewnętrzny',
+    'a.doorOpen': 'Kierunek otwierania', 'a.doorOpen.left': 'Lewy', 'a.doorOpen.right': 'Prawy',
+    'a.deleteAssembly': 'Usuń cały zestaw',
+    'c.type': 'Typ', 'c.confirmat': 'Konfirmat (wkręt)', 'c.eccentric': 'Mimośród (mimośrodowy)', 'c.rotate': 'Obrót o 90°', 'c.posX': 'Pozycja X (mm)', 'c.posY': 'Pozycja Y (mm)', 'c.posZ': 'Pozycja Z (mm)',
+    'c.hint': 'Łączenie jest półprzezroczyste — przeciągnij je na właściwe miejsce.',
+    'n.leftSide': 'Bok lewy', 'n.rightSide': 'Bok prawy', 'n.backMDF': 'Tył (MDF)', 'n.back': 'Tył', 'n.bottom': 'Dno', 'n.top': 'Wierzch', 'n.shelf': 'Półka',
+    'n.door': 'Drzwi', 'n.doorLeft': 'Drzwi lewe', 'n.doorRight': 'Drzwi prawe', 'n.drawer': 'Szuflada', 'n.panel': 'Płyta', 'n.frame': 'Rama', 'n.beamTop': 'Belka górna', 'n.beamBottom': 'Belka dolna',
+    'n.group': 'Grupa',
+    'bom.empty': 'Brak elementów w projekcie.', 'bom.qty': 'Ilość', 'bom.element': 'Element', 'bom.name': 'Nazwa', 'bom.furniture': 'Mebel / zestaw',
+    'bom.width': 'Szer. (mm)', 'bom.height': 'Wys. (mm)', 'bom.thickness': 'Grub. (mm)', 'bom.material': 'Materiał', 'bom.grain': 'Usłojenie', 'bom.edges': 'Okleinowanie',
+    'bom.fittings': 'Okucia i połączenia', 'bom.none': 'brak', 'bom.pieces': 'szt.',
+    'bom.materials': 'Materiały', 'bom.type': 'Typ', 'bom.wood': 'Drewnopodobna', 'bom.plain': 'Jednobarwna', 'bom.boardCount': 'Liczba płyt', 'bom.area': 'Powierzchnia (m²)',
+    'bom.titleText': 'Lista elementów (BOM) — ', 'bom.grainLabel': 'usłojenie', 'bom.edgesLabel': 'okleina',
+    'drc.ok': 'Brak problemów.', 'drc.overlap': 'Nakładanie się', 'drc.floating': 'Łączenie poza płytą', 'drc.gap': 'Szczelina',
+    'cmd.added': 'Dodano', 'cmd.template': 'Dodano szablon', 'cmd.nothing': 'Nic nie zaznaczono.', 'cmd.deleted': 'Usunięto.',
+    'cmd.moved': 'Przesunięto o', 'cmd.resized': 'Zmieniono wymiary.', 'cmd.rotated': 'Obrócono', 'cmd.grouped': 'Zgrupowano.', 'cmd.help': 'Otwarto pomoc.',
+    'cmd.error': 'Błąd', 'cmd.helpHint': 'wpisz "help" aby zobaczyć komendy',
+    'mat.color': 'Kolor', 'mat.plain': 'Jednolita', 'mat.wood': 'Drewno', 'mat.thickness': 'Grubość (mm)', 'mat.delete': 'Usuń',
+    'mat.minOne': 'Musi zostać co najmniej jeden materiał.'
+  }
+};
+
+let lang = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_lang')) || 'pl';
+
+export function t(key) {
+  return (STRINGS[lang] && STRINGS[lang][key]) || (STRINGS.en[key] || key);
+}
+export function setLang(l) {
+  lang = l;
+  if (typeof localStorage !== 'undefined') localStorage.setItem('stolarz_lang', l);
+}
+export function getLang() { return lang; }
+
+export function applyI18n() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.getAttribute('data-i18n')); });
+  document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.getAttribute('data-i18n-html')); });
+  document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.setAttribute('placeholder', t(el.getAttribute('data-i18n-ph'))); });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = t(el.getAttribute('data-i18n-title')); });
+  document.title = t('app.title');
+}

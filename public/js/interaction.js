@@ -1,0 +1,366 @@
+import * as THREE from 'three';
+import * as store from './store.js';
+import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles } from './scene.js';
+import { rotateAssembly, rotateGroup } from './templates.js';
+
+let axisLock = 'dominant';
+let drag = null;
+let stretch = null;
+
+export function setAxisLock(mode) { axisLock = mode || ''; }
+
+function selectScope(targetId) {
+  const target = store.getEl(targetId);
+  if (!target) return false;
+  const isConn = target.type === 'confirmat' || target.type === 'eccentric';
+  if (isConn) return false;
+  if (!target.groupId) return false;
+  const cur = store.getEl(store.selectedId);
+  if (cur && cur.groupId === target.groupId) return false;
+  return true;
+}
+
+function dragMembers(targetId) {
+  const el = store.getEl(targetId);
+  if (!el) return [];
+  const isConn = el.type === 'confirmat' || el.type === 'eccentric';
+  if (isConn || !el.groupId) return [el];
+  const cur = store.getEl(store.selectedId);
+  if (cur && cur.groupId === el.groupId) {
+    return store.pickedGroup ? store.state.elements.filter((x) => x.groupId === el.groupId) : [el];
+  }
+  return store.state.elements.filter((x) => x.groupId === el.groupId);
+}
+
+function setPointer(e) {
+  const rect = store.$('canvas').getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+export function pick(e) {
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(raycasterMeshes, false);
+  if (hits.length) {
+    const o = hits[0].object;
+    if (o.userData.isGround) return null;
+    return { elId: o.userData.elId, point: hits[0].point };
+  }
+  return null;
+}
+
+function pickConnection(e) {
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(connectionMeshes, false);
+  if (hits.length) {
+    const o = hits[0].object;
+    return { elId: o.userData.elId, point: hits[0].point };
+  }
+  return null;
+}
+
+function pickHandle(e) {
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(handleMeshes, false);
+  return hits.length ? hits[0].object : null;
+}
+
+export function onPointerDown(e) {
+  if (e.target !== store.$('canvas') || e.button !== 0) return;
+  const handle = pickHandle(e);
+  if (handle && handle.userData.handleEl) {
+    const el = store.getEl(handle.userData.handleEl);
+    const g = el ? elementGroups.get(el.id) : null;
+    const b = g ? new THREE.Box3().setFromObject(g) : null;
+    if (el && b) {
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
+      const p = new THREE.Vector3();
+      setPointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      raycaster.ray.intersectPlane(plane, p);
+      stretch = {
+        elId: el.id,
+        corner: { x: handle.userData.corner.x, y: handle.userData.corner.y, z: handle.userData.corner.z },
+        min: { x: b.min.x, y: b.min.y, z: b.min.z },
+        max: { x: b.max.x, y: b.max.y, z: b.max.z },
+        startX: p.x, startZ: p.z, startScreenY: e.clientY,
+        startClientX: e.clientX, startClientY: e.clientY,
+        moved: false, pushed: false
+      };
+    }
+    return;
+  }
+  const hit = e.altKey ? (pickConnection(e) || pick(e)) : pick(e);
+  const target = hit && hit.elId ? hit.elId : null;
+  const el = target ? store.getEl(target) : null;
+  const isConn = el ? (el.type === 'confirmat' || el.type === 'eccentric') : false;
+  const scope = target ? selectScope(target) : false;
+  const members = target ? dragMembers(target) : [];
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el ? (el.transform.y || 0) : 0));
+  const p = new THREE.Vector3();
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  raycaster.ray.intersectPlane(plane, p);
+  const grp = (el && el.groupId) ? store.getGroup(el.groupId) : null;
+  const isGroupDrag = members.length > 1;
+  const asmOrigin = (grp && grp.assembly && grp.assembly.origin && !isConn && isGroupDrag) ? { x: grp.assembly.origin.x, y: grp.assembly.origin.y, z: grp.assembly.origin.z } : null;
+  const mapped = members.map((m) => ({ id: m.id, origX: m.transform.x, origY: m.transform.y, origZ: m.transform.z }));
+  drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, startX: p.x, startZ: p.z, startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
+}
+
+function applyStretch(axis, delta) {
+  const el = store.getEl(stretch.elId);
+  if (!el) return;
+  const c = stretch.corner, mn = stretch.min, mx = stretch.max;
+  let fixed, moved;
+  if (axis === 'x') { const isMax = c.x > (mn.x + mx.x) / 2; fixed = isMax ? mn.x : mx.x; moved = c.x + delta; }
+  else if (axis === 'y') { const isMax = c.y > (mn.y + mx.y) / 2; fixed = isMax ? mn.y : mx.y; moved = c.y + delta; }
+  else { const isMax = c.z > (mn.z + mx.z) / 2; fixed = isMax ? mn.z : mx.z; moved = c.z + delta; }
+  const size = Math.abs(moved - fixed);
+  if (size < 1) return;
+  const center = (fixed + moved) / 2;
+  if (axis === 'x') { el.width = store.round(size, 1); el.transform.x = store.round(center, 1); }
+  else if (axis === 'y') { el.height = store.round(size, 1); el.transform.y = store.round(center, 1); }
+  else { if (el.type === 'panel' || el.type === 'door') el.thickness = store.round(size, 1); else el.depth = store.round(size, 1); el.transform.z = store.round(center, 1); }
+  buildScene();
+  applyHighlight();
+  updateHandles();
+  store.hooks.refreshProps();
+}
+
+function handleStretch(e) {
+  const el = store.getEl(stretch.elId);
+  if (!el) { stretch = null; return; }
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
+  const p = new THREE.Vector3();
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  raycaster.ray.intersectPlane(plane, p);
+  const dx = p.x - stretch.startX;
+  const dz = p.z - stretch.startZ;
+  const screenDist = Math.hypot(e.clientX - stretch.startClientX, e.clientY - stretch.startClientY);
+  if (!stretch.moved && screenDist < 5) return;
+  if (!stretch.pushed) { store.pushUndo(); stretch.pushed = true; }
+  stretch.moved = true;
+  let axis;
+  if (axisLock === 'x' || axisLock === 'y' || axisLock === 'z') axis = axisLock;
+  else if (axisLock === 'dominant') axis = dominantAxis(el, e.clientX - stretch.startClientX, e.clientY - stretch.startClientY);
+  else {
+    const sdx = e.clientX - stretch.startClientX, sdy = e.clientY - stretch.startClientY;
+    axis = (Math.abs(sdx) >= Math.abs(sdy)) ? (Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z') : 'y';
+  }
+  let delta;
+  if (axis === 'x') delta = dx;
+  else if (axis === 'z') delta = dz;
+  else {
+    const objPos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
+    const dist = camera.position.distanceTo(objPos);
+    const vfov = (camera.fov * Math.PI) / 180;
+    const scale = (2 * dist * Math.tan(vfov / 2)) / Math.max(1, store.$('canvas').clientHeight);
+    delta = (stretch.startScreenY - e.clientY) * scale;
+  }
+  if (store.gridSize > 0) delta = Math.round(delta / store.gridSize) * store.gridSize;
+  applyStretch(axis, delta);
+}
+
+export function onPointerMove(e) {
+  if (stretch) { handleStretch(e); return; }
+  if (!drag || drag.ctrl) return; // Ctrl+klik = zaznaczanie wielokrotne, bez przesuwania
+  const el = store.getEl(drag.elId);
+  if (!el) return;
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
+  const p = new THREE.Vector3();
+  setPointer(e);
+  raycaster.setFromCamera(pointer, camera);
+  raycaster.ray.intersectPlane(plane, p);
+  let dx = p.x - drag.startX;
+  let dz = p.z - drag.startZ;
+  const screenDist = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
+  if (!drag.moved && screenDist < 5) return;
+  if (!drag.pushed) { store.pushUndo(); drag.pushed = true; }
+  drag.moved = true;
+
+  let moveX = true, moveZ = true, moveY = false;
+  if (axisLock === 'x') { moveZ = false; }
+  else if (axisLock === 'z') { moveX = false; }
+  else if (axisLock === 'y') { moveX = false; moveZ = false; moveY = true; }
+  else if (axisLock === 'dominant') {
+    const ba = dominantAxis(el, e.clientX - drag.startClientX, e.clientY - drag.startClientY);
+    if (ba === 'x') { moveZ = false; }
+    else if (ba === 'z') { moveX = false; }
+    else { moveX = false; moveZ = false; moveY = true; }
+  }
+  else if (e.shiftKey) { if (Math.abs(dx) >= Math.abs(dz)) moveZ = false; else moveX = false; }
+  if (!moveX) dx = 0;
+  if (!moveZ) dz = 0;
+  let dy = 0;
+  if (moveY) {
+    const objPos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
+    const dist = camera.position.distanceTo(objPos);
+    const vfov = (camera.fov * Math.PI) / 180;
+    const scale = (2 * dist * Math.tan(vfov / 2)) / Math.max(1, store.$('canvas').clientHeight);
+    dy = (drag.startScreenY - e.clientY) * scale;
+  }
+
+  if (store.gridSize > 0) {
+    const g = store.gridSize;
+    dx = Math.round(dx / g) * g;
+    dz = Math.round(dz / g) * g;
+    dy = Math.round(dy / g) * g;
+  }
+
+  let sdx = 0, sdz = 0;
+  if (!moveY) {
+    const s = snapDrag(drag.elId);
+    sdx = moveX ? s.dx : 0;
+    sdz = moveZ ? s.dz : 0;
+  }
+
+  const totalDx = dx + sdx;
+  const totalDz = dz + sdz;
+  const totalDy = moveY ? dy : 0;
+
+  const applyMovement = (t) => {
+    drag.members.forEach((m) => {
+      const mem = store.getEl(m.id);
+      if (mem) {
+        mem.transform.x = store.round(m.origX + totalDx * t, 1);
+        mem.transform.z = store.round(m.origZ + totalDz * t, 1);
+        if (moveY) mem.transform.y = store.round(m.origY + totalDy * t, 1);
+      }
+    });
+    buildScene();
+    applyHighlight();
+  };
+
+  const draggedColliding = () => {
+    const draggedIds = new Set(drag.members.map((m) => m.id));
+    return store.state.elements.some((x) => draggedIds.has(x.id) && x.colliding);
+  };
+
+  applyMovement(1);
+  let tFinal = 1;
+  if (store.collisionResist && draggedColliding()) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2;
+      applyMovement(mid);
+      if (draggedColliding()) hi = mid;
+      else lo = mid;
+    }
+    tFinal = lo;
+    applyMovement(tFinal);
+  }
+
+  if (drag.asmOrigin) {
+    const g = store.getGroup(el.groupId);
+    if (g && g.assembly && g.assembly.origin) {
+      g.assembly.origin.x = store.round(drag.asmOrigin.x + totalDx * tFinal, 1);
+      g.assembly.origin.y = store.round(drag.asmOrigin.y + totalDy * tFinal, 1);
+      g.assembly.origin.z = store.round(drag.asmOrigin.z + totalDz * tFinal, 1);
+    }
+  }
+  store.hooks.refreshProps();
+}
+
+export function onPointerUp() {
+  if (stretch) { stretch = null; updateDimensions(); return; }
+  const d = drag;
+  drag = null;
+  if (!d) { updateDimensions(); return; }
+  if (d.moved) {
+    if (d.elId && d.elId !== store.selectedId) {
+      const el = store.getEl(d.elId);
+      if (el) {
+        store.setPickedGroup(d.scope);
+        store.setMultiSelect([d.elId]);
+        setSelected(d.elId);
+      }
+    }
+  } else if (d.elId) {
+    if (d.ctrl) {
+      const idx = store.multiSelect.indexOf(d.elId);
+      if (idx >= 0) store.multiSelect.splice(idx, 1);
+      else store.multiSelect.push(d.elId);
+      store.setPickedGroup(false);
+      setSelected(d.elId);
+    } else {
+      store.setPickedGroup(d.scope);
+      store.setMultiSelect([d.elId]);
+      setSelected(d.elId);
+    }
+  } else {
+    store.setMultiSelect([]);
+    store.setPickedGroup(false);
+    setSelected(null);
+  }
+  updateDimensions();
+}
+
+export function onDoubleClick(e) {
+  if (e.target !== store.$('canvas')) return;
+  const hit = pick(e);
+  if (!hit || !hit.elId) return;
+  const el = store.getEl(hit.elId);
+  if (!el || el.type !== 'door') return;
+  el.open = el.open ? 0 : 1;
+  store.hooks.refreshProps();
+}
+
+function dominantAxis(el, screenDx, screenDy) {
+  const origin = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
+  const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+  let best = 'x', bestScore = -1;
+  Object.keys(axes).forEach((name) => {
+    const p0 = origin.clone().project(camera);
+    const p1 = origin.clone().addScaledVector(axes[name], 100).project(camera);
+    const ax = p1.x - p0.x, ay = p1.y - p0.y;
+    const score = Math.abs(ax * screenDx + ay * screenDy);
+    if (score > bestScore) { bestScore = score; best = name; }
+  });
+  return best;
+}
+
+function snapDrag(elId) {
+  const dragged = store.getEl(elId);
+  if (!dragged || dragged.type === 'confirmat' || dragged.type === 'eccentric') return { dx: 0, dz: 0 };
+  const g = elementGroups.get(elId);
+  if (!g) return { dx: 0, dz: 0 };
+  const box = new THREE.Box3().setFromObject(g);
+  const thresh = 10;
+  let bestX = 0, bestZ = 0;
+  store.state.elements.forEach((o) => {
+    if (o.id === elId) return;
+    if (o.type === 'confirmat' || o.type === 'eccentric') return;
+    const og = elementGroups.get(o.id);
+    if (!og) return;
+    const ob = new THREE.Box3().setFromObject(og);
+    const xc = [ob.min.x - box.min.x, ob.min.x - box.max.x, ob.max.x - box.min.x, ob.max.x - box.max.x];
+    const zc = [ob.min.z - box.min.z, ob.min.z - box.max.z, ob.max.z - box.min.z, ob.max.z - box.max.z];
+    xc.forEach((c) => { if (c !== 0 && Math.abs(c) < thresh && (bestX === 0 || Math.abs(c) < Math.abs(bestX))) bestX = c; });
+    zc.forEach((c) => { if (c !== 0 && Math.abs(c) < thresh && (bestZ === 0 || Math.abs(c) < Math.abs(bestZ))) bestZ = c; });
+  });
+  return { dx: bestX, dz: bestZ };
+}
+
+export function rotateSelected(axis) {
+  if (!store.selectedId) return;
+  const el = store.getEl(store.selectedId);
+  if (!el) return;
+  if (el.groupId && store.pickedGroup) {
+    const grp = store.getGroup(el.groupId);
+    if (grp && grp.assembly) {
+      if (axis === 'y') { rotateAssembly(el.groupId); return; }
+    } else if (rotateGroup(el.groupId, axis)) {
+      return;
+    }
+  }
+  store.pushUndo();
+  const key = axis === 'x' ? 'rx' : (axis === 'y' ? 'ry' : 'rz');
+  el.transform[key] = ((el.transform[key] || 0) + Math.PI / 2) % (Math.PI * 2);
+  if (el.transform[key] < 0) el.transform[key] += Math.PI * 2;
+  store.hooks.afterStateChange();
+}

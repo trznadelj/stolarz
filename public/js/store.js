@@ -1,0 +1,151 @@
+import { t } from './i18n.js';
+// Wspólny stan, narzędzia, fabryki elementów, undo/redo.
+export const UNITS = 'mm';
+
+export const HW_NAMES = {
+  confirmat: 'Konfirmat',
+  eccentric: 'Mimośród',
+  hinge: 'Zawias',
+  suspension: 'Zawieszenie'
+};
+
+export const DEFAULT_MATERIALS = [
+  { id: 'm-white18', name: 'Biała 18', thickness: 18, kind: 'plain', color: '#e9e7e2' },
+  { id: 'm-beech18', name: 'Buk 18', thickness: 18, kind: 'wood', color: '#c9a06a' },
+  { id: 'm-oak18', name: 'Dąb 18', thickness: 18, kind: 'wood', color: '#b0803f' },
+  { id: 'm-grey14', name: 'Grafit 14', thickness: 14, kind: 'plain', color: '#5b5f66' },
+  { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6' }
+];
+
+export const $ = (id) => document.getElementById(id);
+
+export function newId(prefix) { return (prefix || 'e') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+export function clone(o) { return JSON.parse(JSON.stringify(o)); }
+export function round(n, d) { const m = Math.pow(10, d || 2); return Math.round(n * m) / m; }
+export function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+export let state = null;
+export let selectedId = null;
+export let undoStack = [];
+export let redoStack = [];
+export let multiSelect = [];
+export let xray = false;
+export let gridSize = 1;
+export let collisionResist = true;
+export let edgeHighlight = false;
+export let pickedGroup = true;
+export let room = { width: 3000, height: 2500, depth: 4000 };
+export let showRoom = true;
+export let token = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_token')) || null;
+export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
+
+export const hooks = { afterStateChange: () => {}, refreshProps: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {} };
+
+export function getEl(id) { return state && state.elements ? state.elements.find((e) => e.id === id) || null : null; }
+export function getGroup(id) { return state && state.groups ? state.groups.find((g) => g.id === id) || null : null; }
+export function materialDef(id) { return state && state.materials ? state.materials.find((m) => m.id === id) || state.materials[0] : null; }
+
+export function emptyState(name) {
+  return {
+    version: 1,
+    name: name || 'Nowy projekt',
+    units: UNITS,
+    materials: clone(DEFAULT_MATERIALS),
+    elements: [],
+    hardware: [],
+    groups: []
+  };
+}
+
+export function newPanel(over) {
+  return Object.assign({
+    id: newId(), type: 'panel', name: 'Płyta',
+    width: 600, height: 400, thickness: 18,
+    materialId: DEFAULT_MATERIALS[0].id, grain: 0,
+    edgeBanding: { top: true, bottom: true, left: false, right: false },
+    transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
+  }, over || {});
+}
+export function newDoor(over) {
+  return Object.assign({
+    id: newId(), type: 'door', name: 'Drzwi',
+    width: 500, height: 700, thickness: 18,
+    materialId: DEFAULT_MATERIALS[0].id, grain: 0,
+    hingeCount: 2, hingeSide: 'left',
+    edgeBanding: { top: false, bottom: false, left: false, right: true },
+    transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
+  }, over || {});
+}
+export function newDrawer(over) {
+  return Object.assign({
+    id: newId(), type: 'drawer', name: 'Szuflada',
+    width: 500, height: 150, depth: 400, frontThickness: 18,
+    materialId: DEFAULT_MATERIALS[0].id, grain: 0,
+    transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
+  }, over || {});
+}
+
+export function newConnection(type, pos) {
+  return {
+    id: newId(), type, name: type === 'confirmat' ? t('hw.confirmat') : t('hw.eccentric'),
+    transform: { x: (pos && pos.x) || 0, y: (pos && pos.y) || 0, z: (pos && pos.z) || 0, rx: 0, ry: 0, rz: 0 }
+  };
+}
+
+export function pushUndo() {
+  undoStack.push(clone(state));
+  if (undoStack.length > 120) undoStack.shift();
+  redoStack = [];
+  updateUndoButtons();
+}
+export function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(clone(state));
+  state = undoStack.pop();
+  selectedId = null;
+  hooks.afterStateChange();
+}
+export function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(clone(state));
+  state = redoStack.pop();
+  selectedId = null;
+  hooks.afterStateChange();
+}
+export function updateUndoButtons() {
+  $('btn-undo').disabled = !undoStack.length;
+  $('btn-redo').disabled = !redoStack.length;
+}
+export function setState(s) { state = s; }
+export function setSelectedId(id) { selectedId = id; }
+export function clearHistory() { undoStack = []; redoStack = []; }
+export function setMultiSelect(arr) { multiSelect = arr; }
+export function setXray(v) { xray = v; }
+export function setGridSize(v) { gridSize = v; }
+export function setCollisionResist(v) { collisionResist = v; }
+export function setEdgeHighlight(v) { edgeHighlight = v; }
+export function setPickedGroup(v) { pickedGroup = v; }
+export function setRoom(r) { room = r; }
+export function setShowRoom(v) { showRoom = v; }
+
+export function download(filename, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 200);
+}
+
+export function setUser(t, u) {
+  token = t; username = u;
+  try {
+    if (t) { localStorage.setItem('stolarz_token', t); localStorage.setItem('stolarz_user', u); }
+    else { localStorage.removeItem('stolarz_token'); localStorage.removeItem('stolarz_user'); }
+  } catch (e) {}
+  $('user-name').textContent = u || 'niezalogowany';
+  $('btn-login').classList.toggle('hidden', !!t);
+  $('btn-register').classList.toggle('hidden', !!t);
+  $('btn-logout').classList.toggle('hidden', !t);
+}
