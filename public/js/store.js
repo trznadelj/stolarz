@@ -12,12 +12,30 @@ export const HW_NAMES = {
 };
 
 export const DEFAULT_MATERIALS = [
-  { id: 'm-white18', name: 'Biała', thickness: 18, kind: 'plain', color: '#f2f1ec' },
-  { id: 'm-sonoma18', name: 'Dąb Sonoma', thickness: 18, kind: 'wood', color: '#d9b98c' },
-  { id: 'm-buk18', name: 'Buk Bawaria', thickness: 18, kind: 'wood', color: '#d2a268' },
-  { id: 'm-wenge18', name: 'Wenge', thickness: 18, kind: 'wood', color: '#4a3a30' },
-  { id: 'm-grafit18', name: 'Grafit', thickness: 18, kind: 'plain', color: '#5b5f66' },
-  { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6' }
+  // Uni / gładkie (płyta laminowana 18 mm)
+  { id: 'm-white18', name: 'Biała', thickness: 18, kind: 'plain', color: '#f2f1ec', price: 95 },
+  { id: 'm-whitegloss18', name: 'Biały połysk', thickness: 18, kind: 'plain', color: '#f8f8f6', price: 135 },
+  { id: 'm-cream18', name: 'Kremowa', thickness: 18, kind: 'plain', color: '#e9ddc6', price: 95 },
+  { id: 'm-grey18', name: 'Szara', thickness: 18, kind: 'plain', color: '#b9b9b7', price: 105 },
+  { id: 'm-grafit18', name: 'Grafit', thickness: 18, kind: 'plain', color: '#5b5f66', price: 115 },
+  { id: 'm-anthracite18', name: 'Antracyt', thickness: 18, kind: 'plain', color: '#3a3d42', price: 115 },
+  { id: 'm-black18', name: 'Czarny mat', thickness: 18, kind: 'plain', color: '#1c1d20', price: 120 },
+  // Dekory drewna
+  { id: 'm-sonoma18', name: 'Dąb Sonoma', thickness: 18, kind: 'wood', color: '#d9b98c', price: 130 },
+  { id: 'm-oak-natural18', name: 'Dąb Naturalny', thickness: 18, kind: 'wood', color: '#c9a06a', price: 125 },
+  { id: 'm-oak-rustic18', name: 'Dąb Rustykalny', thickness: 18, kind: 'wood', color: '#a67c50', price: 130 },
+  { id: 'm-oak-sherwood18', name: 'Dąb Sherwood', thickness: 18, kind: 'wood', color: '#8a6a48', price: 135 },
+  { id: 'm-buk18', name: 'Buk Bawaria', thickness: 18, kind: 'wood', color: '#d2a268', price: 125 },
+  { id: 'm-ash18', name: 'Jesion', thickness: 18, kind: 'wood', color: '#d6c4a4', price: 120 },
+  { id: 'm-walnut18', name: 'Orzech', thickness: 18, kind: 'wood', color: '#6b4f36', price: 140 },
+  { id: 'm-wenge18', name: 'Wenge', thickness: 18, kind: 'wood', color: '#4a3a30', price: 145 },
+  // Kamień / beton
+  { id: 'm-concrete18', name: 'Beton', thickness: 18, kind: 'plain', color: '#b0ada6', price: 125 },
+  { id: 'm-marble18', name: 'Marmur', thickness: 18, kind: 'plain', color: '#e8e6e0', price: 160 },
+  // Płyta cienka
+  { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6', price: 40 },
+  // Szkło
+  { id: 'm-glass4', name: 'Szkło', thickness: 4, kind: 'glass', color: '#bcd4de', price: 90 }
 ];
 
 export const $ = (id) => document.getElementById(id);
@@ -74,7 +92,7 @@ export function newDoor(over) {
     id: newId(), type: 'door', name: 'Drzwi',
     width: 500, height: 700, thickness: 18,
     materialId: DEFAULT_MATERIALS[0].id, grain: 0,
-    hingeCount: 2, hingeSide: 'left',
+    hingeCount: 2, hingeSide: 'left', hingeModel: 'blum-clip', hingeType: 'cup',
     edgeBanding: { top: false, bottom: false, left: false, right: true },
     transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
   }, over || {});
@@ -82,7 +100,7 @@ export function newDoor(over) {
 export function newDrawer(over) {
   return Object.assign({
     id: newId(), type: 'drawer', name: 'Szuflada',
-    width: 500, height: 150, depth: 400, frontThickness: 18,
+    width: 500, height: 150, depth: 400, frontThickness: 18, boardThickness: 18,
     materialId: DEFAULT_MATERIALS[0].id, grain: 0,
     transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
   }, over || {});
@@ -130,6 +148,10 @@ export function setEdgeHighlight(v) { edgeHighlight = v; }
 export function setPickedGroup(v) { pickedGroup = v; }
 export function setRoom(r) { room = r; }
 export function setShowRoom(v) { showRoom = v; }
+
+export let openings = [];
+export function addOpening(type, wall, pos) { openings.push({ id: newId('o'), type, wall, pos: pos || 0.5 }); }
+export function clearOpenings() { openings = []; }
 
 export function download(filename, text, mime) {
   const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });

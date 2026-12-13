@@ -4,19 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stolarz</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e1f24">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 {
   "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js",
+    "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.20/build/index.module.js"
   }
 }
 </script>
 </head>
 <body>
 <header id="topbar">
+  <button id="btn-panel-left" class="mobile-only" title="Elementy">☰</button>
   <div class="brand">🪚 <b>Stolarz</b></div>
   <input id="project-name" type="text" value="Nowy projekt" title="Nazwa projektu">
   <div class="file-menu">
@@ -27,6 +34,19 @@
       <button id="btn-save" data-i18n="btn.save">Zapisz</button>
       <button id="btn-download" data-i18n="btn.download">Pobierz</button>
       <label class="file-item"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
+      <hr class="file-sep">
+      <div class="file-menu-label" data-i18n="room.presetTitle">Przykładowe pomieszczenia</div>
+      <div id="file-room-presets"></div>
+    </div>
+  </div>
+  <div class="file-menu">
+    <button id="btn-view" data-i18n="btn.view">🖥️ Widok</button>
+    <div id="view-menu" class="file-menu-items hidden">
+      <button id="btn-xray" data-i18n="btn.xray">👁 X-ray</button>
+      <button id="btn-edges" data-i18n="btn.edges">▦ Krawędzie</button>
+      <button id="btn-photo" data-i18n="btn.photo">📷 Foto</button>
+      <button id="btn-raytrace" data-i18n="btn.raytrace">✨ Raytrace</button>
+      <button id="btn-cmd" data-i18n="cmd.toggle">⌨️ Linia komend</button>
     </div>
   </div>
   <div class="tb-group">
@@ -34,22 +54,18 @@
     <button id="btn-redo" data-i18n="btn.redo">↷ Ponów</button>
   </div>
   <div class="tb-group">
-    <label class="axis-lock"><span data-i18n="axis">Oś</span>: <select id="axis-lock"><option value="" data-i18n="axis.free">Swobodnie</option><option value="dominant" selected data-i18n="axis.dominant">Dominująca</option><option value="x">X</option><option value="z">Z</option><option value="y">Y</option></select></label>
-    <label class="axis-lock"><span data-i18n="grid">Siatka</span>: <select id="grid-size"><option value="0">Wył</option><option value="0.1">0.1 mm</option><option value="1" selected>1 mm</option><option value="10">1 cm</option><option value="100">10 cm</option></select></label>
-    <label class="axis-lock"><span data-i18n="view">Widok</span>: <select id="view-select"><option value="persp" data-i18n="view.persp">Perspektywa</option><option value="top" data-i18n="view.top">Góra</option><option value="front" data-i18n="view.front">Przód</option><option value="side" data-i18n="view.side">Bok</option></select></label>
+    <label class="axis-lock"><span data-i18n="axis">Ruch po</span>: <select id="axis-lock"><option value="free" selected data-i18n="axis.free">Swobodnie</option><option value="dominant" data-i18n="axis.dominant">Dominująca</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
     <label class="axis-lock"><input type="checkbox" id="collision-resist" checked> <span data-i18n="collision.resist">Opór kolizji</span></label>
+    <select id="view-select" title="Widok"><option value="persp" data-i18n="view.persp">Perspektywa</option><option value="top" data-i18n="view.top">Góra</option><option value="front" data-i18n="view.front">Przód</option><option value="side" data-i18n="view.side">Bok</option></select>
+    <select id="grid-size" title="Siatka"><option value="0">Wył</option><option value="0.1">0.1 mm</option><option value="1" selected>1 mm</option><option value="10">1 cm</option><option value="100">10 cm</option></select>
   </div>
   <div class="tb-group">
     <button id="btn-bom" data-i18n="btn.bom">📋 Lista elementów</button>
     <button id="btn-drc" data-i18n="btn.drc">🔍 Kontrola</button>
     <button id="btn-help" title="Pomoc / komendy">❓</button>
   </div>
-  <div class="tb-group">
-    <button id="btn-xray" data-i18n="btn.xray">👁 X-ray</button>
-    <button id="btn-edges" data-i18n="btn.edges">▦ Krawędzie</button>
-    <button id="btn-photo" data-i18n="btn.photo">📷 Foto</button>
-  </div>
   <div class="spacer"></div>
+  <button id="btn-panel-right" class="mobile-only" title="Właściwości">⚙️</button>
   <select id="lang-select" title="Język / Language">
     <option value="pl">PL</option>
     <option value="en">EN</option>
@@ -73,6 +89,7 @@
         <button class="elbtn" data-add="frame" data-i18n="el.frame">Rama</button>
       </div>
       <button id="btn-group" class="wide" style="margin-top:6px" data-i18n="btn.group">Grupuj zaznaczone</button>
+      <button id="btn-select-all" class="wide" style="margin-top:6px" data-i18n="btn.selectAll">Zaznacz wszystko</button>
     </details>
 
     <details class="side-sec" open>
@@ -86,7 +103,7 @@
       <div id="hardware-list"></div>
     </details>
 
-    <details class="side-sec" open>
+    <details class="side-sec">
       <summary data-i18n="sec.materials">Materiały</summary>
       <div id="materials-list"></div>
       <button id="btn-add-material" class="wide" data-i18n="btn.addMaterial">+ Nowy materiał</button>
@@ -94,12 +111,7 @@
 
     <details class="side-sec" open>
       <summary data-i18n="sec.templates">Szablony</summary>
-      <div class="templates">
-        <button class="tplbtn" data-tpl="szafka" data-i18n="tpl.cabinet">Szafka</button>
-        <button class="tplbtn" data-tpl="szafa" data-i18n="tpl.wardrobe">Szafa</button>
-        <button class="tplbtn" data-tpl="regal" data-i18n="tpl.shelf">Regał</button>
-        <button class="tplbtn" data-tpl="komoda" data-i18n="tpl.chest">Komoda</button>
-      </div>
+      <button id="btn-templates" class="wide">🪟 <span data-i18n="tpl.open">Otwórz szablony…</span></button>
     </details>
 
     <details class="side-sec" open>
@@ -112,6 +124,12 @@
         <input type="number" id="room-d" data-i18n-ph="room.depth" placeholder="Głęb. mm">
         <label class="axis-lock"><input type="checkbox" id="room-show"> <span data-i18n="room.show">Pokaż</span></label>
       </div>
+      <div class="room-actions">
+        <button id="btn-room-door" data-i18n="room.door">Drzwi</button>
+        <button id="btn-room-window" data-i18n="room.window">Okno</button>
+        <button id="btn-room-clear" data-i18n="room.clearOpenings">Wyczyść otwory</button>
+      </div>
+      <div id="room-openings"></div>
     </details>
 
     <details class="side-sec">
@@ -135,7 +153,7 @@
   </aside>
 </div>
 
-<div id="cmd-bar">
+<div id="cmd-bar" class="hidden">
   <span class="cmd-prompt">»</span>
   <input id="cmd-input" type="text" data-i18n-ph="cmd.placeholder" placeholder="Komenda / JS — np. panel, szafka, store.state.elements.length" autocomplete="off" spellcheck="false">
   <span id="cmd-output"></span>
@@ -155,6 +173,7 @@
         <button id="bom-copy" data-i18n="bom.copy">Kopiuj tekst</button>
         <button id="bom-csv" data-i18n="bom.csv">Pobierz CSV</button>
         <button id="bom-print" data-i18n="bom.print">🖨 Drukuj</button>
+        <button id="btn-cut" data-i18n="cut.btn">🪚 Rozkrój</button>
       </div>
     </div>
   </div>
@@ -213,6 +232,20 @@
         <div id="auth-error" class="error hidden"></div>
         <button type="submit" class="wide" id="auth-submit">Zaloguj</button>
       </form>
+    </div>
+  </div>
+</div>
+
+<!-- Templates overlay -->
+<div id="overlay-templates" class="overlay hidden">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <h2 data-i18n="tpl.title">Szablony</h2>
+      <button class="close" data-close="overlay-templates">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint" style="margin:0 0 12px" data-i18n="tpl.hint">Wybierz szablon, aby dodać go do projektu.</p>
+      <div id="templates-grid" class="templates-grid"></div>
     </div>
   </div>
 </div>

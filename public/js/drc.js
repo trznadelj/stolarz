@@ -6,7 +6,16 @@ import { t } from './i18n.js';
 function box(id) {
   const g = elementGroups.get(id);
   if (!g) return null;
-  return new THREE.Box3().setFromObject(g);
+  g.updateMatrixWorld(true);
+  const b = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  g.traverse((o) => {
+    if (!o.isMesh || o.userData.isHardware) return; // pomijamy zawiasy/okleinę (jak w detekcji kolizji)
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+    b.union(tmp);
+  });
+  return b.isEmpty() ? null : b;
 }
 
 export function runDRC() {
@@ -42,9 +51,11 @@ export function runDRC() {
 
   // 3) Małe szczeliny między płytami (prawie styk, ale nie dotyka)
   const gapMin = 0.1, gapMax = 3;
+  const isMoving = (e) => e.type === 'drawer' || (e.type === 'door' && e.doorType === 'sliding');
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
+      if (isMoving(a.el) || isMoving(b.el)) continue; // szuflady/drzwi przesuwne mają luz roboczy
       const g = [
         Math.max(a.b.min.x, b.b.min.x) - Math.min(a.b.max.x, b.b.max.x),
         Math.max(a.b.min.y, b.b.min.y) - Math.min(a.b.max.y, b.b.max.y),
@@ -56,6 +67,25 @@ export function runDRC() {
         issues.push({ kind: 'warning', text: t('drc.gap') + ': „' + a.el.name + '" ↔ „' + b.el.name + '"' });
       }
     }
+  }
+
+  // 4) Drzwi otwierające się w stronę ściany (front skierowany do ściany, brak miejsca na otwarcie)
+  if (store.room && store.room.width > 0 && store.room.depth > 0) {
+    const hw = store.room.width / 2, hd = store.room.depth / 2;
+    const margin = 80;
+    store.state.elements.forEach((el) => {
+      if (el.type !== 'door' || el.doorType === 'sliding') return;
+      const e = new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ');
+      const front = new THREE.Vector3(0, 0, 1).applyEuler(e);
+      const px = el.transform.x || 0, pz = el.transform.z || 0;
+      const clearance = (el.width || 600) + margin;
+      let toWall = false;
+      if (front.z > 0.5 && (hd - pz) < clearance) toWall = true;
+      else if (front.z < -0.5 && (pz + hd) < clearance) toWall = true;
+      else if (front.x > 0.5 && (hw - px) < clearance) toWall = true;
+      else if (front.x < -0.5 && (px + hw) < clearance) toWall = true;
+      if (toWall) issues.push({ kind: 'warning', text: t('drc.doorToWall') + ': „' + el.name + '"' });
+    });
   }
 
   return issues;

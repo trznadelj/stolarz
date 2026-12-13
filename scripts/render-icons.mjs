@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+// Generuje ikony szablonów (public/icons/*.png) renderując modele 3D w headless Edge.
+// Wymaga:  npm i -D puppeteer-core
+// Użycie:  node scripts/render-icons.mjs
+// (ścieżkę do Edge można nadpisać przez zmienną EDGE_PATH)
+
+import { launch } from 'puppeteer-core';
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC = path.join(ROOT, 'public');
+const ICONS = path.join(PUBLIC, 'icons');
+const EDGE = process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const KINDS = ['szafka', 'szafa', 'regal', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna', 'szafka-wiszaca', 'witryna', 'slupek', 'szafa-przesuwna', 'biurko', 'biurko-sz', 'lozko', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca'];
+
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
+
+const srv = createServer(async (req, res) => {
+  let p = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (p === '/') p = '/index.html';
+  const fp = path.normalize(path.join(PUBLIC, p));
+  if (!fp.startsWith(PUBLIC) || !existsSync(fp)) { res.writeHead(404); res.end('404'); return; }
+  res.writeHead(200, { 'content-type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream' });
+  res.end(await readFile(fp));
+});
+
+await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+const port = srv.address().port;
+
+const browser = await launch({ executablePath: EDGE, headless: true, args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
+try {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 512, height: 512 });
+  await mkdir(ICONS, { recursive: true });
+  for (const kind of KINDS) {
+    await page.goto(`http://127.0.0.1:${port}/?icon=${kind}`, { waitUntil: 'networkidle0' });
+    await new Promise((r) => setTimeout(r, 400));
+    const canvas = await page.$('#canvas');
+    if (!canvas) { console.error('brak #canvas dla ' + kind); continue; }
+    await canvas.screenshot({ path: path.join(ICONS, kind + '.png') });
+    console.log('ok', kind);
+  }
+} finally {
+  await browser.close();
+  srv.close();
+}

@@ -1,13 +1,25 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as store from './store.js';
 import { materialFor } from './materials.js';
+import { buildHinge } from './hinge.js';
+import * as raytrace from './raytrace.js';
 
 export let renderer, scene, camera, controls, raycaster, pointer;
 let perspCam = null;
 let orthoCam = null;
 let activeView = 'persp';
+let iconMode = false;
+let composer = null;
+let ssaoPass = null;
+let hemiLight = null;
+let dirLight = null;
 export const elementGroups = new Map();
 export const raycasterMeshes = [];
 export const connectionMeshes = [];
@@ -25,21 +37,22 @@ export function initThree() {
   scene.background = new THREE.Color(0x17181c);
   scene.fog = new THREE.Fog(0x17181c, 4000, 12000);
 
-  perspCam = new THREE.PerspectiveCamera(50, 1, 0.1, 30000);
+  // near=10, far=20000 (zamiast 0.1/30000) — dużo lepsza precyzja bufora głębi (koniec z migotaniem z-fighting)
+  perspCam = new THREE.PerspectiveCamera(50, 1, 10, 20000);
   perspCam.position.set(1400, 1200, 1600);
-  orthoCam = new THREE.OrthographicCamera(-1500, 1500, 1500, -1500, -10000, 10000);
+  orthoCam = new THREE.OrthographicCamera(-1500, 1500, 1500, -1500, 10, 40000);
   camera = perspCam;
 
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x33333a, 0.9);
-  scene.add(hemi);
-  const dir = new THREE.DirectionalLight(0xffffff, 1.6);
-  dir.position.set(1200, 2200, 1400);
-  dir.castShadow = true;
-  dir.shadow.mapSize.set(2048, 2048);
-  dir.shadow.camera.left = -3000; dir.shadow.camera.right = 3000;
-  dir.shadow.camera.top = 3000; dir.shadow.camera.bottom = -3000;
-  dir.shadow.camera.far = 8000;
-  scene.add(dir);
+  hemiLight = new THREE.HemisphereLight(0xffffff, 0x33333a, 0.9);
+  scene.add(hemiLight);
+  dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+  dirLight.position.set(1200, 2200, 1400);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.set(2048, 2048);
+  dirLight.shadow.camera.left = -3000; dirLight.shadow.camera.right = 3000;
+  dirLight.shadow.camera.top = 3000; dirLight.shadow.camera.bottom = -3000;
+  dirLight.shadow.camera.far = 8000;
+  scene.add(dirLight);
 
   updateGrid();
   initAxes();
@@ -51,17 +64,58 @@ export function initThree() {
   controls.minDistance = 200;
   controls.maxDistance = 12000;
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
   updateSize();
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  ssaoPass = new SSAOPass(scene, camera, store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
+  ssaoPass.kernelRadius = 60;
+  ssaoPass.minDistance = 2;
+  ssaoPass.maxDistance = 180;
+  ssaoPass.enabled = false;
+  composer.addPass(ssaoPass);
+  composer.addPass(new OutputPass());
+  composer.setSize(store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
+  setPhotoreal(false);
 }
+
+export function renderFrame() {
+  if (raytrace.isActive()) {
+    if (raytrace.renderSample(camera, renderer)) return;
+  }
+  if (composer) {
+    composer.passes[0].camera = camera;
+    if (ssaoPass) {
+      ssaoPass.camera = camera;
+      ssaoPass.ssaoMaterial.uniforms['cameraNear'].value = camera.near;
+      ssaoPass.ssaoMaterial.uniforms['cameraFar'].value = camera.far;
+      ssaoPass.ssaoMaterial.uniforms['cameraProjectionMatrix'].value.copy(camera.projectionMatrix);
+      ssaoPass.ssaoMaterial.uniforms['cameraInverseProjectionMatrix'].value.copy(camera.projectionMatrixInverse);
+    }
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
+}
+
+export async function startRaytrace() {
+  if (!equirectTexture && !hdrTried) loadStudioHDR();
+  return raytrace.start(scene, camera, renderer, equirectTexture);
+}
+export function stopRaytrace() { raytrace.stop(); }
+export function isRaytracing() { return raytrace.isActive(); }
+export function raytraceSupported() { return raytrace.supported(); }
+export function raytraceSamples() { return raytrace.samples(); }
 
 export function updateSize() {
   const w = store.$('viewport-wrap').clientWidth;
   const h = store.$('viewport-wrap').clientHeight;
   renderer.setSize(w, h, false);
+  if (composer) composer.setSize(w, h);
+  if (ssaoPass) ssaoPass.setSize(w, h);
   if (activeView === 'persp') {
     perspCam.aspect = w / h;
     perspCam.updateProjectionMatrix();
@@ -70,9 +124,13 @@ export function updateSize() {
   }
 }
 
-let photoreal = false;
+let photoreal = true;
 let pmrem = null;
 let envTexture = null;
+let hdrTexture = null;
+let hdrTried = false;
+let hdrLoading = false;
+let equirectTexture = null;
 
 export function isPhotoreal() { return photoreal; }
 
@@ -129,25 +187,104 @@ function fitOrtho() {
   orthoCam.updateProjectionMatrix();
 }
 
+export function hideHelpers() {
+  if (axesGroup) axesGroup.visible = false;
+  if (roomGroup) roomGroup.visible = false;
+}
+
+export function frameIcon() {
+  const box = new THREE.Box3();
+  elementGroups.forEach((g) => box.expandByObject(g));
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 1);
+  const dist = maxDim * 1.5;
+  camera.position.set(center.x + dist * 0.55, center.y + dist * 0.45, center.z + dist * 0.85);
+  camera.lookAt(center);
+  controls.target.copy(center);
+  controls.update();
+}
+
+export function setIconMode(v) { iconMode = !!v; }
+
+function buildStudioEnv() {
+  const s = new THREE.Scene();
+  s.background = new THREE.Color(0x9fc4e0);
+  const add = (color, w, h, x, y, z, intensity) => {
+    const c = new THREE.Color(color).multiplyScalar(intensity || 1);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    s.add(m);
+  };
+  add(0xffffff, 7, 5, 0, 9, 0, 1.5);      // softbox z góry
+  add(0xffe8cc, 5, 5, -8, 3, 2, 1.2);      // ciepłe boczne
+  add(0xdfe8ff, 5, 5, 8, 3, -2, 1.1);      // chłodne boczne
+  add(0xffffff, 6, 4, 0, 2.5, 8, 1.0);     // front
+  add(0xf0ede6, 9, 9, 0, -4, 0, 0.45);     // podłoga (odbicie od dołu)
+  add(0xf6f4ef, 9, 6, 0, 3, -7, 0.7);      // ściana tylna
+  return s;
+}
+
+// Ładuje prawdziwe HDRI (oświetlenie obrazowe) dla trybu foto; przy braku sieci zostaje studio proceduralne.
+function loadStudioHDR() {
+  if (hdrTried || hdrLoading) return;
+  hdrLoading = true;
+  hdrTried = true;
+  const urls = [
+    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/royal_esplanade_1k.hdr',
+    'https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/textures/equirectangular/royal_esplanade_1k.hdr'
+  ];
+  const attempt = (i) => {
+    if (i >= urls.length) { hdrLoading = false; return; }
+    new RGBELoader().load(urls[i], (tex) => {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      equirectTexture = tex;
+      hdrTexture = pmrem.fromEquirectangular(tex).texture;
+      hdrLoading = false;
+      if (photoreal) scene.environment = hdrTexture;
+    }, undefined, () => attempt(i + 1));
+  };
+  attempt(0);
+}
+
 export function setPhotoreal(v) {
   photoreal = !!v;
   if (photoreal) {
     if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
-    if (!envTexture) envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTexture;
-    scene.background = new THREE.Color(0xf2f2f5);
+    if (!envTexture) envTexture = pmrem.fromScene(buildStudioEnv(), 0.05).texture;
+    scene.environment = hdrTexture || envTexture;
+    scene.environmentIntensity = hdrTexture ? 0.55 : 0.5;
+    if (!hdrTexture) loadStudioHDR();
+    scene.background = new THREE.Color(0xb8bdc2);
     scene.fog = null;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
-    if (gridHelper) gridHelper.visible = false;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio * 1.5, 3));
+    if (hemiLight) hemiLight.intensity = 0.15;
+    if (dirLight) dirLight.intensity = 2.2;
+    if (ssaoPass) ssaoPass.enabled = true;
   } else {
     scene.environment = null;
+    scene.environmentIntensity = 1.0;
     scene.background = new THREE.Color(0x17181c);
     scene.fog = new THREE.Fog(0x17181c, 4000, 12000);
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;
-    if (gridHelper) gridHelper.visible = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    if (hemiLight) hemiLight.intensity = 0.9;
+    if (dirLight) dirLight.intensity = 1.6;
+    if (ssaoPass) ssaoPass.enabled = false;
   }
+  updateGridVisibility();
+  updateSize();
+}
+
+export function updateGridVisibility() {
+  if (!gridHelper) return;
+  const roomRendered = !!(store.showRoom && store.room && store.room.width > 0 && store.room.depth > 0);
+  gridHelper.visible = !photoreal && !roomRendered;
 }
 
 function connMaterial(color) {
@@ -163,7 +300,7 @@ function addEdgeBands(mesh, el) {
   const md = store.materialDef(el.materialId);
   const faceColor = md ? md.color : '#e9e7e2';
   const bandMat = new THREE.MeshStandardMaterial({ color: faceColor, roughness: 0.6, metalness: 0.0 });
-  const rawMat = new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
+  const rawMat = iconMode ? bandMat : new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
   const w = el.width, h = el.height, t = el.thickness || el.depth || 18;
   const edges = [
     ['top', w, 1.2, t + 0.8, 0, h / 2, 0],
@@ -174,6 +311,7 @@ function addEdgeBands(mesh, el) {
   edges.forEach((e) => {
     const strip = new THREE.Mesh(new THREE.BoxGeometry(e[1], e[2], e[3]), el.edgeBanding[e[0]] ? bandMat : rawMat);
     strip.position.set(e[4], e[5], e[6]);
+    strip.userData.isHardware = true;
     mesh.add(strip);
   });
 }
@@ -200,30 +338,50 @@ export function elementGroup(el) {
     inbus.position.z = 30.5;
     g.add(body, neck, head, inbus);
   } else if (el.type === 'eccentric') {
+    // Jeden szablon mimośrodu: śruba (trzpień + łeb) wzdłuż +Z, tarcza prostopadle (oś +X),
+    // rowek na tarczy od strony śruby, 2 kołki równoległe do śruby (wzdłuż Z, po bokach).
     const wood = connMaterial(0xc9a06a);
     const metal = connMaterial(0x9aa0ad);
     const camMat = connMaterial(0x4f8cff);
-    // tarcza mimośrodu: ø13 mm, obrócona o 90° (powierzchnia okrągła do widza, nie "na sztorc")
+    const dark = connMaterial(0x444444);
+    // śruba: trzpień wzdłuż +Z (w płytę A), łeb na −Z (w stronę tarczy)
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 30, 12), metal);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.z = 8;
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 6, 12), dark);
+    head.rotation.x = Math.PI / 2;
+    head.position.z = -6;
+    g.add(shaft, head);
+    // tarcza mimośrodu: dysk ø13 mm, oś +X (prostopadła do śruby), wyśrodkowana na łbie śruby
     const cam = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 6.5, 8, 32), camMat);
-    cam.position.z = -22.5; // tarcza na drugim końcu śruby
-    // bez rotacji: oś Y — powierzchnia okrągła skierowana do góry (nie "na sztorc")
-    const slot = new THREE.Mesh(new THREE.BoxGeometry(12, 1, 2), camMat);
-    slot.position.y = 4.5;
-    slot.position.z = -22.5;
-    // trzpień (śruba): 45 mm całkowitej (34 mm robocze), wzdłuż Z (w płytę)
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 45, 12), metal);
-    bolt.rotation.x = Math.PI / 2;
-    // 2 bolce: 34 mm, wzdłuż Z, po bokach trzpienia (góra/dół)
-    const dowel1 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 34, 12), wood);
+    cam.rotation.z = Math.PI / 2;
+    cam.position.set(0, 0, -6);
+    g.add(cam);
+    // dziura w tarczy (ciemny otwór w osi, wchodzi tam śruba)
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 8.6, 24), dark);
+    hole.rotation.z = Math.PI / 2;
+    hole.position.set(0, 0, -6);
+    g.add(hole);
+    // 2 kołki równoległe do śruby (w płaszczyźnie płyty)
+    const dowel1 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 30, 12), wood);
     dowel1.rotation.x = Math.PI / 2;
-    dowel1.position.x = -13;
-    const dowel2 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 34, 12), wood);
+    dowel1.position.set(0, 13, 8);
+    const dowel2 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 30, 12), wood);
     dowel2.rotation.x = Math.PI / 2;
-    dowel2.position.x = 13;
-    g.add(cam, slot, bolt, dowel1, dowel2);
+    dowel2.position.set(0, -13, 8);
+    g.add(dowel1, dowel2);
   } else {
     const mat = (el.colliding || el.outOfRoom) ? collisionMaterial() : materialFor(el);
-    if (el.type === 'door') {
+    if (el.type === 'door' && el.doorType === 'sliding') {
+      // Drzwi przesuwne: płaska płyta, suwa się w X (bez zawiasów).
+      const pivot = new THREE.Group();
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
+      panel.castShadow = true; panel.receiveShadow = true;
+      addEdgeBands(panel, el);
+      pivot.add(panel);
+      g.add(pivot);
+      doorPivots.set(el.id, pivot);
+    } else if (el.type === 'door') {
       const hingeSign = el.hingeSide === 'right' ? 1 : -1;
       const pivot = new THREE.Group();
       const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
@@ -232,14 +390,12 @@ export function elementGroup(el) {
       addEdgeBands(panel, el);
       pivot.add(panel);
       if (el.hingeCount > 0) {
-        const hm = new THREE.MeshStandardMaterial({ color: 0x9aa0ad, metalness: 0.8, roughness: 0.35 });
         for (let i = 0; i < el.hingeCount; i++) {
           const span = Math.max(1, el.hingeCount - 1);
-          const hy = (el.height / 2) - 70 - i * ((el.height - 140) / span);
-          const hinge = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 14, 16), hm);
-          hinge.rotation.z = Math.PI / 2;
-          hinge.position.set(hingeSign * (el.width / 2 - 4), hy, el.thickness / 2 + 2);
-          panel.add(hinge);
+          const hy = (el.height / 2) - 80 - i * ((el.height - 160) / span);
+          const hg = buildHinge(el, hingeSign, hy);
+          panel.add(hg.door);
+          g.add(hg.fixed);
         }
       }
       pivot.position.set(hingeSign * (el.width / 2), 0, 0);
@@ -252,13 +408,27 @@ export function elementGroup(el) {
       g.add(panel);
     } else if (el.type === 'drawer') {
       const pivot = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.depth), mat);
-      body.castShadow = true; body.receiveShadow = true;
-      pivot.add(body);
+      const bt = el.boardThickness || el.thickness || 18;
+      const ft = el.frontThickness || bt;
+      const w = el.width, h = el.height, d = el.depth;
+      const innerW = Math.max(1, w - 2 * bt);
+      const innerD = Math.max(1, d - 2 * bt);
       const frontMat = materialFor(el);
-      const front = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.frontThickness || el.thickness || 18), frontMat);
-      front.position.z = (el.depth || 300) / 2 - (el.frontThickness || 18) / 2 + (el.frontThickness || 18);
-      pivot.add(front);
+      const mk = (bw, bh, bd, x, y, z, mm) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mm);
+        m.position.set(x, y, z);
+        m.castShadow = true; m.receiveShadow = true;
+        return m;
+      };
+      // front (full face)
+      pivot.add(mk(w, h, ft, 0, 0, d / 2 + ft / 2, frontMat));
+      // sides
+      pivot.add(mk(bt, h, d, -(w / 2 - bt / 2), 0, 0, mat));
+      pivot.add(mk(bt, h, d, (w / 2 - bt / 2), 0, 0, mat));
+      // back
+      pivot.add(mk(innerW, h, bt, 0, 0, -d / 2 + bt / 2, mat));
+      // bottom
+      pivot.add(mk(innerW, bt, innerD, 0, -h / 2 + bt / 2, 0, mat));
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'frame') {
@@ -275,7 +445,14 @@ export function elementGroup(el) {
   if (store.edgeHighlight && el.type !== 'confirmat' && el.type !== 'eccentric') {
     g.traverse((o) => {
       if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry') {
-        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0x111111, depthTest: false })));
+        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0x111111 })));
+      }
+    });
+  }
+  if (iconMode) {
+    g.traverse((o) => {
+      if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry') {
+        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0x7a5a38, transparent: true, opacity: 0.45 })));
       }
     });
   }
@@ -351,7 +528,26 @@ export function buildScene() {
   };
   renderAll();
   if (detectCollisions()) renderAll();
+  updateConnectionVisibility();
   store.$('empty-hint').style.display = store.state.elements.length ? 'none' : 'flex';
+}
+
+export function updateConnectionVisibility() {
+  const selId = store.selectedId;
+  connectionMeshes.forEach((m) => { m.visible = store.xray || m.userData.elId === selId; });
+}
+
+function bodyBox(group) {
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  group.traverse((o) => {
+    if (!o.isMesh || o.userData.isHardware) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+    box.union(tmp);
+  });
+  return box;
 }
 
 function detectCollisions() {
@@ -361,9 +557,10 @@ function detectCollisions() {
   const eps = 1;
   const colliding = new Set();
   const outOfRoom = new Set();
-  const boxes = solids.map((e) => ({ id: e.id, box: new THREE.Box3().setFromObject(elementGroups.get(e.id)) }));
+  const boxes = solids.map((e) => ({ id: e.id, box: bodyBox(elementGroups.get(e.id)), sliding: e.type === 'door' && e.doorType === 'sliding' }));
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
+      if (boxes[i].sliding && boxes[j].sliding) continue; // drzwi przesuwne mogą na siebie nachodzić
       const a = boxes[i].box, b = boxes[j].box;
       const ox = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x);
       const oy = Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y);
@@ -397,7 +594,10 @@ export function updateAnimations() {
     if (!pivot) return;
     if (el._open === undefined) el._open = el.open || 0;
     el._open += ((el.open || 0) - el._open) * 0.15;
-    if (el.type === 'door') {
+    if (el.type === 'door' && el.doorType === 'sliding') {
+      const dir = el.slideDir || 1;
+      pivot.position.x = el._open * dir * (el.width * 0.55);
+    } else if (el.type === 'door') {
       const hingeSign = el.hingeSide === 'right' ? 1 : -1;
       pivot.rotation.y = hingeSign * el._open * (Math.PI * 110 / 180);
     } else if (el.type === 'drawer') {
@@ -459,6 +659,7 @@ export function updateGrid() {
   if (w !== d) gridHelper.scale.set(w / size, 1, d / size);
   scene.add(gridHelper);
   updateAxes();
+  updateGridVisibility();
 }
 
 function floorMaterial(w, d) {
@@ -526,8 +727,39 @@ export function updateRoom() {
   mkWall(th, hh, d, w / 2, hh / 2, 0, 1, 0, 0);
   mkWall(w, th, d, 0, hh, 0, 0, 1, 0);
 
+  // otwory: drzwi i okna (znaczniki komunikacji)
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.65, metalness: 0.0 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, roughness: 0.08, metalness: 0.0, transparent: true, opacity: 0.55, depthWrite: false });
+  const arcMat = new THREE.MeshBasicMaterial({ color: 0x8a6a48, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
+  for (const o of (store.openings || [])) {
+    const pos = o.pos || 0.5;
+    let cx, cz, ix, iz, alongX; // środek otworu, kierunek do wnętrza, orientacja wzdłuż ściany
+    if (o.wall === 'back') { cx = (pos - 0.5) * w; cz = -d / 2; ix = 0; iz = 1; alongX = true; }
+    else if (o.wall === 'left') { cx = -w / 2; cz = (pos - 0.5) * d; ix = 1; iz = 0; alongX = false; }
+    else if (o.wall === 'right') { cx = w / 2; cz = (pos - 0.5) * d; ix = -1; iz = 0; alongX = false; }
+    else { cx = (pos - 0.5) * w; cz = d / 2; ix = 0; iz = -1; alongX = true; }
+    if (o.type === 'door') {
+      const doorW = 900, doorH = 2000;
+      // skrzydło wystające do wnętrza pomieszczenia (poza ścianą — bez z-fightingu)
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(alongX ? doorW : 12, doorH, alongX ? 12 : doorW), doorMat);
+      leaf.position.set(cx + ix * 17, doorH / 2, cz + iz * 17);
+      roomGroup.add(leaf);
+      // łuk otwarcia (ćwiartka koła na podłodze)
+      const arc = new THREE.Mesh(new THREE.RingGeometry(0.02, doorW, 40, 1, 0, Math.PI / 2), arcMat);
+      arc.rotation.x = -Math.PI / 2;
+      arc.position.set(cx + ix * 17, 0.7, cz + iz * 17);
+      roomGroup.add(arc);
+    } else {
+      const winW = 1200, winH = 1200, sillY = 1000;
+      const win = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW : 8, winH, alongX ? 8 : winW), glassMat);
+      win.position.set(cx + ix * 15, sillY + winH / 2, cz + iz * 15);
+      roomGroup.add(win);
+    }
+  }
+
   scene.add(roomGroup);
   updateRoomVisibility();
+  updateGridVisibility();
 }
 
 export function updateRoomVisibility() {
@@ -639,6 +871,7 @@ export function applyHighlight() {
 export function setSelected(id) {
   store.setSelectedId(id);
   applyHighlight();
+  updateConnectionVisibility();
   updateDimensions();
   updateHandles();
   store.hooks.refreshProps();

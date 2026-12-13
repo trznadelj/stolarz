@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rozkrój płyt</title>
+<style>
+  body { margin:0; background:#1e1f24; color:#e8e9ec; font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif; padding:16px; }
+  header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  h1 { font-size:17px; margin:0; }
+  label { display:inline-flex; gap:5px; align-items:center; color:#9aa0ad; font-size:13px; }
+  input { width:68px; background:#2f323b; border:1px solid #3a3d47; color:#e8e9ec; padding:5px 8px; border-radius:5px; }
+  button { background:#2f323b; color:#e8e9ec; border:1px solid #3a3d47; padding:6px 12px; border-radius:6px; cursor:pointer; }
+  button:hover { border-color:#e0a33b; }
+  #summary { color:#9aa0ad; margin:6px 0; }
+  #wrap { overflow:auto; border:1px solid #3a3d47; border-radius:6px; }
+  canvas { display:block; cursor:crosshair; }
+  .hint { color:#9aa0ad; font-size:12px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rozkrój płyt</h1>
+  <label>Płyta <input id="bw" type="number"> × <input id="bh" type="number"> mm</label>
+  <label>Rzaz <input id="kerf" type="number"> mm</label>
+  <button id="gen">Generuj</button>
+  <button id="csv">CSV</button>
+  <button id="dxf">DXF</button>
+</header>
+<div id="summary"></div>
+<div id="wrap"><canvas id="canvas"></canvas></div>
+<div class="hint">Przeciągnij element, aby go przesunąć. Układ startowy generowany automatycznie.</div>
+<script src="js/cut-standalone.js"></script>
+</body>
+</html>

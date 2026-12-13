@@ -1,16 +1,36 @@
+import * as THREE from 'three';
 import * as store from './store.js';
 import { setSelected } from './scene.js';
 import { t as tr } from './i18n.js';
+import * as tplSzafka from './templates/szafka.js';
+import * as tplSzafa from './templates/szafa.js';
+import * as tplRegal from './templates/regal.js';
+import * as tplKomoda from './templates/komoda.js';
+import * as tplKomodaD from './templates/komoda-d.js';
+import * as tplKomodaMix from './templates/komoda-mix.js';
+import * as tplRtv from './templates/rtv.js';
+import * as tplNocna from './templates/nocna.js';
+import * as tplSzafkaWiszaca from './templates/szafka-wiszaca.js';
+import * as tplWitryna from './templates/witryna.js';
+import * as tplSlupek from './templates/slupek.js';
+import * as tplSzafaPrzesuwna from './templates/szafa-przesuwna.js';
+import * as tplBiurko from './templates/biurko.js';
+import * as tplBiurkoSz from './templates/biurko-sz.js';
+import * as tplLozko from './templates/lozko.js';
+import * as tplStol from './templates/stol.js';
+import * as tplKrzeslo from './templates/krzeslo.js';
+import * as tplKwiatek from './templates/kwiatek.js';
+import * as tplPolkaWiszaca from './templates/polka-wiszaca.js';
 
 export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
   return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, edgeBanding: eb ? { top: eb.top, bottom: eb.bottom, left: eb.left, right: eb.right } : { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: rx || 0, ry: ry || 0, rz: rz || 0 } };
 }
 export function tplDoor(name, w, h, t, matId, x, y, z, hinges, side) {
-  return { id: store.newId(), type: 'door', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, hingeCount: hinges, hingeSide: side, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: 0, ry: 0, rz: 0 } };
+  return { id: store.newId(), type: 'door', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, hingeCount: hinges, hingeSide: side, hingeModel: 'blum-clip', edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: 0, ry: 0, rz: 0 } };
 }
 
 // Skrzynia bez drzwi i bez kolizji: boki pełne, tył/dno/wierzch między bokami.
-export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap) {
+export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, flatDepth) {
   const els = [];
   const innerW = w - 2 * t;
   const innerH = h - 2 * t;
@@ -37,26 +57,29 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap) {
   } else {
     els.push(tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebAll));
   }
-  els.push(tplPanel(tr('n.bottom'), flatW, d, t, matId, 0, -h / 2 + t / 2, 0, -Math.PI / 2, 0, 0, ebFlat));
-  els.push(tplPanel(tr('n.top'), flatW, d, t, matId, 0, h / 2 - t / 2, 0, Math.PI / 2, 0, 0, ebFlat));
+  const fd = flatDepth || d;
+  const fz = (fd - d) / 2; // wysunięcie wieńca do przodu (np. szafa przesuwna — prowadnice drzwi)
+  els.push(tplPanel(tr('n.bottom'), flatW, fd, t, matId, 0, -h / 2 + t / 2, fz, -Math.PI / 2, 0, 0, ebFlat));
+  els.push(tplPanel(tr('n.top'), flatW, fd, t, matId, 0, h / 2 - t / 2, fz, Math.PI / 2, 0, 0, ebFlat));
   return els;
 }
 
-function generateDoors(w, h, d, t, matId, doors, doorMount, doorOpenDir) {
+function generateDoors(w, h, d, t, matId, doors, doorMount, doorOpenDir, doorH, yCenter) {
   if (!doors) return [];
   const innerW = w - 2 * t, innerH = h - 2 * t;
   const external = doorMount === 'external';
   const z = external ? d / 2 + t / 2 : d / 2 - t / 2;
   const dw = external ? w - 6 : innerW - 6;
-  const dh = external ? h - 6 : innerH - 6;
+  const dh = doorH != null ? (doorH - 6) : (external ? h - 6 : innerH - 6);
+  const yc = yCenter != null ? yCenter : 0;
   const els = [];
   if (doors === 1) {
     const side = doorOpenDir === 'right' ? 'right' : 'left';
-    els.push(tplDoor(tr('n.door'), dw, dh, t, matId, 0, 0, z, 2, side));
+    els.push(tplDoor(tr('n.door'), dw, dh, t, matId, 0, yc, z, 2, side));
   } else if (doors >= 2) {
     const half = (dw - 12) / 2;
-    els.push(tplDoor(tr('n.doorLeft'), half, dh, t, matId, -half / 2 - 3, 0, z, 2, 'left'));
-    els.push(tplDoor(tr('n.doorRight'), half, dh, t, matId, half / 2 + 3, 0, z, 2, 'right'));
+    els.push(tplDoor(tr('n.doorLeft'), half, dh, t, matId, -half / 2 - 3, yc, z, 2, 'left'));
+    els.push(tplDoor(tr('n.doorRight'), half, dh, t, matId, half / 2 + 3, yc, z, 2, 'right'));
   }
   return els;
 }
@@ -87,12 +110,283 @@ export function addFrameGroup() {
   setSelected(els[0].id);
 }
 
-export const PARAM_DEFS = {
-  szafka: { label: tr('tpl.cabinet'), params: { materialId: null, width: 600, height: 720, depth: 300, thickness: 18, shelfCount: 1, doors: 1, drawers: 0, connectionTop: 'eccentric', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
-  szafa: { label: tr('tpl.wardrobe'), params: { materialId: null, width: 1200, height: 2000, depth: 600, thickness: 18, shelfCount: 1, doors: 2, drawers: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
-  regal: { label: tr('tpl.shelf'), params: { materialId: null, width: 800, height: 1800, depth: 300, thickness: 18, shelfCount: 3, doors: 0, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } },
-  komoda: { label: tr('tpl.chest'), params: { materialId: null, width: 1000, height: 800, depth: 420, thickness: 18, shelfCount: 0, doors: 0, drawers: 4, connectionTop: 'confirmat', connectionBottom: 'confirmat', doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'sides' } }
-};
+export const TEMPLATES = [tplSzafka, tplSzafa, tplRegal, tplKomoda, tplKomodaD, tplKomodaMix, tplRtv, tplNocna, tplSzafkaWiszaca, tplWitryna, tplSlupek, tplSzafaPrzesuwna, tplBiurko, tplBiurkoSz, tplLozko, tplStol, tplKrzeslo, tplKwiatek, tplPolkaWiszaca];
+
+export const PARAM_DEFS = {};
+TEMPLATES.forEach((t) => { PARAM_DEFS[t.kind] = { label: t.label(), icon: t.icon, params: Object.assign({}, t.defaults) }; });
+
+export function getTemplate(kind) {
+  return TEMPLATES.find((x) => x.kind === kind) || null;
+}
+
+export function generateFor(kind, params) {
+  if (kind === 'szafa-przesuwna') return generateSlidingWardrobe(params);
+  if (kind === 'witryna') return generateWitryna(params);
+  if (kind === 'biurko' || kind === 'biurko-sz') return generateDesk(params);
+  if (kind === 'lozko') return generateBed(params);
+  if (kind === 'stol') return generateTable(params);
+  if (kind === 'krzeslo') return generateChair(params);
+  if (kind === 'kwiatek') return generateFlower(params);
+  if (kind === 'polka-wiszaca') return generateWallShelf(params);
+  const tpl = getTemplate(kind);
+  const gen = (tpl && tpl.generate) || generateAssemblyPanels;
+  return gen(kind, params);
+}
+
+// Szafa przesuwna: korpus + półki + drążek + drzwi przesuwne (płaskie płyty na froncie).
+export function generateSlidingWardrobe(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = p.width, h = p.height, d = p.depth, t = p.thickness;
+  const els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides', d + 40);
+  const innerW = w - 2 * t;
+  const innerD = d - 2 * t;
+  const innerH = h - 2 * t;
+  const doorCount = Math.max(2, p.doors || 2);
+  const hangingRail = p.hangingRail !== false;
+  const interiorDrawers = p.interiorDrawers || 0;
+
+  // dolna połowa: szuflady wewnętrzne albo półki
+  if (interiorDrawers > 0) {
+    const gap = 3;
+    const dh = (innerH * 0.5 - (interiorDrawers + 1) * gap) / interiorDrawers;
+    const dd = innerD - 4;
+    const dw = innerW - 4;
+    for (let i = 0; i < interiorDrawers; i++) {
+      const y = -h / 2 + t + gap + dh / 2 + i * (dh + gap);
+      els.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1), width: dw, height: dh, depth: dd, frontThickness: t, boardThickness: t, materialId: matId, grain: 0, transform: { x: 0, y, z: 0, rx: 0, ry: 0, rz: 0 } });
+    }
+  } else {
+    const shelfCount = p.shelfCount || 0;
+    if (shelfCount > 0) {
+      for (let i = 0; i < shelfCount; i++) {
+        const y = -h / 2 + t + (i + 1) * ((innerH * 0.5) / (shelfCount + 1));
+        els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
+      }
+    }
+  }
+
+  // drążek na ubrania (górna część, bliżej frontu)
+  if (hangingRail) {
+    els.push(tplPanel(tr('n.hangingRail'), innerW - 60, 22, 22, matId, 0, h / 2 - t - 70, d / 2 - t - 120, 0, 0, 0, { top: false, bottom: false, left: false, right: false }));
+  }
+
+  // drzwi przesuwne: dwa tory (przód/tył), zachodzące na siebie; mieszczą się między płytą dolną a górną
+  const doorH = h - 2 * t - 6;
+  const overlap = 80;
+  const doorW = (w + overlap * (doorCount - 1)) / doorCount;
+  const zFront = d / 2 + t * 1.5;
+  const zBack = d / 2 + t * 0.5;
+  for (let i = 0; i < doorCount; i++) {
+    const x = -w / 2 + doorW / 2 + i * (doorW - overlap);
+    const z = (i % 2 === 0) ? zFront : zBack;
+    const slideDir = (i % 2 === 0) ? 1 : -1;
+    els.push({ id: store.newId(), type: 'door', doorType: 'sliding', name: tr('n.slidingDoor') + ' ' + (i + 1), width: doorW, height: doorH, thickness: t, materialId: matId, grain: 0, hingeCount: 0, slideDir, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y: 0, z, rx: 0, ry: 0, rz: 0 } });
+  }
+
+  const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap || 'sides');
+  const all = els.concat(conns);
+  all.forEach((e) => { e.transform.y += h / 2; });
+  return all;
+}
+
+// Witryna: korpus + półki + szklane drzwi (prześwitujące).
+export function generateWitryna(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = p.width, h = p.height, d = p.depth, t = p.thickness;
+  const els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides');
+  const innerW = w - 2 * t;
+  const innerH = h - 2 * t;
+  const innerD = d - 2 * t;
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+
+  // półki
+  const shelfCount = p.shelfCount || 4;
+  for (let i = 0; i < shelfCount; i++) {
+    const y = -h / 2 + t + (i + 1) * (innerH / (shelfCount + 1));
+    els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
+  }
+
+  // szklane drzwi (przezroczyste)
+  const dw = w - 6;
+  const dh = h - 6;
+  const z = d / 2 + t / 2;
+  const half = (dw - 12) / 2;
+  const glassDoor = (name, hx, side) => ({
+    id: store.newId(), type: 'door', name, width: half, height: dh, thickness: t, materialId: 'm-glass4', grain: 0,
+    hingeCount: 2, hingeSide: side, hingeModel: 'blum-clip', edgeBanding: ebNone,
+    transform: { x: hx, y: 0, z, rx: 0, ry: 0, rz: 0 }
+  });
+  els.push(glassDoor(tr('n.doorLeft'), -half / 2 - 3, 'left'));
+  els.push(glassDoor(tr('n.doorRight'), half / 2 + 3, 'right'));
+
+  const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap || 'sides');
+  const all = els.concat(conns);
+  all.forEach((e) => { e.transform.y += h / 2; });
+  return all;
+}
+
+// Biurko: blat + nogi/boki (+ opcjonalnie szafka podblatowa z szufladami) + wzmocnienia.
+export function generateDesk(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = p.width, h = p.height, d = p.depth, t = p.thickness;
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const ebSide = { top: false, bottom: false, left: true, right: true };
+  const els = [];
+  const legH = h - t;
+  const drawers = p.drawers || 0;
+  const legXs = [];
+
+  // blat
+  els.push(tplPanel(tr('n.top'), w, d, t, matId, 0, h - t / 2, 0, Math.PI / 2, 0, 0, ebAll));
+
+  if (drawers > 0) {
+    // szafka podblatowa z szufladami (lewa część)
+    const unitW = w * 0.42;
+    const unitX = -w / 2 + unitW / 2;
+    const ulx = unitX - unitW / 2 + t / 2;
+    const urx = unitX + unitW / 2 - t / 2;
+    els.push(tplPanel(tr('n.leftSide'), d, legH, t, matId, ulx, legH / 2, 0, 0, Math.PI / 2, 0, ebSide));
+    els.push(tplPanel(tr('n.rightSide'), d, legH, t, matId, urx, legH / 2, 0, 0, Math.PI / 2, 0, ebSide));
+    legXs.push(ulx, urx);
+    els.push(tplPanel(tr('n.bottom'), unitW - 2 * t, d - 2 * t, t, matId, unitX, t / 2, 0, -Math.PI / 2, 0, 0, ebNone));
+    const innerH = legH - 2 * t;
+    const gap = 3;
+    const dh = (innerH - (drawers - 1) * gap) / drawers;
+    const dd = d - 2 * t - 4;
+    for (let i = 0; i < drawers; i++) {
+      const y = t + dh / 2 + i * (dh + gap);
+      els.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1), width: unitW - 2 * t - 4, height: dh, depth: dd, frontThickness: t, boardThickness: t, materialId: matId, grain: 0, transform: { x: unitX, y, z: d / 2 - dd / 2 - t, rx: 0, ry: 0, rz: 0 } });
+    }
+    // noga prawa
+    const rlx = w / 2 - t / 2;
+    els.push(tplPanel(tr('n.rightSide'), d, legH, t, matId, rlx, legH / 2, 0, 0, Math.PI / 2, 0, ebSide));
+    legXs.push(rlx);
+    // belka tylna (wzmocnienie z tyłu) — łączy szafkę podblatową z prawą nogą
+    const beamW = rlx - urx - t;
+    els.push(tplPanel(tr('n.backRail'), beamW, 80, t, matId, (urx + rlx) / 2, legH - 40, -d / 2 + t / 2, 0, 0, 0, ebNone));
+  } else {
+    const lx = -w / 2 + t / 2;
+    const rx = w / 2 - t / 2;
+    els.push(tplPanel(tr('n.leftSide'), d, legH, t, matId, lx, legH / 2, 0, 0, Math.PI / 2, 0, ebSide));
+    els.push(tplPanel(tr('n.rightSide'), d, legH, t, matId, rx, legH / 2, 0, 0, Math.PI / 2, 0, ebSide));
+    legXs.push(lx, rx);
+  }
+
+  // tylna ścianka (wzmocnienie, MDF 3 mm) — tylko dla prostego biurka
+  if (drawers === 0) {
+    els.push(tplPanel(tr('n.back'), w - 2 * t, 300, 3, 'm-mdf3', 0, legH - 150, -d / 2 + t / 2, 0, 0, 0, ebNone));
+  }
+
+  // belka przednia (łączy nogi, wzmocnienie pod blatem) — tylko dla prostego biurka
+  if (drawers === 0) {
+    els.push(tplPanel(tr('n.frontRail'), w - 2 * t, 70, t, matId, 0, legH - 35, d / 2 - t / 2 - 40, 0, 0, 0, ebNone));
+  }
+
+  // łączniki blat–pionowe panele (po 2 na panel: przód + tył); typ z parametru (domyślnie mimośrody)
+  for (const lx of legXs) {
+    for (const cz of [-(d / 2 - 60), d / 2 - 60]) {
+      const c = store.newConnection(p.connectionTop || 'eccentric', { x: lx, y: h - 31, z: cz });
+      c.transform.rx = -Math.PI / 2;
+      els.push(c);
+    }
+  }
+
+  return els;
+}
+
+// Łóżko: materac + zagłówek + podnóżek.
+export function generateBed(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = p.width, h = p.height, d = p.depth, t = p.thickness;
+  const els = [];
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const mw = w - 120;
+  const ml = d - 400;
+  // materac
+  els.push(tplPanel(tr('n.mattress'), mw, ml, 200, matId, 0, 280, 0, -Math.PI / 2, 0, 0, ebNone));
+  // zagłówek (za materacem)
+  els.push(tplPanel(tr('n.headboard'), w, h, t, matId, 0, h / 2, -d / 2 + t / 2, 0, 0, 0, ebAll));
+  // podnóżek
+  els.push(tplPanel(tr('n.footboard'), w, Math.round(h * 0.5), t, matId, 0, Math.round(h * 0.25), d / 2 - t / 2, 0, 0, 0, ebAll));
+  return els;
+}
+
+// Stół: blat + 4 nogi.
+export function generateTable(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = p.width, h = p.height, d = p.depth, t = p.thickness;
+  const els = [];
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  // blat
+  els.push(tplPanel(tr('n.top'), w, d, t, matId, 0, h - t / 2, 0, Math.PI / 2, 0, 0, ebAll));
+  // 4 nogi
+  const lx = w / 2 - 60, lz = d / 2 - 60;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      els.push(tplPanel(tr('n.leg'), 60, h - t, 60, matId, sx * lx, (h - t) / 2, sz * lz, 0, 0, 0, ebNone));
+    }
+  }
+  return els;
+}
+
+// Krzesło (dekoracja): siedzisko + oparcie + 4 nogi.
+export function generateChair(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = p.width, h = p.height, d = p.depth, t = p.thickness;
+  const seatH = Math.round(h * 0.5);
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const els = [];
+  els.push(tplPanel(tr('n.seat'), w, d - 2 * t, t, matId, 0, seatH, 0, -Math.PI / 2, 0, 0, ebAll));
+  els.push(tplPanel(tr('n.backrest'), w, h - seatH, t, matId, 0, seatH + (h - seatH) / 2, -d / 2 + t / 2, 0, 0, 0, ebAll));
+  const legH = seatH - t / 2;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    els.push(tplPanel(tr('n.leg'), 40, legH, 40, matId, sx * (w / 2 - 30), legH / 2, sz * (d / 2 - 30), 0, 0, 0, ebNone));
+  }
+  return els;
+}
+
+// Kwiatek (dekoracja): doniczka + łodyga + kwiat.
+export function generateFlower(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const els = [];
+  els.push(tplPanel(tr('n.pot'), 180, 150, 180, 'm-wenge18', 0, 75, 0, 0, 0, 0, ebNone));
+  els.push(tplPanel(tr('n.stem'), 14, 250, 14, matId, 0, 150 + 125, 0, 0, 0, 0, ebNone));
+  els.push(tplPanel(tr('n.flower'), 90, 50, 90, matId, 0, 150 + 250 + 25, 0, 0, 0, 0, ebNone));
+  return els;
+}
+
+// Półka wisząca: pozioma płyta + 2 wsporniki montowane do ściany.
+export function generateWallShelf(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = p.width, h = p.height, d = p.depth, t = p.thickness;
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const bracketH = 200, bracketT = 30;
+  const els = [];
+  // płyta półki (pozioma), na wysokości h
+  els.push(tplPanel(tr('n.shelf'), w, d, t, matId, 0, h, 0, -Math.PI / 2, 0, 0, ebAll));
+  // 2 wsporniki pod półką, przy tylnej krawędzi (do ściany)
+  const bracketY = h - t / 2 - bracketH / 2;
+  for (const sx of [-1, 1]) {
+    els.push(tplPanel(tr('n.bracket'), bracketT, bracketH, d - 40, matId, sx * (w / 4), bracketY, -20, 0, 0, 0, ebNone));
+  }
+  return els;
+}
+
+// Rotacja (Euler XYZ) ustawiająca lokalne +Z wzdłuż boltDir i lokalne +X wzdłuż camDir (prostopadle).
+function connectionEuler(boltDir, camDir) {
+  const z = boltDir.clone().normalize();
+  const x = camDir.clone().normalize();
+  const y = new THREE.Vector3().crossVectors(z, x).normalize();
+  const m = new THREE.Matrix4().makeBasis(x, y, z);
+  const q = new THREE.Quaternion().setFromRotationMatrix(m);
+  return new THREE.Euler().setFromQuaternion(q, 'XYZ');
+}
 
 function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap) {
   const conns = [];
@@ -104,11 +398,20 @@ function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap) {
     [-1, 1].forEach((sz) => {
       let c;
       if (topOverlap === 'top') {
-        c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy * (h / 2 - 20), z: sz * zoff });
-        c.transform.rx = sy > 0 ? -Math.PI / 2 : Math.PI / 2;
+        c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy > 0 ? (h / 2 - 31) : -(h / 2 - 20), z: sz * zoff });
       } else {
         c = store.newConnection(type, { x: sx * (w / 2 - 20), y: sy * (h / 2 - t / 2), z: sz * zoff });
-        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      if (type === 'eccentric') {
+        // mimośród: śruba w płytę A (boltDir), tarcza prostopadle w płytę B (camDir)
+        const boltDir = topOverlap === 'top' ? new THREE.Vector3(0, -sy, 0) : new THREE.Vector3(-sx, 0, 0);
+        const camDir = topOverlap === 'top' ? new THREE.Vector3(-sx, 0, 0) : new THREE.Vector3(0, -sy, 0);
+        const e = connectionEuler(boltDir, camDir);
+        c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+      } else {
+        // konfirmat: łeb na zewnątrz
+        if (topOverlap === 'top') c.transform.rx = sy > 0 ? -Math.PI / 2 : Math.PI / 2;
+        else c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
       conns.push(c);
     });
@@ -122,27 +425,40 @@ export function generateAssemblyPanels(kind, p) {
   const els = boxCabinet(w, h, d, t, matId, p.backType, p.backMount, p.topOverlap);
   const innerW = w - 2 * t;
   const innerD = d - 2 * t;
+  const innerH = h - 2 * t;
+  const drawerCount = p.drawers || 0;
+  const doorCount = p.doors || 0;
   const shelfCount = p.shelfCount || 0;
+  const mix = drawerCount > 0 && doorCount > 0;
+  const drawerZone = mix ? innerH * 0.4 : innerH;
+  const doorZone = mix ? innerH - drawerZone : innerH;
   if (shelfCount > 0) {
-    const usable = h - 2 * t;
+    const usable = doorZone;
+    const yBottom = mix ? (-h / 2 + t + drawerZone) : (-h / 2 + t);
     for (let i = 0; i < shelfCount; i++) {
-      const y = -h / 2 + t + (i + 1) * (usable / (shelfCount + 1));
+      const y = yBottom + (i + 1) * (usable / (shelfCount + 1));
       els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
     }
   }
   const drawers = [];
-  const drawerCount = p.drawers || 0;
   if (drawerCount > 0) {
     const gap = 3;
+    const drawerThickness = p.drawerThickness || 18;
     const dw = innerW - 4;
-    const dh = (h - 2 * t - (drawerCount - 1) * gap) / drawerCount;
+    const dh = (drawerZone - (drawerCount - 1) * gap) / drawerCount;
     const dd = innerD - 4;
     for (let i = 0; i < drawerCount; i++) {
       const y = -h / 2 + t + dh / 2 + i * (dh + gap);
-      drawers.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1), width: dw, height: dh, depth: dd, frontThickness: t, materialId: matId, grain: 0, transform: { x: 0, y, z: d / 2 - dd / 2 - t, rx: 0, ry: 0, rz: 0 } });
+      drawers.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1), width: dw, height: dh, depth: dd, frontThickness: t, boardThickness: drawerThickness, materialId: matId, grain: 0, transform: { x: 0, y, z: d / 2 - dd / 2 - t, rx: 0, ry: 0, rz: 0 } });
     }
   }
-  const doors = generateDoors(w, h, d, t, matId, p.doors || 0, p.doorMount || 'external', p.doorOpenDir || 'left');
+  let doors;
+  if (mix) {
+    const yc = -h / 2 + t + drawerZone + doorZone / 2;
+    doors = generateDoors(w, h, d, t, matId, doorCount, p.doorMount || 'external', p.doorOpenDir || 'left', doorZone, yc);
+  } else {
+    doors = generateDoors(w, h, d, t, matId, doorCount, p.doorMount || 'external', p.doorOpenDir || 'left');
+  }
   const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap);
   const all = els.concat(doors).concat(drawers).concat(conns);
   all.forEach((e) => { e.transform.y += h / 2; });
@@ -158,6 +474,22 @@ export function generateAssemblyPanels(kind, p) {
     });
   }
   return all;
+}
+
+// Obraca cały zestaw o ry stopni wokół osi Y (poprawnie — kwaternionowo, nie dodaje do ry).
+export function rotateElements(els, ryDeg) {
+  const rad = (ryDeg * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const yRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -rad);
+  els.forEach((e) => {
+    const cx = e.transform.x, cz = e.transform.z;
+    e.transform.x = cx * cos - cz * sin;
+    e.transform.z = cx * sin + cz * cos;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(e.transform.rx || 0, e.transform.ry || 0, e.transform.rz || 0, 'XYZ'));
+    q.premultiply(yRot);
+    const ne = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+    e.transform.rx = ne.x; e.transform.ry = ne.y; e.transform.rz = ne.z;
+  });
 }
 
 function elementHalfX(e) {
@@ -180,18 +512,20 @@ function computeSpawnX() {
 
 export function applyTemplate(kind) {
   store.pushUndo();
-  const def = PARAM_DEFS[kind];
-  const params = Object.assign({}, def.params);
-  const els = generateAssemblyPanels(kind, params);
+  const tpl = getTemplate(kind);
+  if (!tpl) return;
+  const params = Object.assign({}, tpl.defaults);
+  const els = generateFor(kind, params);
   const gid = store.newId('g');
-  const spawnX = computeSpawnX() + 150;
+  const spawnX = computeSpawnX() + (tpl.defaults.width || 300) / 2 + 150;
   els.forEach((e) => {
     e.groupId = gid;
     e.transform.x += spawnX;
   });
-  if (!store.state.name || store.state.name === 'Nowy projekt') store.state.name = def.label;
+  const label = tpl.label();
+  if (!store.state.name || store.state.name === 'Nowy projekt') store.state.name = label;
   store.state.elements = store.state.elements.concat(els);
-  store.state.groups.push({ id: gid, name: def.label, memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x: spawnX, y: 0, z: 0 } } });
+  store.state.groups.push({ id: gid, name: label, memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x: spawnX, y: 0, z: 0 } } });
   if (kind === 'szafka') {
     const ex = store.state.hardware.find((h) => h.type === 'suspension');
     if (ex) ex.count += 1;
@@ -250,7 +584,9 @@ export function updateAssemblyParams(groupId, newParams) {
   const doorStates = store.state.elements.filter((e) => e.groupId === groupId && e.type === 'door').map((d) => d.open || 0);
   const drawerStates = store.state.elements.filter((e) => e.groupId === groupId && e.type === 'drawer').map((d) => d.open || 0);
   store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
-  const els = generateAssemblyPanels(kind, params);
+  const els = generateFor(kind, params);
+  const rot = grp.assembly.rotation || 0;
+  if (rot) rotateElements(els, rot);
   let di = 0;
   let ddi = 0;
   els.forEach((e) => {

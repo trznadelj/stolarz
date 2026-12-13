@@ -4,12 +4,119 @@ import * as interaction from './js/interaction.js';
 import * as props from './js/props.js';
 import * as templates from './js/templates.js';
 import * as bom from './js/bom.js';
+import * as cut from './js/cut.js';
 import * as api from './js/api.js';
 import * as ui from './js/ui.js';
 import * as drc from './js/drc.js';
 import * as i18n from './js/i18n.js';
+import { preloadHingeModels } from './js/hinge.js';
+import * as THREE from 'three';
 
 const $ = store.$;
+
+const ROOM_PRESETS = [
+  { name: 'Salon', w: 5000, h: 2500, d: 4000 },
+  { name: 'Sypialnia', w: 3500, h: 2500, d: 4000 },
+  { name: 'Biuro', w: 3000, h: 2500, d: 3000 },
+  { name: 'Przedpokój', w: 2000, h: 2500, d: 4000 },
+  { name: 'Garaż', w: 5000, h: 2600, d: 6000 }
+];
+
+// Umeblowanie przykładowych pomieszczeń (kind, x, z, obrót Y w stopniach).
+const ROOM_FURNISH = {
+  'Salon': [
+    { kind: 'rtv', x: 0, z: -1780, ry: 0, material: 'm-walnut18' },
+    { kind: 'regal', x: -2080, z: -1830, ry: 0, material: 'm-oak-natural18' },
+    { kind: 'witryna', x: 2080, z: -1780, ry: 0, material: 'm-sonoma18' },
+    { kind: 'komoda', x: 0, z: 1770, ry: 180, material: 'm-white18' }
+  ],
+  'Sypialnia': [
+    { kind: 'lozko', x: 0, z: -980, ry: 0, material: 'm-oak-natural18' },
+    { kind: 'szafa-przesuwna', x: 1420, z: 0, ry: 90, material: 'm-whitegloss18' },
+    { kind: 'komoda', x: -1520, z: 0, ry: -90, material: 'm-sonoma18' },
+    { kind: 'nocna', x: -1025, z: -1500, ry: 0, material: 'm-oak-natural18' },
+    { kind: 'nocna', x: 1025, z: -1500, ry: 0, material: 'm-oak-natural18' }
+  ],
+  'Biuro': [
+    { kind: 'biurko', x: 0, z: -1180, ry: 0, material: 'm-oak-rustic18' },
+    { kind: 'regal', x: -1080, z: -1330, ry: 0, material: 'm-sonoma18' },
+    { kind: 'biurko-sz', x: 0, z: 1180, ry: 180, material: 'm-white18' }
+  ],
+  'Przedpokój': [
+    { kind: 'szafa', x: 0, z: -1680, ry: 0, material: 'm-cream18' },
+    { kind: 'regal', x: -820, z: 0, ry: -90, material: 'm-walnut18' }
+  ],
+  'Garaż': [
+    { kind: 'regal', x: -2000, z: -2830, ry: 0, material: 'm-grey18' },
+    { kind: 'regal', x: 0, z: -2830, ry: 0, material: 'm-grey18' },
+    { kind: 'regal', x: 2000, z: -2830, ry: 0, material: 'm-grey18' },
+    { kind: 'szafka', x: -2000, z: -2350, ry: 0, material: 'm-anthracite18' }
+  ]
+};
+
+// Otwory (drzwi/okna) dla przykładowych pomieszczeń.
+const ROOM_OPENINGS = {
+  'Salon': [
+    { type: 'door', wall: 'front', pos: 0.15 },
+    { type: 'window', wall: 'left', pos: 0.3 },
+    { type: 'window', wall: 'right', pos: 0.7 }
+  ],
+  'Sypialnia': [
+    { type: 'door', wall: 'right', pos: 0.2 },
+    { type: 'window', wall: 'left', pos: 0.5 }
+  ],
+  'Biuro': [
+    { type: 'door', wall: 'left', pos: 0.6 },
+    { type: 'window', wall: 'back', pos: 0.5 }
+  ],
+  'Przedpokój': [
+    { type: 'door', wall: 'front', pos: 0.2 }
+  ],
+  'Garaż': [
+    { type: 'door', wall: 'front', pos: 0.5 },
+    { type: 'window', wall: 'back', pos: 0.3 }
+  ]
+};
+
+function placeFurniture(kind, x, z, ry, material) {
+  const tpl = templates.getTemplate(kind);
+  if (!tpl) return;
+  const params = Object.assign({}, tpl.defaults);
+  if (material) params.materialId = material;
+  const els = templates.generateFor(kind, params);
+  const gid = store.newId('g');
+  const rad = (ry * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const yRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -rad);
+  els.forEach((e) => {
+    e.groupId = gid;
+    const cx = e.transform.x, cz = e.transform.z;
+    e.transform.x = cx * cos - cz * sin + x;
+    e.transform.z = cx * sin + cz * cos + z;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(e.transform.rx || 0, e.transform.ry || 0, e.transform.rz || 0, 'XYZ'));
+    q.premultiply(yRot);
+    const ne = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+    e.transform.rx = ne.x; e.transform.ry = ne.y; e.transform.rz = ne.z;
+  });
+  store.state.elements = store.state.elements.concat(els);
+  store.state.groups.push({ id: gid, name: tpl.label(), memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x, y: 0, z }, rotation: ry || 0 } });
+}
+
+function furnishRoom(name) {
+  const furn = ROOM_FURNISH[name];
+  if (!furn) return;
+  store.pushUndo();
+  store.state.elements = [];
+  store.state.groups = [];
+  store.state.hardware = [];
+  store.clearOpenings();
+  (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos));
+  furn.forEach((f) => placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material));
+  store.setSelectedId(null);
+  store.setMultiSelect([]);
+  afterStateChange();
+  scene.updateRoom();
+}
 
 function afterStateChange() {
   $('project-name').value = store.state.name;
@@ -142,7 +249,7 @@ function runCommand(text) {
   const elMap = { panel: 'panel', door: 'door', drawer: 'drawer', frame: 'frame', confirmat: 'confirmat', eccentric: 'eccentric' };
   if (elMap[cmd] && args.length === 0) { addElement(elMap[cmd]); return i18n.t('cmd.added') + ': ' + elMap[cmd]; }
 
-  const tplMap = { cabinet: 'szafka', wardrobe: 'szafa', shelf: 'regal', chest: 'komoda' };
+  const tplMap = { cabinet: 'szafka', wardrobe: 'szafa', shelf: 'regal', chest: 'komoda', chestdrawer: 'komoda-d', chestmix: 'komoda-mix', tv: 'rtv', nightstand: 'nocna' };
   if (tplMap[cmd] && args.length === 0) { templates.applyTemplate(tplMap[cmd]); return i18n.t('cmd.template') + ': ' + tplMap[cmd]; }
 
   if (cmd === 'delete' || cmd === 'del') {
@@ -193,11 +300,50 @@ function runCommand(text) {
   }
 }
 
+function renderTemplates() {
+  const grid = $('templates-grid');
+  grid.innerHTML = '';
+  templates.TEMPLATES.forEach((t) => {
+    const b = document.createElement('button');
+    b.className = 'tpl-card';
+    const icon = document.createElement('span');
+    icon.className = 'tpl-icon';
+    const img = document.createElement('img');
+    img.src = 'icons/' + t.kind + '.png';
+    img.alt = '';
+    img.onerror = () => { icon.textContent = t.icon || '🪑'; img.remove(); };
+    icon.appendChild(img);
+    const label = document.createElement('span');
+    label.textContent = t.label();
+    b.appendChild(icon);
+    b.appendChild(label);
+    b.onclick = () => { templates.applyTemplate(t.kind); $('overlay-templates').classList.add('hidden'); };
+    grid.appendChild(b);
+  });
+}
+
+function selectAll() {
+  const ids = store.state.elements.filter((el) => ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0).map((el) => el.id);
+  if (!ids.length) return;
+  store.setMultiSelect(ids.slice());
+  store.setPickedGroup(false);
+  scene.setSelected(ids[0]);
+}
+
 function bindEvents() {
   document.querySelectorAll('.elbtn').forEach((b) => b.addEventListener('click', () => addElement(b.dataset.add)));
   document.querySelectorAll('.hwbtn').forEach((b) => b.addEventListener('click', () => addHardware(b.dataset.hw)));
-  document.querySelectorAll('.tplbtn').forEach((b) => b.addEventListener('click', () => templates.applyTemplate(b.dataset.tpl)));
+  $('btn-templates').onclick = () => { renderTemplates(); $('overlay-templates').classList.remove('hidden'); };
   $('btn-group').onclick = groupSelected;
+  $('btn-select-all').onclick = selectAll;
+  const togglePanel = (which) => {
+    const el = $(which);
+    const open = el.classList.contains('open');
+    ['left', 'right'].forEach((p) => { const e = $(p); if (e) e.classList.remove('open'); });
+    if (!open) el.classList.add('open');
+  };
+  $('btn-panel-left').onclick = () => togglePanel('left');
+  $('btn-panel-right').onclick = () => togglePanel('right');
 
   $('btn-new').onclick = api.newProject;
   $('btn-save').onclick = api.saveProject;
@@ -207,9 +353,23 @@ function bindEvents() {
   $('btn-file').onclick = (e) => { e.stopPropagation(); $('file-menu').classList.toggle('hidden'); };
   $('file-menu').addEventListener('click', () => $('file-menu').classList.add('hidden'));
   document.addEventListener('click', () => $('file-menu').classList.add('hidden'));
+  $('btn-view').onclick = (e) => { e.stopPropagation(); $('view-menu').classList.toggle('hidden'); };
+  $('view-menu').addEventListener('click', (e) => {
+    if (e.target.closest('select')) return;
+    $('view-menu').classList.add('hidden');
+  });
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#view-menu') || e.target.closest('#btn-view')) return;
+    $('view-menu').classList.add('hidden');
+  });
+  $('btn-cmd').onclick = () => {
+    const c = $('cmd-bar');
+    c.classList.toggle('hidden');
+    if (!c.classList.contains('hidden')) $('cmd-input').focus();
+  };
   $('btn-undo').onclick = store.undo;
   $('btn-redo').onclick = store.redo;
-  const renderBOM = () => { $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked); };
+  const renderBOM = () => { $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked) + bom.pricingHTML(); };
   $('btn-bom').onclick = () => { renderBOM(); $('overlay-bom').classList.remove('hidden'); };
   $('cmd-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -226,6 +386,12 @@ function bindEvents() {
   $('bom-copy').onclick = () => { navigator.clipboard.writeText(bom.bomText($('bom-group').checked)); alert('Skopiowano do schowka.'); };
   $('bom-csv').onclick = () => store.download('bom.csv', bom.bomCSV($('bom-group').checked), 'text/csv;charset=utf-8');
   $('bom-print').onclick = () => window.print();
+  $('btn-cut').onclick = () => {
+    $('overlay-bom').classList.add('hidden');
+    const panels = cut.collectPanels();
+    localStorage.setItem('stolarz_cut_data', JSON.stringify({ panels }));
+    window.open('cut.html', '_blank');
+  };
   $('btn-login').onclick = () => api.openAuth('login');
   $('btn-register').onclick = () => api.openAuth('register');
   $('btn-logout').onclick = api.logout;
@@ -237,6 +403,7 @@ function bindEvents() {
     afterStateChange();
   };
   $('axis-lock').onchange = (e) => interaction.setAxisLock(e.target.value);
+  interaction.setAxisLock($('axis-lock').value);
   $('grid-size').onchange = (e) => store.setGridSize(Number(e.target.value) || 0);
   $('view-select').onchange = (e) => scene.setView(e.target.value);
   $('collision-resist').onchange = (e) => store.setCollisionResist(e.target.checked);
@@ -251,6 +418,44 @@ function bindEvents() {
   $('room-h').oninput = applyRoom;
   $('room-d').oninput = applyRoom;
   $('room-show').onchange = (e) => { store.setShowRoom(e.target.checked); scene.updateRoom(); };
+  let openingPos = 0.25;
+  const nextPos = () => { openingPos += 0.25; if (openingPos > 0.75) openingPos = 0.25; return openingPos; };
+  $('btn-room-door').onclick = () => { store.addOpening('door', 'front', nextPos()); scene.updateRoom(); renderOpenings(); };
+  $('btn-room-window').onclick = () => { store.addOpening('window', 'back', nextPos()); scene.updateRoom(); renderOpenings(); };
+  $('btn-room-clear').onclick = () => { store.clearOpenings(); scene.updateRoom(); renderOpenings(); };
+  function renderOpenings() {
+    const wrap = $('room-openings');
+    const list = store.openings || [];
+    if (!list.length) { wrap.innerHTML = ''; return; }
+    const walls = ['front', 'back', 'left', 'right'];
+    const wallLabel = (w) => i18n.t('room.wall.' + w);
+    wrap.innerHTML = '<div class="hint" style="margin-top:6px;font-weight:600">' + i18n.t('room.openings') + '</div>' +
+      list.map((o, i) => {
+        const wallSel = walls.map((w) => '<option value="' + w + '"' + (o.wall === w ? ' selected' : '') + '>' + wallLabel(w) + '</option>').join('');
+        return '<div class="opening-row" data-oi="' + i + '">' +
+          '<span class="opening-label">' + (o.type === 'door' ? i18n.t('room.door') : i18n.t('room.window')) + '</span>' +
+          '<select class="opening-wall">' + wallSel + '</select>' +
+          '<input type="range" class="opening-pos" min="0.05" max="0.95" step="0.01" value="' + (o.pos || 0.5) + '" title="' + i18n.t('room.position') + '">' +
+          '<button class="opening-del" title="' + i18n.t('p.delete') + '">✕</button></div>';
+      }).join('');
+    wrap.querySelectorAll('.opening-row').forEach((row) => {
+      const i = Number(row.dataset.oi);
+      row.querySelector('.opening-wall').onchange = (e) => { store.openings[i].wall = e.target.value; scene.updateRoom(); };
+      row.querySelector('.opening-pos').oninput = (e) => { store.openings[i].pos = Number(e.target.value); scene.updateRoom(); };
+      row.querySelector('.opening-del').onclick = () => { store.openings.splice(i, 1); renderOpenings(); scene.updateRoom(); };
+    });
+  }
+  const rp = $('file-room-presets');
+  rp.innerHTML = ROOM_PRESETS.map((p, i) => '<button class="file-item" data-room="' + i + '">' + p.name + ' (' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m)</button>').join('');
+  rp.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => {
+      const p = ROOM_PRESETS[Number(b.dataset.room)];
+      $('room-w').value = p.w; $('room-h').value = p.h; $('room-d').value = p.d;
+      applyRoom();
+      furnishRoom(p.name);
+      renderOpenings();
+    };
+  });
   $('btn-xray').onclick = () => {
     store.setXray(!store.xray);
     $('btn-xray').classList.toggle('active', store.xray);
@@ -265,6 +470,18 @@ function bindEvents() {
     const on = !scene.isPhotoreal();
     scene.setPhotoreal(on);
     $('btn-photo').classList.toggle('active', on);
+  };
+  $('btn-raytrace').onclick = async () => {
+    if (scene.isRaytracing()) {
+      scene.stopRaytrace();
+      $('btn-raytrace').classList.remove('active');
+      return;
+    }
+    if (!scene.raytraceSupported()) { alert(i18n.t('raytrace.unsupported')); return; }
+    const r = await scene.startRaytrace();
+    if (!r.ok) { alert(i18n.t('raytrace.unsupported')); return; }
+    $('btn-raytrace').classList.add('active');
+    if (scene.isPhotoreal()) { scene.setPhotoreal(false); $('btn-photo').classList.remove('active'); }
   };
 
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => $(b.dataset.close).classList.add('hidden')));
@@ -282,6 +499,7 @@ function bindEvents() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); store.undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); api.saveProject(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
     else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); interaction.rotateSelected(e.shiftKey ? 'y' : 'z'); }
   });
@@ -290,9 +508,30 @@ function bindEvents() {
   window.addEventListener('resize', scene.updateSize);
 }
 
+function bootIcon(kind) {
+  document.body.classList.add('icon-mode');
+  store.setState(store.emptyState('icon'));
+  scene.initThree();
+  scene.setPhotoreal(true);
+  scene.setIconMode(true);
+  scene.hideHelpers();
+  const params = templates.PARAM_DEFS[kind] ? templates.PARAM_DEFS[kind].params : {};
+  const els = templates.generateFor(kind, Object.assign({}, params));
+  const wood = store.state.materials.find((m) => m.kind === 'wood');
+  if (wood) els.forEach((e) => { e.materialId = wood.id; });
+  store.state.elements = els;
+  scene.buildScene();
+  scene.frameIcon();
+  function loop() { requestAnimationFrame(loop); scene.controls.update(); scene.renderFrame(); }
+  loop();
+}
+
 function boot() {
+  const iconKind = new URLSearchParams(location.search).get('icon');
+  if (iconKind && templates.PARAM_DEFS[iconKind]) { bootIcon(iconKind); return; }
   store.setState(store.emptyState(i18n.t('project.name')));
   scene.initThree();
+  $('btn-photo').classList.toggle('active', scene.isPhotoreal());
   bindEvents();
   $('lang-select').value = i18n.getLang();
   i18n.applyI18n();
@@ -302,9 +541,10 @@ function boot() {
   $('room-show').checked = !!store.showRoom;
   scene.updateRoom();
   afterStateChange();
+  preloadHingeModels().then(() => afterStateChange()).catch(() => {});
   store.setUser(store.token, store.username);
   if (!store.DEMO && store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
-  function loop() { requestAnimationFrame(loop); scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); scene.renderer.render(scene.scene, scene.camera); }
+  function loop() { requestAnimationFrame(loop); scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); scene.renderFrame(); }
   loop();
 }
 
@@ -314,4 +554,5 @@ store.hooks.deleteSelected = deleteSelected;
 store.hooks.ungroup = ungroup;
 store.hooks.deleteAssembly = deleteAssembly;
 
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 boot();

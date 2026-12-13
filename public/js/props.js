@@ -2,6 +2,8 @@ import * as store from './store.js';
 import { buildScene, setSelected, elementAnchor } from './scene.js';
 import { rotateSelected } from './interaction.js';
 import * as templates from './templates.js';
+import * as pricing from './pricing.js';
+import { HINGE_TYPES } from './hinge.js';
 import { t } from './i18n.js';
 
 const $ = store.$;
@@ -35,7 +37,7 @@ export function refreshProps() {
   if (el.type === 'panel' || el.type === 'door') {
     dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" step="1"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" step="1"></div></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="p-t" step="1"></div>';
   } else if (el.type === 'drawer') {
-    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t"></div><div class="props-field"><label>' + t('p.front') + '</label><input type="number" id="p-ft"></div></div>';
+    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t"></div><div class="props-field"><label>' + t('p.front') + '</label><input type="number" id="p-ft"></div></div><div class="props-field"><label>' + t('p.board') + '</label><select id="p-bt"><option value="14">14 mm</option><option value="18">18 mm</option></select></div>';
   } else if (el.type === 'frame') {
     dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t"></div><div class="props-field"><label>' + t('p.profile') + '</label><input type="number" id="p-th"></div></div>';
   }
@@ -46,8 +48,10 @@ export function refreshProps() {
   }
 
   let hingeHtml = '';
-  if (el.type === 'door') {
-    hingeHtml = '<div class="props-row"><div class="props-field"><label>' + t('p.hinges') + '</label><input type="number" id="p-hinges" min="0"></div><div class="props-field"><label>' + t('p.hside') + '</label><select id="p-hside"><option value="left"' + (el.hingeSide === 'right' ? '' : ' selected') + '>' + t('p.left') + '</option><option value="right"' + (el.hingeSide === 'right' ? ' selected' : '') + '>' + t('p.right') + '</option></select></div></div>';
+  if (el.type === 'door' && el.doorType !== 'sliding') {
+    hingeHtml = '<div class="props-row"><div class="props-field"><label>' + t('p.hinges') + '</label><input type="number" id="p-hinges" min="0"></div><div class="props-field"><label>' + t('p.hside') + '</label><select id="p-hside"><option value="left"' + (el.hingeSide === 'right' ? '' : ' selected') + '>' + t('p.left') + '</option><option value="right"' + (el.hingeSide === 'right' ? ' selected' : '') + '>' + t('p.right') + '</option></select></div></div>' +
+      '<div class="props-field"><label>' + t('p.hmodel') + '</label><select id="p-hmodel">' + pricing.PRICES.hinges.map((m) => '<option value="' + m.id + '"' + ((el.hingeModel || 'blum-clip') === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + '</option>').join('') + '</select></div>' +
+      '<div class="props-field"><label>' + t('p.htype') + '</label><select id="p-htype">' + HINGE_TYPES.map((h) => '<option value="' + h.id + '"' + ((el.hingeType || 'cup') === h.id ? ' selected' : '') + '>' + store.escapeHtml(h.label) + '</option>').join('') + '</select></div>';
   }
 
   let ebHtml = '';
@@ -83,6 +87,11 @@ export function refreshProps() {
         '<div class="props-row"><div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="as-ox" value="' + o.x + '"></div><div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="as-oy" value="' + o.y + '"></div><div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="as-oz" value="' + o.z + '"></div></div>' +
         '<div class="props-field"><label>' + t('a.shelves') + '</label><input type="number" id="as-shelfcount" value="' + p.shelfCount + '" min="0"></div>' +
         '<div class="props-field"><label>' + t('a.drawers') + '</label><input type="number" id="as-drawers" value="' + (p.drawers || 0) + '" min="0"></div>' +
+        (grp.assembly.kind === 'szafa-przesuwna' ?
+          '<div class="props-row"><div class="props-field"><label>' + t('a.hangingRail') + '</label><input type="checkbox" id="as-hangingrail"' + (p.hangingRail !== false ? ' checked' : '') + '></div>' +
+          '<div class="props-field"><label>' + t('a.interiorDrawers') + '</label><input type="number" id="as-interiordrawers" value="' + (p.interiorDrawers || 0) + '" min="0"></div></div>'
+        : '') +
+        '<div class="props-field"><label>' + t('a.drawerThickness') + '</label><select id="as-drawerthickness"><option value="14"' + ((p.drawerThickness || 18) === 14 ? ' selected' : '') + '>14 mm</option><option value="18"' + ((p.drawerThickness || 18) === 18 ? ' selected' : '') + '>18 mm</option></select></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('a.connTop') + '</label><select id="as-connection-top"><option value="confirmat"' + (p.connectionTop === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (p.connectionTop === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div><div class="props-field"><label>' + t('a.connBottom') + '</label><select id="as-connection-bottom"><option value="confirmat"' + (p.connectionBottom === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (p.connectionBottom === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div></div>' +
         '<div class="props-field"><label>' + t('a.construction') + '</label><select id="as-topoverlap"><option value="sides"' + (p.topOverlap === 'top' ? '' : ' selected') + '>' + t('a.sidesCover') + '</option><option value="top"' + (p.topOverlap === 'top' ? ' selected' : '') + '>' + t('a.topCovers') + '</option></select></div>' +
         '<div class="props-field"><label>' + t('a.backType') + '</label><select id="as-backtype"><option value="board"' + (p.backType === 'mdf' ? '' : ' selected') + '>' + t('a.back.board') + '</option><option value="mdf"' + (p.backType === 'mdf' ? ' selected' : '') + '>' + t('a.back.mdf') + '</option></select></div>' +
@@ -125,9 +134,9 @@ export function refreshProps() {
   $('p-w').value = el.width;
   $('p-h').value = el.height;
   if (el.type === 'panel' || el.type === 'door') { $('p-t').value = el.thickness; }
-  else if (el.type === 'drawer') { $('p-t').value = el.depth; $('p-ft').value = el.frontThickness; }
+  else if (el.type === 'drawer') { $('p-t').value = el.depth; $('p-ft').value = el.frontThickness; $('p-bt').value = el.boardThickness || 18; }
   else if (el.type === 'frame') { $('p-t').value = el.depth; $('p-th').value = el.thickness; }
-  if (el.type === 'door') { $('p-hinges').value = el.hingeCount; }
+  if (el.type === 'door' && el.doorType !== 'sliding') { $('p-hinges').value = el.hingeCount; }
   if (el.type === 'panel' || el.type === 'door') {
     $('eb-top').checked = el.edgeBanding.top;
     $('eb-bottom').checked = el.edgeBanding.bottom;
@@ -161,21 +170,27 @@ export function refreshProps() {
   else if (el.type === 'drawer') {
     $('p-t').oninput = resizeAnchored('depth');
     $('p-ft').oninput = resizeAnchored('frontThickness');
+    $('p-bt').onchange = (e) => { el.boardThickness = Number(e.target.value) || 18; buildScene(); };
   } else if (el.type === 'frame') {
     $('p-t').oninput = resizeAnchored('depth');
     $('p-th').oninput = resizeAnchored('thickness');
   }
   $('p-mat').onchange = (e) => {
-    const m = store.materialDef(e.target.value);
-    el.materialId = e.target.value;
-    if (m && el.thickness) { if (el.type === 'panel' || el.type === 'door') el.thickness = m.thickness; }
+    const ids = (store.multiSelect && store.multiSelect.length > 1) ? store.multiSelect : [el.id];
+    ids.forEach((id) => {
+      const target = store.getEl(id);
+      if (!target) return;
+      target.materialId = e.target.value;
+    });
     refreshProps();
     buildScene();
   };
   if (isWood && (el.type === 'panel' || el.type === 'door')) { $('p-grain').onchange = (e) => { el.grain = Number(e.target.value); buildScene(); }; }
-  if (el.type === 'door') {
+  if (el.type === 'door' && el.doorType !== 'sliding') {
     $('p-hinges').oninput = (e) => { el.hingeCount = Math.max(0, Number(e.target.value) || 0); buildScene(); };
     $('p-hside').onchange = (e) => { el.hingeSide = e.target.value; buildScene(); };
+    $('p-hmodel').onchange = (e) => { el.hingeModel = e.target.value; refreshProps(); };
+    $('p-htype').onchange = (e) => { el.hingeType = e.target.value; buildScene(); };
   }
   if (el.type === 'panel' || el.type === 'door') {
     const eb = el.edgeBanding;
@@ -199,6 +214,7 @@ export function refreshProps() {
           thickness: Number($('as-thickness').value) || 18,
           shelfCount: Math.max(0, Number($('as-shelfcount').value) || 0),
           drawers: $('as-drawers') ? Math.max(0, Number($('as-drawers').value) || 0) : grp.assembly.params.drawers,
+          drawerThickness: $('as-drawerthickness') ? Number($('as-drawerthickness').value) : (grp.assembly.params.drawerThickness || 18),
           doors: $('as-doors') ? Number($('as-doors').value) : grp.assembly.params.doors,
           connectionTop: $('as-connection-top').value,
           connectionBottom: $('as-connection-bottom').value,
@@ -207,7 +223,9 @@ export function refreshProps() {
           backMount: $('as-backmount').value,
           materialId: $('as-material').value,
           doorMount: $('as-doormount') ? $('as-doormount').value : grp.assembly.params.doorMount,
-          doorOpenDir: $('as-dooropen') ? $('as-dooropen').value : grp.assembly.params.doorOpenDir
+          doorOpenDir: $('as-dooropen') ? $('as-dooropen').value : grp.assembly.params.doorOpenDir,
+          hangingRail: $('as-hangingrail') ? $('as-hangingrail').checked : grp.assembly.params.hangingRail,
+          interiorDrawers: $('as-interiordrawers') ? Math.max(0, Number($('as-interiordrawers').value) || 0) : grp.assembly.params.interiorDrawers
         });
       };
       $('as-width').onchange = applyParams;
@@ -217,6 +235,7 @@ export function refreshProps() {
       $('as-material').onchange = applyParams;
       $('as-shelfcount').onchange = applyParams;
       if ($('as-drawers')) $('as-drawers').onchange = applyParams;
+      if ($('as-drawerthickness')) $('as-drawerthickness').onchange = applyParams;
       $('as-connection-top').onchange = applyParams;
       $('as-connection-bottom').onchange = applyParams;
       $('as-topoverlap').onchange = applyParams;
@@ -225,6 +244,8 @@ export function refreshProps() {
       if ($('as-doors')) $('as-doors').onchange = applyParams;
       if ($('as-doormount')) $('as-doormount').onchange = applyParams;
       if ($('as-dooropen')) $('as-dooropen').onchange = applyParams;
+      if ($('as-hangingrail')) $('as-hangingrail').onchange = applyParams;
+      if ($('as-interiordrawers')) $('as-interiordrawers').onchange = applyParams;
       const applyPos = () => {
         const nx = Number($('as-ox').value) || 0;
         const ny = Number($('as-oy').value) || 0;

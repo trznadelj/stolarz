@@ -42,10 +42,11 @@ export function pick(e) {
   setPointer(e);
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(raycasterMeshes, false);
-  if (hits.length) {
-    const o = hits[0].object;
+  for (const hit of hits) {
+    const o = hit.object;
+    if (o.visible === false) continue;
     if (o.userData.isGround) return null;
-    return { elId: o.userData.elId, point: hits[0].point };
+    return { elId: o.userData.elId, point: hit.point };
   }
   return null;
 }
@@ -54,9 +55,10 @@ function pickConnection(e) {
   setPointer(e);
   raycaster.setFromCamera(pointer, camera);
   const hits = raycaster.intersectObjects(connectionMeshes, false);
-  if (hits.length) {
-    const o = hits[0].object;
-    return { elId: o.userData.elId, point: hits[0].point };
+  for (const hit of hits) {
+    const o = hit.object;
+    if (o.visible === false) continue;
+    return { elId: o.userData.elId, point: hit.point };
   }
   return null;
 }
@@ -108,7 +110,8 @@ export function onPointerDown(e) {
   const isGroupDrag = members.length > 1;
   const asmOrigin = (grp && grp.assembly && grp.assembly.origin && !isConn && isGroupDrag) ? { x: grp.assembly.origin.x, y: grp.assembly.origin.y, z: grp.assembly.origin.z } : null;
   const mapped = members.map((m) => ({ id: m.id, origX: m.transform.x, origY: m.transform.y, origZ: m.transform.z }));
-  drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, startX: p.x, startZ: p.z, startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
+  const startColliding = mapped.some((m) => { const mem = store.getEl(m.id); return !!(mem && mem.colliding); });
+  drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, startX: p.x, startZ: p.z, startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
 }
 
 function applyStretch(axis, delta) {
@@ -243,7 +246,7 @@ export function onPointerMove(e) {
 
   applyMovement(1);
   let tFinal = 1;
-  if (store.collisionResist && draggedColliding()) {
+  if (store.collisionResist && !drag.startColliding && draggedColliding()) {
     let lo = 0, hi = 1;
     for (let i = 0; i < 12; i++) {
       const mid = (lo + hi) / 2;
@@ -313,7 +316,8 @@ export function onDoubleClick(e) {
 
 function dominantAxis(el, screenDx, screenDy) {
   const origin = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
-  const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+  // Tylko osie X i Z (podłoga) — Y sterowane osobną opcją.
+  const axes = { x: new THREE.Vector3(1, 0, 0), z: new THREE.Vector3(0, 0, 1) };
   let best = 'x', bestScore = -1;
   Object.keys(axes).forEach((name) => {
     const p0 = origin.clone().project(camera);

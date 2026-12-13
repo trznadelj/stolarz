@@ -31,7 +31,8 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2'
+  '.woff2': 'font/woff2',
+  '.glb': 'model/gltf-binary'
 };
 
 function makeSalt() { return crypto.randomBytes(16).toString('hex'); }

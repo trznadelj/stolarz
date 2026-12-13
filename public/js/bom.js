@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import * as pricing from './pricing.js';
 import { t } from './i18n.js';
 
 function furnitureLabel(el) {
@@ -11,6 +12,7 @@ export function computeBOM() {
   const rows = [];
   const hardware = { confirmat: 0, eccentric: 0, hinge: 0, suspension: 0 };
   const matMap = new Map();
+  let nr = 0;
   store.state.elements.forEach((el) => {
     const md = store.materialDef(el.materialId);
     const matName = md ? md.name : '?';
@@ -22,7 +24,7 @@ export function computeBOM() {
       if (el.edgeBanding.left) edges.push(t('p.edge.left'));
       if (el.edgeBanding.right) edges.push(t('p.edge.right'));
       const grain = (el.grain === 90) ? t('p.grain.v') : t('p.grain.h');
-      rows.push({ kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn });
+      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn });
       if (el.type === 'door') hardware.hinge += el.hingeCount || 0;
       if (md) {
         if (!matMap.has(md.id)) matMap.set(md.id, { name: md.name, thickness: md.thickness, kind: md.kind, count: 0, area: 0 });
@@ -31,7 +33,7 @@ export function computeBOM() {
         m.area += (el.width * el.height) / 1000000;
       }
     } else if (el.type === 'drawer') {
-      rows.push({ kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front', furniture: furn });
+      rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front', furniture: furn });
     } else if (el.type === 'frame') {
       rows.push({ kind: t('n.frame'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn });
     } else if (el.type === 'confirmat' || el.type === 'eccentric') {
@@ -56,11 +58,11 @@ export function bomHTML(grouped) {
   const r = computeBOM();
   const rows = grouped ? groupRows(r.rows) : r.rows;
   if (!rows.length) return '<p>' + t('bom.empty') + '</p>';
-  let html = '<table class="bom"><thead><tr>';
+  let html = '<table class="bom"><thead><tr><th>Nr</th>';
   if (grouped) html += '<th>' + t('bom.qty') + '</th>';
   html += '<th>' + t('bom.element') + '</th><th>' + t('bom.name') + '</th><th>' + t('bom.furniture') + '</th><th>' + t('bom.width') + '</th><th>' + t('bom.height') + '</th><th>' + t('bom.thickness') + '</th><th>' + t('bom.material') + '</th><th>' + t('bom.grain') + '</th><th>' + t('bom.edges') + '</th></tr></thead><tbody>';
   rows.forEach((x) => {
-    html += '<tr>';
+    html += '<tr><td>' + (x.nr || '—') + '</td>';
     if (grouped) html += '<td>' + (x.qty || 1) + '</td>';
     html += '<td>' + store.escapeHtml(x.kind) + '</td><td>' + store.escapeHtml(x.name) + '</td><td>' + store.escapeHtml(x.furniture) + '</td><td>' + x.w + '</td><td>' + x.h + '</td><td>' + x.t + '</td><td>' + store.escapeHtml(x.mat) + '</td><td>' + (x.grain || '—') + '</td><td>' + store.escapeHtml(x.edges || '') + '</td></tr>';
   });
@@ -108,4 +110,37 @@ export function bomCSV(grouped) {
   L.push('Okucia;Ilosc');
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push(store.HW_NAMES[k] + ';' + r.hardware[k]); });
   return L.join('\n');
+}
+
+export function pricingHTML() {
+  let matCost = 0;
+  let hingeCost = 0;
+  const hw = { confirmat: 0, eccentric: 0, suspension: 0 };
+  let panelCount = 0;
+  store.state.elements.forEach((el) => {
+    const md = store.materialDef(el.materialId);
+    if (md && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0) {
+      matCost += ((el.width || 0) * (el.height || 0) / 1e6) * (md.price || 0);
+      panelCount++;
+    }
+    if (el.type === 'confirmat') hw.confirmat++;
+    else if (el.type === 'eccentric') hw.eccentric++;
+    else if (el.type === 'door') {
+      const model = pricing.hingeModel(el.hingeModel);
+      hingeCost += (el.hingeCount || 0) * (model.price || 0);
+    }
+  });
+  store.state.hardware.forEach((h) => { hw[h.type] = (hw[h.type] || 0) + h.count; });
+  let fittingCost = hingeCost;
+  Object.keys(hw).forEach((k) => { fittingCost += hw[k] * ((pricing.PRICES.hardware[k]) || 0); });
+  const hours = Math.max(0.5, Math.round(panelCount * pricing.PRICES.laborPerPanel * 10) / 10);
+  const laborCost = hours * pricing.PRICES.laborRate;
+  const total = matCost + fittingCost + laborCost;
+  const zl = (n) => Math.round(n) + ' zł';
+  return '<h3 style="margin-top:16px">' + t('price.title') + '</h3><table class="bom"><tbody>' +
+    '<tr><td>' + t('price.materials') + '</td><td style="text-align:right">' + zl(matCost) + '</td></tr>' +
+    '<tr><td>' + t('price.fittings') + '</td><td style="text-align:right">' + zl(fittingCost) + '</td></tr>' +
+    '<tr><td>' + t('price.labor') + ' (' + hours + ' h)</td><td style="text-align:right">' + zl(laborCost) + '</td></tr>' +
+    '<tr><td><b>' + t('price.total') + '</b></td><td style="text-align:right"><b>' + zl(total) + '</b></td></tr>' +
+    '</tbody></table>';
 }
