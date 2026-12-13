@@ -79,28 +79,46 @@ export function refreshProps() {
     if (grp && grp.assembly) {
       const p = grp.assembly.params;
       const o = grp.assembly.origin || { x: 0, y: 0, z: 0 };
+      const kind = grp.assembly.kind;
+      const isDesk = kind === 'biurko' || kind === 'biurko-sz';
+      const isSliding = kind === 'szafa-przesuwna';
+      const isWitryna = kind === 'witryna';
+      const isPlain = ['lozko', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca'].indexOf(kind) >= 0;
+      const isCabinet = !isDesk && !isSliding && !isWitryna && !isPlain;
+      const hasShelf = isCabinet || isSliding || isWitryna;
+      const hasDrawers = isCabinet || kind === 'biurko-sz';
+      const hasDrawerTh = isCabinet;
+      const hasOverlap = isCabinet || isSliding || isWitryna;
+      const hasBack = isCabinet || isSliding || isWitryna || kind === 'biurko-sz';
+      const hasDoors = (isCabinet && kind !== 'regal') || isSliding;
+      const hasDoorMount = isCabinet && kind !== 'regal';
       const asmMatOptions = store.state.materials.map((m) => '<option value="' + m.id + '"' + ((p.materialId || store.state.materials[0].id) === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + ' (' + m.thickness + ' mm)</option>').join('');
+      const connField = (sid, labelKey, val) => '<div class="props-field"><label>' + t(labelKey) + '</label><select id="as-connection-' + sid + '"><option value="confirmat"' + (val === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (val === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div>';
       assemblyHtml = '<details class="asm-details" id="asm-params-details"' + (assemblyOpen ? ' open' : '') + '><summary>' + t('p.assembly') + ': ' + store.escapeHtml(grp.name) + '</summary><div style="padding:6px;border:1px solid var(--accent);border-radius:6px">' +
         '<div class="props-field"><label>' + t('p.material') + '</label><select id="as-material">' + asmMatOptions + '</select></div>' +
+        '<div class="props-field"><button id="btn-rot-asm" class="wide">↻ ' + t('p.rotate') + '</button></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="as-width" value="' + p.width + '"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="as-height" value="' + p.height + '"></div></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="as-depth" value="' + p.depth + '"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="as-thickness" value="' + p.thickness + '"></div></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="as-ox" value="' + o.x + '"></div><div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="as-oy" value="' + o.y + '"></div><div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="as-oz" value="' + o.z + '"></div></div>' +
-        '<div class="props-field"><label>' + t('a.shelves') + '</label><input type="number" id="as-shelfcount" value="' + p.shelfCount + '" min="0"></div>' +
-        '<div class="props-field"><label>' + t('a.drawers') + '</label><input type="number" id="as-drawers" value="' + (p.drawers || 0) + '" min="0"></div>' +
-        (grp.assembly.kind === 'szafa-przesuwna' ?
-          '<div class="props-row"><div class="props-field"><label>' + t('a.hangingRail') + '</label><input type="checkbox" id="as-hangingrail"' + (p.hangingRail !== false ? ' checked' : '') + '></div>' +
-          '<div class="props-field"><label>' + t('a.interiorDrawers') + '</label><input type="number" id="as-interiordrawers" value="' + (p.interiorDrawers || 0) + '" min="0"></div></div>'
-        : '') +
-        '<div class="props-field"><label>' + t('a.drawerThickness') + '</label><select id="as-drawerthickness"><option value="14"' + ((p.drawerThickness || 18) === 14 ? ' selected' : '') + '>14 mm</option><option value="18"' + ((p.drawerThickness || 18) === 18 ? ' selected' : '') + '>18 mm</option></select></div>' +
-        '<div class="props-row"><div class="props-field"><label>' + t('a.connTop') + '</label><select id="as-connection-top"><option value="confirmat"' + (p.connectionTop === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (p.connectionTop === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div><div class="props-field"><label>' + t('a.connBottom') + '</label><select id="as-connection-bottom"><option value="confirmat"' + (p.connectionBottom === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (p.connectionBottom === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div></div>' +
-        '<div class="props-field"><label>' + t('a.construction') + '</label><select id="as-topoverlap"><option value="sides"' + (p.topOverlap === 'top' ? '' : ' selected') + '>' + t('a.sidesCover') + '</option><option value="top"' + (p.topOverlap === 'top' ? ' selected' : '') + '>' + t('a.topCovers') + '</option></select></div>' +
-        '<div class="props-field"><label>' + t('a.backType') + '</label><select id="as-backtype"><option value="board"' + (p.backType === 'mdf' ? '' : ' selected') + '>' + t('a.back.board') + '</option><option value="mdf"' + (p.backType === 'mdf' ? ' selected' : '') + '>' + t('a.back.mdf') + '</option></select></div>' +
-        '<div class="props-field"><label>' + t('a.backMount') + '</label><select id="as-backmount"><option value="rear"' + (p.backMount === 'groove' ? '' : ' selected') + '>' + t('a.back.rear') + '</option><option value="groove"' + (p.backMount === 'groove' ? ' selected' : '') + '>' + t('a.back.groove') + '</option></select></div>' +
-        (grp.assembly.kind !== 'regal' ?
-          '<div class="props-field"><label>' + t('a.doors') + '</label><select id="as-doors"><option value="0"' + (p.doors === 0 ? ' selected' : '') + '>' + t('a.noDoors') + '</option><option value="1"' + (p.doors === 1 ? ' selected' : '') + '>1</option><option value="2"' + (p.doors === 2 ? ' selected' : '') + '>2</option></select></div>' +
-          '<div class="props-field"><label>' + t('a.doorMount') + '</label><select id="as-doormount"><option value="external"' + (p.doorMount === 'internal' ? '' : ' selected') + '>' + t('a.door.external') + '</option><option value="internal"' + (p.doorMount === 'internal' ? ' selected' : '') + '>' + t('a.door.internal') + '</option></select></div>' +
-          '<div class="props-field"><label>' + t('a.doorOpen') + '</label><select id="as-dooropen"><option value="left"' + (p.doorOpenDir === 'right' ? '' : ' selected') + '>' + t('a.doorOpen.left') + '</option><option value="right"' + (p.doorOpenDir === 'right' ? ' selected' : '') + '>' + t('a.doorOpen.right') + '</option></select></div>'
-        : '') +
+        (hasShelf ? '<div class="props-field"><label>' + t('a.shelves') + '</label><input type="number" id="as-shelfcount" value="' + (p.shelfCount || 0) + '" min="0"></div>' : '') +
+        (hasDrawers ? '<div class="props-field"><label>' + t('a.drawers') + '</label><input type="number" id="as-drawers" value="' + (p.drawers || 0) + '" min="0"></div>' : '') +
+        (isSliding ? '<div class="props-row"><div class="props-field"><label>' + t('a.hangingRail') + '</label><input type="checkbox" id="as-hangingrail"' + (p.hangingRail !== false ? ' checked' : '') + '></div>' + '<div class="props-field"><label>' + t('a.interiorDrawers') + '</label><input type="number" id="as-interiordrawers" value="' + (p.interiorDrawers || 0) + '" min="0"></div></div>' + '<div class="props-field"><label>' + t('a.topLight') + '</label><input type="checkbox" id="as-toplight"' + (p.topLight ? ' checked' : '') + '></div>' : '') +
+        (hasDrawerTh ? '<div class="props-field"><label>' + t('a.drawerThickness') + '</label><select id="as-drawerthickness"><option value="14"' + ((p.drawerThickness || 18) === 14 ? ' selected' : '') + '>14 mm</option><option value="18"' + ((p.drawerThickness || 18) === 18 ? ' selected' : '') + '>18 mm</option></select></div>' : '') +
+        (isDesk
+          ? '<div class="props-row">' + connField('top', 'a.connTop', p.connectionTop) + connField('rail', 'a.connRail', p.connectionRail) + (kind === 'biurko-sz' ? connField('bottom', 'a.connBottom', p.connectionBottom) : '') + '</div>'
+          : ((isCabinet || isSliding || isWitryna) ? '<div class="props-row">' + connField('top', 'a.connTop', p.connectionTop) + connField('bottom', 'a.connBottom', p.connectionBottom) + '</div>' : '')) +
+        (hasOverlap ? '<div class="props-field"><label>' + t('a.construction') + '</label><select id="as-topoverlap"><option value="sides"' + (p.topOverlap === 'top' ? '' : ' selected') + '>' + t('a.sidesCover') + '</option><option value="top"' + (p.topOverlap === 'top' ? ' selected' : '') + '>' + t('a.topCovers') + '</option></select></div>' : '') +
+        (hasBack ? '<div class="props-field"><label>' + t('a.backType') + '</label><select id="as-backtype"><option value="board"' + (p.backType === 'mdf' ? '' : ' selected') + '>' + t('a.back.board') + '</option><option value="mdf"' + (p.backType === 'mdf' ? ' selected' : '') + '>' + t('a.back.mdf') + '</option></select></div>' : '') +
+        (hasBack ? '<div class="props-field"><label>' + t('a.backMount') + '</label><select id="as-backmount"><option value="rear"' + (p.backMount === 'groove' ? '' : ' selected') + '>' + t('a.back.rear') + '</option><option value="groove"' + (p.backMount === 'groove' ? ' selected' : '') + '>' + t('a.back.groove') + '</option></select></div>' : '') +
+        (hasDoors
+          ? (isSliding
+            ? '<div class="props-field"><label>' + t('a.doors') + '</label><select id="as-doors"><option value="2"' + (p.doors === 2 ? ' selected' : '') + '>2</option><option value="3"' + (p.doors === 3 ? ' selected' : '') + '>3</option><option value="4"' + (p.doors === 4 ? ' selected' : '') + '>4</option></select></div>'
+            : '<div class="props-field"><label>' + t('a.doors') + '</label><select id="as-doors"><option value="0"' + (p.doors === 0 ? ' selected' : '') + '>' + t('a.noDoors') + '</option><option value="1"' + (p.doors === 1 ? ' selected' : '') + '>1</option><option value="2"' + (p.doors === 2 ? ' selected' : '') + '>2</option></select></div>') +
+            (hasDoorMount
+              ? '<div class="props-field"><label>' + t('a.doorMount') + '</label><select id="as-doormount"><option value="external"' + (p.doorMount === 'internal' ? '' : ' selected') + '>' + t('a.door.external') + '</option><option value="internal"' + (p.doorMount === 'internal' ? ' selected' : '') + '>' + t('a.door.internal') + '</option></select></div>' + '<div class="props-field"><label>' + t('a.doorOpen') + '</label><select id="as-dooropen"><option value="left"' + (p.doorOpenDir === 'right' ? '' : ' selected') + '>' + t('a.doorOpen.left') + '</option><option value="right"' + (p.doorOpenDir === 'right' ? ' selected' : '') + '>' + t('a.doorOpen.right') + '</option></select></div>'
+              : '')
+          : '') +
+        '<button id="btn-detach-asm" class="wide" style="margin-top:8px;width:100%">' + t('a.detachAssembly') + '</button>' +
         '<button id="btn-del-asm" class="danger" style="margin-top:8px;width:100%">' + t('a.deleteAssembly') + '</button>' +
         '</div></details>';
     }
@@ -131,8 +149,7 @@ export function refreshProps() {
     '</div></details>';
 
   $('p-name').value = el.name;
-  $('p-w').value = el.width;
-  $('p-h').value = el.height;
+  if ($('p-w')) { $('p-w').value = el.width; $('p-h').value = el.height; }
   if (el.type === 'panel' || el.type === 'door') { $('p-t').value = el.thickness; }
   else if (el.type === 'drawer') { $('p-t').value = el.depth; $('p-ft').value = el.frontThickness; $('p-bt').value = el.boardThickness || 18; }
   else if (el.type === 'frame') { $('p-t').value = el.depth; $('p-th').value = el.thickness; }
@@ -164,8 +181,7 @@ export function refreshProps() {
       if (a2) { el.transform.x = corner.x + a2.offset.x; el.transform.y = corner.y + a2.offset.y; el.transform.z = corner.z + a2.offset.z; buildScene(); }
     }
   };
-  $('p-w').oninput = resizeAnchored('width');
-  $('p-h').oninput = resizeAnchored('height');
+  if ($('p-w')) { $('p-w').oninput = resizeAnchored('width'); $('p-h').oninput = resizeAnchored('height'); }
   if (el.type === 'panel' || el.type === 'door') { $('p-t').oninput = resizeAnchored('thickness'); }
   else if (el.type === 'drawer') {
     $('p-t').oninput = resizeAnchored('depth');
@@ -212,20 +228,22 @@ export function refreshProps() {
           height: Number($('as-height').value) || 0,
           depth: Number($('as-depth').value) || 0,
           thickness: Number($('as-thickness').value) || 18,
-          shelfCount: Math.max(0, Number($('as-shelfcount').value) || 0),
+          shelfCount: $('as-shelfcount') ? Math.max(0, Number($('as-shelfcount').value) || 0) : grp.assembly.params.shelfCount,
           drawers: $('as-drawers') ? Math.max(0, Number($('as-drawers').value) || 0) : grp.assembly.params.drawers,
           drawerThickness: $('as-drawerthickness') ? Number($('as-drawerthickness').value) : (grp.assembly.params.drawerThickness || 18),
           doors: $('as-doors') ? Number($('as-doors').value) : grp.assembly.params.doors,
-          connectionTop: $('as-connection-top').value,
-          connectionBottom: $('as-connection-bottom').value,
-          topOverlap: $('as-topoverlap').value,
-          backType: $('as-backtype').value,
-          backMount: $('as-backmount').value,
+          connectionTop: $('as-connection-top') ? $('as-connection-top').value : grp.assembly.params.connectionTop,
+          connectionBottom: $('as-connection-bottom') ? $('as-connection-bottom').value : grp.assembly.params.connectionBottom,
+          connectionRail: $('as-connection-rail') ? $('as-connection-rail').value : grp.assembly.params.connectionRail,
+          topOverlap: $('as-topoverlap') ? $('as-topoverlap').value : grp.assembly.params.topOverlap,
+          backType: $('as-backtype') ? $('as-backtype').value : grp.assembly.params.backType,
+          backMount: $('as-backmount') ? $('as-backmount').value : grp.assembly.params.backMount,
           materialId: $('as-material').value,
           doorMount: $('as-doormount') ? $('as-doormount').value : grp.assembly.params.doorMount,
           doorOpenDir: $('as-dooropen') ? $('as-dooropen').value : grp.assembly.params.doorOpenDir,
           hangingRail: $('as-hangingrail') ? $('as-hangingrail').checked : grp.assembly.params.hangingRail,
-          interiorDrawers: $('as-interiordrawers') ? Math.max(0, Number($('as-interiordrawers').value) || 0) : grp.assembly.params.interiorDrawers
+          interiorDrawers: $('as-interiordrawers') ? Math.max(0, Number($('as-interiordrawers').value) || 0) : grp.assembly.params.interiorDrawers,
+          topLight: $('as-toplight') ? $('as-toplight').checked : grp.assembly.params.topLight
         });
       };
       $('as-width').onchange = applyParams;
@@ -233,19 +251,21 @@ export function refreshProps() {
       $('as-depth').onchange = applyParams;
       $('as-thickness').onchange = applyParams;
       $('as-material').onchange = applyParams;
-      $('as-shelfcount').onchange = applyParams;
+      if ($('as-shelfcount')) $('as-shelfcount').onchange = applyParams;
       if ($('as-drawers')) $('as-drawers').onchange = applyParams;
       if ($('as-drawerthickness')) $('as-drawerthickness').onchange = applyParams;
-      $('as-connection-top').onchange = applyParams;
-      $('as-connection-bottom').onchange = applyParams;
-      $('as-topoverlap').onchange = applyParams;
-      $('as-backtype').onchange = applyParams;
-      $('as-backmount').onchange = applyParams;
+      if ($('as-connection-top')) $('as-connection-top').onchange = applyParams;
+      if ($('as-connection-bottom')) $('as-connection-bottom').onchange = applyParams;
+      if ($('as-connection-rail')) $('as-connection-rail').onchange = applyParams;
+      if ($('as-topoverlap')) $('as-topoverlap').onchange = applyParams;
+      if ($('as-backtype')) $('as-backtype').onchange = applyParams;
+      if ($('as-backmount')) $('as-backmount').onchange = applyParams;
       if ($('as-doors')) $('as-doors').onchange = applyParams;
       if ($('as-doormount')) $('as-doormount').onchange = applyParams;
       if ($('as-dooropen')) $('as-dooropen').onchange = applyParams;
       if ($('as-hangingrail')) $('as-hangingrail').onchange = applyParams;
       if ($('as-interiordrawers')) $('as-interiordrawers').onchange = applyParams;
+      if ($('as-toplight')) $('as-toplight').onchange = applyParams;
       const applyPos = () => {
         const nx = Number($('as-ox').value) || 0;
         const ny = Number($('as-oy').value) || 0;
@@ -263,6 +283,10 @@ export function refreshProps() {
       $('as-ox').onchange = applyPos;
       $('as-oy').onchange = applyPos;
       $('as-oz').onchange = applyPos;
+      const rotAsm = $('btn-rot-asm');
+      if (rotAsm) rotAsm.onclick = () => templates.rotateAssembly(el.groupId);
+      const detachAsm = $('btn-detach-asm');
+      if (detachAsm) detachAsm.onclick = () => store.hooks.detachAssembly(el.groupId);
       const delAsm = $('btn-del-asm');
       if (delAsm) delAsm.onclick = () => store.hooks.deleteAssembly(el.groupId);
     }

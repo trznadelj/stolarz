@@ -19,7 +19,6 @@ import * as tplBiurkoSz from './templates/biurko-sz.js';
 import * as tplLozko from './templates/lozko.js';
 import * as tplStol from './templates/stol.js';
 import * as tplKrzeslo from './templates/krzeslo.js';
-import * as tplKwiatek from './templates/kwiatek.js';
 import * as tplPolkaWiszaca from './templates/polka-wiszaca.js';
 
 export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
@@ -46,8 +45,10 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, f
   const ebNone = { top: false, bottom: false, left: false, right: false };
   const sideH = topCovers ? innerH : h;
   const flatW = topCovers ? w : innerW;
-  els.push(tplPanel(tr('n.leftSide'), d, sideH, t, matId, -w / 2 + t / 2, 0, 0, 0, Math.PI / 2, 0, ebSide));
-  els.push(tplPanel(tr('n.rightSide'), d, sideH, t, matId, w / 2 - t / 2, 0, 0, 0, Math.PI / 2, 0, ebSide));
+  const fd = flatDepth || d;
+  const fz = (fd - d) / 2; // wysunięcie do przodu (np. szafa przesuwna — prowadnice drzwi)
+  els.push(tplPanel(tr('n.leftSide'), fd, sideH, t, matId, -w / 2 + t / 2, 0, fz, 0, Math.PI / 2, 0, ebSide));
+  els.push(tplPanel(tr('n.rightSide'), fd, sideH, t, matId, w / 2 - t / 2, 0, fz, 0, Math.PI / 2, 0, ebSide));
   if (backType === 'mdf') {
     if (backMount === 'groove') {
       els.push(tplPanel(tr('n.backMDF'), innerW, innerH, 3, 'm-mdf3', 0, 0, -d / 2 + 12, 0, 0, 0, ebNone));
@@ -57,8 +58,6 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, f
   } else {
     els.push(tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebAll));
   }
-  const fd = flatDepth || d;
-  const fz = (fd - d) / 2; // wysunięcie wieńca do przodu (np. szafa przesuwna — prowadnice drzwi)
   els.push(tplPanel(tr('n.bottom'), flatW, fd, t, matId, 0, -h / 2 + t / 2, fz, -Math.PI / 2, 0, 0, ebFlat));
   els.push(tplPanel(tr('n.top'), flatW, fd, t, matId, 0, h / 2 - t / 2, fz, Math.PI / 2, 0, 0, ebFlat));
   return els;
@@ -110,7 +109,7 @@ export function addFrameGroup() {
   setSelected(els[0].id);
 }
 
-export const TEMPLATES = [tplSzafka, tplSzafa, tplRegal, tplKomoda, tplKomodaD, tplKomodaMix, tplRtv, tplNocna, tplSzafkaWiszaca, tplWitryna, tplSlupek, tplSzafaPrzesuwna, tplBiurko, tplBiurkoSz, tplLozko, tplStol, tplKrzeslo, tplKwiatek, tplPolkaWiszaca];
+export const TEMPLATES = [tplSzafka, tplSzafa, tplRegal, tplKomoda, tplKomodaD, tplKomodaMix, tplRtv, tplNocna, tplSzafkaWiszaca, tplWitryna, tplSlupek, tplSzafaPrzesuwna, tplBiurko, tplBiurkoSz, tplLozko, tplStol, tplKrzeslo, tplPolkaWiszaca];
 
 export const PARAM_DEFS = {};
 TEMPLATES.forEach((t) => { PARAM_DEFS[t.kind] = { label: t.label(), icon: t.icon, params: Object.assign({}, t.defaults) }; });
@@ -170,14 +169,19 @@ export function generateSlidingWardrobe(p) {
     els.push(tplPanel(tr('n.hangingRail'), innerW - 60, 22, 22, matId, 0, h / 2 - t - 70, d / 2 - t - 120, 0, 0, 0, { top: false, bottom: false, left: false, right: false }));
   }
 
-  // drzwi przesuwne: dwa tory (przód/tył), zachodzące na siebie; mieszczą się między płytą dolną a górną
+  // oświetlenie góra (listwa LED pod sufitem szafy)
+  if (p.topLight) {
+    els.push({ id: store.newId(), type: 'panel', name: tr('n.topLight'), width: innerW - 40, height: 30, thickness: 30, materialId: matId, grain: 0, light: true, edgeBanding: { top: false, bottom: false, left: false, right: false }, transform: { x: 0, y: h / 2 - t - 15, z: d / 2 - t - 80, rx: 0, ry: 0, rz: 0 } });
+  }
+
+  // drzwi przesuwne: dwa tory (przód/tył), zachodzące na siebie; w szerokości wewnętrznej (między bokami)
   const doorH = h - 2 * t - 6;
   const overlap = 80;
-  const doorW = (w + overlap * (doorCount - 1)) / doorCount;
+  const doorW = (innerW + overlap * (doorCount - 1)) / doorCount;
   const zFront = d / 2 + t * 1.5;
   const zBack = d / 2 + t * 0.5;
   for (let i = 0; i < doorCount; i++) {
-    const x = -w / 2 + doorW / 2 + i * (doorW - overlap);
+    const x = -innerW / 2 + doorW / 2 + i * (doorW - overlap);
     const z = (i % 2 === 0) ? zFront : zBack;
     const slideDir = (i % 2 === 0) ? 1 : -1;
     els.push({ id: store.newId(), type: 'door', doorType: 'sliding', name: tr('n.slidingDoor') + ' ' + (i + 1), width: doorW, height: doorH, thickness: t, materialId: matId, grain: 0, hingeCount: 0, slideDir, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y: 0, z, rx: 0, ry: 0, rz: 0 } });
@@ -250,6 +254,30 @@ export function generateDesk(p) {
     els.push(tplPanel(tr('n.rightSide'), d, legH, t, matId, urx, legH / 2, 0, 0, Math.PI / 2, 0, ebSide));
     legXs.push(ulx, urx);
     els.push(tplPanel(tr('n.bottom'), unitW - 2 * t, d - 2 * t, t, matId, unitX, t / 2, 0, -Math.PI / 2, 0, 0, ebNone));
+    // plecy szafki podblatowej (typ + sposób mocowania jak w korpusach)
+    if ((p.backType || 'board') === 'mdf') {
+      if (p.backMount === 'groove') {
+        els.push(tplPanel(tr('n.backMDF'), unitW - 2 * t, legH - 2 * t, 3, 'm-mdf3', unitX, legH / 2, -d / 2 + 12, 0, 0, 0, ebNone));
+      } else {
+        els.push(tplPanel(tr('n.backMDF'), unitW, legH, 3, 'm-mdf3', unitX, legH / 2, -d / 2 - 1.5, 0, 0, 0, ebNone));
+      }
+    } else {
+      els.push(tplPanel(tr('n.back'), unitW - 2 * t, legH, t, matId, unitX, legH / 2, -d / 2 + t / 2, 0, 0, 0, ebAll));
+    }
+    // łączniki dno–boki (po 2 na bok: przód + tył); typ z parametru (domyślnie konfirmaty)
+    for (const [px, sx] of [[ulx, -1], [urx, 1]]) {
+      const bt = p.connectionBottom || 'confirmat';
+      for (const cz of [-(d / 2 - 60), d / 2 - 60]) {
+        const c = store.newConnection(bt, { x: px, y: t / 2, z: cz });
+        if (bt === 'eccentric') {
+          const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 1, 0));
+          c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+        } else {
+          c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+        els.push(c);
+      }
+    }
     const innerH = legH - 2 * t;
     const gap = 3;
     const dh = (innerH - (drawers - 1) * gap) / drawers;
@@ -262,9 +290,20 @@ export function generateDesk(p) {
     const rlx = w / 2 - t / 2;
     els.push(tplPanel(tr('n.rightSide'), d, legH, t, matId, rlx, legH / 2, 0, 0, Math.PI / 2, 0, ebSide));
     legXs.push(rlx);
-    // belka tylna (wzmocnienie z tyłu) — łączy szafkę podblatową z prawą nogą
+    // belka tylna (wzmocnienie z tyłu) — łączy szafkę podblatową z prawą nogą + łączenie bok
     const beamW = rlx - urx - t;
     els.push(tplPanel(tr('n.backRail'), beamW, 80, t, matId, (urx + rlx) / 2, legH - 40, -d / 2 + t / 2, 0, 0, 0, ebNone));
+    const railType = p.connectionRail || 'confirmat';
+    for (const [px, sx] of [[urx, -1], [rlx, 1]]) {
+      const c = store.newConnection(railType, { x: px, y: legH - 40, z: -d / 2 + t / 2 });
+      if (railType === 'eccentric') {
+        const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 0, -1));
+        c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+      } else {
+        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      els.push(c);
+    }
   } else {
     const lx = -w / 2 + t / 2;
     const rx = w / 2 - t / 2;
@@ -273,14 +312,20 @@ export function generateDesk(p) {
     legXs.push(lx, rx);
   }
 
-  // tylna ścianka (wzmocnienie, MDF 3 mm) — tylko dla prostego biurka
+  // belka tylna (łączy nogi, wzmocnienie pod blatem) — dla prostego biurka + połączenia boczne do nóg
   if (drawers === 0) {
-    els.push(tplPanel(tr('n.back'), w - 2 * t, 300, 3, 'm-mdf3', 0, legH - 150, -d / 2 + t / 2, 0, 0, 0, ebNone));
-  }
-
-  // belka przednia (łączy nogi, wzmocnienie pod blatem) — tylko dla prostego biurka
-  if (drawers === 0) {
-    els.push(tplPanel(tr('n.frontRail'), w - 2 * t, 70, t, matId, 0, legH - 35, d / 2 - t / 2 - 40, 0, 0, 0, ebNone));
+    els.push(tplPanel(tr('n.backRail'), w - 2 * t, 120, t, matId, 0, legH - 60, -d / 2 + t / 2, 0, 0, 0, ebNone));
+    for (const sx of [-1, 1]) {
+      const type = p.connectionRail || 'confirmat';
+      const c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: legH - 60, z: -d / 2 + t / 2 });
+      if (type === 'eccentric') {
+        const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 0, -1));
+        c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+      } else {
+        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      els.push(c);
+    }
   }
 
   // łączniki blat–pionowe panele (po 2 na panel: przód + tył); typ z parametru (domyślnie mimośrody)
@@ -349,14 +394,10 @@ export function generateChair(p) {
   return els;
 }
 
-// Kwiatek (dekoracja): doniczka + łodyga + kwiat.
+// Kwiatek (dekoracja): model GLB (public/models/kwiatek.glb) zamiast prostych brył.
 export function generateFlower(p) {
-  const matId = p.materialId || store.state.materials[0].id;
-  const ebNone = { top: false, bottom: false, left: false, right: false };
   const els = [];
-  els.push(tplPanel(tr('n.pot'), 180, 150, 180, 'm-wenge18', 0, 75, 0, 0, 0, 0, ebNone));
-  els.push(tplPanel(tr('n.stem'), 14, 250, 14, matId, 0, 150 + 125, 0, 0, 0, 0, ebNone));
-  els.push(tplPanel(tr('n.flower'), 90, 50, 90, matId, 0, 150 + 250 + 25, 0, 0, 0, 0, ebNone));
+  els.push({ id: store.newId(), type: 'model', model: 'kwiatek.glb', name: tr('n.flower'), materialId: p.materialId || store.state.materials[0].id, width: 180, height: 450, depth: 180, grain: 0, transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } });
   return els;
 }
 
@@ -385,6 +426,8 @@ function connectionEuler(boltDir, camDir) {
   const y = new THREE.Vector3().crossVectors(z, x).normalize();
   const m = new THREE.Matrix4().makeBasis(x, y, z);
   const q = new THREE.Quaternion().setFromRotationMatrix(m);
+  // mimośród po właściwej stronie: całość obrócona o 180° wokół osi Y
+  q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
   return new THREE.Euler().setFromQuaternion(q, 'XYZ');
 }
 
@@ -462,17 +505,6 @@ export function generateAssemblyPanels(kind, p) {
   const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap);
   const all = els.concat(doors).concat(drawers).concat(conns);
   all.forEach((e) => { e.transform.y += h / 2; });
-  const rot = p.rotation || 0;
-  if (rot) {
-    const rad = (rot * Math.PI) / 180;
-    const cos = Math.cos(rad), sin = Math.sin(rad);
-    all.forEach((e) => {
-      const x = e.transform.x, z = e.transform.z;
-      e.transform.x = x * cos - z * sin;
-      e.transform.z = x * sin + z * cos;
-      e.transform.ry = ((e.transform.ry || 0) + rad) % (Math.PI * 2);
-    });
-  }
   return all;
 }
 
@@ -539,7 +571,8 @@ export function applyTemplate(kind) {
 export function rotateAssembly(groupId) {
   const grp = store.getGroup(groupId);
   if (!grp || !grp.assembly) return;
-  updateAssemblyParams(groupId, { rotation: ((grp.assembly.params.rotation || 0) + 90) % 360 });
+  grp.assembly.rotation = ((grp.assembly.rotation || 0) + 90) % 360;
+  updateAssemblyParams(groupId, {});
 }
 
 export function rotateGroup(groupId, axis) {

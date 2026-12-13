@@ -12,12 +12,13 @@ export function collectPanels() {
     const matName = md ? md.name : '?';
     const w = Math.round(el.width || 0), h = Math.round(el.height || 0);
     if (w <= 0 || h <= 0) return;
-    if (el.type === 'panel' || el.type === 'door') {
+    const rotatable = !(md && md.kind === 'wood'); // płyta jednolita (bez kierunku usłojenia) może być obracana
+    if ((el.type === 'panel' || el.type === 'door') && !el.light) {
       nr++;
-      panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.thickness || 18, mat: matName, matId: el.materialId, grain: el.grain || 0 });
+      panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.thickness || 18, mat: matName, matId: el.materialId, grain: el.grain || 0, rotatable });
     } else if (el.type === 'drawer') {
       nr++;
-      panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.frontThickness || 18, mat: matName, matId: el.materialId, grain: 0 });
+      panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.frontThickness || 18, mat: matName, matId: el.materialId, grain: 0, rotatable });
     }
   });
   return panels;

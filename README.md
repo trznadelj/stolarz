@@ -1,5 +1,7 @@
 # Stolarz — prosty CAD do projektowania mebli
 
+**Demo online (testowe wdrożenie):** <https://trznadelj.github.io/stolarz/>
+
 Aplikacja webowa do projektowania prostych mebli (szafki, szafy, regały) z
 wizualizacją 3D i eksportem listy elementów (BOM).
 

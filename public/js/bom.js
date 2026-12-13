@@ -17,7 +17,7 @@ export function computeBOM() {
     const md = store.materialDef(el.materialId);
     const matName = md ? md.name : '?';
     const furn = furnitureLabel(el);
-    if (el.type === 'panel' || el.type === 'door') {
+    if ((el.type === 'panel' || el.type === 'door') && !el.light) {
       const edges = [];
       if (el.edgeBanding.top) edges.push(t('p.edge.top'));
       if (el.edgeBanding.bottom) edges.push(t('p.edge.bottom'));
@@ -119,7 +119,7 @@ export function pricingHTML() {
   let panelCount = 0;
   store.state.elements.forEach((el) => {
     const md = store.materialDef(el.materialId);
-    if (md && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0) {
+    if (md && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0 && !el.light) {
       matCost += ((el.width || 0) * (el.height || 0) / 1e6) * (md.price || 0);
       panelCount++;
     }

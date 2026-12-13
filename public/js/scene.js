@@ -6,6 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as store from './store.js';
 import { materialFor } from './materials.js';
 import { buildHinge } from './hinge.js';
@@ -26,6 +27,21 @@ export const connectionMeshes = [];
 export const panelMeshes = [];
 export const handleMeshes = [];
 export const doorPivots = new Map();
+
+const modelCache = new Map();
+const modelLoading = new Set();
+// Ładuje modele GLB (dekoracje) i odświeża scenę po załadowaniu.
+export function loadModels(filenames) {
+  (filenames || []).forEach((filename) => {
+    if (!filename || modelCache.has(filename) || modelLoading.has(filename)) return;
+    modelLoading.add(filename);
+    new GLTFLoader().load('models/' + filename, (gltf) => {
+      modelCache.set(filename, gltf.scene);
+      modelLoading.delete(filename);
+      buildScene();
+    }, undefined, () => { modelLoading.delete(filename); });
+  });
+}
 
 export function initThree() {
   renderer = new THREE.WebGLRenderer({ canvas: store.$('canvas'), antialias: true });
@@ -82,9 +98,47 @@ export function initThree() {
   setPhotoreal(false);
 }
 
+const pressedKeys = new Set();
+export function setKey(code, down) { if (down) pressedKeys.add(code); else pressedKeys.delete(code); }
+
+// Ruch kamery WASD (jak w grze): W/S przód/tył, A/D obrót, Q/E przesuw lewo/prawo.
+function panCamera() {
+  if (!pressedKeys.size) return;
+  const fwd = new THREE.Vector3().subVectors(controls.target, camera.position);
+  fwd.y = 0; fwd.normalize();
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+  let dz = 0, turn = 0, dx = 0;
+  if (pressedKeys.has('KeyW')) dz += 1;
+  if (pressedKeys.has('KeyS')) dz -= 1;
+  if (pressedKeys.has('KeyA')) turn += 1;
+  if (pressedKeys.has('KeyD')) turn -= 1;
+  if (pressedKeys.has('KeyQ')) dx -= 1;
+  if (pressedKeys.has('KeyE')) dx += 1;
+  if (!dz && !turn && !dx) return;
+  if (dz || dx) {
+    const move = new THREE.Vector3().addScaledVector(fwd, dz).addScaledVector(right, dx).normalize().multiplyScalar(30);
+    camera.position.add(move);
+    controls.target.add(move);
+  }
+  if (turn) {
+    // obrót w miejscu: obracamy cel wokół kamery (środek obrotu = pozycja kamery)
+    const offset = new THREE.Vector3().subVectors(controls.target, camera.position);
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), turn * 0.03);
+    controls.target.copy(camera.position).add(offset);
+  }
+}
+
 export function renderFrame() {
+  panCamera();
   if (raytrace.isActive()) {
-    if (raytrace.renderSample(camera, renderer)) return;
+    if (raytrace.shouldRebuild()) raytrace.rebuild(scene, renderer);
+    if (raytrace.renderSample(camera, renderer)) {
+      if (raytrace.samples() >= 1) {
+        const status = store.$('raytrace-status');
+        if (status) status.classList.add('hidden');
+      }
+      return;
+    }
   }
   if (composer) {
     composer.passes[0].camera = camera;
@@ -103,9 +157,24 @@ export function renderFrame() {
 
 export async function startRaytrace() {
   if (!equirectTexture && !hdrTried) loadStudioHDR();
-  return raytrace.start(scene, camera, renderer, equirectTexture);
+  // Ukryj siatkę/osie — pokój zostaje (raytrace z pomieszczeniem).
+  if (gridHelper) gridHelper.visible = false;
+  if (axesGroup) axesGroup.visible = false;
+  const status = store.$('raytrace-status');
+  if (status) status.classList.remove('hidden');
+  const r = await raytrace.start(scene, camera, renderer, equirectTexture);
+  if (status) status.classList.add('hidden');
+  return r;
 }
-export function stopRaytrace() { raytrace.stop(); }
+export function stopRaytrace() {
+  raytrace.stop();
+  if (roomGroup) roomGroup.visible = true;
+  if (axesGroup) axesGroup.visible = true;
+  updateRoomVisibility();
+  updateGridVisibility();
+  const status = store.$('raytrace-status');
+  if (status) status.classList.add('hidden');
+}
 export function isRaytracing() { return raytrace.isActive(); }
 export function raytraceSupported() { return raytrace.supported(); }
 export function raytraceSamples() { return raytrace.samples(); }
@@ -232,6 +301,7 @@ function loadStudioHDR() {
   if (hdrTried || hdrLoading) return;
   hdrLoading = true;
   hdrTried = true;
+  if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
   const urls = [
     'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/royal_esplanade_1k.hdr',
     'https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/textures/equirectangular/royal_esplanade_1k.hdr'
@@ -255,7 +325,7 @@ export function setPhotoreal(v) {
     if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
     if (!envTexture) envTexture = pmrem.fromScene(buildStudioEnv(), 0.05).texture;
     scene.environment = hdrTexture || envTexture;
-    scene.environmentIntensity = hdrTexture ? 0.55 : 0.5;
+    scene.environmentIntensity = hdrTexture ? 0.75 : 0.65;
     if (!hdrTexture) loadStudioHDR();
     scene.background = new THREE.Color(0xb8bdc2);
     scene.fog = null;
@@ -293,6 +363,10 @@ function connMaterial(color) {
 
 function collisionMaterial() {
   return new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.4, metalness: 0.0, emissive: 0x2a0000 });
+}
+
+function lightMaterial() {
+  return new THREE.MeshStandardMaterial({ color: 0xfff6e0, roughness: 0.35, metalness: 0.0, emissive: 0xffe6a8, emissiveIntensity: 2.2 });
 }
 
 function addEdgeBands(mesh, el) {
@@ -402,10 +476,17 @@ export function elementGroup(el) {
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'panel') {
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
+      const pmat = el.light ? lightMaterial() : mat;
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), pmat);
       panel.castShadow = true; panel.receiveShadow = true;
-      addEdgeBands(panel, el);
+      if (!el.light) addEdgeBands(panel, el);
       g.add(panel);
+      if (el.light) {
+        // punktowe światło oświetlające wnętrze szafy
+        const pl = new THREE.PointLight(0xffe6a8, 2.5, 1500, 2);
+        pl.position.set(0, -100, 0);
+        g.add(pl);
+      }
     } else if (el.type === 'drawer') {
       const pivot = new THREE.Group();
       const bt = el.boardThickness || el.thickness || 18;
@@ -435,6 +516,45 @@ export function elementGroup(el) {
       const box = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.depth || 18), mat);
       box.castShadow = true; box.receiveShadow = true;
       g.add(box);
+    } else if (el.type === 'model') {
+      const modelSrc = modelCache.get(el.model);
+      if (modelSrc) {
+        const clone = modelSrc.clone(true);
+        if (el.rot) clone.rotation.set(el.rot.rx || 0, el.rot.ry || 0, el.rot.rz || 0);
+        const b0 = new THREE.Box3().setFromObject(clone);
+        const s0 = b0.getSize(new THREE.Vector3());
+        if (el.flat) {
+          const targetW = el.width || 1000;
+          if (s0.x > 0.0001) clone.scale.multiplyScalar(targetW / s0.x);
+        } else if (s0.y > 0.0001) {
+          clone.scale.multiplyScalar((el.height || 450) / s0.y);
+        }
+        const b1 = new THREE.Box3().setFromObject(clone);
+        const c1 = b1.getCenter(new THREE.Vector3());
+        clone.position.set(-c1.x, -b1.min.y, -c1.z);
+        const colliding = !!(el.colliding || el.outOfRoom);
+        clone.traverse((o) => {
+          if (!o.isMesh) return;
+          o.castShadow = true; o.receiveShadow = true;
+          if (colliding) {
+            const isArr = Array.isArray(o.material);
+            const mats = isArr ? o.material : [o.material];
+            const tinted = mats.map((m) => {
+              if (!m || !m.clone) return m;
+              const c = m.clone();
+              if (c.emissive) c.emissive.setHex(0x801818);
+              if (c.color) c.color.offsetHSL(0, 0.3, -0.25);
+              return c;
+            });
+            o.material = isArr ? tinted : tinted[0];
+          }
+        });
+        g.add(clone);
+      } else {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(el.width || 180, el.height || 450, el.depth || 180), mat);
+        box.castShadow = true; box.receiveShadow = true;
+        g.add(box);
+      }
     } else {
       const box = new THREE.Mesh(new THREE.BoxGeometry(el.width || 100, el.height || 100, el.thickness || 18), mat);
       box.castShadow = true; box.receiveShadow = true;
@@ -530,6 +650,7 @@ export function buildScene() {
   if (detectCollisions()) renderAll();
   updateConnectionVisibility();
   store.$('empty-hint').style.display = store.state.elements.length ? 'none' : 'flex';
+  raytrace.markDirty();
 }
 
 export function updateConnectionVisibility() {
@@ -552,8 +673,8 @@ function bodyBox(group) {
 
 function detectCollisions() {
   let changed = false;
-  const solidTypes = ['panel', 'door', 'drawer', 'frame'];
-  const solids = store.state.elements.filter((e) => solidTypes.indexOf(e.type) >= 0);
+  const solidTypes = ['panel', 'door', 'drawer', 'frame', 'model'];
+  const solids = store.state.elements.filter((e) => solidTypes.indexOf(e.type) >= 0 && !(e.type === 'model' && e.flat));
   const eps = 1;
   const colliding = new Set();
   const outOfRoom = new Set();
@@ -589,14 +710,16 @@ function detectCollisions() {
 }
 
 export function updateAnimations() {
+  let moving = false;
   store.state.elements.forEach((el) => {
     const pivot = doorPivots.get(el.id);
     if (!pivot) return;
     if (el._open === undefined) el._open = el.open || 0;
     el._open += ((el.open || 0) - el._open) * 0.15;
+    if (Math.abs((el.open || 0) - el._open) > 0.01) moving = true;
     if (el.type === 'door' && el.doorType === 'sliding') {
       const dir = el.slideDir || 1;
-      pivot.position.x = el._open * dir * (el.width * 0.55);
+      pivot.position.x = el._open * dir * (el.width * 0.75);
     } else if (el.type === 'door') {
       const hingeSign = el.hingeSide === 'right' ? 1 : -1;
       pivot.rotation.y = hingeSign * el._open * (Math.PI * 110 / 180);
@@ -604,6 +727,7 @@ export function updateAnimations() {
       pivot.position.z = el._open * ((el.depth || 300) * 0.7);
     }
   });
+  if (moving) raytrace.markDirty();
 }
 
 let dimensionGroup = null;
@@ -691,7 +815,8 @@ function floorMaterial(w, d) {
 }
 
 function wallMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0xe9e3d6, roughness: 0.95, metalness: 0.0 });
+  // DoubleSide: ściany/sufit widoczne od środka pomieszczenia (sufit znika przy patrzeniu z góry dzięki updateRoomVisibility).
+  return new THREE.MeshStandardMaterial({ color: 0xe9e3d6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
 }
 
 export function updateRoom() {
@@ -738,11 +863,13 @@ export function updateRoom() {
     else if (o.wall === 'left') { cx = -w / 2; cz = (pos - 0.5) * d; ix = 1; iz = 0; alongX = false; }
     else if (o.wall === 'right') { cx = w / 2; cz = (pos - 0.5) * d; ix = -1; iz = 0; alongX = false; }
     else { cx = (pos - 0.5) * w; cz = d / 2; ix = 0; iz = -1; alongX = true; }
-    if (o.type === 'door') {
-      const doorW = 900, doorH = 2000;
+    if (o.type === 'door' || o.type === 'garage') {
+      const isGarage = o.type === 'garage';
+      const doorW = isGarage ? 2600 : 900, doorH = isGarage ? 2200 : 2000;
       // skrzydło wystające do wnętrza pomieszczenia (poza ścianą — bez z-fightingu)
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(alongX ? doorW : 12, doorH, alongX ? 12 : doorW), doorMat);
       leaf.position.set(cx + ix * 17, doorH / 2, cz + iz * 17);
+      if (isGarage) { if (alongX) leaf.rotation.x = -0.3; else leaf.rotation.z = 0.3; } // brama uchylna w górę
       roomGroup.add(leaf);
       // łuk otwarcia (ćwiartka koła na podłodze)
       const arc = new THREE.Mesh(new THREE.RingGeometry(0.02, doorW, 40, 1, 0, Math.PI / 2), arcMat);

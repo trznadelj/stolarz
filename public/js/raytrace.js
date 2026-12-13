@@ -7,6 +7,10 @@ let active = false;
 let loaded = false;
 let lastCamKey = '';
 let hidden = [];
+let generator = null;
+let dirty = false;
+let dirtyTime = 0;
+let envEquirectRef = null;
 
 export function isActive() { return active; }
 
@@ -37,15 +41,59 @@ function restoreHardware() {
   hidden = [];
 }
 
+// (Re)generuje BVH + materiały path-tracera z aktualnej sceny.
+function generate(scene, renderer) {
+  const { bvh, textures, materials, lights } = generator.generate(scene, { maxLeafTris: 8 });
+  const geometry = bvh.geometry;
+  ptMaterial.bvh.updateFrom(bvh);
+  ptMaterial.attributesArray.updateFrom(
+    geometry.attributes.normal,
+    geometry.attributes.tangent,
+    geometry.attributes.uv,
+    geometry.attributes.color,
+  );
+  ptMaterial.materialIndexAttribute.updateFrom(geometry.attributes.materialIndex);
+  ptMaterial.textures.setTextures(renderer, 2048, 2048, textures);
+  ptMaterial.materials.updateFrom(materials, textures);
+  ptMaterial.lights.updateFrom(lights);
+  if (envEquirectRef) {
+    try { ptRenderer.material.envMapInfo.updateFrom(envEquirectRef); } catch (e) { /* ignoruj */ }
+  }
+}
+
+// Zaznacza, że scena się zmieniła (ruch, otwarcie drzwi/szuflady) — raytrace ma się przebudować.
+export function markDirty() {
+  if (active) { dirty = true; dirtyTime = Date.now(); }
+}
+
+// Zwraca true, gdy scena jest „ustabilizowana" po zmianie i można przebudować path-tracera.
+export function shouldRebuild() {
+  return dirty && (Date.now() - dirtyTime) > 250;
+}
+
+export function rebuild(scene, renderer) {
+  if (!active || !loaded) return false;
+  try {
+    hideHardware(scene);
+    scene.updateMatrixWorld(true);
+    generate(scene, renderer);
+    restoreHardware();
+    dirty = false;
+    if (ptRenderer) ptRenderer.reset();
+    return true;
+  } catch (e) {
+    restoreHardware();
+    return false;
+  }
+}
+
 export async function start(scene, camera, renderer, envEquirect) {
   if (!supported()) return { ok: false, reason: 'no-webgl2' };
   try {
+    envEquirectRef = envEquirect;
     if (!loaded) {
       const { PathTracingSceneGenerator, PathTracingRenderer, PhysicalPathTracingMaterial } = await import('three-gpu-pathtracer');
       const { FullScreenQuad } = await import('three/examples/jsm/postprocessing/Pass.js');
-
-      hideHardware(scene);
-      scene.updateMatrixWorld(true);
 
       ptMaterial = new PhysicalPathTracingMaterial();
       ptRenderer = new PathTracingRenderer(renderer);
@@ -56,27 +104,15 @@ export async function start(scene, camera, renderer, envEquirect) {
       ptRenderer.alpha = true;
       fsQuad = new FullScreenQuad(new THREE.MeshBasicMaterial({ map: ptRenderer.target.texture }));
 
-      const generator = new PathTracingSceneGenerator();
-      const { bvh, textures, materials, lights } = generator.generate(scene);
-      const geometry = bvh.geometry;
-      ptMaterial.bvh.updateFrom(bvh);
-      ptMaterial.attributesArray.updateFrom(
-        geometry.attributes.normal,
-        geometry.attributes.tangent,
-        geometry.attributes.uv,
-        geometry.attributes.color,
-      );
-      ptMaterial.materialIndexAttribute.updateFrom(geometry.attributes.materialIndex);
-      ptMaterial.textures.setTextures(renderer, 2048, 2048, textures);
-      ptMaterial.materials.updateFrom(materials, textures);
-      ptMaterial.lights.updateFrom(lights);
-      if (envEquirect) {
-        try { ptRenderer.material.envMapInfo.updateFrom(envEquirect); } catch (e) { /* ignoruj */ }
-      }
-
-      restoreHardware();
+      generator = new PathTracingSceneGenerator();
       loaded = true;
     }
+    // zawsze generuj scenę od nowa — obiekty mogły się zmienić od ostatniego raytrace
+    hideHardware(scene);
+    scene.updateMatrixWorld(true);
+    generate(scene, renderer);
+    restoreHardware();
+    dirty = false;
     active = true;
     lastCamKey = camKey(camera);
     if (ptRenderer) ptRenderer.reset();
@@ -89,6 +125,7 @@ export async function start(scene, camera, renderer, envEquirect) {
 
 export function stop() {
   active = false;
+  dirty = false;
   if (ptRenderer) ptRenderer.reset();
 }
 

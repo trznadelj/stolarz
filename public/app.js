@@ -3,6 +3,7 @@ import * as scene from './js/scene.js';
 import * as interaction from './js/interaction.js';
 import * as props from './js/props.js';
 import * as templates from './js/templates.js';
+import * as decorations from './js/decorations.js';
 import * as bom from './js/bom.js';
 import * as cut from './js/cut.js';
 import * as api from './js/api.js';
@@ -28,29 +29,41 @@ const ROOM_FURNISH = {
     { kind: 'rtv', x: 0, z: -1780, ry: 0, material: 'm-walnut18' },
     { kind: 'regal', x: -2080, z: -1830, ry: 0, material: 'm-oak-natural18' },
     { kind: 'witryna', x: 2080, z: -1780, ry: 0, material: 'm-sonoma18' },
-    { kind: 'komoda', x: 0, z: 1770, ry: 180, material: 'm-white18' }
+    { kind: 'komoda', x: 0, z: 1770, ry: 180, material: 'm-white18' },
+    { dec: 'telewizor', x: 0, z: -1780, y: 450 },
+    { dec: 'dywan', x: 0, z: -300 },
+    { dec: 'wazon', x: 0, z: 1770, y: 800 },
+    { dec: 'lampka', x: -2200, z: 1500 }
   ],
   'Sypialnia': [
     { kind: 'lozko', x: 0, z: -980, ry: 0, material: 'm-oak-natural18' },
     { kind: 'szafa-przesuwna', x: 1420, z: 0, ry: 90, material: 'm-whitegloss18' },
     { kind: 'komoda', x: -1520, z: 0, ry: -90, material: 'm-sonoma18' },
     { kind: 'nocna', x: -1025, z: -1500, ry: 0, material: 'm-oak-natural18' },
-    { kind: 'nocna', x: 1025, z: -1500, ry: 0, material: 'm-oak-natural18' }
+    { kind: 'nocna', x: 1025, z: -1500, ry: 0, material: 'm-oak-natural18' },
+    { dec: 'dywan', x: 0, z: -980 },
+    { dec: 'poduszki', x: 0, z: -980, y: 280 },
+    { dec: 'lampka', x: -1025, z: -1500, y: 500 }
   ],
   'Biuro': [
     { kind: 'biurko', x: 0, z: -1180, ry: 0, material: 'm-oak-rustic18' },
     { kind: 'regal', x: -1080, z: -1330, ry: 0, material: 'm-sonoma18' },
-    { kind: 'biurko-sz', x: 0, z: 1180, ry: 180, material: 'm-white18' }
+    { kind: 'biurko-sz', x: 0, z: 1180, ry: 180, material: 'm-white18' },
+    { dec: 'laptop', x: 0, z: -1180, y: 750 },
+    { dec: 'lampka', x: 350, z: -1180, y: 750 },
+    { dec: 'ksiazki', x: -1080, z: -1330, y: 900 }
   ],
   'Przedpokój': [
     { kind: 'szafa', x: 0, z: -1680, ry: 0, material: 'm-cream18' },
-    { kind: 'regal', x: -820, z: 0, ry: -90, material: 'm-walnut18' }
+    { kind: 'regal', x: -820, z: 0, ry: -90, material: 'm-walnut18' },
+    { dec: 'dywan', x: 0, z: -800 }
   ],
   'Garaż': [
     { kind: 'regal', x: -2000, z: -2830, ry: 0, material: 'm-grey18' },
     { kind: 'regal', x: 0, z: -2830, ry: 0, material: 'm-grey18' },
     { kind: 'regal', x: 2000, z: -2830, ry: 0, material: 'm-grey18' },
-    { kind: 'szafka', x: -2000, z: -2350, ry: 0, material: 'm-anthracite18' }
+    { kind: 'szafka', x: -2000, z: -2350, ry: 0, material: 'm-anthracite18' },
+    { dec: 'ksiazki', x: -2000, z: -2830, y: 900 }
   ]
 };
 
@@ -62,7 +75,7 @@ const ROOM_OPENINGS = {
     { type: 'window', wall: 'right', pos: 0.7 }
   ],
   'Sypialnia': [
-    { type: 'door', wall: 'right', pos: 0.2 },
+    { type: 'door', wall: 'front', pos: 0.25 },
     { type: 'window', wall: 'left', pos: 0.5 }
   ],
   'Biuro': [
@@ -70,10 +83,11 @@ const ROOM_OPENINGS = {
     { type: 'window', wall: 'back', pos: 0.5 }
   ],
   'Przedpokój': [
-    { type: 'door', wall: 'front', pos: 0.2 }
+    { type: 'door', wall: 'front', pos: 0.2 },
+    { type: 'door', wall: 'right', pos: 0.5 }
   ],
   'Garaż': [
-    { type: 'door', wall: 'front', pos: 0.5 },
+    { type: 'garage', wall: 'front', pos: 0.5 },
     { type: 'window', wall: 'back', pos: 0.3 }
   ]
 };
@@ -102,6 +116,18 @@ function placeFurniture(kind, x, z, ry, material) {
   store.state.groups.push({ id: gid, name: tpl.label(), memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x, y: 0, z }, rotation: ry || 0 } });
 }
 
+function placeDecoration(decId, x, z, ry, y) {
+  const dec = decorations.decorationById(decId);
+  if (!dec) return;
+  const el = {
+    id: store.newId(), type: 'model', model: dec.model, name: i18n.t(dec.labelKey),
+    materialId: store.state.materials[0].id, width: dec.width || 200, height: dec.height || 200, depth: 200, grain: 0, flat: !!dec.flat,
+    rot: dec.rot ? { rx: (dec.rot.rx || 0) * Math.PI / 180, ry: (dec.rot.ry || 0) * Math.PI / 180, rz: (dec.rot.rz || 0) * Math.PI / 180 } : null,
+    transform: { x, y: y || 0, z, rx: 0, ry: ((ry || 0) * Math.PI) / 180, rz: 0 }
+  };
+  store.state.elements.push(el);
+}
+
 function furnishRoom(name) {
   const furn = ROOM_FURNISH[name];
   if (!furn) return;
@@ -111,7 +137,10 @@ function furnishRoom(name) {
   store.state.hardware = [];
   store.clearOpenings();
   (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos));
-  furn.forEach((f) => placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material));
+  furn.forEach((f) => {
+    if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0);
+    else placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material);
+  });
   store.setSelectedId(null);
   store.setMultiSelect([]);
   afterStateChange();
@@ -128,6 +157,41 @@ function afterStateChange() {
   ui.refreshHardwareList();
   props.refreshProps();
   store.updateUndoButtons();
+}
+
+function applyDecoration(id) {
+  const dec = decorations.decorationById(id);
+  if (!dec) return;
+  store.pushUndo();
+  const el = {
+    id: store.newId(), type: 'model', model: dec.model, name: i18n.t(dec.labelKey),
+    materialId: store.state.materials[0].id, width: dec.width || 200, height: dec.height || 200, depth: 200, grain: 0, flat: !!dec.flat,
+    rot: dec.rot ? { rx: (dec.rot.rx || 0) * Math.PI / 180, ry: (dec.rot.ry || 0) * Math.PI / 180, rz: (dec.rot.rz || 0) * Math.PI / 180 } : null,
+    transform: { x: decorations.spawnX(), y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
+  };
+  store.state.elements.push(el);
+  store.setPickedGroup(false);
+  afterStateChange();
+  scene.setSelected(el.id);
+}
+
+function renderDecorations() {
+  const grid = $('decorations-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  decorations.DECORATIONS.forEach((dec) => {
+    const b = document.createElement('button');
+    b.className = 'tpl-card';
+    const icon = document.createElement('span');
+    icon.className = 'tpl-icon';
+    icon.textContent = dec.icon;
+    const label = document.createElement('span');
+    label.textContent = i18n.t(dec.labelKey);
+    b.appendChild(icon);
+    b.appendChild(label);
+    b.onclick = () => { applyDecoration(dec.id); $('overlay-decorations').classList.add('hidden'); };
+    grid.appendChild(b);
+  });
 }
 
 function addElement(type) {
@@ -177,6 +241,109 @@ function groupSelected() {
   afterStateChange();
 }
 
+// Połączenie sąsiadujących płyt: otwiera okno wyboru typu i liczby łączników.
+function connectSelected() {
+  const ids = (store.multiSelect || []).filter((id) => {
+    const el = store.getEl(id);
+    return el && el.type === 'panel';
+  });
+  if (ids.length < 2) { alert('Zaznacz co najmniej 2 płyty (Ctrl+klik), aby je połączyć.'); return; }
+  let pairs = 0;
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (touching(ids[i], ids[j])) pairs++;
+  const info = $('connect-info');
+  if (info) info.textContent = pairs
+    ? ('Zaznaczono ' + ids.length + ' płyt, wykryto ' + pairs + ' styków.')
+    : ('Zaznaczono ' + ids.length + ' płyt, ale NIE wykryto stykających się płyt — płyty zostaną tylko zgrupowane (bez łączników).');
+  $('overlay-connect').classList.remove('hidden');
+}
+
+function doConnect() {
+  $('overlay-connect').classList.add('hidden');
+  const ids = (store.multiSelect || []).filter((id) => {
+    const el = store.getEl(id);
+    return el && el.type === 'panel';
+  });
+  if (ids.length < 2) return;
+  const type = ($('connect-type') && $('connect-type').value) || 'confirmat';
+  const n = Math.max(1, Math.round(Number(($('connect-points') && $('connect-points').value) || 1)));
+  const conns = [];
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      conns.push.apply(conns, connectionsBetween(ids[i], ids[j], type, n));
+    }
+  }
+  store.pushUndo();
+  const gid = store.newId('g');
+  ids.forEach((id) => {
+    const el = store.getEl(id);
+    const oldGid = el.groupId;
+    el.groupId = gid;
+    if (oldGid) {
+      const og = store.state.groups.find((g) => g.id === oldGid);
+      if (og) {
+        og.memberIds = og.memberIds.filter((mid) => mid !== id);
+        if (og.memberIds.length < 2) store.state.groups = store.state.groups.filter((g) => g.id !== oldGid);
+      }
+    }
+  });
+  const members = ids.slice();
+  conns.forEach((c) => { c.groupId = gid; members.push(c.id); store.state.elements.push(c); });
+  store.state.groups.push({ id: gid, name: 'Zestaw ' + (store.state.groups.length + 1), memberIds: members });
+  store.setMultiSelect(ids.slice());
+  store.setSelectedId(ids[ids.length - 1]);
+  afterStateChange();
+}
+
+// Czy obwiednie dwóch płyt stykają się (odległość <= tol na każdej osi).
+function touching(aId, bId) {
+  const ga = scene.elementGroups.get(aId), gb = scene.elementGroups.get(bId);
+  if (!ga || !gb) return false;
+  const ba = new THREE.Box3().setFromObject(ga);
+  const bb = new THREE.Box3().setFromObject(gb);
+  const tol = 5;
+  const gaps = [
+    Math.max(ba.min.x, bb.min.x) - Math.min(ba.max.x, bb.max.x),
+    Math.max(ba.min.y, bb.min.y) - Math.min(ba.max.y, bb.max.y),
+    Math.max(ba.min.z, bb.min.z) - Math.min(ba.max.z, bb.max.z)
+  ];
+  return gaps.every((g) => g <= tol);
+}
+
+// Zwraca n łączników między dwiema stykającymi się płytami (rozłożonych wzdłuż linii styku).
+function connectionsBetween(aId, bId, type, n) {
+  const a = store.getEl(aId), b = store.getEl(bId);
+  if (!a || !b) return [];
+  const ga = scene.elementGroups.get(aId), gb = scene.elementGroups.get(bId);
+  if (!ga || !gb) return [];
+  const ba = new THREE.Box3().setFromObject(ga);
+  const bb = new THREE.Box3().setFromObject(gb);
+  const tol = 5;
+  const gaps = ['x', 'y', 'z'].map((ax) => ({
+    axis: ax,
+    v: Math.max(ba.min[ax], bb.min[ax]) - Math.min(ba.max[ax], bb.max[ax]),
+    min: Math.max(ba.min[ax], bb.min[ax]),
+    max: Math.min(ba.max[ax], bb.max[ax])
+  }));
+  if (gaps.some((g) => g.v > tol)) return [];
+  const joint = gaps.reduce((best, g) => (g.max - g.min) > (best.max - best.min) ? g : best, gaps[0]);
+  const face = gaps.reduce((best, g) => (g.v > best.v ? g : best), gaps[0]);
+  const dir = new THREE.Vector3(face.axis === 'x' ? 1 : 0, face.axis === 'y' ? 1 : 0, face.axis === 'z' ? 1 : 0);
+  const nPts = Math.max(1, Math.round(n || 1));
+  const extent = joint.max - joint.min;
+  const out = [];
+  for (let k = 0; k < nPts; k++) {
+    const t = (nPts === 1 || extent < 1) ? 0.5 : (k + 1) / (nPts + 1);
+    const p = {};
+    gaps.forEach((g) => { p[g.axis] = (g.axis === joint.axis) ? (g.min + (g.max - g.min) * t) : ((g.min + g.max) / 2); });
+    const c = store.newConnection(type, { x: p.x, y: p.y, z: p.z });
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+    c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+    out.push(c);
+  }
+  return out;
+}
+
 function deleteSelected() {
   if (!store.selectedId) return;
   store.pushUndo();
@@ -207,6 +374,19 @@ function deleteAssembly(groupId) {
   if (!confirm('Usunąć cały zestaw "' + grp.name + '"?')) return;
   store.pushUndo();
   store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
+  store.state.groups = store.state.groups.filter((g) => g.id !== groupId);
+  store.setSelectedId(null);
+  store.setMultiSelect([]);
+  afterStateChange();
+}
+
+// Rozgrupowuje wygenerowany zestaw: przestaje być generowany, elementy stają się ręczne (niezależne).
+function detachAssembly(groupId) {
+  const grp = store.getGroup(groupId);
+  if (!grp || !grp.assembly) return;
+  store.pushUndo();
+  delete grp.assembly;
+  store.state.elements.forEach((e) => { if (e.groupId === groupId) delete e.groupId; });
   store.state.groups = store.state.groups.filter((g) => g.id !== groupId);
   store.setSelectedId(null);
   store.setMultiSelect([]);
@@ -330,12 +510,111 @@ function selectAll() {
   scene.setSelected(ids[0]);
 }
 
+let ctxTargetId = null;
+let ctxPending = null;
+let savedMouseButtons = null;
+
+function pauseRightOrbit() {
+  if (!savedMouseButtons) savedMouseButtons = scene.controls.mouseButtons;
+  scene.controls.mouseButtons = { LEFT: savedMouseButtons.LEFT, MIDDLE: savedMouseButtons.MIDDLE, RIGHT: null };
+}
+function resumeRightOrbit() {
+  if (savedMouseButtons) { scene.controls.mouseButtons = savedMouseButtons; savedMouseButtons = null; }
+}
+function hideCtxMenu() {
+  const m = $('ctx-menu');
+  if (m) m.classList.add('hidden');
+  ctxTargetId = null;
+  resumeRightOrbit();
+}
+function showCtxMenu(e, elId) {
+  const menu = $('ctx-menu');
+  if (!menu) return;
+  ctxTargetId = elId;
+  const el = store.getEl(elId);
+  const grp = (el && el.groupId) ? store.getGroup(el.groupId) : null;
+  const item = (label, act, danger) => '<div class="ctx-item' + (danger ? ' danger' : '') + '" data-act="' + act + '">' + label + '</div>';
+  let html = (grp && grp.assembly)
+    ? item('↻ Obróć Y (cały zestaw)', 'rot:y')
+    : item('↻ Obróć X', 'rot:x') + item('↻ Obróć Y', 'rot:y') + item('↻ Obróć Z', 'rot:z');
+  if (grp) {
+    html += '<div class="ctx-sep"></div>';
+    html += grp.assembly ? item('Rozgrupuj (ręczna edycja)', 'detach') : item('Rozgrupuj', 'ungroup');
+  }
+  html += '<div class="ctx-sep"></div>' + item('Usuń', 'delete', true);
+  menu.innerHTML = html;
+  menu.style.left = Math.min(e.clientX, window.innerWidth - 200) + 'px';
+  menu.style.top = e.clientY + 'px';
+  menu.classList.remove('hidden');
+  resumeRightOrbit();
+}
+function ctxRotate(elId, axis) {
+  const el = store.getEl(elId);
+  if (!el) return;
+  if (el.groupId) {
+    const grp = store.getGroup(el.groupId);
+    if (grp && grp.assembly) { if (axis === 'y') templates.rotateAssembly(el.groupId); return; }
+    if (templates.rotateGroup(el.groupId, axis)) return;
+  }
+  store.pushUndo();
+  const key = axis === 'x' ? 'rx' : (axis === 'y' ? 'ry' : 'rz');
+  el.transform[key] = ((el.transform[key] || 0) + Math.PI / 2) % (Math.PI * 2);
+  if (el.transform[key] < 0) el.transform[key] += Math.PI * 2;
+  afterStateChange();
+}
+function initContextMenu() {
+  const canvas = $('canvas');
+  const menu = $('ctx-menu');
+  if (!canvas || !menu) return;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 2) return;
+    const hit = interaction.pick(e);
+    if (hit && hit.elId && store.getEl(hit.elId)) {
+      ctxPending = { elId: hit.elId, x: e.clientX, y: e.clientY };
+      pauseRightOrbit();
+    } else {
+      ctxPending = null;
+    }
+  }, true);
+  canvas.addEventListener('contextmenu', (e) => {
+    if (ctxPending) {
+      e.preventDefault();
+      showCtxMenu(e, ctxPending.elId);
+      ctxPending = null;
+    }
+  });
+  canvas.addEventListener('pointerup', (e) => { if (e.button === 2) resumeRightOrbit(); });
+  menu.addEventListener('click', (e) => {
+    const it = e.target.closest('.ctx-item');
+    if (!it) return;
+    const act = it.dataset.act;
+    const elId = ctxTargetId;
+    hideCtxMenu();
+    if (!elId) return;
+    const el = store.getEl(elId);
+    if (act === 'delete') { store.setSelectedId(elId); store.hooks.deleteSelected(); }
+    else if (act === 'detach') { if (el && el.groupId) store.hooks.detachAssembly(el.groupId); }
+    else if (act === 'ungroup') { if (el && el.groupId) store.hooks.ungroup(el.groupId); }
+    else if (act.indexOf('rot:') === 0) ctxRotate(elId, act.slice(4));
+  });
+  document.addEventListener('click', (e) => { if (!menu.classList.contains('hidden') && !menu.contains(e.target)) hideCtxMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCtxMenu(); });
+}
+
 function bindEvents() {
-  document.querySelectorAll('.elbtn').forEach((b) => b.addEventListener('click', () => addElement(b.dataset.add)));
+  document.querySelectorAll('.elbtn[data-add]').forEach((b) => b.addEventListener('click', () => addElement(b.dataset.add)));
   document.querySelectorAll('.hwbtn').forEach((b) => b.addEventListener('click', () => addHardware(b.dataset.hw)));
   $('btn-templates').onclick = () => { renderTemplates(); $('overlay-templates').classList.remove('hidden'); };
+  $('btn-decorations').onclick = () => { renderDecorations(); $('overlay-decorations').classList.remove('hidden'); };
   $('btn-group').onclick = groupSelected;
   $('btn-select-all').onclick = selectAll;
+  const btnConnect = $('btn-connect');
+  if (btnConnect) btnConnect.onclick = connectSelected;
+  const btnConnectDo = $('btn-connect-do');
+  if (btnConnectDo) btnConnectDo.onclick = doConnect;
+  const btnConnectCancel = $('btn-connect-cancel');
+  if (btnConnectCancel) btnConnectCancel.onclick = () => $('overlay-connect').classList.add('hidden');
+  initContextMenu();
   const togglePanel = (which) => {
     const el = $(which);
     const open = el.classList.contains('open');
@@ -381,7 +660,7 @@ function bindEvents() {
   });
   $('btn-drc').onclick = () => { $('drc-content').innerHTML = drc.drcHTML(); $('overlay-drc').classList.remove('hidden'); };
   $('btn-help').onclick = showHelp;
-  $('lang-select').onchange = (e) => { i18n.setLang(e.target.value); i18n.applyI18n(); afterStateChange(); };
+  $('lang-select').onchange = (e) => { i18n.setLang(e.target.value); i18n.applyI18n(); renderDecorations(); afterStateChange(); };
   $('bom-group').onchange = renderBOM;
   $('bom-copy').onclick = () => { navigator.clipboard.writeText(bom.bomText($('bom-group').checked)); alert('Skopiowano do schowka.'); };
   $('bom-csv').onclick = () => store.download('bom.csv', bom.bomCSV($('bom-group').checked), 'text/csv;charset=utf-8');
@@ -433,7 +712,7 @@ function bindEvents() {
       list.map((o, i) => {
         const wallSel = walls.map((w) => '<option value="' + w + '"' + (o.wall === w ? ' selected' : '') + '>' + wallLabel(w) + '</option>').join('');
         return '<div class="opening-row" data-oi="' + i + '">' +
-          '<span class="opening-label">' + (o.type === 'door' ? i18n.t('room.door') : i18n.t('room.window')) + '</span>' +
+          '<span class="opening-label">' + (o.type === 'door' ? i18n.t('room.door') : (o.type === 'garage' ? i18n.t('room.garage') : i18n.t('room.window'))) + '</span>' +
           '<select class="opening-wall">' + wallSel + '</select>' +
           '<input type="range" class="opening-pos" min="0.05" max="0.95" step="0.01" value="' + (o.pos || 0.5) + '" title="' + i18n.t('room.position') + '">' +
           '<button class="opening-del" title="' + i18n.t('p.delete') + '">✕</button></div>';
@@ -496,12 +775,16 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, true); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); store.undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); api.saveProject(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
     else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); interaction.rotateSelected(e.shiftKey ? 'y' : 'z'); }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, false); }
   });
 
   $('project-name').oninput = (e) => { store.state.name = e.target.value; };
@@ -531,6 +814,8 @@ function boot() {
   if (iconKind && templates.PARAM_DEFS[iconKind]) { bootIcon(iconKind); return; }
   store.setState(store.emptyState(i18n.t('project.name')));
   scene.initThree();
+  scene.loadModels(decorations.modelFilenames());
+  renderDecorations();
   $('btn-photo').classList.toggle('active', scene.isPhotoreal());
   bindEvents();
   $('lang-select').value = i18n.getLang();
@@ -553,6 +838,7 @@ store.hooks.refreshProps = props.refreshProps;
 store.hooks.deleteSelected = deleteSelected;
 store.hooks.ungroup = ungroup;
 store.hooks.deleteAssembly = deleteAssembly;
+store.hooks.detachAssembly = detachAssembly;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 boot();

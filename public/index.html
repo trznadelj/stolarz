@@ -89,6 +89,7 @@
         <button class="elbtn" data-add="frame" data-i18n="el.frame">Rama</button>
       </div>
       <button id="btn-group" class="wide" style="margin-top:6px" data-i18n="btn.group">Grupuj zaznaczone</button>
+      <button id="btn-connect" class="wide" style="margin-top:6px" data-i18n="btn.connect">Połącz</button>
       <button id="btn-select-all" class="wide" style="margin-top:6px" data-i18n="btn.selectAll">Zaznacz wszystko</button>
     </details>
 
@@ -112,6 +113,11 @@
     <details class="side-sec" open>
       <summary data-i18n="sec.templates">Szablony</summary>
       <button id="btn-templates" class="wide">🪟 <span data-i18n="tpl.open">Otwórz szablony…</span></button>
+    </details>
+
+    <details class="side-sec" open>
+      <summary data-i18n="sec.decorations">Dekoracje</summary>
+      <button id="btn-decorations" class="wide">🛋️ <span data-i18n="dec.open">Otwórz dekoracje…</span></button>
     </details>
 
     <details class="side-sec" open>
@@ -145,6 +151,7 @@
   <main id="viewport-wrap">
     <canvas id="canvas"></canvas>
     <div id="empty-hint" data-i18n="empty.hint">Dodaj element z lewego panelu lub wybierz szablon.</div>
+    <div id="raytrace-status" class="hidden">✨ Generowanie sceny ray tracing…</div>
   </main>
 
   <aside id="right">
@@ -236,6 +243,20 @@
   </div>
 </div>
 
+<!-- Decorations overlay -->
+<div id="overlay-decorations" class="overlay hidden">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <h2 data-i18n="sec.decorations">Dekoracje</h2>
+      <button class="close" data-close="overlay-decorations">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint" style="margin:0 0 12px" data-i18n="dec.hint">Wybierz dekorację, aby dodać ją do projektu.</p>
+      <div id="decorations-grid" class="templates-grid"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Templates overlay -->
 <div id="overlay-templates" class="overlay hidden">
   <div class="dialog wide">
@@ -249,6 +270,29 @@
     </div>
   </div>
 </div>
+
+<!-- Connect overlay -->
+<div id="overlay-connect" class="overlay hidden">
+  <div class="dialog">
+    <div class="dialog-head">
+      <h2 data-i18n="btn.connect">Połącz</h2>
+      <button class="close" data-close="overlay-connect">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p id="connect-info" class="hint" style="margin:0 0 12px"></p>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="connect.type">Typ łączenia</label><select id="connect-type"><option value="confirmat" data-i18n="hw.confirmat">Konfirmat</option><option value="eccentric" data-i18n="hw.eccentric">Mimośród</option></select></div>
+        <div class="props-field"><label data-i18n="connect.points">Punktów na styk</label><select id="connect-points"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></div>
+      </div>
+      <div class="bom-actions" style="margin-top:12px">
+        <button id="btn-connect-do" data-i18n="btn.connect">Połącz</button>
+        <button id="btn-connect-cancel" data-i18n="connect.cancel">Anuluj</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="ctx-menu" class="ctx-menu hidden"></div>
 
 <script type="module" src="app.js"></script>
 </body>

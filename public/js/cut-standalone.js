@@ -3,6 +3,7 @@
   var ctx = canvas.getContext('2d');
   var summaryEl = document.getElementById('summary');
   var bwEl = document.getElementById('bw'), bhEl = document.getElementById('bh'), kerfEl = document.getElementById('kerf');
+  var rotEl = document.getElementById('rot');
 
   var data = {};
   try { data = JSON.parse(localStorage.getItem('stolarz_cut_data') || '{}'); } catch (e) {}
@@ -19,22 +20,43 @@
   var pad = 16;
 
   function pack(items) {
-    var sorted = items.slice().sort(function (a, b) { return (b.h - a.h) || (b.w - a.w); });
+    var rot = rotEl.checked;
+    var sorted = items.slice().sort(function (a, b) { return (Math.max(b.h, b.w) - Math.max(a.h, a.w)) || ((b.h * b.w) - (a.h * a.w)); });
     var boards = [];
     var board = { usedH: 0, shelves: [], placed: [] };
     boards.push(board);
     sorted.forEach(function (it) {
-      var iw = it.w + kerf, ih = it.h + kerf;
-      var shelf = board.shelves.find(function (s) { return s.usedW + iw <= boardW && s.height >= ih; });
-      if (!shelf) {
-        if (board.usedH + ih > boardH) { board = { usedH: 0, shelves: [], placed: [] }; boards.push(board); }
-        shelf = { y: board.usedH, height: ih, usedW: 0 };
-        board.shelves.push(shelf);
-        board.usedH += ih;
+      var opts = [{ w: it.w, h: it.h }];
+      if (rot && it.rotatable && it.w !== it.h) opts.push({ w: it.h, h: it.w });
+      // szukaj pasującej półki w którejś orientacji (najmniejszy odpad wysokości)
+      var shelf = null, pick = null, bestWaste = Infinity;
+      for (var oi = 0; oi < opts.length; oi++) {
+        var o = opts[oi], iw = o.w + kerf, ih = o.h + kerf;
+        for (var si = 0; si < board.shelves.length; si++) {
+          var s = board.shelves[si];
+          if (s.usedW + iw <= boardW && s.height >= ih) {
+            var waste = s.height - ih;
+            if (waste < bestWaste) { bestWaste = waste; shelf = s; pick = o; }
+          }
+        }
       }
-      var placed = { nr: it.nr, name: it.name, w: it.w, h: it.h, grain: it.grain || 0, x: shelf.usedW, y: shelf.y };
-      board.placed.push(placed);
-      shelf.usedW += iw;
+      if (shelf) {
+        var placed = { nr: it.nr, name: it.name, w: pick.w, h: pick.h, grain: it.grain || 0, x: shelf.usedW, y: shelf.y };
+        board.placed.push(placed);
+        shelf.usedW += pick.w + kerf;
+        return;
+      }
+      // nowa półka: orientacja o mniejszej wysokości
+      pick = opts[0];
+      for (var i = 1; i < opts.length; i++) if (opts[i].h < pick.h) pick = opts[i];
+      var ih2 = pick.h + kerf;
+      if (board.usedH + ih2 > boardH) { board = { usedH: 0, shelves: [], placed: [] }; boards.push(board); }
+      shelf = { y: board.usedH, height: ih2, usedW: 0 };
+      board.shelves.push(shelf);
+      board.usedH += ih2;
+      var placed2 = { nr: it.nr, name: it.name, w: pick.w, h: pick.h, grain: it.grain || 0, x: shelf.usedW, y: shelf.y };
+      board.placed.push(placed2);
+      shelf.usedW += pick.w + kerf;
     });
     return boards;
   }
@@ -208,6 +230,7 @@
     kerf = Number(kerfEl.value) || 5;
     compute();
   };
+  rotEl.onchange = compute;
   document.getElementById('csv').onclick = csv;
   document.getElementById('dxf').onclick = dxf;
 

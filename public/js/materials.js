@@ -72,12 +72,12 @@ export function materialFor(el) {
     const rad = ((el.grain || 0) * Math.PI) / 180;
     const tex = map.clone(); tex.needsUpdate = true; tex.center.set(0.5, 0.5); tex.rotation = rad;
     const bumpTex = bump.clone(); bumpTex.needsUpdate = true; bumpTex.center.set(0.5, 0.5); bumpTex.rotation = rad;
-    mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.5, metalness: 0.02, bumpMap: bumpTex, bumpScale: 0.35, clearcoat: 0.2, clearcoatRoughness: 0.35 });
+    mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.45, metalness: 0.02, bumpMap: bumpTex, bumpScale: 0.35, clearcoat: 0.4, clearcoatRoughness: 0.3 });
   } else if (md.kind === 'glass') {
     mat = new THREE.MeshPhysicalMaterial({ color: md.color, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false, clearcoat: 1.0, clearcoatRoughness: 0.05 });
   } else {
     const gloss = /połysk|gloss|lakier/i.test(md.name || '');
-    mat = new THREE.MeshPhysicalMaterial({ color: md.color, roughness: gloss ? 0.06 : 0.36, metalness: 0.02, clearcoat: gloss ? 1.0 : 0.2, clearcoatRoughness: gloss ? 0.06 : 0.28 });
+    mat = new THREE.MeshPhysicalMaterial({ color: md.color, roughness: gloss ? 0.05 : 0.32, metalness: 0.02, clearcoat: gloss ? 1.0 : 0.35, clearcoatRoughness: gloss ? 0.05 : 0.25 });
   }
   if (store.xray) { mat.transparent = true; mat.opacity = 0.35; }
   return mat;

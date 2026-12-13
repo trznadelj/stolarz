@@ -110,7 +110,7 @@ export function onPointerDown(e) {
   const isGroupDrag = members.length > 1;
   const asmOrigin = (grp && grp.assembly && grp.assembly.origin && !isConn && isGroupDrag) ? { x: grp.assembly.origin.x, y: grp.assembly.origin.y, z: grp.assembly.origin.z } : null;
   const mapped = members.map((m) => ({ id: m.id, origX: m.transform.x, origY: m.transform.y, origZ: m.transform.z }));
-  const startColliding = mapped.some((m) => { const mem = store.getEl(m.id); return !!(mem && mem.colliding); });
+  const startColliding = mapped.some((m) => { const mem = store.getEl(m.id); return !!(mem && (mem.colliding || mem.outOfRoom)); });
   drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, startX: p.x, startZ: p.z, startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
 }
 
@@ -241,7 +241,7 @@ export function onPointerMove(e) {
 
   const draggedColliding = () => {
     const draggedIds = new Set(drag.members.map((m) => m.id));
-    return store.state.elements.some((x) => draggedIds.has(x.id) && x.colliding);
+    return store.state.elements.some((x) => draggedIds.has(x.id) && (x.colliding || x.outOfRoom));
   };
 
   applyMovement(1);
