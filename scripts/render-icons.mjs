@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
 const ICONS = path.join(PUBLIC, 'icons');
 const EDGE = process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const KINDS = ['szafka', 'szafa', 'regal', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna', 'szafka-wiszaca', 'witryna', 'slupek', 'szafa-przesuwna', 'biurko', 'biurko-sz', 'lozko', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca'];
+const KINDS = ['szafka', 'szafa', 'regal', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna', 'szafka-wiszaca', 'witryna', 'slupek', 'szafa-przesuwna', 'biurko', 'biurko-sz', 'lozko', 'stol', 'krzeslo', 'polka-wiszaca', 'kwiatek', 'donica', 'telewizor', 'mikrofalowka', 'obraz', 'wazon', 'poduszki', 'dywan', 'laptop', 'ksiazka', 'ksiazki', 'lampka', 'krzeslo-model', 'lampa-sufitowa'];
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 

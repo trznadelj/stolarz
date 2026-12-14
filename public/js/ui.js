@@ -21,6 +21,14 @@ export function refreshMaterialsList() {
     th.type = 'number'; th.value = m.thickness; th.min = 1; th.style.width = '56px'; th.title = t('mat.thickness');
     const del = document.createElement('button'); del.textContent = '✕'; del.title = t('mat.delete');
     row.append(sw, nm, kd, th, del);
+    if (m.kind === 'wood') {
+      const ic = document.createElement('img');
+      ic.className = 'mat-icon';
+      ic.alt = '';
+      ic.src = 'icons/mat-' + m.id + '.png';
+      ic.onerror = () => { ic.remove(); };
+      row.insertBefore(ic, sw);
+    }
     sw.oninput = (e) => { m.color = e.target.value; buildScene(); };
     nm.oninput = (e) => { m.name = e.target.value; };
     kd.onchange = (e) => { m.kind = e.target.value; buildScene(); };

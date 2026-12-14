@@ -88,6 +88,32 @@ export function runDRC() {
     });
   }
 
+  // 5) Pływające płyty (na wysokości, bez podparcia — spadłyby)
+  boxes.forEach((x) => {
+    const el = x.el;
+    if (el.type !== 'panel') return;
+    if (el.groupId) {
+      const g = store.getGroup(el.groupId);
+      if (g && g.assembly) return; // parametryczne zestawy są poprawne konstrukcyjnie
+    }
+    if (x.b.min.y <= eps + 1) return; // leży na podłodze
+    let supported = false;
+    for (const s of boxes) {
+      if (s === x) continue;
+      const topNear = Math.abs(s.b.max.y - x.b.min.y) <= 2;
+      const ox = Math.min(x.b.max.x, s.b.max.x) - Math.max(x.b.min.x, s.b.min.x);
+      const oz = Math.min(x.b.max.z, s.b.max.z) - Math.max(x.b.min.z, s.b.min.z);
+      if (topNear && ox > eps && oz > eps) { supported = true; break; }
+    }
+    if (!supported) issues.push({ kind: 'warning', text: t('drc.unsupported') + ': „' + el.name + '"' });
+  });
+
+  // 6) Szerokie drzwi (długie ramię — ryzyko zwisania, zalecane 3 zawiasy)
+  store.state.elements.forEach((el) => {
+    if (el.type !== 'door' || el.doorType === 'sliding') return;
+    if ((el.width || 0) > 650) issues.push({ kind: 'warning', text: t('drc.doorWide') + ': „' + el.name + '" (' + Math.round(el.width) + ' mm)' });
+  });
+
   return issues;
 }
 

@@ -11,6 +11,7 @@ let generator = null;
 let dirty = false;
 let dirtyTime = 0;
 let envEquirectRef = null;
+let spp = 1; // próbek na klatkę (antyszum: więcej = szybciej wygładza)
 
 export function isActive() { return active; }
 
@@ -25,11 +26,11 @@ function camKey(camera) {
     q.x.toFixed(3) + ',' + q.y.toFixed(3) + ',' + q.z.toFixed(3) + ',' + q.w.toFixed(3);
 }
 
-// Chowa okucia/łączenia (żeby nie weszły do sceny path-tracingu).
+// Chowa okucia/łączenia oraz światła wypełniające (żeby nie weszły do sceny path-tracingu).
 function hideHardware(scene) {
   hidden = [];
   scene.traverse((o) => {
-    if (o.isMesh && o.userData.isHardware && o.visible !== false) {
+    if (((o.isMesh && o.userData.isHardware) || (o.isLight && o.userData.isFillLight)) && o.visible !== false) {
       hidden.push(o);
       o.visible = false;
     }
@@ -96,6 +97,7 @@ export async function start(scene, camera, renderer, envEquirect) {
       const { FullScreenQuad } = await import('three/examples/jsm/postprocessing/Pass.js');
 
       ptMaterial = new PhysicalPathTracingMaterial();
+      ptMaterial.environmentIntensity = 2.0; // jaśniejsze wnętrza przy suficie (światło otoczenia przez okna)
       ptRenderer = new PathTracingRenderer(renderer);
       ptRenderer.setSize(renderer.domElement.width, renderer.domElement.height);
       ptRenderer.camera = camera;
@@ -137,7 +139,7 @@ export function renderSample(camera, renderer) {
     ptRenderer.reset();
   }
   camera.updateMatrixWorld(true);
-  ptRenderer.update();
+  for (let i = 0; i < spp; i++) ptRenderer.update();
   fsQuad.material.map = ptRenderer.target.texture;
   fsQuad.render(renderer);
   return true;
@@ -146,3 +148,5 @@ export function renderSample(camera, renderer) {
 export function samples() {
   return ptRenderer ? ptRenderer.samples : 0;
 }
+
+export function setSamplesPerFrame(n) { spp = Math.max(1, Math.min(6, Math.round(n || 1))); }

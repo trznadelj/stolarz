@@ -25,7 +25,7 @@ export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
   return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, edgeBanding: eb ? { top: eb.top, bottom: eb.bottom, left: eb.left, right: eb.right } : { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: rx || 0, ry: ry || 0, rz: rz || 0 } };
 }
 export function tplDoor(name, w, h, t, matId, x, y, z, hinges, side) {
-  return { id: store.newId(), type: 'door', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, hingeCount: hinges, hingeSide: side, hingeModel: 'blum-clip', edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: 0, ry: 0, rz: 0 } };
+  return { id: store.newId(), type: 'door', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, hingeCount: hinges, hingeSide: side, hingeModel: 'blum-clip', handle: true, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: 0, ry: 0, rz: 0 } };
 }
 
 // Skrzynia bez drzwi i bez kolizji: boki pełne, tył/dno/wierzch między bokami.
@@ -280,10 +280,10 @@ export function generateDesk(p) {
     }
     const innerH = legH - 2 * t;
     const gap = 3;
-    const dh = (innerH - (drawers - 1) * gap) / drawers;
+    const dh = (innerH - (drawers + 1) * gap) / drawers; // +1: przerwa góra/dół (tolerancja frontów)
     const dd = d - 2 * t - 4;
     for (let i = 0; i < drawers; i++) {
-      const y = t + dh / 2 + i * (dh + gap);
+      const y = t + gap + dh / 2 + i * (dh + gap);
       els.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1), width: unitW - 2 * t - 4, height: dh, depth: dd, frontThickness: t, boardThickness: t, materialId: matId, grain: 0, transform: { x: unitX, y, z: d / 2 - dd / 2 - t, rx: 0, ry: 0, rz: 0 } });
     }
     // noga prawa
@@ -483,15 +483,19 @@ export function generateAssemblyPanels(kind, p) {
       els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
     }
   }
+  if (mix) {
+    // półka działowa nad szufladami (dno komory drzwi)
+    els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, -h / 2 + t + drawerZone, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
+  }
   const drawers = [];
   if (drawerCount > 0) {
     const gap = 3;
     const drawerThickness = p.drawerThickness || 18;
     const dw = innerW - 4;
-    const dh = (drawerZone - (drawerCount - 1) * gap) / drawerCount;
+    const dh = (drawerZone - (drawerCount + 1) * gap) / drawerCount; // +1: przerwa góra/dół (tolerancja frontów)
     const dd = innerD - 4;
     for (let i = 0; i < drawerCount; i++) {
-      const y = -h / 2 + t + dh / 2 + i * (dh + gap);
+      const y = -h / 2 + t + gap + dh / 2 + i * (dh + gap);
       drawers.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1), width: dw, height: dh, depth: dd, frontThickness: t, boardThickness: drawerThickness, materialId: matId, grain: 0, transform: { x: 0, y, z: d / 2 - dd / 2 - t, rx: 0, ry: 0, rz: 0 } });
     }
   }

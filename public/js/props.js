@@ -51,7 +51,8 @@ export function refreshProps() {
   if (el.type === 'door' && el.doorType !== 'sliding') {
     hingeHtml = '<div class="props-row"><div class="props-field"><label>' + t('p.hinges') + '</label><input type="number" id="p-hinges" min="0"></div><div class="props-field"><label>' + t('p.hside') + '</label><select id="p-hside"><option value="left"' + (el.hingeSide === 'right' ? '' : ' selected') + '>' + t('p.left') + '</option><option value="right"' + (el.hingeSide === 'right' ? ' selected' : '') + '>' + t('p.right') + '</option></select></div></div>' +
       '<div class="props-field"><label>' + t('p.hmodel') + '</label><select id="p-hmodel">' + pricing.PRICES.hinges.map((m) => '<option value="' + m.id + '"' + ((el.hingeModel || 'blum-clip') === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + '</option>').join('') + '</select></div>' +
-      '<div class="props-field"><label>' + t('p.htype') + '</label><select id="p-htype">' + HINGE_TYPES.map((h) => '<option value="' + h.id + '"' + ((el.hingeType || 'cup') === h.id ? ' selected' : '') + '>' + store.escapeHtml(h.label) + '</option>').join('') + '</select></div>';
+      '<div class="props-field"><label>' + t('p.htype') + '</label><select id="p-htype">' + HINGE_TYPES.map((h) => '<option value="' + h.id + '"' + ((el.hingeType || 'cup') === h.id ? ' selected' : '') + '>' + store.escapeHtml(h.label) + '</option>').join('') + '</select></div>' +
+      '<div class="props-field"><label><input type="checkbox" id="p-handle"' + (el.handle ? ' checked' : '') + '> ' + t('p.handle') + '</label></div>';
   }
 
   let ebHtml = '';
@@ -207,6 +208,7 @@ export function refreshProps() {
     $('p-hside').onchange = (e) => { el.hingeSide = e.target.value; buildScene(); };
     $('p-hmodel').onchange = (e) => { el.hingeModel = e.target.value; refreshProps(); };
     $('p-htype').onchange = (e) => { el.hingeType = e.target.value; buildScene(); };
+    $('p-handle').onchange = (e) => { el.handle = e.target.checked; buildScene(); };
   }
   if (el.type === 'panel' || el.type === 'door') {
     const eb = el.edgeBanding;

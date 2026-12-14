@@ -35,7 +35,9 @@ export const DEFAULT_MATERIALS = [
   // Płyta cienka
   { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6', price: 40 },
   // Szkło
-  { id: 'm-glass4', name: 'Szkło', thickness: 4, kind: 'glass', color: '#bcd4de', price: 90 }
+  { id: 'm-glass4', name: 'Szkło', thickness: 4, kind: 'glass', color: '#bcd4de', price: 90 },
+  // Lustro
+  { id: 'm-mirror', name: 'Lustro', thickness: 4, kind: 'mirror', color: '#c8ccd4', price: 120 }
 ];
 
 export const $ = (id) => document.getElementById(id);
@@ -52,11 +54,16 @@ export let redoStack = [];
 export let multiSelect = [];
 export let xray = false;
 export let gridSize = 1;
+export let layer = 'all'; // 'all' | 'panels' | 'joints'
 export let collisionResist = true;
 export let edgeHighlight = false;
 export let pickedGroup = true;
 export let room = { width: 3000, height: 2500, depth: 4000 };
 export let showRoom = true;
+export let wallColor = '#e9e3d6';
+export let wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
+export let slope = 0; // skos sufitu (spadek w mm od jednej ściany do drugiej)
+export let sun = { enabled: true, north: 0, hour: 12, day: 172 };
 export let token = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_token')) || null;
 export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
 
@@ -143,11 +150,16 @@ export function clearHistory() { undoStack = []; redoStack = []; }
 export function setMultiSelect(arr) { multiSelect = arr; }
 export function setXray(v) { xray = v; }
 export function setGridSize(v) { gridSize = v; }
+export function setLayer(v) { layer = v; }
 export function setCollisionResist(v) { collisionResist = v; }
 export function setEdgeHighlight(v) { edgeHighlight = v; }
 export function setPickedGroup(v) { pickedGroup = v; }
 export function setRoom(r) { room = r; }
 export function setShowRoom(v) { showRoom = v; }
+export function setWallColor(v) { wallColor = v; }
+export function setWallBand(v) { wallBand = v; }
+export function setSlope(v) { slope = v; }
+export function setSun(s) { sun = s; }
 
 export let openings = [];
 export function addOpening(type, wall, pos) { openings.push({ id: newId('o'), type, wall, pos: pos || 0.5 }); }

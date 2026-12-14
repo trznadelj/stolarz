@@ -33,6 +33,7 @@
       <button id="btn-open" data-i18n="btn.open">Otwórz</button>
       <button id="btn-save" data-i18n="btn.save">Zapisz</button>
       <button id="btn-download" data-i18n="btn.download">Pobierz</button>
+      <button id="btn-fbx" data-i18n="btn.fbx">Eksport FBX</button>
       <label class="file-item"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
       <hr class="file-sep">
       <div class="file-menu-label" data-i18n="room.presetTitle">Przykładowe pomieszczenia</div>
@@ -44,8 +45,6 @@
     <div id="view-menu" class="file-menu-items hidden">
       <button id="btn-xray" data-i18n="btn.xray">👁 X-ray</button>
       <button id="btn-edges" data-i18n="btn.edges">▦ Krawędzie</button>
-      <button id="btn-photo" data-i18n="btn.photo">📷 Foto</button>
-      <button id="btn-raytrace" data-i18n="btn.raytrace">✨ Raytrace</button>
       <button id="btn-cmd" data-i18n="cmd.toggle">⌨️ Linia komend</button>
     </div>
   </div>
@@ -56,8 +55,10 @@
   <div class="tb-group">
     <label class="axis-lock"><span data-i18n="axis">Ruch po</span>: <select id="axis-lock"><option value="free" selected data-i18n="axis.free">Swobodnie</option><option value="dominant" data-i18n="axis.dominant">Dominująca</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
     <label class="axis-lock"><input type="checkbox" id="collision-resist" checked> <span data-i18n="collision.resist">Opór kolizji</span></label>
-    <select id="view-select" title="Widok"><option value="persp" data-i18n="view.persp">Perspektywa</option><option value="top" data-i18n="view.top">Góra</option><option value="front" data-i18n="view.front">Przód</option><option value="side" data-i18n="view.side">Bok</option></select>
+    <select id="view-select" title="Widok"><option value="persp" data-i18n="view.persp">Perspektywa</option><option value="quad" data-i18n="view.quad">4 widoki</option><option value="top" data-i18n="view.top">Góra</option><option value="front" data-i18n="view.front">Przód</option><option value="side" data-i18n="view.side">Bok</option></select>
     <select id="grid-size" title="Siatka"><option value="0">Wył</option><option value="0.1">0.1 mm</option><option value="1" selected>1 mm</option><option value="10">1 cm</option><option value="100">10 cm</option></select>
+    <select id="layer-select" title="Warstwa wyboru"><option value="all" selected data-i18n="layer.all">Wszystko</option><option value="panels" data-i18n="layer.panels">Płyty</option><option value="joints" data-i18n="layer.joints">Złącza</option></select>
+    <select id="render-mode" title="Tryb renderowania"><option value="normal" selected data-i18n="render.normal">Normalny</option><option value="photo" data-i18n="render.photo">Foto</option><option value="ray-fast" data-i18n="render.rayFast">Raytracing szybki</option><option value="ray-smooth" data-i18n="render.raySmooth">Raytracing wygładzony</option><option value="ray-best" data-i18n="render.rayBest">Raytracing dokładny</option></select>
   </div>
   <div class="tb-group">
     <button id="btn-bom" data-i18n="btn.bom">📋 Lista elementów</button>
@@ -130,12 +131,45 @@
         <input type="number" id="room-d" data-i18n-ph="room.depth" placeholder="Głęb. mm">
         <label class="axis-lock"><input type="checkbox" id="room-show"> <span data-i18n="room.show">Pokaż</span></label>
       </div>
+      <label class="axis-lock"><span data-i18n="room.wallColor">Kolor ścian</span>: <input type="color" id="wall-color" value="#e9e3d6"></label>
+      <label class="axis-lock"><input type="checkbox" id="band-enabled"> <span data-i18n="room.band">Płytki (pas na dole)</span></label>
+      <label class="axis-lock"><span data-i18n="room.bandHeight">Wysokość pasa</span>: <input type="number" id="band-height" value="1200" style="width:64px"> mm</label>
+      <label class="axis-lock"><span data-i18n="room.bandColor">Kolor pasa</span>: <input type="color" id="band-color" value="#a8c8d8"></label>
+      <label class="axis-lock"><span data-i18n="room.slope">Skos sufitu (spadek)</span>: <input type="number" id="slope" value="0" style="width:64px"> mm</label>
       <div class="room-actions">
         <button id="btn-room-door" data-i18n="room.door">Drzwi</button>
         <button id="btn-room-window" data-i18n="room.window">Okno</button>
         <button id="btn-room-clear" data-i18n="room.clearOpenings">Wyczyść otwory</button>
+        <button id="btn-plan" data-i18n="plan.open">Rzut 2D</button>
       </div>
       <div id="room-openings"></div>
+    </details>
+
+    <details class="side-sec" open>
+      <summary data-i18n="sun.title">Słońce</summary>
+      <div class="props-field">
+        <label><input type="checkbox" id="sun-enabled" checked> <span data-i18n="sun.enabled">Słońce</span></label>
+      </div>
+      <div class="props-field">
+        <label data-i18n="sun.north">Północ (orientacja pokoju)</label>
+        <select id="sun-north">
+          <option value="0" data-i18n="sun.n">Północ</option>
+          <option value="90" data-i18n="sun.e">Wschód</option>
+          <option value="180" data-i18n="sun.s">Południe</option>
+          <option value="270" data-i18n="sun.w">Zachód</option>
+        </select>
+      </div>
+      <div class="props-field">
+        <label><span data-i18n="sun.hour">Godzina</span>: <span id="sun-hour-val">12:00</span></label>
+        <input type="range" id="sun-hour" min="0" max="24" step="0.5" value="12">
+      </div>
+      <div class="props-field">
+        <label data-i18n="sun.day">Data</label>
+        <div class="sun-date">
+          <select id="sun-month"></select>
+          <select id="sun-day"></select>
+        </div>
+      </div>
     </details>
 
     <details class="side-sec">
@@ -288,6 +322,20 @@
         <button id="btn-connect-do" data-i18n="btn.connect">Połącz</button>
         <button id="btn-connect-cancel" data-i18n="connect.cancel">Anuluj</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Plan 2D overlay -->
+<div id="overlay-plan" class="overlay hidden">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <h2 data-i18n="plan.title">Rzut pomieszczenia (2D)</h2>
+      <button class="close" data-close="overlay-plan">✕</button>
+    </div>
+    <div class="dialog-body">
+      <canvas id="plan-canvas" width="800" height="500" style="background:#1b1c21;border-radius:6px;width:100%"></canvas>
+      <p class="hint" style="margin-top:8px" data-i18n="plan.hint">Przeciągnij otwory (drzwi/okna), aby je przesunąć wzdłuż ściany.</p>
     </div>
   </div>
 </div>

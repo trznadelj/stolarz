@@ -8,19 +8,23 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as store from './store.js';
-import { materialFor } from './materials.js';
+import { materialFor, preloadKrono } from './materials.js';
 import { buildHinge } from './hinge.js';
 import * as raytrace from './raytrace.js';
+import { sunInfo } from './sun.js';
 
 export let renderer, scene, camera, controls, raycaster, pointer;
 let perspCam = null;
 let orthoCam = null;
 let activeView = 'persp';
+const quadOrthos = { top: null, left: null, front: null };
 let iconMode = false;
 let composer = null;
 let ssaoPass = null;
 let hemiLight = null;
 let dirLight = null;
+let ambientLight = null;
+let sunLight = null;
 export const elementGroups = new Map();
 export const raycasterMeshes = [];
 export const connectionMeshes = [];
@@ -44,6 +48,7 @@ export function loadModels(filenames) {
 }
 
 export function initThree() {
+  preloadKrono();
   renderer = new THREE.WebGLRenderer({ canvas: store.$('canvas'), antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -61,14 +66,30 @@ export function initThree() {
 
   hemiLight = new THREE.HemisphereLight(0xffffff, 0x33333a, 0.9);
   scene.add(hemiLight);
+  ambientLight = new THREE.AmbientLight(0xffffff, 0.3); // bazowe światło, żeby wnętrze zamkniętego pokoju nie było czarne (też w raytrace)
+  scene.add(ambientLight);
   dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
   dirLight.position.set(1200, 2200, 1400);
-  dirLight.castShadow = true;
-  dirLight.shadow.mapSize.set(2048, 2048);
-  dirLight.shadow.camera.left = -3000; dirLight.shadow.camera.right = 3000;
-  dirLight.shadow.camera.top = 3000; dirLight.shadow.camera.bottom = -3000;
-  dirLight.shadow.camera.far = 8000;
+  dirLight.castShadow = false; // wypełniające — cienie rzuca słońce (sunLight), żeby zmieniały położenie
+  dirLight.userData.isFillLight = true; // w raytrace pomijane (światło wypełniające, nie źródło)
   scene.add(dirLight);
+  sunLight = new THREE.DirectionalLight(0xffffff, 0);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.left = -5000; sunLight.shadow.camera.right = 5000;
+  sunLight.shadow.camera.top = 5000; sunLight.shadow.camera.bottom = -5000;
+  sunLight.shadow.camera.near = 100;
+  sunLight.shadow.camera.far = 15000;
+  sunLight.shadow.camera.updateProjectionMatrix(); // wymagane po zmianie frustum — inaczej mapa cienia jest pusta
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 1.5;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+  // środowisko (odbicia PBR) — potrzebne m.in. dla materiału „lustro"
+  if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
+  if (!envTexture) envTexture = pmrem.fromScene(buildStudioEnv(), 0.05).texture;
+  scene.environment = envTexture;
+  scene.environmentIntensity = 0.5;
 
   updateGrid();
   initAxes();
@@ -80,7 +101,8 @@ export function initThree() {
   controls.minDistance = 200;
   controls.maxDistance = 12000;
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+  // dotyk: 1 palec = zaznacz/przeciągnij element, 2 palce = obrót + zoom
+  controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
@@ -96,6 +118,7 @@ export function initThree() {
   composer.addPass(new OutputPass());
   composer.setSize(store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
   setPhotoreal(false);
+  loadStudioHDR(); // załaduj scenerię (HDRI) od razu, żeby była widoczna za oknem
 }
 
 const pressedKeys = new Set();
@@ -128,8 +151,31 @@ function panCamera() {
   }
 }
 
+function renderQuad() {
+  const wrap = store.$('viewport-wrap');
+  const W = wrap.clientWidth || 2, H = wrap.clientHeight || 2;
+  const w = Math.floor(W / 2), h = Math.floor(H / 2);
+  const views = [
+    { cam: quadOrthos.top, x: 0, y: h },     // góra (lewy górny)
+    { cam: quadOrthos.left, x: w, y: h },    // lewo (prawy górny)
+    { cam: quadOrthos.front, x: 0, y: 0 },   // przód (lewy dolny)
+    { cam: perspCam, x: w, y: 0 }            // perspektywa (prawy dolny)
+  ];
+  renderer.setScissorTest(true);
+  for (const v of views) {
+    updateRoomVisibility(v.cam.position); // schowaj ścianę od strony danej kamery (jak w widoku pojedynczym)
+    renderer.setViewport(v.x, v.y, w, h);
+    renderer.setScissor(v.x, v.y, w, h);
+    renderer.render(scene, v.cam);
+  }
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  updateRoomVisibility();
+}
+
 export function renderFrame() {
   panCamera();
+  if (activeView === 'quad') { renderQuad(); return; }
   if (raytrace.isActive()) {
     if (raytrace.shouldRebuild()) raytrace.rebuild(scene, renderer);
     if (raytrace.renderSample(camera, renderer)) {
@@ -178,6 +224,7 @@ export function stopRaytrace() {
 export function isRaytracing() { return raytrace.isActive(); }
 export function raytraceSupported() { return raytrace.supported(); }
 export function raytraceSamples() { return raytrace.samples(); }
+export function setRayQuality(n) { raytrace.setSamplesPerFrame(n); }
 
 export function updateSize() {
   const w = store.$('viewport-wrap').clientWidth;
@@ -185,7 +232,11 @@ export function updateSize() {
   renderer.setSize(w, h, false);
   if (composer) composer.setSize(w, h);
   if (ssaoPass) ssaoPass.setSize(w, h);
-  if (activeView === 'persp') {
+  if (activeView === 'quad') {
+    perspCam.aspect = w / h;
+    perspCam.updateProjectionMatrix();
+    setupQuadCameras();
+  } else if (activeView === 'persp') {
     perspCam.aspect = w / h;
     perspCam.updateProjectionMatrix();
   } else {
@@ -205,10 +256,32 @@ export function isPhotoreal() { return photoreal; }
 
 export function getView() { return activeView; }
 
+export function isQuadView() { return activeView === 'quad'; }
+
+export function getQuadCamera(which) {
+  if (which === 'top') return quadOrthos.top;
+  if (which === 'left') return quadOrthos.left;
+  if (which === 'front') return quadOrthos.front;
+  return perspCam;
+}
+
 export function setView(mode) {
   activeView = mode || 'persp';
   const room = store.room || { width: 3000, height: 2500, depth: 4000 };
   const midY = (room.height || 2500) / 2;
+  if (activeView === 'quad') {
+    stopRaytrace();
+    setupQuadCameras();
+    camera = perspCam;
+    controls.object = perspCam;
+    controls.enableRotate = true;
+    controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.maxPolarAngle = Math.PI * 0.55;
+    controls.target.set(0, 400, 0);
+    controls.update();
+    updateSize();
+    return;
+  }
   if (activeView === 'persp') {
     camera = perspCam;
     controls.object = camera;
@@ -254,6 +327,33 @@ function fitOrtho() {
   orthoCam.position.copy(pos);
   orthoCam.lookAt(0, hh / 2, 0);
   orthoCam.updateProjectionMatrix();
+}
+
+function makeOrthoCam() { return new THREE.OrthographicCamera(-1000, 1000, 1000, -1000, 10, 40000); }
+
+// 4 kamery dla widoku 2×2: góra, lewo, przód, perspektywa.
+function setupQuadCameras() {
+  if (!quadOrthos.top) quadOrthos.top = makeOrthoCam();
+  if (!quadOrthos.left) quadOrthos.left = makeOrthoCam();
+  if (!quadOrthos.front) quadOrthos.front = makeOrthoCam();
+  const room = store.room || { width: 3000, height: 2500, depth: 4000 };
+  const hh = room.height || 2500;
+  const midY = hh / 2;
+  const m = 250;
+  const vw = (store.$('viewport-wrap').clientWidth / 2) || 1;
+  const vh = (store.$('viewport-wrap').clientHeight / 2) || 1;
+  const aspect = vw / vh;
+  const fit = (cam, w, h, pos, up) => {
+    if (w / h > aspect) h = w / aspect; else w = h * aspect;
+    cam.left = -w; cam.right = w; cam.top = h; cam.bottom = -h;
+    cam.up.copy(up);
+    cam.position.copy(pos);
+    cam.lookAt(0, midY, 0);
+    cam.updateProjectionMatrix();
+  };
+  fit(quadOrthos.top, room.width / 2 + m, room.depth / 2 + m, new THREE.Vector3(0, hh + 5000, 0), new THREE.Vector3(0, 0, -1));
+  fit(quadOrthos.left, room.depth / 2 + m, hh / 2 + m, new THREE.Vector3(-room.width / 2 - 5000, midY, 0), new THREE.Vector3(0, 1, 0));
+  fit(quadOrthos.front, room.width / 2 + m, hh / 2 + m, new THREE.Vector3(0, midY, room.depth / 2 + 5000), new THREE.Vector3(0, 1, 0));
 }
 
 export function hideHelpers() {
@@ -303,8 +403,10 @@ function loadStudioHDR() {
   hdrTried = true;
   if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
   const urls = [
-    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/royal_esplanade_1k.hdr',
-    'https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/textures/equirectangular/royal_esplanade_1k.hdr'
+    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/forest_slope_1k.hdr',
+    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/venice_sunset_1k.hdr',
+    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/spruit_sunrise_1k.hdr',
+    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/royal_esplanade_1k.hdr'
   ];
   const attempt = (i) => {
     if (i >= urls.length) { hdrLoading = false; return; }
@@ -314,6 +416,7 @@ function loadStudioHDR() {
       hdrTexture = pmrem.fromEquirectangular(tex).texture;
       hdrLoading = false;
       if (photoreal) scene.environment = hdrTexture;
+      scene.background = equirectTexture; // sceneria za oknem (las/plaża)
     }, undefined, () => attempt(i + 1));
   };
   attempt(0);
@@ -327,7 +430,7 @@ export function setPhotoreal(v) {
     scene.environment = hdrTexture || envTexture;
     scene.environmentIntensity = hdrTexture ? 0.75 : 0.65;
     if (!hdrTexture) loadStudioHDR();
-    scene.background = new THREE.Color(0xb8bdc2);
+    scene.background = equirectTexture || new THREE.Color(0xb8bdc2);
     scene.fog = null;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -338,7 +441,7 @@ export function setPhotoreal(v) {
   } else {
     scene.environment = null;
     scene.environmentIntensity = 1.0;
-    scene.background = new THREE.Color(0x17181c);
+    scene.background = equirectTexture || new THREE.Color(0x17181c);
     scene.fog = new THREE.Fog(0x17181c, 4000, 12000);
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -366,7 +469,11 @@ function collisionMaterial() {
 }
 
 function lightMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0xfff6e0, roughness: 0.35, metalness: 0.0, emissive: 0xffe6a8, emissiveIntensity: 2.2 });
+  return new THREE.MeshStandardMaterial({ color: 0xfff6e0, roughness: 0.35, metalness: 0.0, emissive: 0xffe6a8, emissiveIntensity: 3.5 });
+}
+
+function handleMaterial() {
+  return new THREE.MeshStandardMaterial({ color: 0x2f343b, metalness: 0.85, roughness: 0.25 });
 }
 
 function addEdgeBands(mesh, el) {
@@ -472,6 +579,13 @@ export function elementGroup(el) {
           g.add(hg.fixed);
         }
       }
+      if (el.handle) {
+        // uchwyt pionowy (listwa) przy krawędzi otwierania — wyraźnie widoczny
+        const barH = Math.min(240, el.height * 0.55);
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, barH, 12), handleMaterial());
+        handle.position.set(-hingeSign * (el.width / 2 - 24), -el.height * 0.05, el.thickness / 2 + 12);
+        panel.add(handle);
+      }
       pivot.position.set(hingeSign * (el.width / 2), 0, 0);
       g.add(pivot);
       doorPivots.set(el.id, pivot);
@@ -482,8 +596,8 @@ export function elementGroup(el) {
       if (!el.light) addEdgeBands(panel, el);
       g.add(panel);
       if (el.light) {
-        // punktowe światło oświetlające wnętrze szafy
-        const pl = new THREE.PointLight(0xffe6a8, 2.5, 1500, 2);
+        // punktowe światło oświetlające wnętrze szafy (wyraźnie widoczne)
+        const pl = new THREE.PointLight(0xffe6a8, 20, 1800, 1.5);
         pl.position.set(0, -100, 0);
         g.add(pl);
       }
@@ -510,6 +624,12 @@ export function elementGroup(el) {
       pivot.add(mk(innerW, h, bt, 0, 0, -d / 2 + bt / 2, mat));
       // bottom
       pivot.add(mk(innerW, bt, innerD, 0, -h / 2 + bt / 2, 0, mat));
+      // uchwyt szuflady (pozioma listwa)
+      const drawH = Math.min(160, w * 0.5);
+      const dh = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, drawH, 12), handleMaterial());
+      dh.rotation.z = Math.PI / 2;
+      dh.position.set(0, 0, d / 2 + ft / 2 + 12);
+      pivot.add(dh);
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'frame') {
@@ -531,7 +651,7 @@ export function elementGroup(el) {
         }
         const b1 = new THREE.Box3().setFromObject(clone);
         const c1 = b1.getCenter(new THREE.Vector3());
-        clone.position.set(-c1.x, -b1.min.y, -c1.z);
+        clone.position.set(-c1.x, el.hanging ? -b1.max.y : -b1.min.y, -c1.z);
         const colliding = !!(el.colliding || el.outOfRoom);
         clone.traverse((o) => {
           if (!o.isMesh) return;
@@ -655,7 +775,29 @@ export function buildScene() {
 
 export function updateConnectionVisibility() {
   const selId = store.selectedId;
-  connectionMeshes.forEach((m) => { m.visible = store.xray || m.userData.elId === selId; });
+  connectionMeshes.forEach((m) => { m.visible = store.xray || store.layer === 'joints' || m.userData.elId === selId; });
+}
+
+// Strzałka pokazująca o ile przesunięto obiekt (podczas przeciągania).
+export function showDragArrow(from, to) {
+  hideDragArrow();
+  const dx = (to.x || 0) - (from.x || 0), dz = (to.z || 0) - (from.z || 0);
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1) return;
+  const dir = new THREE.Vector3(dx, 0, dz).normalize();
+  dragArrow = new THREE.Group();
+  const arrow = new THREE.ArrowHelper(dir, new THREE.Vector3(from.x, from.y || 0, from.z), dist, 0xffcc33, 100, 48);
+  dragArrow.add(arrow);
+  const label = makeTextSprite(Math.round(dist) + ' mm', 0xffcc33);
+  const ly = Math.max(from.y || 0, to.y || 0) + 260;
+  label.position.set((from.x + to.x) / 2, ly, (from.z + to.z) / 2);
+  label.scale.set(360, 90, 1);
+  dragArrow.add(label);
+  scene.add(dragArrow);
+}
+
+export function hideDragArrow() {
+  if (dragArrow) { scene.remove(dragArrow); dragArrow = null; }
 }
 
 function bodyBox(group) {
@@ -731,6 +873,7 @@ export function updateAnimations() {
 }
 
 let dimensionGroup = null;
+let dragArrow = null;
 
 let roomGroup = null;
 let wallMeshes = [];
@@ -816,7 +959,25 @@ function floorMaterial(w, d) {
 
 function wallMaterial() {
   // DoubleSide: ściany/sufit widoczne od środka pomieszczenia (sufit znika przy patrzeniu z góry dzięki updateRoomVisibility).
-  return new THREE.MeshStandardMaterial({ color: 0xe9e3d6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
+  return new THREE.MeshStandardMaterial({ color: store.wallColor || 0xe9e3d6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
+}
+
+// Aktualizuje słońce (kierunek geogr. + data + godzina) i przełącza na sztuczne światło nocą.
+export function updateSun() {
+  if (!sunLight) return;
+  const s = store.sun || {};
+  const info = sunInfo(s);
+  const on = s.enabled !== false && info.altitude > -0.02;
+  sunLight.intensity = on ? info.intensity : 0;
+  sunLight.color.setHex(info.color);
+  sunLight.position.set(info.dir.x * 6000, info.dir.y * 6000, info.dir.z * 6000);
+  sunLight.target.position.set(0, 0, 0);
+  // niebo za oknem: jasne w dzień, ciemne w nocy
+  if (scene.background && scene.background.isColor) scene.background.setHSL(0.58, 0.45, 0.25 + info.dayFactor * 0.4);
+  // nocą: słońce gaśnie, sztuczne światło (ambient + hemisphere) przejmuje rolę
+  if (hemiLight) hemiLight.intensity = info.dayFactor > 0.1 ? 0.9 : 0.7;
+  if (ambientLight) ambientLight.intensity = info.dayFactor > 0.1 ? 0.3 : 0.5;
+  raytrace.markDirty();
 }
 
 export function updateRoom() {
@@ -837,20 +998,95 @@ export function updateRoom() {
   roomGroup.add(floor);
 
   const wallMat = wallMaterial();
+  const band = (store.wallBand && store.wallBand.enabled) ? store.wallBand : null;
+  const bandMat = band ? new THREE.MeshStandardMaterial({ color: band.color || '#a8c8d8', roughness: 0.4, metalness: 0.0, side: THREE.DoubleSide }) : null;
   const th = 20;
-  const mkWall = (w2, h2, d2, x, y, z, nx, ny, nz) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, d2), wallMat);
+  const mkWall = (w2, h2, d2, x, y, z, nx, ny, nz, mat) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, d2), mat || wallMat);
     mesh.position.set(x, y, z);
     mesh.receiveShadow = true;
     mesh.userData.wallNormal = { x: nx, y: ny, z: nz };
     roomGroup.add(mesh);
     wallMeshes.push(mesh);
   };
-  mkWall(w, hh, th, 0, hh / 2, d / 2, 0, 0, 1);
-  mkWall(w, hh, th, 0, hh / 2, -d / 2, 0, 0, -1);
-  mkWall(th, hh, d, -w / 2, hh / 2, 0, -1, 0, 0);
-  mkWall(th, hh, d, w / 2, hh / 2, 0, 1, 0, 0);
-  mkWall(w, th, d, 0, hh, 0, 0, 1, 0);
+
+  // Ściany z otworami (okna/drzwi) — segmenty wokół otworów, żeby był widok za oknem i wpadało światło.
+  const oDoorW = 900, oDoorH = 2000, oGarageW = 2600, oGarageH = 2200, oWinW = 1200, oWinH = 1200, oSillY = 1000;
+  const slopeDrop = Math.min(store.slope || 0, hh - 200);
+  const wallDefs = [
+    { key: 'front', len: w, ox: 0, oz: d / 2, nx: 0, nz: 1, alongX: true, topH: hh },
+    { key: 'back', len: w, ox: 0, oz: -d / 2, nx: 0, nz: -1, alongX: true, topH: hh },
+    { key: 'left', len: d, ox: -w / 2, oz: 0, nx: -1, nz: 0, alongX: false, topH: hh },
+    { key: 'right', len: d, ox: w / 2, oz: 0, nx: 1, nz: 0, alongX: false, topH: hh - slopeDrop }
+  ];
+  const byWall = { front: [], back: [], left: [], right: [] };
+  for (const o of (store.openings || [])) (byWall[o.wall] || byWall.front).push(o);
+
+  for (const wd of wallDefs) {
+    const opens = (byWall[wd.key] || []).slice().sort((a, b) => ((a.pos || 0.5) - (b.pos || 0.5)));
+    const half = wd.len / 2;
+    const ranges = opens.map((o) => {
+      const c = ((o.pos || 0.5) - 0.5) * wd.len;
+      const oLen = o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW);
+      return { o, c0: c - oLen / 2, c1: c + oLen / 2 };
+    });
+    const seg = (c0, c1, y0, y1) => {
+      if (c1 - c0 < 0.5 || y1 - y0 < 0.5) return;
+      const add = (yy0, yy1, mat) => {
+        if (yy1 - yy0 < 0.5) return;
+        const cc = (c0 + c1) / 2; // środek segmentu wzdłuż ściany (nie środek całej ściany!)
+        if (wd.alongX) mkWall(c1 - c0, yy1 - yy0, th, cc, (yy0 + yy1) / 2, wd.oz, wd.nx, 0, wd.nz, mat);
+        else mkWall(th, yy1 - yy0, c1 - c0, wd.ox, (yy0 + yy1) / 2, cc, wd.nx, 0, wd.nz, mat);
+      };
+      if (band && band.height > 0) {
+        const bh = Math.min(band.height, hh);
+        if (y0 < bh && bh < y1) { add(y0, bh, bandMat); add(bh, y1, wallMat); }
+        else if (y1 <= bh) add(y0, y1, bandMat);
+        else add(y0, y1, wallMat);
+      } else {
+        add(y0, y1, wallMat);
+      }
+    };
+    let cur = -half;
+    ranges.forEach((r) => {
+      seg(cur, r.c0, 0, wd.topH);
+      const top = r.o.type === 'window' ? (oSillY + oWinH) : (r.o.type === 'garage' ? oGarageH : oDoorH);
+      seg(r.c0, r.c1, top, wd.topH);
+      if (r.o.type === 'window') seg(r.c0, r.c1, 0, oSillY);
+      cur = r.c1;
+    });
+    seg(cur, half, 0, wd.topH);
+  }
+
+  // sufit (płaski lub ze skosem)
+  if (slopeDrop > 0) {
+    const angle = Math.atan2(slopeDrop, w);
+    const L = Math.sqrt(w * w + slopeDrop * slopeDrop);
+    const ceil = new THREE.Mesh(new THREE.BoxGeometry(L, th, d), wallMat);
+    ceil.position.set(0, hh - slopeDrop / 2, 0);
+    ceil.rotation.z = -angle;
+    ceil.receiveShadow = true;
+    ceil.userData.wallNormal = { x: 0, y: 1, z: 0 };
+    wallMeshes.push(ceil);
+    roomGroup.add(ceil);
+    // trójkątne szczyty front/tył (wypełniają lukę między ścianą a pochyłym sufitem)
+    const triShape = new THREE.Shape();
+    triShape.moveTo(-w / 2, 0);
+    triShape.lineTo(w / 2, -slopeDrop);
+    triShape.lineTo(w / 2, 0);
+    triShape.closePath();
+    const triGeom = new THREE.ShapeGeometry(triShape);
+    for (const sz of [-1, 1]) {
+      const gable = new THREE.Mesh(triGeom, wallMat);
+      gable.position.set(0, hh, sz * (d / 2 - 11));
+      gable.receiveShadow = true;
+      gable.userData.wallNormal = { x: 0, y: 0, z: sz };
+      wallMeshes.push(gable);
+      roomGroup.add(gable);
+    }
+  } else {
+    mkWall(w, th, d, 0, hh, 0, 0, 1, 0);
+  }
 
   // otwory: drzwi i okna (znaczniki komunikacji)
   const doorMat = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.65, metalness: 0.0 });
@@ -871,16 +1107,36 @@ export function updateRoom() {
       leaf.position.set(cx + ix * 17, doorH / 2, cz + iz * 17);
       if (isGarage) { if (alongX) leaf.rotation.x = -0.3; else leaf.rotation.z = 0.3; } // brama uchylna w górę
       roomGroup.add(leaf);
+      if (!isGarage) {
+        // klamka po stronie przeciwnej do zawiasu (duża, widoczna)
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 40, 16), handleMaterial());
+        if (alongX) { handle.rotation.x = Math.PI / 2; handle.position.set(cx + doorW / 2 - 32, doorH * 0.62, cz + iz * 28); }
+        else { handle.rotation.z = Math.PI / 2; handle.position.set(cx + ix * 28, doorH * 0.62, cz + doorW / 2 - 32); }
+        roomGroup.add(handle);
+      }
       // łuk otwarcia (ćwiartka koła na podłodze)
       const arc = new THREE.Mesh(new THREE.RingGeometry(0.02, doorW, 40, 1, 0, Math.PI / 2), arcMat);
       arc.rotation.x = -Math.PI / 2;
-      arc.position.set(cx + ix * 17, 0.7, cz + iz * 17);
+      // środek łuku przy zawiasie (końcu drzwi), nie w środku skrzydła
+      arc.position.set(alongX ? (cx - doorW / 2 + ix * 17) : (cx + ix * 17), 0.7, alongX ? (cz + iz * 17) : (cz - doorW / 2 + iz * 17));
       roomGroup.add(arc);
     } else {
       const winW = 1200, winH = 1200, sillY = 1000;
+      // szyba
       const win = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW : 8, winH, alongX ? 8 : winW), glassMat);
       win.position.set(cx + ix * 15, sillY + winH / 2, cz + iz * 15);
       roomGroup.add(win);
+      // parapet (dolna półka wystająca do wewnątrz)
+      const sillDepth = 170, sillT = 28;
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW + 40 : sillDepth, sillT, alongX ? sillDepth : winW + 40), wallMat);
+      sill.position.set(cx + ix * (sillDepth / 2 + 10), sillY - sillT / 2, cz + iz * (sillDepth / 2 + 10));
+      roomGroup.add(sill);
+      // wnęka (ościeżnica): nadproże + boki, wpuszczone do wewnątrz
+      const reveal = 90, ft = 20, ri = reveal / 2 + 6;
+      const mk = (fw, fh, fd, fx, fy, fz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, fd), wallMat); m.position.set(fx, fy, fz); m.receiveShadow = true; roomGroup.add(m); };
+      mk(alongX ? winW + 2 * ft : reveal, ft, alongX ? reveal : winW + 2 * ft, cx + ix * ri, sillY + winH + ft / 2, cz + iz * ri);
+      mk(alongX ? ft : reveal, winH, alongX ? reveal : ft, cx - (alongX ? winW / 2 + ft / 2 : 0) + ix * ri, sillY + winH / 2, cz - (alongX ? 0 : winW / 2 + ft / 2) + iz * ri);
+      mk(alongX ? ft : reveal, winH, alongX ? reveal : ft, cx + (alongX ? winW / 2 + ft / 2 : 0) + ix * ri, sillY + winH / 2, cz + (alongX ? 0 : winW / 2 + ft / 2) + iz * ri);
     }
   }
 
@@ -889,11 +1145,11 @@ export function updateRoom() {
   updateGridVisibility();
 }
 
-export function updateRoomVisibility() {
+export function updateRoomVisibility(camPos) {
   const room = store.room;
   if (!room || !room.width) return;
   const hw = room.width / 2, hd = room.depth / 2, hh = room.height || 2400;
-  const cam = camera.position;
+  const cam = camPos || camera.position;
   wallMeshes.forEach((m) => {
     const n = m.userData.wallNormal;
     if (!n) { m.visible = true; return; }

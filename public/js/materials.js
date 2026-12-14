@@ -3,6 +3,48 @@ import * as store from './store.js';
 
 const woodTexCache = new Map();
 
+// Realne tekstury Kronospan (Kronodesign Standard). Obrazy pobierane z CDN Kronospan
+// (Access-Control-Allow-Origin: *), z proceduralnym fallbackiem, gdy brak internetu.
+export const KRONO_DECORS = {
+  'm-sonoma18': { code: '3025', name: 'Light Vintage Oak' },
+  'm-oak-natural18': { code: '8431', name: 'Fine Oak' },
+  'm-oak-rustic18': { code: '5194', name: 'Oxide Vintage Oak' },
+  'm-oak-sherwood18': { code: '8921', name: 'Ferrara Oak' },
+  'm-buk18': { code: '0381', name: 'Classic Beech' },
+  'm-ash18': { code: '1715', name: 'Birch' },
+  'm-walnut18': { code: '0729', name: 'Walnut' },
+  'm-wenge18': { code: '0854', name: 'Wenge' }
+};
+
+const kronoLoader = new THREE.TextureLoader();
+kronoLoader.setCrossOrigin('anonymous');
+const kronoCache = new Map(); // code -> THREE.Texture (po załadowaniu)
+
+function kronoUrl(code) {
+  const folder = code.charAt(0).toUpperCase();
+  return 'https://kronospan.com/public/files/decors/kronodesign/' + folder + '/' + code + '.jpg';
+}
+
+export function preloadKrono() {
+  for (const id in KRONO_DECORS) {
+    const code = KRONO_DECORS[id].code;
+    if (!kronoCache.has(code)) {
+      kronoCache.set(code, null); // rezerwacja, żeby nie ładować dwa razy
+      kronoLoader.load(kronoUrl(code), (t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 8;
+        kronoCache.set(code, t);
+      }, undefined, () => { kronoCache.delete(code); });
+    }
+  }
+}
+
+function kronoMap(code) {
+  const t = kronoCache.get(code);
+  return (t && t.image && t.image.complete) ? t : null;
+}
+
 // Generuje parę tekstur drewna: kolor (słoję) + bump (wypukłość słojów).
 function makeWoodMaps(base) {
   const size = 1024;
@@ -68,13 +110,29 @@ export function materialFor(el) {
   let mat;
   if (!md) mat = new THREE.MeshStandardMaterial({ color: 0x999999, roughness: 0.6 });
   else if (md.kind === 'wood') {
-    const { map, bump } = woodTexture(md.color);
     const rad = ((el.grain || 0) * Math.PI) / 180;
-    const tex = map.clone(); tex.needsUpdate = true; tex.center.set(0.5, 0.5); tex.rotation = rad;
+    const { bump } = woodTexture(md.color);
     const bumpTex = bump.clone(); bumpTex.needsUpdate = true; bumpTex.center.set(0.5, 0.5); bumpTex.rotation = rad;
+    // 1) Tekstura Kronospan (realne zdjęcie dekoru), 2) fallback proceduralny.
+    const kcode = KRONO_DECORS[el.materialId];
+    const ktex = kcode ? kronoMap(kcode.code) : null;
+    let tex;
+    if (ktex) {
+      tex = ktex.clone();
+      tex.needsUpdate = true;
+      tex.center.set(0.5, 0.5);
+      tex.rotation = rad;
+      const w = Math.max(1, el.width || 600), h = Math.max(1, el.height || 600);
+      tex.repeat.set(Math.max(1, Math.round(w / 600)), Math.max(1, Math.round(h / 600)));
+    } else {
+      tex = woodTexture(md.color).map.clone();
+      tex.needsUpdate = true; tex.center.set(0.5, 0.5); tex.rotation = rad;
+    }
     mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.45, metalness: 0.02, bumpMap: bumpTex, bumpScale: 0.35, clearcoat: 0.4, clearcoatRoughness: 0.3 });
   } else if (md.kind === 'glass') {
     mat = new THREE.MeshPhysicalMaterial({ color: md.color, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false, clearcoat: 1.0, clearcoatRoughness: 0.05 });
+  } else if (md.kind === 'mirror') {
+    mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, metalness: 1.0, envMapIntensity: 1.5 });
   } else {
     const gloss = /połysk|gloss|lakier/i.test(md.name || '');
     mat = new THREE.MeshPhysicalMaterial({ color: md.color, roughness: gloss ? 0.05 : 0.32, metalness: 0.02, clearcoat: gloss ? 1.0 : 0.35, clearcoatRoughness: gloss ? 0.05 : 0.25 });
