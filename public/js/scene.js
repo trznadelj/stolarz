@@ -549,6 +549,11 @@ export function elementGroup(el) {
   if (el.type === 'confirmat') {
     const m = connMaterial(0xe0a33b);
     const dark = connMaterial(0x444444);
+    const holeMat = connMaterial(0x0a0a0a);
+    // otwór w płycie (ciemny walec wokół trzpienia — widoczny w X-ray)
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 44, 14), holeMat);
+    hole.rotation.x = Math.PI / 2;
+    g.add(hole);
     // trzpień gwintowany: 34 mm robocze + ~8 mm gwintu EURO ≈ 42 mm
     const body = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 42, 14), m);
     body.rotation.x = Math.PI / 2;
@@ -572,6 +577,16 @@ export function elementGroup(el) {
     const metal = connMaterial(0x9aa0ad);
     const camMat = connMaterial(0x4f8cff);
     const dark = connMaterial(0x444444);
+    const holeMat = connMaterial(0x0a0a0a);
+    // otwory w płytach: pod śrubę (wzdłuż Z) i pod tarczę mimośrodu (wzdłuż X)
+    const shaftHole = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 34, 12), holeMat);
+    shaftHole.rotation.x = Math.PI / 2;
+    shaftHole.position.z = 6;
+    g.add(shaftHole);
+    const camHole = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 10, 24), holeMat);
+    camHole.rotation.z = Math.PI / 2;
+    camHole.position.set(0, 0, -6);
+    g.add(camHole);
     // śruba: trzpień wzdłuż +Z (w płytę A), łeb na −Z (w stronę tarczy)
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 30, 12), metal);
     shaft.rotation.x = Math.PI / 2;
