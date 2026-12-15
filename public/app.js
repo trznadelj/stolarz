@@ -67,7 +67,8 @@ const ROOM_PRESETS = [
   { name: 'Biuro', w: 3000, h: 2500, d: 3000 },
   { name: 'Przedpokój', w: 2000, h: 2500, d: 4000 },
   { name: 'Garaż', w: 5000, h: 2600, d: 6000 },
-  { name: 'Poddasze', w: 4000, h: 2600, d: 3500, slope: 900 }
+  { name: 'Poddasze', w: 4000, h: 2600, d: 3500, slope: 900 },
+  { name: 'Kuchnia', w: 4000, h: 2500, d: 3500 }
 ];
 
 // Umeblowanie przykładowych pomieszczeń (kind, x, z, obrót Y w stopniach).
@@ -125,6 +126,24 @@ const ROOM_FURNISH = {
     { dec: 'poduszki', x: 200, z: -1250, y: 280 },
     { dec: 'lampka', x: -1050, z: -1400, y: 500 },
     { dec: 'lampa-sufitowa', x: -300, z: -300 }
+  ],
+  'Kuchnia': [
+    { kind: 'szafka-kuchenna', x: -1050, z: -1450, ry: 0, material: 'm-white18' },
+    { kind: 'szuflady-kuchnia', x: -450, z: -1450, ry: 0, material: 'm-white18' },
+    { kind: 'szafka-kuchenna', x: 150, z: -1450, ry: 0, material: 'm-white18' },
+    { kind: 'szuflady-kuchnia', x: 750, z: -1450, ry: 0, material: 'm-white18' },
+    { kind: 'blat', x: -150, z: -1450, ry: 0, material: 'm-sonoma18' },
+    { kind: 'szafka-wiszaca', x: -750, z: -1450, ry: 0, material: 'm-white18', y: 1700 },
+    { kind: 'szafka-wiszaca', x: -150, z: -1450, ry: 0, material: 'm-white18', y: 1700 },
+    { kind: 'slupek', x: 1750, z: -1450, ry: 0, material: 'm-white18' },
+    { kind: 'stol', x: -600, z: 200, ry: 0, material: 'm-oak-natural18' },
+    { kind: 'krzeslo', x: -600, z: -400, ry: 180, material: 'm-oak-natural18' },
+    { kind: 'krzeslo', x: -600, z: 800, ry: 0, material: 'm-oak-natural18' },
+    { kind: 'krzeslo', x: -1200, z: 200, ry: 90, material: 'm-oak-natural18' },
+    { kind: 'krzeslo', x: 0, z: 200, ry: -90, material: 'm-oak-natural18' },
+    { dec: 'mikrofalowka', x: 0, z: -1450, y: 740 },
+    { dec: 'wazon', x: -450, z: -1450, y: 740 },
+    { dec: 'obraz', x: 1750, z: -1740, y: 1600 }
   ]
 };
 
@@ -155,6 +174,10 @@ const ROOM_OPENINGS = {
     { type: 'door', wall: 'front', pos: 0.5 },
     { type: 'window', wall: 'left', pos: 0.3 },
     { type: 'roof', wall: 'roof', pos: 0.5 }
+  ],
+  'Kuchnia': [
+    { type: 'door', wall: 'front', pos: 0.25 },
+    { type: 'window', wall: 'back', pos: 0.3 }
   ]
 };
 
