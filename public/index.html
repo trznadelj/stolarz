@@ -26,6 +26,11 @@
   <button id="btn-panel-left" class="mobile-only" title="Elementy">☰</button>
   <div class="brand">🪚 <b>Stolarz</b></div>
   <input id="project-name" type="text" value="Nowy projekt" title="Nazwa projektu">
+  <div class="tb-group" id="mode-group">
+    <button class="mode-btn active" data-mode="construction" data-i18n="mode.construction">🛠 Konstrukcja</button>
+    <button class="mode-btn" data-mode="furniture" data-i18n="mode.furniture">📦 Ustawianie</button>
+    <button class="mode-btn" data-mode="presentation" data-i18n="mode.presentation">✨ Prezentacja</button>
+  </div>
   <div class="file-menu">
     <button id="btn-file" data-i18n="btn.file">📁 Plik</button>
     <div id="file-menu" class="file-menu-items hidden">
@@ -35,9 +40,17 @@
       <button id="btn-download" data-i18n="btn.download">Pobierz</button>
       <button id="btn-fbx" data-i18n="btn.fbx">Eksport FBX</button>
       <label class="file-item"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
+      <button id="btn-bom" data-i18n="btn.bom">📋 Lista elementów</button>
+      <button id="btn-drc" data-i18n="btn.drc">🔍 Kontrola</button>
       <hr class="file-sep">
-      <div class="file-menu-label" data-i18n="room.presetTitle">Przykładowe pomieszczenia</div>
-      <div id="file-room-presets"></div>
+      <div class="file-submenu">
+        <div class="file-submenu-label" data-i18n="room.presetTitle">Przykładowe pomieszczenia</div>
+        <div class="file-submenu-items">
+          <div id="file-room-presets"></div>
+        </div>
+      </div>
+      <hr class="file-sep">
+      <button id="btn-help" data-i18n="btn.help">❓ Pomoc</button>
     </div>
   </div>
   <div class="file-menu">
@@ -52,18 +65,18 @@
     <button id="btn-undo" data-i18n="btn.undo">↶ Cofnij</button>
     <button id="btn-redo" data-i18n="btn.redo">↷ Ponów</button>
   </div>
+  <div class="tb-group" id="tool-group">
+    <button id="tool-move" class="active" data-i18n-title="tool.move" title="Przesuń">✥ <span data-i18n="tool.move">Przesuń</span></button>
+    <button id="tool-resize" data-i18n-title="tool.resize" title="Rozciągnij">⇔ <span data-i18n="tool.resize">Rozciągnij</span></button>
+  </div>
   <div class="tb-group">
     <label class="axis-lock"><span data-i18n="axis">Ruch po</span>: <select id="axis-lock"><option value="free" selected data-i18n="axis.free">Swobodnie</option><option value="dominant" data-i18n="axis.dominant">Dominująca</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
-    <label class="axis-lock"><input type="checkbox" id="collision-resist" checked> <span data-i18n="collision.resist">Opór kolizji</span></label>
+    <label class="axis-lock" id="collision-label"><input type="checkbox" id="collision-resist" checked> <span data-i18n="collision.resist">Kolizje</span></label>
+    <label class="axis-lock" id="snap-label"><input type="checkbox" id="snap-enabled" checked> <span data-i18n="snap.enabled">Przyciąganie do krawędzi</span></label>
     <select id="view-select" title="Widok"><option value="persp" data-i18n="view.persp">Perspektywa</option><option value="quad" data-i18n="view.quad">4 widoki</option><option value="top" data-i18n="view.top">Góra</option><option value="front" data-i18n="view.front">Przód</option><option value="side" data-i18n="view.side">Bok</option></select>
     <select id="grid-size" title="Siatka"><option value="0">Wył</option><option value="0.1">0.1 mm</option><option value="1" selected>1 mm</option><option value="10">1 cm</option><option value="100">10 cm</option></select>
     <select id="layer-select" title="Warstwa wyboru"><option value="all" selected data-i18n="layer.all">Wszystko</option><option value="panels" data-i18n="layer.panels">Płyty</option><option value="joints" data-i18n="layer.joints">Złącza</option></select>
-    <select id="render-mode" title="Tryb renderowania"><option value="normal" selected data-i18n="render.normal">Normalny</option><option value="photo" data-i18n="render.photo">Foto</option><option value="ray-fast" data-i18n="render.rayFast">Raytracing szybki</option><option value="ray-smooth" data-i18n="render.raySmooth">Raytracing wygładzony</option><option value="ray-best" data-i18n="render.rayBest">Raytracing dokładny</option></select>
-  </div>
-  <div class="tb-group">
-    <button id="btn-bom" data-i18n="btn.bom">📋 Lista elementów</button>
-    <button id="btn-drc" data-i18n="btn.drc">🔍 Kontrola</button>
-    <button id="btn-help" title="Pomoc / komendy">❓</button>
+    <select id="render-mode" title="Tryb renderowania"><option value="normal" selected data-i18n="render.normal">Normalny</option><option value="photo" data-i18n="render.photo">Foto</option><option disabled data-i18n="render.raytracing">Raytracing:</option><option value="ray-fast" data-i18n="render.rayFast">szybki</option><option value="ray-fast-denoise" data-i18n="render.rayFastDenoise">szybki + odszumianie</option><option value="ray-smooth" data-i18n="render.raySmooth">wygładzony</option><option value="ray-smooth-denoise" data-i18n="render.raySmoothDenoise">wygładzony + odszumianie</option><option value="ray-best" data-i18n="render.rayBest">dokładny</option><option value="ray-best-denoise" data-i18n="render.rayBestDenoise">dokładny + odszumianie</option></select>
   </div>
   <div class="spacer"></div>
   <button id="btn-panel-right" class="mobile-only" title="Właściwości">⚙️</button>
@@ -81,7 +94,7 @@
 
 <div id="layout">
   <aside id="left">
-    <details class="side-sec" open>
+    <details class="side-sec" id="sec-elements" open>
       <summary data-i18n="sec.elements">Elementy</summary>
       <div class="grid2">
         <button class="elbtn" data-add="panel" data-i18n="el.panel">Płyta</button>
@@ -94,7 +107,7 @@
       <button id="btn-select-all" class="wide" style="margin-top:6px" data-i18n="btn.selectAll">Zaznacz wszystko</button>
     </details>
 
-    <details class="side-sec" open>
+    <details class="side-sec" id="sec-hardware" open>
       <summary data-i18n="sec.hardware">Okucia i połączenia</summary>
       <div class="grid2">
         <button class="elbtn" data-add="confirmat" data-i18n="hw.confirmat">Konfirmat</button>
@@ -105,23 +118,23 @@
       <div id="hardware-list"></div>
     </details>
 
-    <details class="side-sec">
+    <details class="side-sec" id="sec-materials">
       <summary data-i18n="sec.materials">Materiały</summary>
       <div id="materials-list"></div>
       <button id="btn-add-material" class="wide" data-i18n="btn.addMaterial">+ Nowy materiał</button>
     </details>
 
-    <details class="side-sec" open>
+    <details class="side-sec" id="sec-templates" open>
       <summary data-i18n="sec.templates">Szablony</summary>
       <button id="btn-templates" class="wide">🪟 <span data-i18n="tpl.open">Otwórz szablony…</span></button>
     </details>
 
-    <details class="side-sec" open>
+    <details class="side-sec" id="sec-decorations" open>
       <summary data-i18n="sec.decorations">Dekoracje</summary>
       <button id="btn-decorations" class="wide">🛋️ <span data-i18n="dec.open">Otwórz dekoracje…</span></button>
     </details>
 
-    <details class="side-sec" open>
+    <details class="side-sec" id="sec-room">
       <summary data-i18n="sec.room">Pomieszczenie</summary>
       <div class="grid2">
         <input type="number" id="room-w" data-i18n-ph="room.width" placeholder="Szer. mm">
@@ -136,16 +149,18 @@
       <label class="axis-lock"><span data-i18n="room.bandHeight">Wysokość pasa</span>: <input type="number" id="band-height" value="1200" style="width:64px"> mm</label>
       <label class="axis-lock"><span data-i18n="room.bandColor">Kolor pasa</span>: <input type="color" id="band-color" value="#a8c8d8"></label>
       <label class="axis-lock"><span data-i18n="room.slope">Skos sufitu (spadek)</span>: <input type="number" id="slope" value="0" style="width:64px"> mm</label>
+      <label class="axis-lock"><span data-i18n="room.slopeAngle">Kąt skosu</span>: <input type="number" id="slope-angle" value="40" min="5" max="85" style="width:64px"> °</label>
       <div class="room-actions">
         <button id="btn-room-door" data-i18n="room.door">Drzwi</button>
         <button id="btn-room-window" data-i18n="room.window">Okno</button>
+        <button id="btn-room-roof" data-i18n="room.roofWindow">Okno dachowe</button>
         <button id="btn-room-clear" data-i18n="room.clearOpenings">Wyczyść otwory</button>
         <button id="btn-plan" data-i18n="plan.open">Rzut 2D</button>
       </div>
       <div id="room-openings"></div>
     </details>
 
-    <details class="side-sec" open>
+    <details class="side-sec" id="sec-sun">
       <summary data-i18n="sun.title">Słońce</summary>
       <div class="props-field">
         <label><input type="checkbox" id="sun-enabled" checked> <span data-i18n="sun.enabled">Słońce</span></label>
@@ -172,7 +187,7 @@
       </div>
     </details>
 
-    <details class="side-sec">
+    <details class="side-sec" id="sec-controls">
       <summary data-i18n="sec.controls">Sterowanie</summary>
       <div class="hint">
         <p data-i18n-html="hint.controls"><b>Sterowanie:</b> LPM — zaznacz, przeciągnij — przesuń, kółko — zoom, PPM — obrót. <b>Ctrl+klik</b> — zaznaczanie wielu elementów.</p>

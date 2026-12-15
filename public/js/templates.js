@@ -312,19 +312,22 @@ export function generateDesk(p) {
     legXs.push(lx, rx);
   }
 
-  // belka tylna (łączy nogi, wzmocnienie pod blatem) — dla prostego biurka + połączenia boczne do nóg
+  // belka tylna (łączy nogi, wzmocnienie pod blatem) — dla prostego biurka + 2 konfirmaty z każdej strony (razem 4)
   if (drawers === 0) {
-    els.push(tplPanel(tr('n.backRail'), w - 2 * t, 120, t, matId, 0, legH - 60, -d / 2 + t / 2, 0, 0, 0, ebNone));
+    els.push(tplPanel(tr('n.backRail'), w - 2 * t, 160, t, matId, 0, legH - 80, -d / 2 + t / 2, 0, 0, 0, ebNone));
     for (const sx of [-1, 1]) {
       const type = p.connectionRail || 'confirmat';
-      const c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: legH - 60, z: -d / 2 + t / 2 });
-      if (type === 'eccentric') {
-        const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 0, -1));
-        c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
-      } else {
-        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      // 2 konfirmaty na stronę: góra + dół belki
+      for (const cy of [legH - 45, legH - 115]) {
+        const c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: cy, z: -d / 2 + t / 2 });
+        if (type === 'eccentric') {
+          const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 0, -1));
+          c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+        } else {
+          c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+        els.push(c);
       }
-      els.push(c);
     }
   }
 
@@ -371,7 +374,7 @@ export function generateTable(p) {
   const lx = w / 2 - 60, lz = d / 2 - 60;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      els.push(tplPanel(tr('n.leg'), 60, h - t, 60, matId, sx * lx, (h - t) / 2, sz * lz, 0, 0, 0, ebNone));
+      els.push(tplPanel(tr('n.leg'), 60, h - t, 60, matId, sx * lx, (h - t) / 2, sz * lz, 0, 0, 0, ebAll));
     }
   }
   return els;
@@ -389,7 +392,7 @@ export function generateChair(p) {
   els.push(tplPanel(tr('n.backrest'), w, h - seatH, t, matId, 0, seatH + (h - seatH) / 2, -d / 2 + t / 2, 0, 0, 0, ebAll));
   const legH = seatH - t / 2;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    els.push(tplPanel(tr('n.leg'), 40, legH, 40, matId, sx * (w / 2 - 30), legH / 2, sz * (d / 2 - 30), 0, 0, 0, ebNone));
+    els.push(tplPanel(tr('n.leg'), 40, legH, 40, matId, sx * (w / 2 - 30), legH / 2, sz * (d / 2 - 30), 0, 0, 0, ebAll));
   }
   return els;
 }

@@ -35,7 +35,7 @@ export function refreshProps() {
 
   let dims = '';
   if (el.type === 'panel' || el.type === 'door') {
-    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" step="1"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" step="1"></div></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="p-t" step="1"></div>';
+    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" step="1"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" step="1"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="p-t" step="1"></div></div>';
   } else if (el.type === 'drawer') {
     dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t"></div><div class="props-field"><label>' + t('p.front') + '</label><input type="number" id="p-ft"></div></div><div class="props-field"><label>' + t('p.board') + '</label><select id="p-bt"><option value="14">14 mm</option><option value="18">18 mm</option></select></div>';
   } else if (el.type === 'frame') {
@@ -127,6 +127,7 @@ export function refreshProps() {
 
   const rotHtml = '<div class="props-field"><label>' + t('p.rotate') + '</label><div class="props-row">' +
     '<button id="rot-x" title="Obróć wokół osi X">↻ X</button><button id="rot-y" title="Obróć wokół osi Y">↻ Y</button><button id="rot-z" title="Obróć wokół osi Z">↻ Z</button></div></div>';
+  const posHtml = '<div class="props-row"><div class="props-field"><label title="' + t('p.posX') + '">X</label><input type="number" id="p-x" step="1"></div><div class="props-field"><label title="' + t('p.posY') + '">Y</label><input type="number" id="p-y" step="1"></div><div class="props-field"><label title="' + t('p.posZ') + '">Z</label><input type="number" id="p-z" step="1"></div></div>';
 
   let doorOpenHtml = '';
   if (el.type === 'door' || el.type === 'drawer') {
@@ -142,11 +143,10 @@ export function refreshProps() {
     '<details class="asm-details" id="elem-params-details"' + (elemParamsOpen ? ' open' : '') + '><summary>' + t('p.elementParams') + '</summary><div style="padding:2px">' +
     '<div class="props-field"><label>' + t('p.name') + '</label><input type="text" id="p-name"></div>' +
     dims +
+    posHtml +
+    rotHtml +
     '<div class="props-field"><label>' + t('p.material') + '</label><select id="p-mat">' + matOptions + '</select></div>' +
-    grainHtml + hingeHtml + ebHtml + doorOpenHtml + rotHtml +
-    '<div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="p-x" step="1"></div>' +
-    '<div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="p-y" step="1"></div>' +
-    '<div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="p-z" step="1"></div>' +
+    grainHtml + ebHtml + hingeHtml + doorOpenHtml +
     '</div></details>';
 
   $('p-name').value = el.name;

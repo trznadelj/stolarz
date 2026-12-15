@@ -119,13 +119,37 @@ export function initThree() {
   composer.setSize(store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
   setPhotoreal(false);
   loadStudioHDR(); // załaduj scenerię (HDRI) od razu, żeby była widoczna za oknem
+
+  // Zoom w widoku 2×2: działa w każdym kwadrancie (ortho skalowanie frustum, perspektywa dolly).
+  renderer.domElement.addEventListener('wheel', (e) => {
+    if (activeView !== 'quad') return; // w pojedynczych widokach zoom obsługuje OrbitControls
+    const rect = renderer.domElement.getBoundingClientRect();
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    const left = px < rect.width / 2, top = py < rect.height / 2;
+    const factor = e.deltaY > 0 ? 1.1 : 0.9;
+    if (top && left) zoomQuadOrtho(quadOrthos.top, factor);
+    else if (top && !left) zoomQuadOrtho(quadOrthos.left, factor);
+    else if (!top && left) zoomQuadOrtho(quadOrthos.front, factor);
+    else dollyQuadPersp(factor);
+    e.preventDefault();
+  }, { passive: false });
 }
 
 const pressedKeys = new Set();
 export function setKey(code, down) { if (down) pressedKeys.add(code); else pressedKeys.delete(code); }
+let jumpVel = 0, jumpOffset = 0;
+export function jump() { if (jumpVel === 0 && jumpOffset === 0) jumpVel = 40; }
 
 // Ruch kamery WASD (jak w grze): W/S przód/tył, A/D obrót, Q/E przesuw lewo/prawo.
 function panCamera() {
+  // skok (spacja): impuls w górę + grawitacja, jak podskok w FPS
+  if (jumpVel !== 0 || jumpOffset !== 0) {
+    jumpVel -= 3;
+    jumpOffset += jumpVel;
+    camera.position.y += jumpVel;
+    controls.target.y += jumpVel;
+    if (jumpOffset <= 0) { jumpOffset = 0; jumpVel = 0; }
+  }
   if (!pressedKeys.size) return;
   const fwd = new THREE.Vector3().subVectors(controls.target, camera.position);
   fwd.y = 0; fwd.normalize();
@@ -225,6 +249,7 @@ export function isRaytracing() { return raytrace.isActive(); }
 export function raytraceSupported() { return raytrace.supported(); }
 export function raytraceSamples() { return raytrace.samples(); }
 export function setRayQuality(n) { raytrace.setSamplesPerFrame(n); }
+export function setDenoise(v) { raytrace.setDenoise(v); }
 
 export function updateSize() {
   const w = store.$('viewport-wrap').clientWidth;
@@ -275,6 +300,7 @@ export function setView(mode) {
     camera = perspCam;
     controls.object = perspCam;
     controls.enableRotate = true;
+    controls.enableZoom = false; // zoom w 2×2 obsługuje własny handler (per kwadrant)
     controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     controls.maxPolarAngle = Math.PI * 0.55;
     controls.target.set(0, 400, 0);
@@ -286,6 +312,7 @@ export function setView(mode) {
     camera = perspCam;
     controls.object = camera;
     controls.enableRotate = true;
+    controls.enableZoom = true;
     controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     controls.maxPolarAngle = Math.PI * 0.55;
     controls.target.set(0, 400, 0);
@@ -296,6 +323,7 @@ export function setView(mode) {
   camera = orthoCam;
   controls.object = camera;
   controls.enableRotate = false;
+  controls.enableZoom = true;
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
   controls.maxPolarAngle = Math.PI;
   controls.target.set(0, midY, 0);
@@ -330,6 +358,25 @@ function fitOrtho() {
 }
 
 function makeOrthoCam() { return new THREE.OrthographicCamera(-1000, 1000, 1000, -1000, 10, 40000); }
+
+function zoomQuadOrtho(cam, factor) {
+  if (!cam) return;
+  const w = (cam.right - cam.left) * factor;
+  const h = (cam.top - cam.bottom) * factor;
+  if (w < 100 || h < 100 || w > 30000 || h > 30000) return;
+  cam.left = -w / 2; cam.right = w / 2; cam.top = h / 2; cam.bottom = -h / 2;
+  cam.updateProjectionMatrix();
+}
+
+function dollyQuadPersp(factor) {
+  const target = controls.target;
+  const off = perspCam.position.clone().sub(target);
+  const dist = off.length() || 1;
+  let nd = dist * factor;
+  nd = Math.max(controls.minDistance, Math.min(controls.maxDistance, nd));
+  off.normalize().multiplyScalar(nd);
+  perspCam.position.copy(target).add(off);
+}
 
 // 4 kamery dla widoku 2×2: góra, lewo, przód, perspektywa.
 function setupQuadCameras() {
@@ -403,10 +450,10 @@ function loadStudioHDR() {
   hdrTried = true;
   if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
   const urls = [
-    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/forest_slope_1k.hdr',
     'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/venice_sunset_1k.hdr',
-    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/spruit_sunrise_1k.hdr',
-    'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/equirectangular/royal_esplanade_1k.hdr'
+    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_02_1k.hdr',
+    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kiara_1_dawn_1k.hdr',
+    'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/forest_slope_1k.hdr'
   ];
   const attempt = (i) => {
     if (i >= urls.length) { hdrLoading = false; return; }
@@ -596,8 +643,8 @@ export function elementGroup(el) {
       if (!el.light) addEdgeBands(panel, el);
       g.add(panel);
       if (el.light) {
-        // punktowe światło oświetlające wnętrze szafy (wyraźnie widoczne)
-        const pl = new THREE.PointLight(0xffe6a8, 20, 1800, 1.5);
+        // listwa LED: mocne punktowe światło z łagodnym zanikiem (decay 1.0), żeby realnie doświetliło wnętrze szafy
+        const pl = new THREE.PointLight(0xffe6a8, 1200, 2200, 1.0);
         pl.position.set(0, -100, 0);
         g.add(pl);
       }
@@ -714,31 +761,59 @@ export function elementAnchor(id) {
   };
 }
 
+let faceHighlightMesh = null;
+
+export function showFaceHighlight(el, faceAxis, sign) {
+  if (faceHighlightMesh && faceHighlightMesh.userData.key === el.id + faceAxis + sign) return;
+  hideFaceHighlight();
+  const w = el.width || 100, h = el.height || 100;
+  const t = (el.type === 'panel' || el.type === 'door') ? (el.thickness || 18) : (el.depth || 180);
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ'));
+  const pos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
+  let sx, sy, sz, ox = 0, oy = 0, oz = 0;
+  const thk = 3;
+  if (faceAxis === 'z') { sx = w; sy = h; sz = thk; oz = sign * (t / 2 + 1); }
+  else if (faceAxis === 'y') { sx = w; sy = thk; sz = t; oy = sign * (h / 2 + 1); }
+  else { sx = thk; sy = h; sz = t; ox = sign * (w / 2 + 1); }
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: 0x4f8cff, transparent: true, opacity: 0.45, depthTest: false }));
+  const local = new THREE.Vector3(ox, oy, oz).applyQuaternion(q).add(pos);
+  mesh.position.copy(local);
+  mesh.quaternion.copy(q);
+  mesh.userData.key = el.id + faceAxis + sign;
+  faceHighlightMesh = mesh;
+  scene.add(mesh);
+}
+
+export function hideFaceHighlight() {
+  if (faceHighlightMesh) { scene.remove(faceHighlightMesh); faceHighlightMesh = null; }
+}
+
 export function updateHandles() {
   if (handlesGroup) { scene.remove(handlesGroup); handlesGroup = null; }
   handleMeshes.length = 0;
   const el = store.getEl(store.selectedId);
   if (!el || store.pickedGroup) return;
   if (['panel', 'door', 'drawer', 'frame'].indexOf(el.type) < 0) return;
-  if ((el.transform.rx || 0) || (el.transform.ry || 0) || (el.transform.rz || 0)) return;
-  const g = elementGroups.get(el.id);
-  if (!g) return;
-  const b = new THREE.Box3().setFromObject(g);
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ'));
+  const pos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
+  const hw = (el.width || 100) / 2;
+  const hh2 = (el.height || 100) / 2;
+  const ht = (el.type === 'panel' || el.type === 'door') ? (el.thickness || 18) / 2 : (el.depth || 180) / 2;
   handlesGroup = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color: 0x4f8cff, depthTest: false });
   const s = 12;
   const cs = [
-    [b.min.x, b.min.y, b.min.z], [b.max.x, b.min.y, b.min.z],
-    [b.min.x, b.max.y, b.min.z], [b.max.x, b.max.y, b.min.z],
-    [b.min.x, b.min.y, b.max.z], [b.max.x, b.min.y, b.max.z],
-    [b.min.x, b.max.y, b.max.z], [b.max.x, b.max.y, b.max.z]
+    [-hw, -hh2, -ht], [hw, -hh2, -ht], [-hw, hh2, -ht], [hw, hh2, -ht],
+    [-hw, -hh2, ht], [hw, -hh2, ht], [-hw, hh2, ht], [hw, hh2, ht]
   ];
   cs.forEach((c) => {
+    const w = new THREE.Vector3(c[0], c[1], c[2]).applyQuaternion(q).add(pos);
     const h = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), mat);
-    h.position.set(c[0], c[1], c[2]);
+    h.position.copy(w);
     h.userData.isHandle = true;
     h.userData.handleEl = el.id;
-    h.userData.corner = { x: c[0], y: c[1], z: c[2] };
+    h.userData.corner = { x: c[0], y: c[1], z: c[2] }; // lokalny róg (przed obrotem)
+    h.userData.quat = q;
     handlesGroup.add(h);
     handleMeshes.push(h);
   });
@@ -1013,6 +1088,15 @@ export function updateRoom() {
   // Ściany z otworami (okna/drzwi) — segmenty wokół otworów, żeby był widok za oknem i wpadało światło.
   const oDoorW = 900, oDoorH = 2000, oGarageW = 2600, oGarageH = 2200, oWinW = 1200, oWinH = 1200, oSillY = 1000;
   const slopeDrop = Math.min(store.slope || 0, hh - 200);
+  const slopeAngle = Math.max(5, Math.min(85, store.slopeAngle || 40)) * Math.PI / 180;
+  const slopeRun = slopeDrop / Math.tan(slopeAngle); // zasięg poziomy skosu
+  // Wysokość sufitu (Y) w punkcie x — spójna z ceilingYAt w app.js.
+  const ceilTop = (x) => {
+    if (slopeDrop <= 0) return hh;
+    if (slopeRun >= w) return hh - (slopeDrop * (x + w / 2)) / w;
+    if (x <= w / 2 - slopeRun) return hh;
+    return hh - (slopeDrop * (x - (w / 2 - slopeRun))) / slopeRun;
+  };
   const wallDefs = [
     { key: 'front', len: w, ox: 0, oz: d / 2, nx: 0, nz: 1, alongX: true, topH: hh },
     { key: 'back', len: w, ox: 0, oz: -d / 2, nx: 0, nz: -1, alongX: true, topH: hh },
@@ -1020,9 +1104,62 @@ export function updateRoom() {
     { key: 'right', len: d, ox: w / 2, oz: 0, nx: 1, nz: 0, alongX: false, topH: hh - slopeDrop }
   ];
   const byWall = { front: [], back: [], left: [], right: [] };
-  for (const o of (store.openings || [])) (byWall[o.wall] || byWall.front).push(o);
+  for (const o of (store.openings || [])) { if (o.type === 'roof') continue; (byWall[o.wall] || byWall.front).push(o); }
+
+  // Ściany front/back dopasowane do skosu (górna krawędź pod kątem skosu, nie prostokąt).
+  const mkShapedAlongX = (wd) => {
+    const side = wd.nz; // +1 front, -1 back
+    const half = wd.len / 2;
+    const z = side * (d / 2 - th / 2);
+    const openings = byWall[wd.key] || [];
+    const addHoles = (shape, bottom) => {
+      for (const o of openings) {
+        const c = ((o.pos || 0.5) - 0.5) * wd.len;
+        const oLen = o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW);
+        const x0 = c - oLen / 2, x1 = c + oLen / 2;
+        let y0 = 0, y1;
+        if (o.type === 'window') { y0 = oSillY; y1 = oSillY + oWinH; }
+        else if (o.type === 'garage') y1 = oGarageH;
+        else y1 = oDoorH;
+        if (y1 <= bottom) continue;
+        const hole = new THREE.Path();
+        hole.moveTo(x0, Math.max(y0, bottom));
+        hole.lineTo(x1, Math.max(y0, bottom));
+        hole.lineTo(x1, y1);
+        hole.lineTo(x0, y1);
+        hole.closePath();
+        shape.holes.push(hole);
+      }
+    };
+    const draw = (bottom, topFn, mat) => {
+      const tl = topFn(-half), tr = topFn(half);
+      if (Math.max(tl, tr) - bottom < 0.5) return;
+      const shape = new THREE.Shape();
+      shape.moveTo(-half, bottom);
+      shape.lineTo(half, bottom);
+      shape.lineTo(half, Math.max(tr, bottom));
+      if (slopeRun < w) shape.lineTo(w / 2 - slopeRun, Math.max(topFn(w / 2 - slopeRun), bottom));
+      shape.lineTo(-half, Math.max(tl, bottom));
+      shape.closePath();
+      addHoles(shape, bottom);
+      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
+      mesh.position.set(0, 0, z);
+      mesh.receiveShadow = true;
+      mesh.userData.wallNormal = { x: 0, y: 0, z: side };
+      wallMeshes.push(mesh);
+      roomGroup.add(mesh);
+    };
+    if (band && band.height > 0) {
+      const bh = Math.min(band.height, hh);
+      draw(0, (x) => Math.min(bh, ceilTop(x)), bandMat);
+      draw(bh, ceilTop, wallMat);
+    } else {
+      draw(0, ceilTop, wallMat);
+    }
+  };
 
   for (const wd of wallDefs) {
+    if (wd.alongX && slopeDrop > 0) { mkShapedAlongX(wd); continue; }
     const opens = (byWall[wd.key] || []).slice().sort((a, b) => ((a.pos || 0.5) - (b.pos || 0.5)));
     const half = wd.len / 2;
     const ranges = opens.map((o) => {
@@ -1058,31 +1195,70 @@ export function updateRoom() {
     seg(cur, half, 0, wd.topH);
   }
 
-  // sufit (płaski lub ze skosem)
+  // sufit (płaski, ze skosem zwykłym lub łamanym); okna dachowe wycinane w skosie.
+  const roofGlassMat = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.45, depthWrite: false });
+  const roofFrameMat = new THREE.MeshStandardMaterial({ color: 0x6b5b45, roughness: 0.5, metalness: 0.2 });
+  const mkSlopedCeiling = (L, angle, cx, cy) => {
+    const roofs = (store.openings || []).filter((o) => o.type === 'roof');
+    if (!roofs.length) {
+      const ceil = new THREE.Mesh(new THREE.BoxGeometry(L, th, d), wallMat);
+      ceil.position.set(cx, cy, 0);
+      ceil.rotation.z = -angle;
+      ceil.receiveShadow = true;
+      ceil.userData.wallNormal = { x: 0, y: 1, z: 0 };
+      wallMeshes.push(ceil);
+      roomGroup.add(ceil);
+      return;
+    }
+    const g = new THREE.Group(); // lokalny układ skosu: +x w dół skosu, +y na zewnątrz, +z = głębokość
+    g.position.set(cx, cy, 0);
+    g.rotation.z = -angle;
+    roomGroup.add(g);
+    const roofWinH = Math.max(200, Math.min(1000, L - 100)); // wzdłuż skosu
+    const roofWinW = Math.max(300, Math.min(d - 200, 1100)); // w poprzek (głębokość)
+    const frameT = 70, frameTh = th + 12;
+    const addSeg = (s0, s1) => {
+      const len = s1 - s0;
+      if (len < 0.5) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(len, th, d), wallMat);
+      m.position.set((s0 + s1) / 2, 0, 0);
+      m.receiveShadow = true;
+      m.userData.wallNormal = { x: 0, y: 1, z: 0 };
+      wallMeshes.push(m);
+      g.add(m);
+    };
+    const bar = (fw, fh, fd, fx, fz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, fd), roofFrameMat); m.position.set(fx, 0, fz); m.receiveShadow = true; g.add(m); };
+    let cur = -L / 2;
+    const sorted = roofs.slice().sort((a, b) => ((a.pos || 0.5) - (b.pos || 0.5)));
+    for (const o of sorted) {
+      const c = (o.pos || 0.5) * (L - roofWinH); // środek okna wzdłuż skosu
+      const s0 = c, s1 = c + roofWinH;
+      addSeg(cur, s0);
+      const mid = (s0 + s1) / 2;
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(roofWinH, th + 4, roofWinW), roofGlassMat);
+      glass.position.set(mid, 0, 0);
+      g.add(glass);
+      bar(roofWinH, frameTh, frameT, mid, -roofWinW / 2);
+      bar(roofWinH, frameTh, frameT, mid, roofWinW / 2);
+      bar(frameT, frameTh, roofWinW, s0, 0);
+      bar(frameT, frameTh, roofWinW, s1, 0);
+      cur = s1;
+    }
+    addSeg(cur, L / 2);
+  };
   if (slopeDrop > 0) {
-    const angle = Math.atan2(slopeDrop, w);
-    const L = Math.sqrt(w * w + slopeDrop * slopeDrop);
-    const ceil = new THREE.Mesh(new THREE.BoxGeometry(L, th, d), wallMat);
-    ceil.position.set(0, hh - slopeDrop / 2, 0);
-    ceil.rotation.z = -angle;
-    ceil.receiveShadow = true;
-    ceil.userData.wallNormal = { x: 0, y: 1, z: 0 };
-    wallMeshes.push(ceil);
-    roomGroup.add(ceil);
-    // trójkątne szczyty front/tył (wypełniają lukę między ścianą a pochyłym sufitem)
-    const triShape = new THREE.Shape();
-    triShape.moveTo(-w / 2, 0);
-    triShape.lineTo(w / 2, -slopeDrop);
-    triShape.lineTo(w / 2, 0);
-    triShape.closePath();
-    const triGeom = new THREE.ShapeGeometry(triShape);
-    for (const sz of [-1, 1]) {
-      const gable = new THREE.Mesh(triGeom, wallMat);
-      gable.position.set(0, hh, sz * (d / 2 - 11));
-      gable.receiveShadow = true;
-      gable.userData.wallNormal = { x: 0, y: 0, z: sz };
-      wallMeshes.push(gable);
-      roomGroup.add(gable);
+    if (slopeRun >= w) {
+      // zwykły skos na całą szerokość
+      const angle = Math.atan2(slopeDrop, w);
+      const L = Math.sqrt(w * w + slopeDrop * slopeDrop);
+      mkSlopedCeiling(L, angle, 0, hh - slopeDrop / 2);
+    } else {
+      // skos łamany: płaski sufit + skos od ścianki kolankowej
+      const flatW = w - slopeRun;
+      mkWall(flatW, th, d, -slopeRun / 2, hh, 0, 0, 1, 0); // płaski sufit
+      const L = Math.sqrt(slopeRun * slopeRun + slopeDrop * slopeDrop);
+      const angle = Math.atan2(slopeDrop, slopeRun);
+      mkSlopedCeiling(L, angle, w / 2 - slopeRun / 2, hh - slopeDrop / 2);
     }
   } else {
     mkWall(w, th, d, 0, hh, 0, 0, 1, 0);
@@ -1093,6 +1269,7 @@ export function updateRoom() {
   const glassMat = new THREE.MeshStandardMaterial({ color: 0xbfe0ea, roughness: 0.08, metalness: 0.0, transparent: true, opacity: 0.55, depthWrite: false });
   const arcMat = new THREE.MeshBasicMaterial({ color: 0x8a6a48, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
   for (const o of (store.openings || [])) {
+    if (o.type === 'roof') continue; // okno dachowe rysowane razem ze skosem
     const pos = o.pos || 0.5;
     let cx, cz, ix, iz, alongX; // środek otworu, kierunek do wnętrza, orientacja wzdłuż ściany
     if (o.wall === 'back') { cx = (pos - 0.5) * w; cz = -d / 2; ix = 0; iz = 1; alongX = true; }

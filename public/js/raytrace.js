@@ -3,6 +3,9 @@ import * as THREE from 'three';
 let ptMaterial = null;
 let ptRenderer = null;
 let fsQuad = null;
+let denoiseMaterial = null;
+let denoiseQuad = null;
+let denoise = true; // odszumianie (SmartDeNoise) wyniku path-tracingu
 let active = false;
 let loaded = false;
 let lastCamKey = '';
@@ -93,11 +96,11 @@ export async function start(scene, camera, renderer, envEquirect) {
   try {
     envEquirectRef = envEquirect;
     if (!loaded) {
-      const { PathTracingSceneGenerator, PathTracingRenderer, PhysicalPathTracingMaterial } = await import('three-gpu-pathtracer');
+      const { PathTracingSceneGenerator, PathTracingRenderer, PhysicalPathTracingMaterial, DenoiseMaterial } = await import('three-gpu-pathtracer');
       const { FullScreenQuad } = await import('three/examples/jsm/postprocessing/Pass.js');
 
       ptMaterial = new PhysicalPathTracingMaterial();
-      ptMaterial.environmentIntensity = 2.0; // jaśniejsze wnętrza przy suficie (światło otoczenia przez okna)
+      ptMaterial.environmentIntensity = 6.0; // jaśniejsze wnętrza przy suficie (światło otoczenia przez okna)
       ptRenderer = new PathTracingRenderer(renderer);
       ptRenderer.setSize(renderer.domElement.width, renderer.domElement.height);
       ptRenderer.camera = camera;
@@ -105,6 +108,8 @@ export async function start(scene, camera, renderer, envEquirect) {
       ptRenderer.tiles.set(2, 2);
       ptRenderer.alpha = true;
       fsQuad = new FullScreenQuad(new THREE.MeshBasicMaterial({ map: ptRenderer.target.texture }));
+      denoiseMaterial = new DenoiseMaterial();
+      denoiseQuad = new FullScreenQuad(denoiseMaterial);
 
       generator = new PathTracingSceneGenerator();
       loaded = true;
@@ -140,8 +145,13 @@ export function renderSample(camera, renderer) {
   }
   camera.updateMatrixWorld(true);
   for (let i = 0; i < spp; i++) ptRenderer.update();
-  fsQuad.material.map = ptRenderer.target.texture;
-  fsQuad.render(renderer);
+  if (denoise && denoiseQuad) {
+    denoiseMaterial.map = ptRenderer.target.texture;
+    denoiseQuad.render(renderer);
+  } else {
+    fsQuad.material.map = ptRenderer.target.texture;
+    fsQuad.render(renderer);
+  }
   return true;
 }
 
@@ -150,3 +160,5 @@ export function samples() {
 }
 
 export function setSamplesPerFrame(n) { spp = Math.max(1, Math.min(6, Math.round(n || 1))); }
+
+export function setDenoise(v) { denoise = !!v; }

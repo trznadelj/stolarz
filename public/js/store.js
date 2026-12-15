@@ -56,6 +56,9 @@ export let xray = false;
 export let gridSize = 1;
 export let layer = 'all'; // 'all' | 'panels' | 'joints'
 export let collisionResist = true;
+export let snapEnabled = true; // przyciąganie do krawędzi sąsiadów
+export let workMode = 'construction'; // 'construction' | 'furniture' | 'presentation'
+export let tool = 'move'; // 'move' | 'resize' — narzędzie aktywne (przesuń / rozciągnij)
 export let edgeHighlight = false;
 export let pickedGroup = true;
 export let room = { width: 3000, height: 2500, depth: 4000 };
@@ -63,6 +66,7 @@ export let showRoom = true;
 export let wallColor = '#e9e3d6';
 export let wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
 export let slope = 0; // skos sufitu (spadek w mm od jednej ściany do drugiej)
+export let slopeAngle = 40; // kąt skosu (stopnie) — dla skosu łamanego (poddasze)
 export let sun = { enabled: true, north: 0, hour: 12, day: 172 };
 export let token = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_token')) || null;
 export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
@@ -152,6 +156,9 @@ export function setXray(v) { xray = v; }
 export function setGridSize(v) { gridSize = v; }
 export function setLayer(v) { layer = v; }
 export function setCollisionResist(v) { collisionResist = v; }
+export function setSnapEnabled(v) { snapEnabled = v; }
+export function setWorkMode(v) { workMode = v; }
+export function setTool(v) { tool = v; }
 export function setEdgeHighlight(v) { edgeHighlight = v; }
 export function setPickedGroup(v) { pickedGroup = v; }
 export function setRoom(r) { room = r; }
@@ -159,6 +166,7 @@ export function setShowRoom(v) { showRoom = v; }
 export function setWallColor(v) { wallColor = v; }
 export function setWallBand(v) { wallBand = v; }
 export function setSlope(v) { slope = v; }
+export function setSlopeAngle(v) { slopeAngle = v; }
 export function setSun(s) { sun = s; }
 
 export let openings = [];

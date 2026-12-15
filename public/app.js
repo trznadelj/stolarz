@@ -47,14 +47,18 @@ function populateSunDate(doy) {
   fillSunDays(md.month, md.day);
 }
 
-// Wysokość sufitu (Y) w punkcie x — uwzględnia skos (spadek od lewej wysokiej do prawej niskiej ściany).
+// Wysokość sufitu (Y) w punkcie x — uwzględnia skos zwykły lub łamany (płaski sufit + skos pod kątem).
 function ceilingYAt(x) {
   const room = store.room || {};
   const w = room.width || 0;
   const hh = room.height || 2500;
   const slopeDrop = Math.min(store.slope || 0, hh - 200);
   if (slopeDrop <= 0 || w <= 0) return hh;
-  return hh - (slopeDrop * (x + w / 2)) / w;
+  const slopeAngle = Math.max(5, Math.min(85, store.slopeAngle || 40)) * Math.PI / 180;
+  const slopeRun = slopeDrop / Math.tan(slopeAngle);
+  if (slopeRun >= w) return hh - (slopeDrop * (x + w / 2)) / w;
+  if (x <= w / 2 - slopeRun) return hh;
+  return hh - (slopeDrop * (x - (w / 2 - slopeRun))) / slopeRun;
 }
 
 const ROOM_PRESETS = [
@@ -73,10 +77,14 @@ const ROOM_FURNISH = {
     { kind: 'regal', x: -2080, z: -1830, ry: 0, material: 'm-oak-natural18' },
     { kind: 'witryna', x: 2080, z: -1780, ry: 0, material: 'm-sonoma18' },
     { kind: 'komoda', x: 0, z: 1770, ry: 180, material: 'm-white18' },
+    { kind: 'stol', x: 1700, z: 800, ry: 0, material: 'm-oak-natural18' },
+    { kind: 'krzeslo', x: 600, z: 800, ry: -90, material: 'm-oak-natural18' },
+    { kind: 'krzeslo', x: 1700, z: 1600, ry: 180, material: 'm-oak-natural18' },
+    { kind: 'krzeslo', x: 1700, z: 0, ry: 0, material: 'm-oak-natural18' },
     { dec: 'telewizor', x: 0, z: -1780, y: 450 },
     { dec: 'dywan', x: 0, z: -300 },
     { dec: 'wazon', x: 0, z: 1770, y: 800 },
-    { dec: 'lampka', x: -2200, z: 1500 }
+    { dec: 'lampka', x: -300, z: 1770, y: 800 }
   ],
   'Sypialnia': [
     { kind: 'lozko', x: 0, z: -980, ry: 0, material: 'm-oak-natural18' },
@@ -94,7 +102,8 @@ const ROOM_FURNISH = {
     { kind: 'biurko-sz', x: 0, z: 1180, ry: 180, material: 'm-white18' },
     { dec: 'laptop', x: 0, z: -1180, y: 750 },
     { dec: 'lampka', x: 350, z: -1180, y: 750 },
-    { dec: 'ksiazki', x: -1080, z: -1330, y: 900 }
+    { dec: 'ksiazki', x: -1080, z: -1330, y: 900 },
+    { dec: 'fotel-biurowy', x: 0, z: -500, ry: 180 }
   ],
   'Przedpokój': [
     { kind: 'szafa', x: 0, z: -1680, ry: 0, material: 'm-cream18' },
@@ -105,7 +114,7 @@ const ROOM_FURNISH = {
     { kind: 'regal', x: -2000, z: -2830, ry: 0, material: 'm-grey18' },
     { kind: 'regal', x: 0, z: -2830, ry: 0, material: 'm-grey18' },
     { kind: 'regal', x: 2000, z: -2830, ry: 0, material: 'm-grey18' },
-    { kind: 'szafka', x: -2000, z: -2350, ry: 0, material: 'm-anthracite18' },
+    { kind: 'szafka-wiszaca', x: -2340, z: -2200, ry: -90, material: 'm-anthracite18', y: 1700 },
     { dec: 'ksiazki', x: -2000, z: -2830, y: 900 }
   ],
   'Poddasze': [
@@ -144,11 +153,12 @@ const ROOM_OPENINGS = {
   ],
   'Poddasze': [
     { type: 'door', wall: 'front', pos: 0.5 },
-    { type: 'window', wall: 'left', pos: 0.3 }
+    { type: 'window', wall: 'left', pos: 0.3 },
+    { type: 'roof', wall: 'roof', pos: 0.5 }
   ]
 };
 
-function placeFurniture(kind, x, z, ry, material) {
+function placeFurniture(kind, x, z, ry, material, y) {
   const tpl = templates.getTemplate(kind);
   if (!tpl) return;
   const params = Object.assign({}, tpl.defaults);
@@ -163,13 +173,14 @@ function placeFurniture(kind, x, z, ry, material) {
     const cx = e.transform.x, cz = e.transform.z;
     e.transform.x = cx * cos - cz * sin + x;
     e.transform.z = cx * sin + cz * cos + z;
+    if (y) e.transform.y += y;
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(e.transform.rx || 0, e.transform.ry || 0, e.transform.rz || 0, 'XYZ'));
     q.premultiply(yRot);
     const ne = new THREE.Euler().setFromQuaternion(q, 'XYZ');
     e.transform.rx = ne.x; e.transform.ry = ne.y; e.transform.rz = ne.z;
   });
   store.state.elements = store.state.elements.concat(els);
-  store.state.groups.push({ id: gid, name: tpl.label(), memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x, y: 0, z }, rotation: ry || 0 } });
+  store.state.groups.push({ id: gid, name: tpl.label(), memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x, y: y || 0, z }, rotation: ry || 0 } });
 }
 
 function placeDecoration(decId, x, z, ry, y) {
@@ -195,7 +206,7 @@ function furnishRoom(name) {
   (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos));
   furn.forEach((f) => {
     if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0);
-    else placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material);
+    else placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material, f.y);
   });
   store.setSelectedId(null);
   store.setMultiSelect([]);
@@ -587,6 +598,7 @@ function showHelp() {
     '<div class="help-row"><code>move [x] [y] [z]</code> — move selected (mm, relative)</div>' +
     '<div class="help-row"><code>size [w] [h] [d]</code> — resize selected</div>' +
     '<div class="help-row"><code>rotate [x|y|z]</code> — rotate selected 90°</div>' +
+    '<div class="help-row"><code>up [h]</code> <code>down [h]</code> <code>left [d]</code> <code>right [d]</code> <code>far [d]</code> <code>near [d]</code> — move camera (left/right/far/near względem kierunku patrzenia)</div>' +
     '<div class="help-row"><code>delete</code> / <code>del</code> — delete selected</div>' +
     '<div class="help-row"><code>group</code> — group multi-selected (Ctrl+click)</div>' +
     '<div class="help-row"><code>help</code> — show this help</div>' +
@@ -647,6 +659,39 @@ function runCommand(text) {
   }
 
   if (cmd === 'group') { groupSelected(); return i18n.t('cmd.grouped'); }
+
+  // ruch kamery: up/down/left/right/far/near (kierunki zależne od patrzenia kamery)
+  if (['up', 'down', 'left', 'right', 'far', 'near'].indexOf(cmd) >= 0) {
+    const d = parseFloat(args[0]) || 0;
+    const cam = scene.camera, tgt = scene.controls.target;
+    const fwd = new THREE.Vector3().subVectors(tgt, cam.position); fwd.y = 0; fwd.normalize();
+    const useXForward = Math.abs(fwd.x) >= Math.abs(fwd.z);
+    const fwdSign = (useXForward ? fwd.x : fwd.z) >= 0 ? 1 : -1;
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+    const sideSign = (useXForward ? right.z : right.x) >= 0 ? 1 : -1;
+    // wektor ruchu wzdłuż osi głównych świata (kamera tylko wybiera, która oś to lewo/prawo i przód/tył)
+    let vec;
+    if (cmd === 'up') vec = new THREE.Vector3(0, d, 0);
+    else if (cmd === 'down') vec = new THREE.Vector3(0, -d, 0);
+    else if (cmd === 'left') vec = useXForward ? new THREE.Vector3(0, 0, -sideSign * d) : new THREE.Vector3(-sideSign * d, 0, 0);
+    else if (cmd === 'right') vec = useXForward ? new THREE.Vector3(0, 0, sideSign * d) : new THREE.Vector3(sideSign * d, 0, 0);
+    else if (cmd === 'far') vec = useXForward ? new THREE.Vector3(fwdSign * d, 0, 0) : new THREE.Vector3(0, 0, fwdSign * d);
+    else vec = useXForward ? new THREE.Vector3(-fwdSign * d, 0, 0) : new THREE.Vector3(0, 0, -fwdSign * d); // near
+    // zaznaczony obiekt ma pierwszeństwo; kamera tylko gdy nic nie jest zaznaczone
+    const el = store.getEl(store.selectedId);
+    if (el) {
+      el.transform.x = store.round(el.transform.x + vec.x, 1);
+      el.transform.y = store.round(el.transform.y + vec.y, 1);
+      el.transform.z = store.round(el.transform.z + vec.z, 1);
+      store.hooks.afterStateChange();
+      return i18n.t('cmd.moved') + ' ' + cmd + ' ' + d;
+    }
+    if (cmd === 'far' || cmd === 'near') vec.multiplyScalar(-1); // kamera: far/near działają odwrotnie
+    cam.position.add(vec);
+    tgt.add(vec);
+    scene.controls.update();
+    return 'kamera ' + cmd + ' ' + d;
+  }
 
   try {
     const fn = new Function('store', 'scene', 'templates', 'bom', 'api', 'ui', 'addElement', 'return (' + t + ');');
@@ -868,6 +913,39 @@ function bindEvents() {
   $('render-mode').onchange = (e) => setRenderMode(e.target.value);
   $('view-select').onchange = (e) => scene.setView(e.target.value);
   $('collision-resist').onchange = (e) => store.setCollisionResist(e.target.checked);
+  $('snap-enabled').onchange = (e) => store.setSnapEnabled(e.target.checked);
+  $('tool-move').onclick = () => { store.setTool('move'); $('tool-move').classList.add('active'); $('tool-resize').classList.remove('active'); scene.hideFaceHighlight(); };
+  $('tool-resize').onclick = () => { store.setTool('resize'); $('tool-resize').classList.add('active'); $('tool-move').classList.remove('active'); };
+
+  // Tryby pracy: prezentacja / ustawianie mebli / konstrukcja mebli.
+  const MODE_SECTIONS = {
+    presentation: ['sec-decorations', 'sec-sun'],
+    furniture: ['sec-room', 'sec-templates', 'sec-decorations', 'sec-materials', 'sec-controls'],
+    construction: ['sec-elements', 'sec-hardware', 'sec-templates', 'sec-materials', 'sec-controls']
+  };
+  const MODE_TOOLBAR_HIDE = {
+    presentation: ['tool-group', 'collision-label', 'snap-label', 'grid-size', 'layer-select', 'btn-xray', 'btn-edges'],
+    furniture: ['layer-select', 'btn-xray'],
+    construction: []
+  };
+  const applyWorkMode = (mode) => {
+    store.setWorkMode(mode);
+    // w trybie prezentacji zawsze narzędzie Przesuń (tylko oglądanie)
+    if (mode === 'presentation') {
+      store.setTool('move');
+      $('tool-move').classList.add('active');
+      $('tool-resize').classList.remove('active');
+    }
+    const sections = ['sec-elements', 'sec-hardware', 'sec-materials', 'sec-templates', 'sec-decorations', 'sec-room', 'sec-sun', 'sec-controls'];
+    const visible = MODE_SECTIONS[mode] || MODE_SECTIONS.construction;
+    sections.forEach((id) => { const el = $(id); if (el) el.style.display = visible.indexOf(id) >= 0 ? '' : 'none'; });
+    ['tool-group', 'collision-label', 'snap-label', 'axis-lock', 'grid-size', 'layer-select', 'btn-xray', 'btn-edges'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
+    (MODE_TOOLBAR_HIDE[mode] || []).forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
+    document.body.classList.toggle('mode-presentation', mode === 'presentation');
+    document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  };
+  document.querySelectorAll('.mode-btn').forEach((b) => { b.onclick = () => applyWorkMode(b.dataset.mode); });
+  applyWorkMode(store.workMode || 'construction');
   const applyRoom = () => {
     store.setRoom({ width: Number($('room-w').value) || 0, height: Number($('room-h').value) || 0, depth: Number($('room-d').value) || 0 });
     scene.updateGrid();
@@ -885,6 +963,7 @@ function bindEvents() {
   $('band-height').oninput = applyBand;
   $('band-color').oninput = applyBand;
   $('slope').oninput = (e) => { store.setSlope(Number(e.target.value) || 0); scene.updateRoom(); };
+  $('slope-angle').oninput = (e) => { store.setSlopeAngle(Math.max(5, Math.min(85, Number(e.target.value) || 40))); scene.updateRoom(); };
   const applySun = () => {
     const month = Number($('sun-month').value) || 6;
     const day = Number($('sun-day').value) || 21;
@@ -909,6 +988,7 @@ function bindEvents() {
   const nextPos = () => { openingPos += 0.25; if (openingPos > 0.75) openingPos = 0.25; return openingPos; };
   $('btn-room-door').onclick = () => { store.addOpening('door', 'front', nextPos()); scene.updateRoom(); renderOpenings(); };
   $('btn-room-window').onclick = () => { store.addOpening('window', 'back', nextPos()); scene.updateRoom(); renderOpenings(); };
+  $('btn-room-roof').onclick = () => { store.addOpening('roof', 'roof', nextPos()); scene.updateRoom(); renderOpenings(); };
   $('btn-room-clear').onclick = () => { store.clearOpenings(); scene.updateRoom(); renderOpenings(); };
   plan.initPlan($('plan-canvas'), () => { scene.updateRoom(); renderOpenings(); });
   $('btn-plan').onclick = () => { plan.drawPlan($('plan-canvas')); $('overlay-plan').classList.remove('hidden'); };
@@ -920,16 +1000,20 @@ function bindEvents() {
     const wallLabel = (w) => i18n.t('room.wall.' + w);
     wrap.innerHTML = '<div class="hint" style="margin-top:6px;font-weight:600">' + i18n.t('room.openings') + '</div>' +
       list.map((o, i) => {
+        const isRoof = o.type === 'roof';
         const wallSel = walls.map((w) => '<option value="' + w + '"' + (o.wall === w ? ' selected' : '') + '>' + wallLabel(w) + '</option>').join('');
+        const label = o.type === 'door' ? i18n.t('room.door') : (o.type === 'garage' ? i18n.t('room.garage') : (isRoof ? i18n.t('room.roofWindow') : i18n.t('room.window')));
+        const wallCtrl = isRoof ? '<span class="opening-wall-label">' + i18n.t('room.roof') + '</span>' : '<select class="opening-wall">' + wallSel + '</select>';
         return '<div class="opening-row" data-oi="' + i + '">' +
-          '<span class="opening-label">' + (o.type === 'door' ? i18n.t('room.door') : (o.type === 'garage' ? i18n.t('room.garage') : i18n.t('room.window'))) + '</span>' +
-          '<select class="opening-wall">' + wallSel + '</select>' +
+          '<span class="opening-label">' + label + '</span>' +
+          wallCtrl +
           '<input type="range" class="opening-pos" min="0.05" max="0.95" step="0.01" value="' + (o.pos || 0.5) + '" title="' + i18n.t('room.position') + '">' +
           '<button class="opening-del" title="' + i18n.t('p.delete') + '">✕</button></div>';
       }).join('');
     wrap.querySelectorAll('.opening-row').forEach((row) => {
       const i = Number(row.dataset.oi);
-      row.querySelector('.opening-wall').onchange = (e) => { store.openings[i].wall = e.target.value; scene.updateRoom(); };
+      const wallSelEl = row.querySelector('.opening-wall');
+      if (wallSelEl) wallSelEl.onchange = (e) => { store.openings[i].wall = e.target.value; scene.updateRoom(); };
       row.querySelector('.opening-pos').oninput = (e) => { store.openings[i].pos = Number(e.target.value); scene.updateRoom(); };
       row.querySelector('.opening-del').onclick = () => { store.openings.splice(i, 1); renderOpenings(); scene.updateRoom(); };
     });
@@ -943,6 +1027,8 @@ function bindEvents() {
       const slopeVal = p.slope || 0;
       $('slope').value = slopeVal;
       store.setSlope(slopeVal);
+      $('slope-angle').value = 40;
+      store.setSlopeAngle(40);
       applyRoom();
       furnishRoom(p.name);
       renderOpenings();
@@ -966,8 +1052,11 @@ function bindEvents() {
       scene.stopRaytrace();
       scene.setPhotoreal(true);
     } else {
-      // raytrace: 'ray-fast' | 'ray-smooth' | 'ray-best'
-      const spp = mode === 'ray-fast' ? 1 : (mode === 'ray-smooth' ? 3 : 6);
+      // raytrace: 'ray-fast' | 'ray-smooth' | 'ray-best' (+ opcjonalny przyrostek '-denoise')
+      const denoise = mode.endsWith('-denoise');
+      const base = denoise ? mode.slice(0, -8) : mode; // '-denoise'.length === 8
+      scene.setDenoise(denoise);
+      const spp = base === 'ray-fast' ? 1 : (base === 'ray-smooth' ? 3 : 6);
       scene.setRayQuality(spp);
       if (scene.isPhotoreal()) scene.setPhotoreal(false);
       if (!scene.isRaytracing()) {
@@ -991,6 +1080,7 @@ function bindEvents() {
     const tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, true); }
+    if (e.code === 'Space') { e.preventDefault(); scene.jump(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); store.undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); api.saveProject(); }

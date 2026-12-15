@@ -111,6 +111,7 @@ export function drawPlan(canvas) {
   drawGrid(ctx, v);
   // otwory
   for (const o of (store.openings || [])) {
+    if (o.type === 'roof') continue;
     const seg = openingSeg(v, o);
     ctx.strokeStyle = openingColor(o);
     ctx.lineWidth = 6;
@@ -131,7 +132,7 @@ export function initPlan(canvas, onChange) {
   let drag = null;
   const hit = (mx, my) => {
     const v = view(canvas);
-    const segs = (store.openings || []).map((o) => openingSeg(v, o));
+    const segs = (store.openings || []).filter((o) => o.type !== 'roof').map((o) => openingSeg(v, o));
     for (let i = segs.length - 1; i >= 0; i--) {
       const seg = segs[i];
       const dx = mx - (seg.x0 + seg.x1) / 2, dy = my - (seg.y0 + seg.y1) / 2;

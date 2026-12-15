@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as store from './store.js';
-import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera } from './scene.js';
+import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight } from './scene.js';
 import { rotateAssembly, rotateGroup } from './templates.js';
 
 let axisLock = 'dominant';
@@ -80,7 +80,7 @@ export function pick(e) {
     const isJoint = el.type === 'confirmat' || el.type === 'eccentric';
     if (store.layer === 'panels' && isJoint) continue;
     if (store.layer === 'joints' && !isJoint) continue;
-    return { elId: o.userData.elId, point: hit.point };
+    return { elId: o.userData.elId, point: hit.point, normal: hit.face ? hit.face.normal.clone().transformDirection(o.matrixWorld) : null };
   }
   return null;
 }
@@ -112,9 +112,7 @@ export function onPointerDown(e) {
   const handle = (v.view === 'persp') ? pickHandle(e) : null;
   if (handle && handle.userData.handleEl) {
     const el = store.getEl(handle.userData.handleEl);
-    const g = el ? elementGroups.get(el.id) : null;
-    const b = g ? new THREE.Box3().setFromObject(g) : null;
-    if (el && b) {
+    if (el) {
       const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
       const p = new THREE.Vector3();
       setPointer(e);
@@ -122,9 +120,9 @@ export function onPointerDown(e) {
       raycaster.ray.intersectPlane(plane, p);
       stretch = {
         elId: el.id,
-        corner: { x: handle.userData.corner.x, y: handle.userData.corner.y, z: handle.userData.corner.z },
-        min: { x: b.min.x, y: b.min.y, z: b.min.z },
-        max: { x: b.max.x, y: b.max.y, z: b.max.z },
+        localCorner: { x: handle.userData.corner.x, y: handle.userData.corner.y, z: handle.userData.corner.z },
+        q: handle.userData.quat || new THREE.Quaternion(),
+        origX: el.transform.x, origY: el.transform.y, origZ: el.transform.z,
         startX: p.x, startZ: p.z, startScreenY: e.clientY,
         startClientX: e.clientX, startClientY: e.clientY,
         moved: false, pushed: false
@@ -136,6 +134,38 @@ export function onPointerDown(e) {
   const target = hit && hit.elId ? hit.elId : null;
   const el = target ? store.getEl(target) : null;
   const isConn = el ? (el.type === 'confirmat' || el.type === 'eccentric') : false;
+  // Kliknięcie w środek ściany płyty → rozciąganie (zmiana wymiaru wzdłuż dominującej osi, jak uchwyty);
+  // chwyt przy krawędzi → przesuwanie. Nie wymaga wcześniejszego zaznaczenia.
+  if (store.tool === 'resize' && hit && el && !isConn && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0) {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ'));
+    const axes = { x: localAxisVec('x', q), y: localAxisVec('y', q), z: localAxisVec('z', q) };
+    const toHit = hit.point.clone().sub(new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z));
+    const halves = { x: (el.width || 100) / 2, y: (el.height || 100) / 2, z: (el.type === 'panel' || el.type === 'door') ? (el.thickness || 18) / 2 : (el.depth || 180) / 2 };
+    let faceAxis = 'x', bestRatio = -1;
+    ['x', 'y', 'z'].forEach((a) => { const ratio = Math.abs(toHit.dot(axes[a])) / (halves[a] || 1); if (ratio > bestRatio) { bestRatio = ratio; faceAxis = a; } });
+    const faceSign = toHit.dot(axes[faceAxis]) > 0 ? 1 : -1;
+    const half = halves[faceAxis];
+    showFaceHighlight(el, faceAxis, faceSign);
+    // rozciąganie zawsze prostopadle do dotkniętej ściany (wzdłuż normalnej), niezależnie od wyboru osi w „Ruch"
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
+    const p = new THREE.Vector3();
+    setPointer(e);
+    raycaster.setFromCamera(pointer, v.cam);
+    if (raycaster.ray.intersectPlane(plane, p)) {
+      stretch = {
+        elId: el.id,
+        localCorner: { x: faceAxis === 'x' ? faceSign * half : 0, y: faceAxis === 'y' ? faceSign * half : 0, z: faceAxis === 'z' ? faceSign * half : 0 },
+        q,
+        faceAxis,
+        faceNormalWorld: axes[faceAxis].clone().multiplyScalar(faceSign),
+        origX: el.transform.x, origY: el.transform.y, origZ: el.transform.z,
+        startX: p.x, startZ: p.z, startScreenY: e.clientY,
+        startClientX: e.clientX, startClientY: e.clientY,
+        moved: false, pushed: false
+      };
+    }
+    return;
+  }
   const scope = target ? selectScope(target) : false;
   const members = target ? dragMembers(target) : [];
   const dp = dragPlane(v.view, el || { transform: { x: 0, y: 0, z: 0 } });
@@ -152,20 +182,26 @@ export function onPointerDown(e) {
   drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, cam: v.cam, view: v.view, planeNormal: dp.normal, planeOffset: dp.offset, axes: dp.axes, startA1: p[dp.axes[0]], startA2: p[dp.axes[1]], startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
 }
 
+function localAxisVec(axis, q) {
+  const v = new THREE.Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
+  return v.applyQuaternion(q);
+}
+
 function applyStretch(axis, delta) {
   const el = store.getEl(stretch.elId);
   if (!el) return;
-  const c = stretch.corner, mn = stretch.min, mx = stretch.max;
-  let fixed, moved;
-  if (axis === 'x') { const isMax = c.x > (mn.x + mx.x) / 2; fixed = isMax ? mn.x : mx.x; moved = c.x + delta; }
-  else if (axis === 'y') { const isMax = c.y > (mn.y + mx.y) / 2; fixed = isMax ? mn.y : mx.y; moved = c.y + delta; }
-  else { const isMax = c.z > (mn.z + mx.z) / 2; fixed = isMax ? mn.z : mx.z; moved = c.z + delta; }
-  const size = Math.abs(moved - fixed);
-  if (size < 1) return;
-  const center = (fixed + moved) / 2;
-  if (axis === 'x') { el.width = store.round(size, 1); el.transform.x = store.round(center, 1); }
-  else if (axis === 'y') { el.height = store.round(size, 1); el.transform.y = store.round(center, 1); }
-  else { if (el.type === 'panel' || el.type === 'door') el.thickness = store.round(size, 1); else el.depth = store.round(size, 1); el.transform.z = store.round(center, 1); }
+  const lc = stretch.localCorner;
+  const sign = axis === 'x' ? lc.x : (axis === 'y' ? lc.y : lc.z);
+  const newSize = Math.abs(2 * sign + delta);
+  if (newSize < 1) return;
+  if (axis === 'x') el.width = store.round(newSize, 1);
+  else if (axis === 'y') el.height = store.round(newSize, 1);
+  else { if (el.type === 'panel' || el.type === 'door') el.thickness = store.round(newSize, 1); else el.depth = store.round(newSize, 1); }
+  const ax = localAxisVec(axis, stretch.q);
+  // pozycja = pierwotna + delta/2 (bezwzględnie, nie kumulatywnie) — ciągnięta strona rośnie, przeciwna zostaje
+  el.transform.x = store.round(stretch.origX + ax.x * delta / 2, 1);
+  el.transform.y = store.round(stretch.origY + ax.y * delta / 2, 1);
+  el.transform.z = store.round(stretch.origZ + ax.z * delta / 2, 1);
   buildScene();
   applyHighlight();
   updateHandles();
@@ -175,41 +211,85 @@ function applyStretch(axis, delta) {
 function handleStretch(e) {
   const el = store.getEl(stretch.elId);
   if (!el) { stretch = null; return; }
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
-  const p = new THREE.Vector3();
-  setPointer(e);
-  raycaster.setFromCamera(pointer, camera);
-  raycaster.ray.intersectPlane(plane, p);
-  const dx = p.x - stretch.startX;
-  const dz = p.z - stretch.startZ;
   const screenDist = Math.hypot(e.clientX - stretch.startClientX, e.clientY - stretch.startClientY);
   if (!stretch.moved && screenDist < 5) return;
   if (!stretch.pushed) { store.pushUndo(); stretch.pushed = true; }
   stretch.moved = true;
-  let axis;
-  if (axisLock === 'x' || axisLock === 'y' || axisLock === 'z') axis = axisLock;
-  else if (axisLock === 'dominant') axis = dominantAxis(el, e.clientX - stretch.startClientX, e.clientY - stretch.startClientY);
-  else {
-    const sdx = e.clientX - stretch.startClientX, sdy = e.clientY - stretch.startClientY;
-    axis = (Math.abs(sdx) >= Math.abs(sdy)) ? (Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z') : 'y';
-  }
-  let delta;
-  if (axis === 'x') delta = dx;
-  else if (axis === 'z') delta = dz;
-  else {
+  let axis, delta;
+  if (stretch.faceAxis) {
+    // push/pull: rzut ruchu (płaszczyzna podłogi + pion ekranu) na normalną ściany
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
+    const p = new THREE.Vector3();
+    setPointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    raycaster.ray.intersectPlane(plane, p);
+    const dx = p.x - stretch.startX;
+    const dz = p.z - stretch.startZ;
     const objPos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
     const dist = camera.position.distanceTo(objPos);
     const vfov = (camera.fov * Math.PI) / 180;
     const scale = (2 * dist * Math.tan(vfov / 2)) / Math.max(1, store.$('canvas').clientHeight);
-    delta = (stretch.startScreenY - e.clientY) * scale;
+    const wy = (stretch.startScreenY - e.clientY) * scale;
+    delta = new THREE.Vector3(dx, wy, dz).dot(stretch.faceNormalWorld);
+    axis = stretch.faceAxis;
+  } else {
+    // narożnik: płaszczyzna podłogi + pion ekranu, rzut na lokalne osie
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
+    const p = new THREE.Vector3();
+    setPointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    raycaster.ray.intersectPlane(plane, p);
+    const dx = p.x - stretch.startX;
+    const dz = p.z - stretch.startZ;
+    const objPos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
+    const dist = camera.position.distanceTo(objPos);
+    const vfov = (camera.fov * Math.PI) / 180;
+    const scale = (2 * dist * Math.tan(vfov / 2)) / Math.max(1, store.$('canvas').clientHeight);
+    const wy = (stretch.startScreenY - e.clientY) * scale;
+    const worldDelta = new THREE.Vector3(dx, wy, dz);
+    const q = stretch.q || new THREE.Quaternion();
+    const axes = { x: localAxisVec('x', q), y: localAxisVec('y', q), z: localAxisVec('z', q) };
+    if (axisLock === 'x' || axisLock === 'y' || axisLock === 'z') {
+      axis = axisLock;
+      delta = worldDelta.dot(axes[axis]);
+    } else {
+      const candidates = stretch.onlyXY ? ['x', 'y'] : ['x', 'y', 'z'];
+      let best = 'x', bestV = -1;
+      candidates.forEach((a) => { const v = Math.abs(worldDelta.dot(axes[a])); if (v > bestV) { bestV = v; best = a; } });
+      axis = best;
+      delta = worldDelta.dot(axes[best]);
+    }
   }
   if (store.gridSize > 0) delta = Math.round(delta / store.gridSize) * store.gridSize;
   applyStretch(axis, delta);
 }
 
+function updateResizeHover(e) {
+  if (e.target !== store.$('canvas')) { hideFaceHighlight(); return; }
+  const hit = pick(e);
+  if (hit && hit.elId) {
+    const el = store.getEl(hit.elId);
+    if (el && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0) {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ'));
+      const axes = { x: localAxisVec('x', q), y: localAxisVec('y', q), z: localAxisVec('z', q) };
+      const toHit = hit.point.clone().sub(new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z));
+      const halves = { x: (el.width || 100) / 2, y: (el.height || 100) / 2, z: (el.type === 'panel' || el.type === 'door') ? (el.thickness || 18) / 2 : (el.depth || 180) / 2 };
+      let faceAxis = 'x', bestRatio = -1;
+      ['x', 'y', 'z'].forEach((a) => { const ratio = Math.abs(toHit.dot(axes[a])) / (halves[a] || 1); if (ratio > bestRatio) { bestRatio = ratio; faceAxis = a; } });
+      const faceSign = toHit.dot(axes[faceAxis]) > 0 ? 1 : -1;
+      showFaceHighlight(el, faceAxis, faceSign);
+      return;
+    }
+  }
+  hideFaceHighlight();
+}
+
 export function onPointerMove(e) {
   if (stretch) { handleStretch(e); return; }
-  if (!drag || drag.ctrl) return; // Ctrl+klik = zaznaczanie wielokrotne, bez przesuwania
+  if (!drag || drag.ctrl) {
+    if (store.tool === 'resize') updateResizeHover(e);
+    return; // Ctrl+klik = zaznaczanie wielokrotne, bez przesuwania
+  }
   const el = store.getEl(drag.elId);
   if (!el) return;
   const plane = new THREE.Plane(drag.planeNormal, drag.planeOffset);
@@ -244,23 +324,28 @@ export function onPointerMove(e) {
   }
 
   // przyciąganie do krawędzi (tylko swobodny ruch w płaszczyźnie x/z — perspektywa/góra)
-  if (!verticalY && ax1 === 'x' && ax2 === 'z' && axisLock !== 'x' && axisLock !== 'z' && axisLock !== 'dominant') {
+  if (store.snapEnabled && !verticalY && ax1 === 'x' && ax2 === 'z' && axisLock !== 'x' && axisLock !== 'z' && axisLock !== 'dominant') {
     const s = snapDrag(drag.elId);
     delta.x += s.dx;
     delta.z += s.dz;
   }
 
+  // przyciąganie do siatki: snapujemy PRZESUNIĘCIE (delta), nie pozycję każdego elementu osobno —
+  // dzięki temu cały obiekt przesuwa się razem, a nie „rozpada się" na siatce.
   const snapToGrid = (v) => {
     const g = store.gridSize || 0;
     return g > 0 ? Math.round(v / g) * g : v;
   };
+  const sdx = snapToGrid(delta.x);
+  const sdy = snapToGrid(delta.y);
+  const sdz = snapToGrid(delta.z);
   const applyMovement = (t) => {
     drag.members.forEach((m) => {
       const mem = store.getEl(m.id);
       if (mem) {
-        mem.transform.x = store.round(snapToGrid(m.origX + delta.x * t), 1);
-        mem.transform.y = store.round(snapToGrid(m.origY + delta.y * t), 1);
-        mem.transform.z = store.round(snapToGrid(m.origZ + delta.z * t), 1);
+        mem.transform.x = store.round(m.origX + sdx * t, 1);
+        mem.transform.y = store.round(m.origY + sdy * t, 1);
+        mem.transform.z = store.round(m.origZ + sdz * t, 1);
       }
     });
     buildScene();
@@ -289,9 +374,9 @@ export function onPointerMove(e) {
   if (drag.asmOrigin) {
     const g = store.getGroup(el.groupId);
     if (g && g.assembly && g.assembly.origin) {
-      g.assembly.origin.x = store.round(drag.asmOrigin.x + delta.x * tFinal, 1);
-      g.assembly.origin.y = store.round(drag.asmOrigin.y + delta.y * tFinal, 1);
-      g.assembly.origin.z = store.round(drag.asmOrigin.z + delta.z * tFinal, 1);
+      g.assembly.origin.x = store.round(drag.asmOrigin.x + sdx * tFinal, 1);
+      g.assembly.origin.y = store.round(drag.asmOrigin.y + sdy * tFinal, 1);
+      g.assembly.origin.z = store.round(drag.asmOrigin.z + sdz * tFinal, 1);
     }
   }
   // strzałka przesunięcia
@@ -306,7 +391,12 @@ export function onPointerMove(e) {
 
 export function onPointerUp() {
   hideDragArrow();
-  if (stretch) { stretch = null; updateDimensions(); return; }
+  hideFaceHighlight();
+  if (stretch) {
+    stretch = null;
+    updateDimensions();
+    return;
+  }
   const d = drag;
   drag = null;
   if (!d) { updateDimensions(); return; }
