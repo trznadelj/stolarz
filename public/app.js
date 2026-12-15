@@ -1041,6 +1041,27 @@ function bindEvents() {
       row.querySelector('.opening-del').onclick = () => { store.openings.splice(i, 1); renderOpenings(); scene.updateRoom(); };
     });
   }
+  const introDismiss = () => { const o = $('overlay-intro'); if (o) o.classList.add('hidden'); try { localStorage.setItem('stolarz-intro-done', '1'); } catch (e) {} };
+  const loadSampleRoom = (name) => {
+    const p = ROOM_PRESETS.find((x) => x.name === name);
+    if (!p) return;
+    $('room-w').value = p.w; $('room-h').value = p.h; $('room-d').value = p.d;
+    const slopeVal = p.slope || 0;
+    $('slope').value = slopeVal;
+    store.setSlope(slopeVal);
+    $('slope-angle').value = 40;
+    store.setSlopeAngle(40);
+    applyRoom();
+    furnishRoom(name);
+    renderOpenings();
+  };
+  const be = $('btn-intro-blank'); if (be) be.onclick = introDismiss;
+  const bs = $('btn-intro-sample'); if (bs) bs.onclick = () => { introDismiss(); loadSampleRoom('Kuchnia'); };
+  const bc = $('btn-intro-close'); if (bc) bc.onclick = introDismiss;
+  let introDone = false;
+  try { introDone = localStorage.getItem('stolarz-intro-done') === '1'; } catch (e) {}
+  if (!introDone) { const o = $('overlay-intro'); if (o) o.classList.remove('hidden'); }
+
   const rp = $('file-room-presets');
   rp.innerHTML = ROOM_PRESETS.map((p, i) => '<button class="file-item" data-room="' + i + '">' + p.name + ' (' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m)</button>').join('');
   rp.querySelectorAll('button').forEach((b) => {

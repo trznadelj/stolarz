@@ -25,7 +25,7 @@ const STRINGS = {
     'cmd.placeholder': 'Command / JS — e.g. panel, cabinet, store.state.elements.length',
     'bom.title': 'Parts list (BOM)', 'bom.group': 'Group identical (qty)', 'bom.copy': 'Copy text', 'bom.csv': 'Download CSV', 'bom.print': 'Print',
     'drc.title': 'Design check (DRC)',
-    'help.title': 'Help — commands',
+    'help.title': 'Help — commands', 'intro.title': 'Welcome to Stolarz 🪚', 'intro.subtitle': 'Design furniture and arrange rooms in 3D.', 'intro.sample': 'Load sample (Kitchen)', 'intro.blank': 'Start blank project', 'intro.controls': '<b>Controls:</b> left-drag = move, right-drag = orbit, wheel = zoom, WASD + space = camera. Command line: <code>panel</code>, <code>szafka</code>, <code>up</code>, <code>help</code>.',
     'projects.title': 'My projects', 'projects.empty': 'Log in to save projects on the server.',
     'auth.login': 'Log in', 'auth.register': 'Register', 'auth.user': 'User', 'auth.pass': 'Password',
     // props
@@ -97,7 +97,7 @@ const STRINGS = {
     'cmd.placeholder': 'Komenda / JS — np. panel, szafka, store.state.elements.length',
     'bom.title': 'Lista elementów (BOM)', 'bom.group': 'Grupuj identyczne (ilość)', 'bom.copy': 'Kopiuj tekst', 'bom.csv': 'Pobierz CSV', 'bom.print': 'Drukuj',
     'drc.title': 'Kontrola projektu (DRC)',
-    'help.title': 'Pomoc — komendy',
+    'help.title': 'Pomoc — komendy', 'intro.title': 'Witaj w Stolarzu 🪚', 'intro.subtitle': 'Projektuj meble i aranżuj pomieszczenia w 3D.', 'intro.sample': 'Wczytaj przykład (Kuchnia)', 'intro.blank': 'Zacznij pusty projekt', 'intro.controls': '<b>Sterowanie:</b> LPM przeciągnij = przesuń, PPM = obrót, kółko = zoom, WASD + spacja = kamera. Linia komend: <code>panel</code>, <code>szafka</code>, <code>up</code>, <code>help</code>.',
     'projects.title': 'Moje projekty', 'projects.empty': 'Zaloguj się, aby zapisywać projekty na serwerze.',
     'auth.login': 'Logowanie', 'auth.register': 'Rejestracja', 'auth.user': 'Użytkownik', 'auth.pass': 'Hasło',
     'p.name': 'Nazwa', 'p.width': 'Szerokość (mm)', 'p.height': 'Wysokość (mm)', 'p.thickness': 'Grubość (mm)', 'p.depth': 'Głębokość (mm)', 'p.front': 'Gr. frontu (mm)', 'p.board': 'Grubość płyty (mm)', 'p.profile': 'Gr. profilu (mm)',

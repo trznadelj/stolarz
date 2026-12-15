@@ -129,6 +129,8 @@ aside h3:first-child { margin-top: 0; }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .dialog-head h2 { margin: 0; font-size: 17px; }
 .dialog-head .close { background: transparent; border: none; color: var(--muted); font-size: 18px; }
+.intro-grid { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.intro-item { padding: 10px 12px; background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
 .dialog-body { padding: 16px 18px; overflow-y: auto; }
 .dialog-body form { display: flex; flex-direction: column; gap: 10px; }
 .dialog-body form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
