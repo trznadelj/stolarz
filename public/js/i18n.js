@@ -70,7 +70,7 @@ const STRINGS = {
     // materials
     'mat.color': 'Color', 'mat.plain': 'Plain', 'mat.group.plain': 'Plain', 'mat.group.wood': 'Wood-like', 'mat.group.stone': 'Stone & concrete', 'mat.group.thin': 'Thin boards', 'mat.group.glass': 'Glass & mirror', 'mat.wood': 'Wood', 'mat.thickness': 'Thickness (mm)', 'mat.delete': 'Delete',
     'mat.minOne': 'At least one material must remain.',
-    'cut.title': 'Panel cutting', 'cut.btn': 'Cutting', 'cut.board': 'Board', 'cut.kerf': 'Kerf', 'cut.gen': 'Generate', 'cut.boards': 'Boards', 'cut.waste': 'waste', 'cut.empty': 'No panels to cut.', 'cut.csv': 'Download CSV', 'cut.dxf': 'Download DXF', 'price.title': 'Estimate', 'price.materials': 'Boards', 'price.fittings': 'Fittings', 'price.labor': 'Labor', 'price.total': 'Total'
+    'cut.title': 'Panel cutting', 'cut.btn': 'Cutting', 'cut.board': 'Board', 'cut.kerf': 'Kerf', 'cut.gen': 'Generate', 'cut.boards': 'Boards', 'cut.waste': 'waste', 'cut.empty': 'No panels to cut.', 'cut.csv': 'Download CSV', 'cut.dxf': 'Download DXF', 'price.title': 'Estimate', 'price.materials': 'Boards', 'price.fittings': 'Fittings', 'price.labor': 'Labor', 'price.total': 'Total', 'bom.offer': 'Offer', 'price.direct': 'Direct cost', 'price.margin': 'Margin', 'price.net': 'Net total', 'price.vat': 'VAT', 'price.gross': 'Gross total', 'offer.title': 'Quotation', 'offer.project': 'Project', 'offer.date': 'Date', 'offer.scope': 'Scope', 'offer.costs': 'Cost summary', 'offer.materials': 'Materials', 'offer.fittings': 'Fittings', 'offer.labor': 'Labor', 'offer.net': 'Net total', 'offer.vat': 'VAT', 'offer.gross': 'Gross total', 'offer.foot': 'Quotation valid for 14 days. Prices in PLN.'
   },
   pl: {
     'app.title': 'Stolarz — projektant mebli',
@@ -137,7 +137,7 @@ const STRINGS = {
     'cmd.error': 'Błąd', 'cmd.helpHint': 'wpisz "help" aby zobaczyć komendy',
     'mat.color': 'Kolor', 'mat.plain': 'Jednolita', 'mat.group.plain': 'Gładkie', 'mat.group.wood': 'Drewnopodobne', 'mat.group.stone': 'Kamień i beton', 'mat.group.thin': 'Cienkie płyty', 'mat.group.glass': 'Szkło i lustro', 'mat.wood': 'Drewno', 'mat.thickness': 'Grubość (mm)', 'mat.delete': 'Usuń',
     'mat.minOne': 'Musi zostać co najmniej jeden materiał.',
-    'cut.title': 'Rozkrój płyt', 'cut.btn': 'Rozkrój', 'cut.board': 'Płyta', 'cut.kerf': 'Rzaz', 'cut.gen': 'Generuj', 'cut.boards': 'Płyty', 'cut.waste': 'odpad', 'cut.empty': 'Brak płyt do rozkroju.', 'cut.csv': 'Pobierz CSV', 'cut.dxf': 'Pobierz DXF', 'price.title': 'Wycena', 'price.materials': 'Płyty', 'price.fittings': 'Okucia', 'price.labor': 'Robocizna', 'price.total': 'Razem'
+    'cut.title': 'Rozkrój płyt', 'cut.btn': 'Rozkrój', 'cut.board': 'Płyta', 'cut.kerf': 'Rzaz', 'cut.gen': 'Generuj', 'cut.boards': 'Płyty', 'cut.waste': 'odpad', 'cut.empty': 'Brak płyt do rozkroju.', 'cut.csv': 'Pobierz CSV', 'cut.dxf': 'Pobierz DXF', 'price.title': 'Wycena', 'price.materials': 'Płyty', 'price.fittings': 'Okucia', 'price.labor': 'Robocizna', 'price.total': 'Razem', 'bom.offer': 'Oferta', 'price.direct': 'Koszt bezpośredni', 'price.margin': 'Marża', 'price.net': 'Netto', 'price.vat': 'VAT', 'price.gross': 'Brutto', 'offer.title': 'Oferta', 'offer.project': 'Projekt', 'offer.date': 'Data', 'offer.scope': 'Zakres', 'offer.costs': 'Podsumowanie kosztów', 'offer.materials': 'Materiały', 'offer.fittings': 'Okucia', 'offer.labor': 'Robocizna', 'offer.net': 'Razem netto', 'offer.vat': 'VAT', 'offer.gross': 'Razem brutto', 'offer.foot': 'Oferta ważna 14 dni. Ceny w PLN.'
   }
 };
 

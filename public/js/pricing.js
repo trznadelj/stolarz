@@ -2,6 +2,8 @@
 export const PRICES = {
   laborRate: 90,       // zł/h
   laborPerPanel: 0.15, // h na element
+  marginPct: 25,       // marża na ofercie (%)
+  vatPct: 23,          // VAT (%)
   hardware: { confirmat: 0.3, eccentric: 0.8, suspension: 6.0 },
   hinges: [
     { id: 'blum-clip', name: 'Blum Clip top 110°', price: 4.5 },

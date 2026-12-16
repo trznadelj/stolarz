@@ -1558,7 +1558,12 @@ function bindEvents() {
   };
   $('btn-undo').onclick = store.undo;
   $('btn-redo').onclick = store.redo;
-  const renderBOM = () => { $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked) + bom.pricingHTML(); };
+  const renderBOM = () => {
+    const ps = bom.getPricingSettings();
+    if ($('price-margin')) $('price-margin').value = ps.marginPct;
+    if ($('price-vat')) $('price-vat').value = ps.vatPct;
+    $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked) + bom.pricingHTML();
+  };
   $('btn-bom').onclick = () => { renderBOM(); $('overlay-bom').classList.remove('hidden'); };
   $('cmd-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -1575,6 +1580,15 @@ function bindEvents() {
   $('bom-copy').onclick = () => { navigator.clipboard.writeText(bom.bomText($('bom-group').checked)); alert('Skopiowano do schowka.'); };
   $('bom-csv').onclick = () => store.download('bom.csv', bom.bomCSV($('bom-group').checked), 'text/csv;charset=utf-8');
   $('bom-print').onclick = () => window.print();
+  if ($('price-margin')) $('price-margin').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); renderBOM(); };
+  if ($('price-vat')) $('price-vat').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); renderBOM(); };
+  if ($('bom-offer')) $('bom-offer').onclick = () => {
+    const html = bom.offerHTML();
+    const w = window.open('', '_blank');
+    if (!w) { alert('Zezwól na okna pop-up, aby wygenerować ofertę.'); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350);
+  };
   $('btn-cut').onclick = () => {
     $('overlay-bom').classList.add('hidden');
     const panels = cut.collectPanels();

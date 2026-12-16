@@ -112,7 +112,7 @@ export function bomCSV(grouped) {
   return L.join('\n');
 }
 
-export function pricingHTML() {
+export function pricingTotals() {
   let matCost = 0;
   let hingeCost = 0;
   const hw = { confirmat: 0, eccentric: 0, suspension: 0 };
@@ -135,12 +135,57 @@ export function pricingHTML() {
   Object.keys(hw).forEach((k) => { fittingCost += hw[k] * ((pricing.PRICES.hardware[k]) || 0); });
   const hours = Math.max(0.5, Math.round(panelCount * pricing.PRICES.laborPerPanel * 10) / 10);
   const laborCost = hours * pricing.PRICES.laborRate;
-  const total = matCost + fittingCost + laborCost;
-  const zl = (n) => Math.round(n) + ' zł';
+  const direct = matCost + fittingCost + laborCost;
+  const marginPct = Number(pricing.PRICES.marginPct) || 0;
+  const vatPct = Number(pricing.PRICES.vatPct) || 0;
+  const margin = direct * marginPct / 100;
+  const net = direct + margin;
+  const vat = net * vatPct / 100;
+  const gross = net + vat;
+  return { matCost, fittingCost, laborCost, hours, direct, marginPct, vatPct, margin, net, vat, gross, panelCount };
+}
+export function getPricingSettings() { return { marginPct: pricing.PRICES.marginPct, vatPct: pricing.PRICES.vatPct }; }
+export function setPricingSettings(marginPct, vatPct) {
+  pricing.PRICES.marginPct = Math.max(0, Math.min(300, Number(marginPct) || 0));
+  pricing.PRICES.vatPct = Math.max(0, Math.min(100, Number(vatPct) || 0));
+}
+export function pricingHTML() {
+  const p = pricingTotals();
+  const zl = (n) => Math.round(n).toLocaleString('pl-PL') + ' zł';
   return '<h3 style="margin-top:16px">' + t('price.title') + '</h3><table class="bom"><tbody>' +
-    '<tr><td>' + t('price.materials') + '</td><td style="text-align:right">' + zl(matCost) + '</td></tr>' +
-    '<tr><td>' + t('price.fittings') + '</td><td style="text-align:right">' + zl(fittingCost) + '</td></tr>' +
-    '<tr><td>' + t('price.labor') + ' (' + hours + ' h)</td><td style="text-align:right">' + zl(laborCost) + '</td></tr>' +
-    '<tr><td><b>' + t('price.total') + '</b></td><td style="text-align:right"><b>' + zl(total) + '</b></td></tr>' +
+    '<tr><td>' + t('price.materials') + '</td><td style="text-align:right">' + zl(p.matCost) + '</td></tr>' +
+    '<tr><td>' + t('price.fittings') + '</td><td style="text-align:right">' + zl(p.fittingCost) + '</td></tr>' +
+    '<tr><td>' + t('price.labor') + ' (' + p.hours + ' h)</td><td style="text-align:right">' + zl(p.laborCost) + '</td></tr>' +
+    '<tr><td>' + t('price.direct') + '</td><td style="text-align:right">' + zl(p.direct) + '</td></tr>' +
+    '<tr><td>' + t('price.margin') + ' (' + p.marginPct + '%)</td><td style="text-align:right">' + zl(p.margin) + '</td></tr>' +
+    '<tr><td>' + t('price.net') + '</td><td style="text-align:right">' + zl(p.net) + '</td></tr>' +
+    '<tr><td>' + t('price.vat') + ' (' + p.vatPct + '%)</td><td style="text-align:right">' + zl(p.vat) + '</td></tr>' +
+    '<tr><td><b>' + t('price.gross') + '</b></td><td style="text-align:right"><b>' + zl(p.gross) + '</b></td></tr>' +
     '</tbody></table>';
+}
+export function offerHTML() {
+  const p = pricingTotals();
+  const r = computeBOM();
+  const furn = [];
+  const seen = new Set();
+  r.rows.forEach((x) => { if (x.furniture && x.furniture !== '-' && !seen.has(x.furniture)) { seen.add(x.furniture); furn.push(x.furniture); } });
+  const zl = (n) => (Math.round(n * 100) / 100).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł';
+  const esc = store.escapeHtml;
+  const pname = (store.state && store.state.name) || 'Projekt';
+  const date = new Date().toLocaleDateString('pl-PL');
+  let html = '<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>Oferta — ' + esc(pname) + '</title>';
+  html += '<style>body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:36px;max-width:820px}h1{font-size:22px;margin:0 0 4px}.meta{color:#666;font-size:12px;margin-bottom:24px}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #ccc;padding-bottom:4px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 8px;border-bottom:1px solid #e2e2e2;text-align:left}td.r,th.r{text-align:right}tr.tot td{font-weight:700;font-size:15px;border-top:2px solid #222}.foot{margin-top:34px;font-size:11px;color:#777}ul{margin:4px 0 0 18px;padding:0;font-size:13px;line-height:1.6}</style></head><body>';
+  html += '<h1>' + t('offer.title') + '</h1><div class="meta">' + t('offer.project') + ': ' + esc(pname) + ' &nbsp;|&nbsp; ' + t('offer.date') + ': ' + date + '</div>';
+  html += '<h2>' + t('offer.scope') + '</h2>';
+  html += furn.length ? '<ul>' + furn.map((f) => '<li>' + esc(f) + '</li>').join('') + '</ul>' : '<p>—</p>';
+  html += '<h2>' + t('offer.costs') + '</h2><table><tbody>';
+  html += '<tr><td>' + t('offer.materials') + '</td><td class="r">' + zl(p.matCost) + '</td></tr>';
+  html += '<tr><td>' + t('offer.fittings') + '</td><td class="r">' + zl(p.fittingCost) + '</td></tr>';
+  html += '<tr><td>' + t('offer.labor') + ' (' + p.hours + ' h)</td><td class="r">' + zl(p.laborCost) + '</td></tr>';
+  html += '<tr><td>' + t('offer.net') + '</td><td class="r">' + zl(p.net) + '</td></tr>';
+  html += '<tr><td>' + t('offer.vat') + ' (' + p.vatPct + '%)</td><td class="r">' + zl(p.vat) + '</td></tr>';
+  html += '<tr class="tot"><td>' + t('offer.gross') + '</td><td class="r">' + zl(p.gross) + '</td></tr>';
+  html += '</tbody></table>';
+  html += '<div class="foot">' + t('offer.foot') + '</div></body></html>';
+  return html;
 }
