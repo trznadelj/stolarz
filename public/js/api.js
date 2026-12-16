@@ -97,6 +97,7 @@ export async function openProjects() {
 export function newProject() {
   if (store.state && store.state.elements.length && !confirm('Rozpocząć nowy projekt? Niezapisane zmiany zostaną utracone.')) return;
   store.pushUndo();
+  store.resetProjectDefaults();
   store.applyProjectData(store.emptyState());
   store.setSelectedId(null);
   store.hooks.afterStateChange();

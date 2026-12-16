@@ -206,6 +206,20 @@ export function serializeProject() {
   data.planLabels = clone(planLabels);
   return data;
 }
+export function resetProjectDefaults() {
+  room = { width: 3000, height: 2500, depth: 4000 };
+  showRoom = true;
+  wallColor = '#e9e3d6';
+  wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
+  baseboard = { enabled: true, height: 80, color: '#e8e2d6' };
+  slope = 0;
+  slopeAngle = 40;
+  sun = { enabled: true, north: 0, hour: 12, day: 172 };
+  openings = [];
+  planWalls = [];
+  planStairs = [];
+  planLabels = [];
+}
 export function applyProjectData(data) {
   if (!data) return;
   if (data.room && typeof data.room === 'object') room = clone(data.room);
