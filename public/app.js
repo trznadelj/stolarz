@@ -1631,7 +1631,7 @@ function bindEvents() {
     try { localStorage.setItem('stolarz_offer_party', JSON.stringify(party)); } catch (e) {}
     const html = bom.offerHTML(party);
     const w = window.open('', '_blank');
-    if (!w) { alert('Zezwól na okna pop-up, aby wygenerować ofertę.'); return; }
+    if (!w) { store.download('oferta.html', html, 'text/html;charset=utf-8'); return; }
     w.document.open(); w.document.write(html); w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350);
   };
