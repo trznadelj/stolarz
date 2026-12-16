@@ -776,6 +776,7 @@ function showHelp() {
     '<div class="help-row"><code>add [shelf|drawer|door|divider]</code> — add part to selected assembly</div>' +
     '<div class="help-row"><code>view [persp|iso|top|left|front|side|quad]</code>, <code>render</code> — view / render mode</div>' +
     '<div class="help-row"><code>frame</code> — fit camera to room / scene</div>' +
+    '<div class="help-row"><code>bom</code> <code>offer</code> <code>cut</code> <code>drc</code> — BOM / quotation / cut plan / DRC check</div>' +
     '<div class="help-row"><code>tool [move|resize|pencil]</code> — active tool (pencil = draw panel on a face)</div>' +
     '<div class="help-row"><code>axis [free|x|y|z|auto]</code> — move direction lock</div>' +
     '<div class="help-row">Resize: type a number + <code>Enter</code> while dragging to set exact size (Esc cancels)</div>' +
@@ -1241,6 +1242,10 @@ function runCommand(text) {
     scene.frameRoom();
     return 'kadr: pomieszczenie w widoku';
   }
+  if (cmd === 'bom') { const b = document.getElementById('btn-bom'); if (b) b.click(); return 'lista elementów (BOM)'; }
+  if (cmd === 'offer') { const b = document.getElementById('bom-offer'); if (b) b.click(); return 'oferta do druku'; }
+  if (cmd === 'cut') { const b = document.getElementById('btn-cut'); if (b) b.click(); return 'rozkrój płyt'; }
+  if (cmd === 'drc') { const d = document.getElementById('btn-drc'); if (d) d.click(); return 'kontrola DRC'; }
 
   if (cmd === 'render') {
     const mode = (args[0] || '').toLowerCase();
@@ -1558,6 +1563,7 @@ function bindEvents() {
   };
   $('btn-undo').onclick = store.undo;
   $('btn-redo').onclick = store.redo;
+  try { const ps = JSON.parse(localStorage.getItem('stolarz_pricing') || 'null'); if (ps) bom.setPricingSettings(ps.marginPct, ps.vatPct); } catch (e) {}
   const renderBOM = () => {
     const ps = bom.getPricingSettings();
     if ($('price-margin')) $('price-margin').value = ps.marginPct;
@@ -1580,8 +1586,9 @@ function bindEvents() {
   $('bom-copy').onclick = () => { navigator.clipboard.writeText(bom.bomText($('bom-group').checked)); alert('Skopiowano do schowka.'); };
   $('bom-csv').onclick = () => store.download('bom.csv', bom.bomCSV($('bom-group').checked), 'text/csv;charset=utf-8');
   $('bom-print').onclick = () => window.print();
-  if ($('price-margin')) $('price-margin').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); renderBOM(); };
-  if ($('price-vat')) $('price-vat').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); renderBOM(); };
+  const savePricing = () => { try { localStorage.setItem('stolarz_pricing', JSON.stringify(bom.getPricingSettings())); } catch (e) {} };
+  if ($('price-margin')) $('price-margin').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); savePricing(); renderBOM(); };
+  if ($('price-vat')) $('price-vat').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); savePricing(); renderBOM(); };
   if ($('bom-offer')) $('bom-offer').onclick = () => {
     const html = bom.offerHTML();
     const w = window.open('', '_blank');
