@@ -230,6 +230,10 @@ aside input[type="color"]::-webkit-color-swatch { border: none; border-radius: 3
 #sec-room input[type="number"] { width: 78px !important; text-align: right; }
 #sec-room .grid3 input[type="number"] { width: 100% !important; text-align: center; }
 .room-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; margin-top: 8px; }
+.bom-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bom-actions label { white-space: nowrap; }
+.bom-actions input[type="text"], .bom-actions input[type="number"] { background: var(--panel2); border: 1px solid var(--border); color: var(--text); border-radius: 5px; padding: 4px 6px; font-size: 12px; }
+.bom-actions button { white-space: nowrap; }
 .room-actions button { width: 100%; min-width: 0; padding: 6px 4px; font-size: 11px; }
 
 .opening-row { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
