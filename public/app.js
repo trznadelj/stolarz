@@ -1564,6 +1564,11 @@ function bindEvents() {
   $('btn-undo').onclick = store.undo;
   $('btn-redo').onclick = store.redo;
   try { const ps = JSON.parse(localStorage.getItem('stolarz_pricing') || 'null'); if (ps) bom.setPricingSettings(ps.marginPct, ps.vatPct); } catch (e) {}
+  try {
+    const co = JSON.parse(localStorage.getItem('stolarz_offer_party') || 'null');
+    if (co && $('offer-client')) $('offer-client').value = co.client || '';
+    if (co && $('offer-contractor')) $('offer-contractor').value = co.contractor || '';
+  } catch (e) {}
   const renderBOM = () => {
     const ps = bom.getPricingSettings();
     if ($('price-margin')) $('price-margin').value = ps.marginPct;
@@ -1590,7 +1595,9 @@ function bindEvents() {
   if ($('price-margin')) $('price-margin').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); savePricing(); renderBOM(); };
   if ($('price-vat')) $('price-vat').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); savePricing(); renderBOM(); };
   if ($('bom-offer')) $('bom-offer').onclick = () => {
-    const html = bom.offerHTML();
+    const party = { client: $('offer-client') ? $('offer-client').value.trim() : '', contractor: $('offer-contractor') ? $('offer-contractor').value.trim() : '' };
+    try { localStorage.setItem('stolarz_offer_party', JSON.stringify(party)); } catch (e) {}
+    const html = bom.offerHTML(party);
     const w = window.open('', '_blank');
     if (!w) { alert('Zezwól na okna pop-up, aby wygenerować ofertę.'); return; }
     w.document.open(); w.document.write(html); w.document.close();
@@ -1810,6 +1817,15 @@ function bindEvents() {
   if ($('plan-walls-clear')) $('plan-walls-clear').onclick = () => {
     store.clearPlanWalls();
     scene.updateRoom();
+    drawPlanFull();
+  };
+  if ($('plan-wall-undo')) $('plan-wall-undo').onclick = () => {
+    if (!store.removeLastPlanWall()) return;
+    scene.updateRoom();
+    drawPlanFull();
+  };
+  if ($('plan-label-undo')) $('plan-label-undo').onclick = () => {
+    if (!store.removeLastPlanLabel()) return;
     drawPlanFull();
   };
   store.hooks.afterProjectLoad = () => {

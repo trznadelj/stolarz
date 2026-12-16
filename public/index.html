@@ -259,6 +259,8 @@
         <button id="plan-tool-select" class="active" data-i18n="plan.select">Zaznacz</button>
         <button id="plan-tool-wall" data-i18n="plan.wall">Ściana</button>
         <button id="plan-tool-label" data-i18n="plan.label">Nazwa</button>
+        <button id="plan-wall-undo" data-i18n="plan.undoWall">Cofnij ścianę</button>
+        <button id="plan-label-undo" data-i18n="plan.undoLabel">Cofnij nazwę</button>
         <button id="plan-walls-clear" data-i18n="plan.clearWalls">Wyczyść ściany</button>
       </div>
       <div class="plan-hint" data-i18n="plan.hint">Przeciągnij otwory (drzwi/okna), aby je przesunąć wzdłuż ściany.</div>
@@ -288,6 +290,8 @@
       <div id="bom-content"></div>
       <div class="bom-actions">
         <label class="axis-lock"><input type="checkbox" id="bom-group"> <span data-i18n="bom.group">Grupuj identyczne (ilość)</span></label>
+        <label class="axis-lock"><span data-i18n="offer.client">Klient</span> <input type="text" id="offer-client" style="width:130px"></label>
+        <label class="axis-lock"><span data-i18n="offer.contractor">Wykonawca</span> <input type="text" id="offer-contractor" style="width:130px"></label>
         <label class="axis-lock"><span data-i18n="price.margin">Marża</span> <input type="number" id="price-margin" min="0" max="300" step="1" style="width:56px"> %</label>
         <label class="axis-lock"><span data-i18n="price.vat">VAT</span> <input type="number" id="price-vat" min="0" max="100" step="1" style="width:52px"> %</label>
         <button id="bom-copy" data-i18n="bom.copy">Kopiuj tekst</button>

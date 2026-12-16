@@ -604,7 +604,7 @@ function loadStudioHDR() {
       hdrTexture = pmrem.fromEquirectangular(tex).texture;
       hdrLoading = false;
       if (photoreal && !iconMode) scene.environment = hdrTexture;
-      if (!iconMode) scene.background = equirectTexture; // sceneria za oknem (las/plaża)
+      if (!iconMode && photoreal) scene.background = equirectTexture; // sceneria widoczna w trybie foto/raytrace; w normalnym ciemne tło
     }, undefined, () => attempt(i + 1));
   };
   attempt(0);
@@ -636,7 +636,7 @@ export function setPhotoreal(v) {
   } else {
     scene.environment = null;
     scene.environmentIntensity = 1.0;
-    scene.background = equirectTexture || new THREE.Color(0x17181c);
+    scene.background = new THREE.Color(0x17181c);
     scene.fog = new THREE.Fog(0x17181c, 4000, 12000);
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;

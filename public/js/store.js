@@ -171,7 +171,7 @@ export function setBaseboard(v) { baseboard = v; }
 export let planWalls = [];
 export function addPlanWall(w) { planWalls.push(w); }
 export function clearPlanWalls() { planWalls = []; }
-export function removeLastPlanWall() { planWalls.pop(); }
+export function removeLastPlanWall() { return planWalls.pop(); }
 // Schody (klatka) rysowane w rzucie: { x1, z1, x2, z2 } — obrys klatki.
 export let planStairs = [];
 export function setPlanStairs(list) { planStairs = list || []; }
@@ -179,6 +179,7 @@ export function setPlanStairs(list) { planStairs = list || []; }
 export let planLabels = [];
 export function addPlanLabel(l) { planLabels.push(l); }
 export function setPlanLabels(list) { planLabels = list || []; }
+export function removeLastPlanLabel() { return planLabels.pop(); }
 export function setSlope(v) { slope = v; }
 export function setSlopeAngle(v) { slopeAngle = v; }
 export function setSun(s) { sun = s; }

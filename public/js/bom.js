@@ -163,7 +163,8 @@ export function pricingHTML() {
     '<tr><td><b>' + t('price.gross') + '</b></td><td style="text-align:right"><b>' + zl(p.gross) + '</b></td></tr>' +
     '</tbody></table>';
 }
-export function offerHTML() {
+export function offerHTML(opts) {
+  const o = opts || {};
   const p = pricingTotals();
   const r = computeBOM();
   const furn = [];
@@ -176,6 +177,13 @@ export function offerHTML() {
   let html = '<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>Oferta — ' + esc(pname) + '</title>';
   html += '<style>body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:36px;max-width:820px}h1{font-size:22px;margin:0 0 4px}.meta{color:#666;font-size:12px;margin-bottom:24px}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #ccc;padding-bottom:4px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 8px;border-bottom:1px solid #e2e2e2;text-align:left}td.r,th.r{text-align:right}tr.tot td{font-weight:700;font-size:15px;border-top:2px solid #222}.foot{margin-top:34px;font-size:11px;color:#777}ul{margin:4px 0 0 18px;padding:0;font-size:13px;line-height:1.6}</style></head><body>';
   html += '<h1>' + t('offer.title') + '</h1><div class="meta">' + t('offer.project') + ': ' + esc(pname) + ' &nbsp;|&nbsp; ' + t('offer.date') + ': ' + date + '</div>';
+  if (o.contractor || o.client) {
+    html += '<div class="meta">';
+    if (o.contractor) html += t('offer.contractor') + ': <b>' + esc(o.contractor) + '</b>';
+    if (o.contractor && o.client) html += ' &nbsp;|&nbsp; ';
+    if (o.client) html += t('offer.client') + ': <b>' + esc(o.client) + '</b>';
+    html += '</div>';
+  }
   html += '<h2>' + t('offer.scope') + '</h2>';
   html += furn.length ? '<ul>' + furn.map((f) => '<li>' + esc(f) + '</li>').join('') + '</ul>' : '<p>—</p>';
   html += '<h2>' + t('offer.costs') + '</h2><table><tbody>';
