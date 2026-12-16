@@ -1,11 +1,76 @@
 import * as THREE from 'three';
 import * as store from './store.js';
-import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight } from './scene.js';
+import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, scene as threeScene } from './scene.js';
 import { rotateAssembly, rotateGroup } from './templates.js';
 
 let axisLock = 'dominant';
 let drag = null;
 let stretch = null;
+let pencil = null;
+let pencilPreview = null;
+let pencilMark = null;
+let typedHint = null;
+
+// Podpowiedź „wpisz wymiar” podczas rozciągania (type-to-set jak w SketchUpie).
+function showTypedHint(text) {
+  if (typeof document === 'undefined') return;
+  if (!typedHint) {
+    typedHint = document.createElement('div');
+    typedHint.style.cssText = 'position:fixed;left:50%;top:84px;transform:translateX(-50%);background:#1e1f24;border:2px solid #ffc107;color:#fff;padding:6px 14px;border-radius:8px;font:600 16px sans-serif;z-index:9999;pointer-events:none;display:none';
+    document.body.appendChild(typedHint);
+  }
+  typedHint.textContent = text || '';
+  typedHint.style.display = text ? 'block' : 'none';
+}
+
+function applyTypedStretch(v) {
+  if (!stretch) return;
+  const axis = stretch.lastAxis || stretch.faceAxis || 'x';
+  const lc = stretch.localCorner;
+  const sign = axis === 'x' ? lc.x : (axis === 'y' ? lc.y : lc.z);
+  const origSize = Math.abs(2 * sign);
+  if (!(v >= 1) || origSize < 0.01) return;
+  const delta = (sign >= 0 ? 1 : -1) * (v - origSize);
+  applyStretch(axis, delta);
+  updateDimensions();
+  store.hooks.refreshProps();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => {
+    if (!stretch || !stretch.moved) return;
+    const k = e.key;
+    if (/^[0-9]$/.test(k)) {
+      stretch.typed = (stretch.typed || '') + k;
+      showTypedHint('Wymiar: ' + stretch.typed + ' mm — Enter ustawia, Esc anuluje');
+      e.preventDefault();
+      return;
+    }
+    if (k === '.' || k === ',') {
+      if (stretch.typed && stretch.typed.indexOf('.') < 0 && stretch.typed.indexOf(',') < 0) stretch.typed += '.';
+      showTypedHint('Wymiar: ' + (stretch.typed || '') + ' mm — Enter ustawia, Esc anuluje');
+      e.preventDefault();
+      return;
+    }
+    if (k === 'Backspace') {
+      stretch.typed = (stretch.typed || '').slice(0, -1);
+      showTypedHint(stretch.typed ? ('Wymiar: ' + stretch.typed + ' mm') : '');
+      e.preventDefault();
+      return;
+    }
+    if (k === 'Enter' && stretch.typed) {
+      applyTypedStretch(parseFloat(String(stretch.typed).replace(',', '.')));
+      stretch.typed = '';
+      showTypedHint('');
+      e.preventDefault();
+      return;
+    }
+    if (k === 'Escape') {
+      stretch.typed = '';
+      showTypedHint('');
+    }
+  });
+}
 
 export function setAxisLock(mode) { axisLock = mode || ''; }
 
@@ -106,9 +171,132 @@ function pickHandle(e) {
   return hits.length ? hits[0].object : null;
 }
 
+// --- Ołówek (jak w SketchUpie): rysowanie prostokąta na powierzchni → nowa płyta ---
+function planeBasisFor(n) {
+  const ref = Math.abs(n.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+  const u = new THREE.Vector3().crossVectors(ref, n).normalize();
+  const v = new THREE.Vector3().crossVectors(n, u).normalize();
+  return { u, v };
+}
+
+function worldPerPixel(cam, worldPoint) {
+  const h = Math.max(1, store.$('canvas').clientHeight);
+  if (cam.isPerspectiveCamera) return (2 * Math.tan((cam.fov * Math.PI) / 360) * cam.position.distanceTo(worldPoint)) / h;
+  return ((cam.top - cam.bottom) / cam.zoom) / h;
+}
+
+// Punkty wnioskowania (inference): narożniki i środki krawędzi wszystkich płyt.
+function collectSnapPoints() {
+  const pts = [];
+  const tmp = new THREE.Box3();
+  store.state.elements.forEach((el) => {
+    if (['panel', 'door', 'drawer', 'frame'].indexOf(el.type) < 0) return;
+    const g = elementGroups.get(el.id);
+    if (!g) return;
+    g.updateMatrixWorld(true);
+    tmp.setFromObject(g);
+    if (tmp.isEmpty()) return;
+    const xs = [tmp.min.x, tmp.max.x], ys = [tmp.min.y, tmp.max.y], zs = [tmp.min.z, tmp.max.z];
+    const c = tmp.getCenter(new THREE.Vector3());
+    xs.forEach((x) => ys.forEach((y) => zs.forEach((z) => pts.push(new THREE.Vector3(x, y, z)))));
+    const mids = [
+      [c.x, ys[0], zs[0]], [c.x, ys[0], zs[1]], [c.x, ys[1], zs[0]], [c.x, ys[1], zs[1]],
+      [xs[0], c.y, zs[0]], [xs[0], c.y, zs[1]], [xs[1], c.y, zs[0]], [xs[1], c.y, zs[1]],
+      [xs[0], ys[0], c.z], [xs[0], ys[1], c.z], [xs[1], ys[0], c.z], [xs[1], ys[1], c.z]
+    ];
+    mids.forEach((m) => pts.push(new THREE.Vector3(m[0], m[1], m[2])));
+  });
+  return pts;
+}
+
+function snapOnPlane(point, plane, cands, maxDist) {
+  let best = null, bestD = maxDist;
+  const proj = new THREE.Vector3();
+  for (const c of cands) {
+    if (Math.abs(plane.distanceToPoint(c)) > maxDist) continue;
+    plane.projectPoint(c, proj);
+    const d = proj.distanceTo(point);
+    if (d < bestD) { bestD = d; best = proj.clone(); }
+  }
+  return best;
+}
+
+function ensurePencilPreview() {
+  if (!pencilPreview) {
+    pencilPreview = new THREE.Group();
+    const pg = new THREE.PlaneGeometry(1, 1);
+    const fill = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ color: 0xffd54a, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pg), new THREE.LineBasicMaterial({ color: 0xffc107 }));
+    pencilPreview.add(fill, edges);
+    threeScene.add(pencilPreview);
+  }
+  if (!pencilMark) {
+    pencilMark = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: 0x00e5ff, depthTest: false }));
+    pencilMark.renderOrder = 10;
+    threeScene.add(pencilMark);
+  }
+  pencilPreview.visible = true;
+  pencilMark.visible = false;
+}
+
+function updatePencilPreview() {
+  if (!pencil || !pencilPreview) return;
+  const d = pencil.end.clone().sub(pencil.start);
+  const du = d.dot(pencil.u), dv = d.dot(pencil.v);
+  const w = Math.abs(du), h = Math.abs(dv);
+  const center = pencil.start.clone().addScaledVector(pencil.u, du / 2).addScaledVector(pencil.v, dv / 2);
+  pencilPreview.position.copy(center).addScaledVector(pencil.normal, 0.6);
+  pencilPreview.quaternion.copy(pencil.q);
+  pencilPreview.scale.set(Math.max(w, 1), Math.max(h, 1), 1);
+  pencilPreview.visible = true;
+  if (pencilMark) {
+    pencilMark.visible = !!pencil.snapped;
+    if (pencil.snapped) {
+      const r = worldPerPixel(pencil.cam, pencil.end) * 6;
+      pencilMark.position.copy(pencil.end).addScaledVector(pencil.normal, 1.2);
+      pencilMark.scale.setScalar(r);
+    }
+  }
+}
+
+function finishPencil() {
+  const p = pencil;
+  pencil = null;
+  if (pencilPreview) pencilPreview.visible = false;
+  if (pencilMark) pencilMark.visible = false;
+  if (!p) return;
+  const d = p.end.clone().sub(p.start);
+  const du = d.dot(p.u), dv = d.dot(p.v);
+  const w = Math.abs(du), h = Math.abs(dv);
+  if (w < 10 || h < 10) { updateDimensions(); return; }
+  const center = p.start.clone().addScaledVector(p.u, du / 2).addScaledVector(p.v, dv / 2);
+  const t = p.thickness || 18;
+  const pos = center.clone().addScaledVector(p.normal, t / 2);
+  const eul = new THREE.Euler().setFromQuaternion(p.q, 'XYZ');
+  store.pushUndo();
+  const matId = (store.state.materials[0] && store.state.materials[0].id) || undefined;
+  const el = store.newPanel({
+    width: store.round(w, 1), height: store.round(h, 1), thickness: t, materialId: matId,
+    edgeBanding: { top: true, bottom: true, left: true, right: true }
+  });
+  el.transform = { x: store.round(pos.x, 1), y: store.round(pos.y, 1), z: store.round(pos.z, 1), rx: eul.x, ry: eul.y, rz: eul.z };
+  store.state.elements.push(el);
+  store.setMultiSelect([el.id]);
+  store.setPickedGroup(false);
+  store.setSelectedId(el.id);
+  store.hooks.afterStateChange();
+  setSelected(el.id);
+  updateDimensions();
+}
+
 export function onPointerDown(e) {
   if (e.target !== store.$('canvas') || e.button !== 0) return;
   const v = quadView(e);
+  // Kliknięcie w drzwi/okno pomieszczenia — otwórz/zamknij zamiast zaznaczania mebli.
+  setPointer(e);
+  raycaster.setFromCamera(pointer, v.cam);
+  const opId = pickOpening(raycaster);
+  if (opId) { toggleOpening(opId); return; }
   const handle = (v.view === 'persp') ? pickHandle(e) : null;
   if (handle && handle.userData.handleEl) {
     const el = store.getEl(handle.userData.handleEl);
@@ -128,6 +316,26 @@ export function onPointerDown(e) {
         moved: false, pushed: false
       };
     }
+    return;
+  }
+  if (store.tool === 'pencil') {
+    setPointer(e);
+    const cam = v.cam;
+    raycaster.setFromCamera(pointer, cam);
+    const hits = raycaster.intersectObjects(panelMeshes, false);
+    const h = hits.find((x) => x.object.visible !== false && x.face);
+    if (!h) return;
+    const normal = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, h.point);
+    const basis = planeBasisFor(normal);
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(basis.u, basis.v, normal));
+    const cands = collectSnapPoints();
+    const wpp = worldPerPixel(cam, h.point);
+    const snapped = snapOnPlane(h.point, plane, cands, wpp * 12);
+    const start = snapped || h.point.clone();
+    pencil = { cam, plane, normal, u: basis.u, v: basis.v, q, start, end: start.clone(), cands, snapped: !!snapped, thickness: 18 };
+    ensurePencilPreview();
+    updatePencilPreview();
     return;
   }
   const hit = e.altKey ? (pickConnection(e) || pick(e)) : pick(e);
@@ -158,6 +366,7 @@ export function onPointerDown(e) {
         q,
         faceAxis,
         faceNormalWorld: axes[faceAxis].clone().multiplyScalar(faceSign),
+        faceSign,
         origX: el.transform.x, origY: el.transform.y, origZ: el.transform.z,
         startX: p.x, startZ: p.z, startScreenY: e.clientY,
         startClientX: e.clientX, startClientY: e.clientY,
@@ -187,9 +396,20 @@ function localAxisVec(axis, q) {
   return v.applyQuaternion(q);
 }
 
+function worldUnitsPerPixel(cam, objPos) {
+  const h = Math.max(1, store.$('canvas').clientHeight);
+  if (cam && cam.isPerspectiveCamera) {
+    const dist = cam.position.distanceTo(objPos);
+    return (2 * dist * Math.tan((cam.fov * Math.PI) / 360)) / h;
+  }
+  if (cam && cam.isOrthographicCamera) return ((cam.top - cam.bottom) / (cam.zoom || 1)) / h;
+  return 0;
+}
+
 function applyStretch(axis, delta) {
   const el = store.getEl(stretch.elId);
   if (!el) return;
+  stretch.lastAxis = axis;
   const lc = stretch.localCorner;
   const sign = axis === 'x' ? lc.x : (axis === 'y' ? lc.y : lc.z);
   const newSize = Math.abs(2 * sign + delta);
@@ -211,6 +431,7 @@ function applyStretch(axis, delta) {
 function handleStretch(e) {
   const el = store.getEl(stretch.elId);
   if (!el) { stretch = null; return; }
+  if (stretch.typed) return; // trwa wpisywanie wymiaru z klawiatury — mysz nie zmienia rozmiaru
   const screenDist = Math.hypot(e.clientX - stretch.startClientX, e.clientY - stretch.startClientY);
   if (!stretch.moved && screenDist < 5) return;
   if (!stretch.pushed) { store.pushUndo(); stretch.pushed = true; }
@@ -226,11 +447,11 @@ function handleStretch(e) {
     const dx = p.x - stretch.startX;
     const dz = p.z - stretch.startZ;
     const objPos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
-    const dist = camera.position.distanceTo(objPos);
-    const vfov = (camera.fov * Math.PI) / 180;
-    const scale = (2 * dist * Math.tan(vfov / 2)) / Math.max(1, store.$('canvas').clientHeight);
+    const scale = worldUnitsPerPixel(camera, objPos);
     const wy = (stretch.startScreenY - e.clientY) * scale;
-    delta = new THREE.Vector3(dx, wy, dz).dot(stretch.faceNormalWorld);
+    // normalna świata wskazuje na zewnątrz ściany; applyStretch liczy przyrost wzdłuż lokalnej +osi,
+    // więc dla ściany odwróconej (faceSign = −1, np. po obrocie płyty o 90° w X) trzeba zmienić znak
+    delta = new THREE.Vector3(dx, wy, dz).dot(stretch.faceNormalWorld) * (stretch.faceSign || 1);
     axis = stretch.faceAxis;
   } else {
     // narożnik: płaszczyzna podłogi + pion ekranu, rzut na lokalne osie
@@ -242,9 +463,7 @@ function handleStretch(e) {
     const dx = p.x - stretch.startX;
     const dz = p.z - stretch.startZ;
     const objPos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
-    const dist = camera.position.distanceTo(objPos);
-    const vfov = (camera.fov * Math.PI) / 180;
-    const scale = (2 * dist * Math.tan(vfov / 2)) / Math.max(1, store.$('canvas').clientHeight);
+    const scale = worldUnitsPerPixel(camera, objPos);
     const wy = (stretch.startScreenY - e.clientY) * scale;
     const worldDelta = new THREE.Vector3(dx, wy, dz);
     const q = stretch.q || new THREE.Quaternion();
@@ -285,6 +504,18 @@ function updateResizeHover(e) {
 }
 
 export function onPointerMove(e) {
+  if (pencil) {
+    setPointer(e);
+    raycaster.setFromCamera(pointer, pencil.cam);
+    const p = new THREE.Vector3();
+    if (!raycaster.ray.intersectPlane(pencil.plane, p)) return;
+    const wpp = worldPerPixel(pencil.cam, p);
+    const snapped = snapOnPlane(p, pencil.plane, pencil.cands, wpp * 12);
+    pencil.end.copy(snapped || p);
+    pencil.snapped = !!snapped;
+    updatePencilPreview();
+    return;
+  }
   if (stretch) { handleStretch(e); return; }
   if (!drag || drag.ctrl) {
     if (store.tool === 'resize') updateResizeHover(e);
@@ -317,9 +548,7 @@ export function onPointerMove(e) {
 
   if (verticalY) {
     const objPos = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
-    const dist = drag.cam.position.distanceTo(objPos);
-    const vfov = (drag.cam.fov * Math.PI) / 180;
-    const scale = (2 * dist * Math.tan(vfov / 2)) / Math.max(1, store.$('canvas').clientHeight);
+    const scale = worldUnitsPerPixel(drag.cam, objPos);
     delta.y = (drag.startScreenY - e.clientY) * scale;
   }
 
@@ -330,15 +559,16 @@ export function onPointerMove(e) {
     delta.z += s.dz;
   }
 
-  // przyciąganie do siatki: snapujemy PRZESUNIĘCIE (delta), nie pozycję każdego elementu osobno —
-  // dzięki temu cały obiekt przesuwa się razem, a nie „rozpada się" na siatce.
-  const snapToGrid = (v) => {
+  // przyciąganie do siatki: wyrównujemy pozycję przeciąganego obiektu do siatki (jego kotwicy),
+  // a cała grupa przesuwa się o tę samą deltę — nie „rozpada się" na siatce.
+  const alignToGrid = (dv, orig) => {
     const g = store.gridSize || 0;
-    return g > 0 ? Math.round(v / g) * g : v;
+    return g > 0 ? (Math.round((orig + dv) / g) * g - orig) : dv;
   };
-  const sdx = snapToGrid(delta.x);
-  const sdy = snapToGrid(delta.y);
-  const sdz = snapToGrid(delta.z);
+  const anchorMember = drag.members[0] || { origX: 0, origY: 0, origZ: 0 };
+  const sdx = alignToGrid(delta.x, anchorMember.origX || 0);
+  const sdy = alignToGrid(delta.y, anchorMember.origY || 0);
+  const sdz = alignToGrid(delta.z, anchorMember.origZ || 0);
   const applyMovement = (t) => {
     drag.members.forEach((m) => {
       const mem = store.getEl(m.id);
@@ -390,9 +620,11 @@ export function onPointerMove(e) {
 }
 
 export function onPointerUp() {
+  if (pencil) { finishPencil(); return; }
   hideDragArrow();
   hideFaceHighlight();
   if (stretch) {
+    showTypedHint('');
     stretch = null;
     updateDimensions();
     return;

@@ -3,44 +3,71 @@ import { buildScene } from './scene.js';
 import { t } from './i18n.js';
 const $ = store.$;
 
+function materialGroup(m) {
+  if (m.kind === 'wood') return 'wood';
+  if (m.kind === 'glass' || m.kind === 'mirror') return 'glass';
+  if (/concrete|marble/.test(m.id || '')) return 'stone';
+  if (m.kind === 'plain' && (m.thickness || 18) < 10) return 'thin';
+  return 'plain';
+}
+const MATERIAL_GROUPS = ['plain', 'wood', 'stone', 'thin', 'glass'];
+
+function materialRow(m) {
+  const row = document.createElement('div');
+  row.className = 'material-row';
+  const sw = document.createElement('input');
+  sw.type = 'color'; sw.value = m.color; sw.className = 'swatch'; sw.title = t('mat.color');
+  const nm = document.createElement('input');
+  nm.type = 'text'; nm.value = m.name; nm.className = 'name';
+  const kd = document.createElement('select');
+  const o1 = document.createElement('option'); o1.value = 'plain'; o1.textContent = t('mat.plain');
+  const o2 = document.createElement('option'); o2.value = 'wood'; o2.textContent = t('mat.wood');
+  kd.append(o1, o2); kd.value = m.kind;
+  const th = document.createElement('input');
+  th.type = 'number'; th.value = m.thickness; th.min = 1; th.style.width = '56px'; th.title = t('mat.thickness');
+  const del = document.createElement('button'); del.textContent = '✕'; del.title = t('mat.delete');
+  row.append(sw, nm, kd, th, del);
+  if (m.kind === 'wood') {
+    const ic = document.createElement('img');
+    ic.className = 'mat-icon';
+    ic.alt = '';
+    ic.src = 'icons/mat-' + m.id + '.png';
+    ic.onerror = () => { ic.remove(); };
+    row.insertBefore(ic, sw);
+  }
+  sw.oninput = (e) => { m.color = e.target.value; buildScene(); };
+  nm.oninput = (e) => { m.name = e.target.value; };
+  kd.onchange = (e) => { m.kind = e.target.value; buildScene(); store.hooks.afterStateChange(); };
+  th.oninput = (e) => { m.thickness = Number(e.target.value) || 1; buildScene(); };
+  del.onclick = () => {
+    if (store.state.materials.length <= 1) { alert(t('mat.minOne')); return; }
+    store.pushUndo();
+    store.state.materials = store.state.materials.filter((x) => x.id !== m.id);
+    store.state.elements.forEach((el) => { if (el.materialId === m.id) el.materialId = store.state.materials[0].id; });
+    store.hooks.afterStateChange();
+  };
+  return row;
+}
+
 export function refreshMaterialsList() {
   const c = $('materials-list');
   c.innerHTML = '';
+  const byGroup = {};
   store.state.materials.forEach((m) => {
-    const row = document.createElement('div');
-    row.className = 'material-row';
-    const sw = document.createElement('input');
-    sw.type = 'color'; sw.value = m.color; sw.className = 'swatch'; sw.title = t('mat.color');
-    const nm = document.createElement('input');
-    nm.type = 'text'; nm.value = m.name; nm.className = 'name';
-    const kd = document.createElement('select');
-    const o1 = document.createElement('option'); o1.value = 'plain'; o1.textContent = t('mat.plain');
-    const o2 = document.createElement('option'); o2.value = 'wood'; o2.textContent = t('mat.wood');
-    kd.append(o1, o2); kd.value = m.kind;
-    const th = document.createElement('input');
-    th.type = 'number'; th.value = m.thickness; th.min = 1; th.style.width = '56px'; th.title = t('mat.thickness');
-    const del = document.createElement('button'); del.textContent = '✕'; del.title = t('mat.delete');
-    row.append(sw, nm, kd, th, del);
-    if (m.kind === 'wood') {
-      const ic = document.createElement('img');
-      ic.className = 'mat-icon';
-      ic.alt = '';
-      ic.src = 'icons/mat-' + m.id + '.png';
-      ic.onerror = () => { ic.remove(); };
-      row.insertBefore(ic, sw);
-    }
-    sw.oninput = (e) => { m.color = e.target.value; buildScene(); };
-    nm.oninput = (e) => { m.name = e.target.value; };
-    kd.onchange = (e) => { m.kind = e.target.value; buildScene(); };
-    th.oninput = (e) => { m.thickness = Number(e.target.value) || 1; buildScene(); };
-    del.onclick = () => {
-      if (store.state.materials.length <= 1) { alert(t('mat.minOne')); return; }
-      store.pushUndo();
-      store.state.materials = store.state.materials.filter((x) => x.id !== m.id);
-      store.state.elements.forEach((el) => { if (el.materialId === m.id) el.materialId = store.state.materials[0].id; });
-      store.hooks.afterStateChange();
-    };
-    c.appendChild(row);
+    const g = materialGroup(m);
+    (byGroup[g] = byGroup[g] || []).push(m);
+  });
+  MATERIAL_GROUPS.forEach((g) => {
+    const list = byGroup[g];
+    if (!list || !list.length) return;
+    const det = document.createElement('details');
+    det.className = 'mat-group';
+    det.open = true;
+    const sum = document.createElement('summary');
+    sum.textContent = t('mat.group.' + g) + ' (' + list.length + ')';
+    det.appendChild(sum);
+    list.forEach((m) => det.appendChild(materialRow(m)));
+    c.appendChild(det);
   });
 }
 

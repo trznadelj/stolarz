@@ -65,6 +65,7 @@ export let room = { width: 3000, height: 2500, depth: 4000 };
 export let showRoom = true;
 export let wallColor = '#e9e3d6';
 export let wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
+export let baseboard = { enabled: true, height: 80, color: '#e8e2d6' }; // listwy przypodłogowe (domyślnie włączone)
 export let slope = 0; // skos sufitu (spadek w mm od jednej ściany do drugiej)
 export let slopeAngle = 40; // kąt skosu (stopnie) — dla skosu łamanego (poddasze)
 export let sun = { enabled: true, north: 0, hour: 12, day: 172 };
@@ -165,12 +166,25 @@ export function setRoom(r) { room = r; }
 export function setShowRoom(v) { showRoom = v; }
 export function setWallColor(v) { wallColor = v; }
 export function setWallBand(v) { wallBand = v; }
+export function setBaseboard(v) { baseboard = v; }
+// Ściany rysowane w rzucie (wielopokojowe mieszkanie): odcinki w mm [x1,z1,x2,z2,grubość, wysokość].
+export let planWalls = [];
+export function addPlanWall(w) { planWalls.push(w); }
+export function clearPlanWalls() { planWalls = []; }
+export function removeLastPlanWall() { planWalls.pop(); }
+// Schody (klatka) rysowane w rzucie: { x1, z1, x2, z2 } — obrys klatki.
+export let planStairs = [];
+export function setPlanStairs(list) { planStairs = list || []; }
+// Nazwy pomieszczeń na rzucie: { x, z, name }.
+export let planLabels = [];
+export function addPlanLabel(l) { planLabels.push(l); }
+export function setPlanLabels(list) { planLabels = list || []; }
 export function setSlope(v) { slope = v; }
 export function setSlopeAngle(v) { slopeAngle = v; }
 export function setSun(s) { sun = s; }
 
 export let openings = [];
-export function addOpening(type, wall, pos) { openings.push({ id: newId('o'), type, wall, pos: pos || 0.5 }); }
+export function addOpening(type, wall, pos) { openings.push({ id: newId('o'), type, wall, pos: pos || 0.5, open: 0 }); }
 export function clearOpenings() { openings = []; }
 
 export function download(filename, text, mime) {

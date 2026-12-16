@@ -84,7 +84,7 @@ export function refreshProps() {
       const isDesk = kind === 'biurko' || kind === 'biurko-sz';
       const isSliding = kind === 'szafa-przesuwna';
       const isWitryna = kind === 'witryna';
-      const isPlain = ['lozko', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca'].indexOf(kind) >= 0;
+      const isPlain = ['lozko', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca', 'lamele', 'szafka-przedpokoj'].indexOf(kind) >= 0;
       const isCabinet = !isDesk && !isSliding && !isWitryna && !isPlain;
       const hasShelf = isCabinet || isSliding || isWitryna;
       const hasDrawers = isCabinet || kind === 'biurko-sz';
@@ -98,6 +98,14 @@ export function refreshProps() {
       assemblyHtml = '<details class="asm-details" id="asm-params-details"' + (assemblyOpen ? ' open' : '') + '><summary>' + t('p.assembly') + ': ' + store.escapeHtml(grp.name) + '</summary><div style="padding:6px;border:1px solid var(--accent);border-radius:6px">' +
         '<div class="props-field"><label>' + t('p.material') + '</label><select id="as-material">' + asmMatOptions + '</select></div>' +
         '<div class="props-field"><button id="btn-rot-asm" class="wide">↻ ' + t('p.rotate') + '</button></div>' +
+        '<div class="props-row">' +
+          (hasShelf ? '<div class="props-field"><button id="btn-add-shelf" class="wide">＋ ' + t('a.addShelf') + '</button></div>' : '') +
+          (hasDrawers ? '<div class="props-field"><button id="btn-add-drawer" class="wide">＋ ' + t('a.addDrawer') + '</button></div>' : '') +
+        '</div>' +
+        '<div class="props-row">' +
+          (hasDoors ? '<div class="props-field"><button id="btn-add-door" class="wide">＋ ' + t('a.addDoor') + '</button></div>' : '') +
+          '<div class="props-field"><button id="btn-add-divider" class="wide">＋ ' + t('a.addDivider') + '</button></div>' +
+        '</div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="as-width" value="' + p.width + '"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="as-height" value="' + p.height + '"></div></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="as-depth" value="' + p.depth + '"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="as-thickness" value="' + p.thickness + '"></div></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="as-ox" value="' + o.x + '"></div><div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="as-oy" value="' + o.y + '"></div><div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="as-oz" value="' + o.z + '"></div></div>' +
@@ -287,6 +295,14 @@ export function refreshProps() {
       $('as-oz').onchange = applyPos;
       const rotAsm = $('btn-rot-asm');
       if (rotAsm) rotAsm.onclick = () => templates.rotateAssembly(el.groupId);
+      const addShelfBtn = $('btn-add-shelf');
+      if (addShelfBtn) addShelfBtn.onclick = () => templates.arrangementAdd(el.groupId, 'shelf');
+      const addDrawerBtn = $('btn-add-drawer');
+      if (addDrawerBtn) addDrawerBtn.onclick = () => templates.arrangementAdd(el.groupId, 'drawers');
+      const addDoorBtn = $('btn-add-door');
+      if (addDoorBtn) addDoorBtn.onclick = () => templates.arrangementAdd(el.groupId, 'door');
+      const addDividerBtn = $('btn-add-divider');
+      if (addDividerBtn) addDividerBtn.onclick = () => templates.arrangementAdd(el.groupId, 'divider');
       const detachAsm = $('btn-detach-asm');
       if (detachAsm) detachAsm.onclick = () => store.hooks.detachAssembly(el.groupId);
       const delAsm = $('btn-del-asm');

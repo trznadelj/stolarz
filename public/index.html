@@ -16,7 +16,8 @@
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
     "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
     "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js",
-    "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.20/build/index.module.js"
+    "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.20/build/index.module.js",
+    "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js"
   }
 }
 </script>
@@ -30,6 +31,7 @@
     <button class="mode-btn active" data-mode="construction" data-i18n="mode.construction">🛠 Konstrukcja</button>
     <button class="mode-btn" data-mode="furniture" data-i18n="mode.furniture">📦 Ustawianie</button>
     <button class="mode-btn" data-mode="presentation" data-i18n="mode.presentation">✨ Prezentacja</button>
+    <button class="mode-btn" data-mode="plan" data-i18n="mode.plan">Rzut</button>
   </div>
   <div class="file-menu">
     <button id="btn-file" data-i18n="btn.file">📁 Plik</button>
@@ -66,17 +68,66 @@
     <button id="btn-redo" data-i18n="btn.redo">↷ Ponów</button>
   </div>
   <div class="tb-group" id="tool-group">
-    <button id="tool-move" class="active" data-i18n-title="tool.move" title="Przesuń">✥ <span data-i18n="tool.move">Przesuń</span></button>
-    <button id="tool-resize" data-i18n-title="tool.resize" title="Rozciągnij">⇔ <span data-i18n="tool.resize">Rozciągnij</span></button>
+    <button id="tool-move" class="active tb-tool" data-i18n-title="tool.move" title="Przesuń"><span class="tb-ico">✥</span><span class="tb-label" data-i18n="tool.move">Przesuń</span></button>
+    <button id="tool-resize" class="tb-tool" data-i18n-title="tool.resize" title="Rozciągnij"><span class="tb-ico">⇔</span><span class="tb-label" data-i18n="tool.resize">Rozciągnij</span></button>
+    <button id="tool-pencil" class="tb-tool" data-i18n-title="tool.pencil" title="Ołówek — narysuj płytę na powierzchni"><span class="tb-ico">✏️</span><span class="tb-label" data-i18n="tool.pencil">Ołówek</span></button>
+    <div class="tb-menu">
+      <button id="axis-lock" class="axis-btn" data-axis="free" title="Ruch po"><span class="tb-ico"><span id="axis-icon">✥</span><span class="tb-caret">▾</span></span><span id="axis-label" data-i18n="axis.free">Swobodnie</span></button>
+      <div id="axis-menu" class="file-menu-items hidden">
+        <button data-axis="free"><span class="menu-main">✥ <span data-i18n="axis.free">Swobodnie</span></span><span class="menu-sub" data-i18n="axis.desc.free">dowolny kierunek</span></button>
+        <button data-axis="dominant"><span class="menu-main">⇢ <span data-i18n="axis.dominant">Auto</span></span><span class="menu-sub" data-i18n="axis.desc.dominant">oś dominująca</span></button>
+        <button data-axis="x"><span class="menu-main">↔ X</span><span class="menu-sub" data-i18n="axis.desc.x">tylko wzdłuż X</span></button>
+        <button data-axis="y"><span class="menu-main">↕ Y</span><span class="menu-sub" data-i18n="axis.desc.y">tylko pion (Y)</span></button>
+        <button data-axis="z"><span class="menu-main">⤢ Z</span><span class="menu-sub" data-i18n="axis.desc.z">tylko wzdłuż Z</span></button>
+      </div>
+    </div>
   </div>
   <div class="tb-group">
-    <label class="axis-lock"><span data-i18n="axis">Ruch po</span>: <select id="axis-lock"><option value="free" selected data-i18n="axis.free">Swobodnie</option><option value="dominant" data-i18n="axis.dominant">Dominująca</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
-    <label class="axis-lock" id="collision-label"><input type="checkbox" id="collision-resist" checked> <span data-i18n="collision.resist">Kolizje</span></label>
-    <label class="axis-lock" id="snap-label"><input type="checkbox" id="snap-enabled" checked> <span data-i18n="snap.enabled">Przyciąganie do krawędzi</span></label>
-    <select id="view-select" title="Widok"><option value="persp" data-i18n="view.persp">Perspektywa</option><option value="quad" data-i18n="view.quad">4 widoki</option><option value="top" data-i18n="view.top">Góra</option><option value="front" data-i18n="view.front">Przód</option><option value="side" data-i18n="view.side">Bok</option></select>
-    <select id="grid-size" title="Siatka"><option value="0">Wył</option><option value="0.1">0.1 mm</option><option value="1" selected>1 mm</option><option value="10">1 cm</option><option value="100">10 cm</option></select>
-    <select id="layer-select" title="Warstwa wyboru"><option value="all" selected data-i18n="layer.all">Wszystko</option><option value="panels" data-i18n="layer.panels">Płyty</option><option value="joints" data-i18n="layer.joints">Złącza</option></select>
-    <select id="render-mode" title="Tryb renderowania"><option value="normal" selected data-i18n="render.normal">Normalny</option><option value="photo" data-i18n="render.photo">Foto</option><option disabled data-i18n="render.raytracing">Raytracing:</option><option value="ray-fast" data-i18n="render.rayFast">szybki</option><option value="ray-fast-denoise" data-i18n="render.rayFastDenoise">szybki + odszumianie</option><option value="ray-smooth" data-i18n="render.raySmooth">wygładzony</option><option value="ray-smooth-denoise" data-i18n="render.raySmoothDenoise">wygładzony + odszumianie</option><option value="ray-best" data-i18n="render.rayBest">dokładny</option><option value="ray-best-denoise" data-i18n="render.rayBestDenoise">dokładny + odszumianie</option></select>
+    <button id="collision-label" class="tb-toggle on" data-i18n-title="collision.resist" title="Kolizje"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="collision.resist">Kolizje</span></button>
+    <button id="snap-label" class="tb-toggle on" data-i18n-title="snap.enabled" title="Przyciąganie do krawędzi"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="snap.short">Krawędzie</span></button>
+    <div class="tb-menu">
+      <button id="view-btn" title="Widok"><span class="tb-ico"><span id="view-icon">◈</span><span class="tb-caret">▾</span></span><span id="view-label" data-i18n="view.persp">Persp</span></button>
+      <div id="view-select-menu" class="file-menu-items hidden">
+        <button data-view="persp"><span class="menu-main"><span data-i18n="view.persp">Persp</span></span><span class="menu-sub" data-i18n="view.desc.persp">widok perspektywiczny</span></button>
+        <button data-view="iso"><span class="menu-main"><span data-i18n="view.iso">Izo</span></span><span class="menu-sub" data-i18n="view.desc.iso">rzut izometryczny</span></button>
+        <button data-view="quad"><span class="menu-main"><span data-i18n="view.quad">4 widoki</span></span><span class="menu-sub" data-i18n="view.desc.quad">góra, bok, przód, persp</span></button>
+        <button data-view="top"><span class="menu-main"><span data-i18n="view.top">Góra</span></span><span class="menu-sub" data-i18n="view.desc.top">rzut z góry</span></button>
+        <button data-view="front"><span class="menu-main"><span data-i18n="view.front">Przód</span></span><span class="menu-sub" data-i18n="view.desc.front">rzut z przodu</span></button>
+        <button data-view="side"><span class="menu-main"><span data-i18n="view.side">Bok</span></span><span class="menu-sub" data-i18n="view.desc.side">rzut z boku</span></button>
+      </div>
+    </div>
+    <div class="tb-menu" id="grid-wrap">
+      <button id="grid-btn" title="Siatka"><span class="tb-ico"><span id="grid-icon">▦</span><span class="tb-caret">▾</span></span><span id="grid-label">1 mm</span></button>
+      <div id="grid-menu" class="file-menu-items hidden">
+        <button data-grid="0"><span class="menu-main" data-i18n="grid.off">Wył</span><span class="menu-sub" data-i18n="grid.sub.off">bez siatki</span></button>
+        <button data-grid="0.1"><span class="menu-main">0.1 mm</span><span class="menu-sub" data-i18n="grid.sub.01">bardzo drobna</span></button>
+        <button data-grid="1"><span class="menu-main">1 mm</span><span class="menu-sub" data-i18n="grid.sub.1">domyślna</span></button>
+        <button data-grid="10"><span class="menu-main">1 cm</span><span class="menu-sub" data-i18n="grid.sub.10">10 mm</span></button>
+        <button data-grid="100"><span class="menu-main">10 cm</span><span class="menu-sub" data-i18n="grid.sub.100">100 mm</span></button>
+      </div>
+    </div>
+    <div class="tb-menu" id="layer-wrap">
+      <button id="layer-btn" title="Warstwa wyboru"><span class="tb-ico"><span id="layer-icon">◉</span><span class="tb-caret">▾</span></span><span id="layer-label" data-i18n="layer.all">Wszystko</span></button>
+      <div id="layer-menu" class="file-menu-items hidden">
+        <button data-layer="all"><span class="menu-main" data-i18n="layer.all">Wszystko</span><span class="menu-sub" data-i18n="layer.desc.all">płyty i złącza</span></button>
+        <button data-layer="panels"><span class="menu-main" data-i18n="layer.panels">Płyty</span><span class="menu-sub" data-i18n="layer.desc.panels">tylko płyty</span></button>
+        <button data-layer="joints"><span class="menu-main" data-i18n="layer.joints">Złącza</span><span class="menu-sub" data-i18n="layer.desc.joints">tylko łączniki</span></button>
+      </div>
+    </div>
+    <div class="tb-menu" id="render-wrap">
+      <button id="render-btn" title="Tryb renderowania"><span class="tb-ico"><span id="render-icon">◐</span><span class="tb-caret">▾</span></span><span id="render-label" data-i18n="render.normal">Normalny</span></button>
+      <div id="render-menu" class="file-menu-items hidden">
+        <button data-render="normal"><span class="menu-main" data-i18n="render.normal">Normalny</span><span class="menu-sub" data-i18n="render.desc.normal">szybki podgląd</span></button>
+        <button data-render="photo"><span class="menu-main" data-i18n="render.photo">Foto</span><span class="menu-sub" data-i18n="render.desc.photo">PBR, SSAO, HDRI</span></button>
+        <div class="file-menu-label" data-i18n="render.raytracing">--- Raytracing ---</div>
+        <button data-render="ray-fast"><span class="menu-main" data-i18n="render.rayFast">szybki</span><span class="menu-sub" data-i18n="render.sub.spp">1 spp</span></button>
+        <button data-render="ray-fast-denoise"><span class="menu-main" data-i18n="render.rayFastDenoise">szybki +</span><span class="menu-sub" data-i18n="render.sub.sppd">1 spp + odszumianie</span></button>
+        <button data-render="ray-smooth"><span class="menu-main" data-i18n="render.raySmooth">wygładzony</span><span class="menu-sub" data-i18n="render.sub.spp3">3 spp</span></button>
+        <button data-render="ray-smooth-denoise"><span class="menu-main" data-i18n="render.raySmoothDenoise">wygładzony +</span><span class="menu-sub" data-i18n="render.sub.spp3d">3 spp + odszumianie</span></button>
+        <button data-render="ray-best"><span class="menu-main" data-i18n="render.rayBest">dokładny</span><span class="menu-sub" data-i18n="render.sub.spp6">6 spp</span></button>
+        <button data-render="ray-best-denoise"><span class="menu-main" data-i18n="render.rayBestDenoise">dokładny +</span><span class="menu-sub" data-i18n="render.sub.spp6d">6 spp + odszumianie</span></button>
+      </div>
+    </div>
   </div>
   <div class="spacer"></div>
   <button id="btn-panel-right" class="mobile-only" title="Właściwości">⚙️</button>
@@ -136,20 +187,21 @@
 
     <details class="side-sec" id="sec-room">
       <summary data-i18n="sec.room">Pomieszczenie</summary>
-      <div class="grid2">
-        <input type="number" id="room-w" data-i18n-ph="room.width" placeholder="Szer. mm">
-        <input type="number" id="room-h" data-i18n-ph="room.height" placeholder="Wys. mm">
+      <div class="grid3">
+        <input type="number" id="room-w" data-i18n-ph="room.width" data-i18n-title="room.width" placeholder="Szer. mm" title="Szerokość (mm)">
+        <input type="number" id="room-h" data-i18n-ph="room.height" data-i18n-title="room.height" placeholder="Wys. mm" title="Wysokość (mm)">
+        <input type="number" id="room-d" data-i18n-ph="room.depth" data-i18n-title="room.depth" placeholder="Głęb. mm" title="Głębokość (mm)">
       </div>
-      <div class="grid2">
-        <input type="number" id="room-d" data-i18n-ph="room.depth" placeholder="Głęb. mm">
-        <label class="axis-lock"><input type="checkbox" id="room-show"> <span data-i18n="room.show">Pokaż</span></label>
-      </div>
-      <label class="axis-lock"><span data-i18n="room.wallColor">Kolor ścian</span>: <input type="color" id="wall-color" value="#e9e3d6"></label>
+      <label class="axis-lock"><input type="checkbox" id="room-show"> <span data-i18n="room.show">Pokaż</span></label>
+      <label class="axis-lock"><span data-i18n="room.wallColor">Kolor ścian</span> <input type="color" id="wall-color" value="#e9e3d6"></label>
       <label class="axis-lock"><input type="checkbox" id="band-enabled"> <span data-i18n="room.band">Płytki (pas na dole)</span></label>
-      <label class="axis-lock"><span data-i18n="room.bandHeight">Wysokość pasa</span>: <input type="number" id="band-height" value="1200" style="width:64px"> mm</label>
-      <label class="axis-lock"><span data-i18n="room.bandColor">Kolor pasa</span>: <input type="color" id="band-color" value="#a8c8d8"></label>
-      <label class="axis-lock"><span data-i18n="room.slope">Skos sufitu (spadek)</span>: <input type="number" id="slope" value="0" style="width:64px"> mm</label>
-      <label class="axis-lock"><span data-i18n="room.slopeAngle">Kąt skosu</span>: <input type="number" id="slope-angle" value="40" min="5" max="85" style="width:64px"> °</label>
+      <label class="axis-lock"><span data-i18n="room.bandHeight">Wysokość pasa</span> <input type="number" id="band-height" value="1200" style="width:64px"> mm</label>
+      <label class="axis-lock"><span data-i18n="room.bandColor">Kolor pasa</span> <input type="color" id="band-color" value="#a8c8d8"></label>
+      <label class="axis-lock"><input type="checkbox" id="baseboard-enabled"> <span data-i18n="room.baseboard">Listwy przypodłogowe</span></label>
+      <label class="axis-lock"><span data-i18n="room.baseboardHeight">Wysokość listwy</span> <input type="number" id="baseboard-height" value="80" style="width:64px"> mm</label>
+      <label class="axis-lock"><span data-i18n="room.baseboardColor">Kolor listwy</span> <input type="color" id="baseboard-color" value="#e8e2d6"></label>
+      <label class="axis-lock"><span data-i18n="room.slope">Skos sufitu (spadek)</span> <input type="number" id="slope" value="0" style="width:64px"> mm</label>
+      <label class="axis-lock"><span data-i18n="room.slopeAngle">Kąt skosu</span> <input type="number" id="slope-angle" value="40" min="5" max="85" style="width:64px"> °</label>
       <div class="room-actions">
         <button id="btn-room-door" data-i18n="room.door">Drzwi</button>
         <button id="btn-room-window" data-i18n="room.window">Okno</button>
@@ -201,6 +253,16 @@
     <canvas id="canvas"></canvas>
     <div id="empty-hint" data-i18n="empty.hint">Dodaj element z lewego panelu lub wybierz szablon.</div>
     <div id="raytrace-status" class="hidden">✨ Generowanie sceny ray tracing…</div>
+    <div id="plan-full" class="hidden">
+      <canvas id="plan-full-canvas"></canvas>
+      <div class="plan-toolbar">
+        <button id="plan-tool-select" class="active" data-i18n="plan.select">Zaznacz</button>
+        <button id="plan-tool-wall" data-i18n="plan.wall">Ściana</button>
+        <button id="plan-tool-label" data-i18n="plan.label">Nazwa</button>
+        <button id="plan-walls-clear" data-i18n="plan.clearWalls">Wyczyść ściany</button>
+      </div>
+      <div class="plan-hint" data-i18n="plan.hint">Przeciągnij otwory (drzwi/okna), aby je przesunąć wzdłuż ściany.</div>
+    </div>
   </main>
 
   <aside id="right">
@@ -338,6 +400,7 @@
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="tpl.hint">Wybierz szablon, aby dodać go do projektu.</p>
+      <input type="search" id="templates-search" data-i18n-ph="tpl.search" placeholder="Szukaj szablonu…" autocomplete="off">
       <div id="templates-grid" class="templates-grid"></div>
     </div>
   </div>
