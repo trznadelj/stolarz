@@ -51,7 +51,7 @@ export async function saveProject() {
   if (store.DEMO) { downloadProject(); return; }
   if (!store.token) { openAuth('login'); alert('Zaloguj się, aby zapisywać projekty na serwerze.'); return; }
   try {
-    const body = { name, data: store.state };
+    const body = { name, data: store.serializeProject() };
     if (store.state._serverId) await api('/api/project/' + store.state._serverId, { method: 'PUT', body });
     else { const r = await api('/api/project', { method: 'POST', body }); store.state._serverId = r.id; }
     alert('Zapisano projekt.');
@@ -77,10 +77,11 @@ export async function openProjects() {
       const del = document.createElement('button'); del.textContent = 'Usuń';
       open.onclick = async () => {
         const r = await api('/api/project/' + p.id);
-        store.setState(r.data); store.state._serverId = p.id; store.setSelectedId(null);
+        store.applyProjectData(r.data); store.state._serverId = p.id; store.setSelectedId(null);
         store.clearHistory();
         $('overlay-projects').classList.add('hidden');
         store.hooks.afterStateChange();
+        store.hooks.afterProjectLoad();
       };
       del.onclick = async () => {
         if (!confirm('Usunąć projekt "' + p.name + '"?')) return;
@@ -96,14 +97,14 @@ export async function openProjects() {
 export function newProject() {
   if (store.state && store.state.elements.length && !confirm('Rozpocząć nowy projekt? Niezapisane zmiany zostaną utracone.')) return;
   store.pushUndo();
-  store.setState(store.emptyState());
+  store.applyProjectData(store.emptyState());
   store.setSelectedId(null);
   store.hooks.afterStateChange();
+  store.hooks.afterProjectLoad();
 }
 
 export function downloadProject() {
-  const data = store.clone(store.state);
-  delete data._serverId;
+  const data = store.serializeProject();
   store.download((store.state.name || 'projekt').replace(/[^a-z0-9_ąęółśćńżź-]+/gi, '_') + '.stolarz.json', JSON.stringify(data, null, 2), 'application/json');
 }
 
@@ -119,8 +120,9 @@ export function importProject(file) {
       data.materials = data.materials || store.clone(store.DEFAULT_MATERIALS);
       data.groups = data.groups || [];
       delete data._serverId;
-      store.setState(data); store.setSelectedId(null);
+      store.applyProjectData(data); store.setSelectedId(null);
       store.hooks.afterStateChange();
+      store.hooks.afterProjectLoad();
     } catch (e) { alert('Nie udało się wczytać pliku: ' + e.message); }
   };
   fr.readAsText(file);

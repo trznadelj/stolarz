@@ -1791,6 +1791,30 @@ function bindEvents() {
     scene.updateRoom();
     drawPlanFull();
   };
+  store.hooks.afterProjectLoad = () => {
+    $('room-w').value = (store.room && store.room.width) || '';
+    $('room-h').value = (store.room && store.room.height) || '';
+    $('room-d').value = (store.room && store.room.depth) || '';
+    if ($('room-show')) $('room-show').checked = !!store.showRoom;
+    if ($('wall-color')) $('wall-color').value = store.wallColor || '#e9e3d6';
+    const wb = store.wallBand || {};
+    if ($('band-enabled')) $('band-enabled').checked = !!wb.enabled;
+    if ($('band-height')) $('band-height').value = wb.height || 1200;
+    if ($('band-color')) $('band-color').value = wb.color || '#a8c8d8';
+    const bb = store.baseboard || {};
+    if ($('baseboard-enabled')) $('baseboard-enabled').checked = !!bb.enabled;
+    if ($('baseboard-height')) $('baseboard-height').value = bb.height || 80;
+    if ($('baseboard-color')) $('baseboard-color').value = bb.color || '#e8e2d6';
+    if ($('slope')) $('slope').value = store.slope || 0;
+    if ($('slope-angle')) $('slope-angle').value = store.slopeAngle || 40;
+    const sn = store.sun || {};
+    if ($('sun-enabled')) $('sun-enabled').checked = sn.enabled !== false;
+    if ($('sun-north')) $('sun-north').value = sn.north || 0;
+    scene.updateGrid();
+    scene.updateRoom();
+    renderOpenings();
+    if (store.workMode === 'plan') { drawPlanFull(); planSetToolUI('select'); }
+  };
   function renderOpenings() {
     const wrap = $('room-openings');
     const list = store.openings || [];

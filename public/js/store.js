@@ -72,7 +72,7 @@ export let sun = { enabled: true, north: 0, hour: 12, day: 172 };
 export let token = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_token')) || null;
 export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
 
-export const hooks = { afterStateChange: () => {}, refreshProps: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {} };
+export const hooks = { afterStateChange: () => {}, afterProjectLoad: () => {}, refreshProps: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {} };
 
 export function getEl(id) { return state && state.elements ? state.elements.find((e) => e.id === id) || null : null; }
 export function getGroup(id) { return state && state.groups ? state.groups.find((g) => g.id === id) || null : null; }
@@ -186,6 +186,41 @@ export function setSun(s) { sun = s; }
 export let openings = [];
 export function addOpening(type, wall, pos) { openings.push({ id: newId('o'), type, wall, pos: pos || 0.5, open: 0 }); }
 export function clearOpenings() { openings = []; }
+
+// Pełny zapis projektu: elementy + ustawienia pomieszczenia, otwory i dane rzutu 2D.
+export function serializeProject() {
+  const data = clone(state);
+  delete data._serverId;
+  data.room = clone(room);
+  data.showRoom = showRoom;
+  data.wallColor = wallColor;
+  data.wallBand = clone(wallBand);
+  data.baseboard = clone(baseboard);
+  data.slope = slope;
+  data.slopeAngle = slopeAngle;
+  data.sun = clone(sun);
+  data.openings = clone(openings);
+  data.planWalls = clone(planWalls);
+  data.planStairs = clone(planStairs);
+  data.planLabels = clone(planLabels);
+  return data;
+}
+export function applyProjectData(data) {
+  if (!data) return;
+  if (data.room && typeof data.room === 'object') room = clone(data.room);
+  if (typeof data.showRoom === 'boolean') showRoom = data.showRoom;
+  if (typeof data.wallColor === 'string') wallColor = data.wallColor;
+  if (data.wallBand && typeof data.wallBand === 'object') wallBand = clone(data.wallBand);
+  if (data.baseboard && typeof data.baseboard === 'object') baseboard = clone(data.baseboard);
+  if (typeof data.slope === 'number') slope = data.slope;
+  if (typeof data.slopeAngle === 'number') slopeAngle = data.slopeAngle;
+  if (data.sun && typeof data.sun === 'object') sun = clone(data.sun);
+  openings = Array.isArray(data.openings) ? clone(data.openings) : [];
+  planWalls = Array.isArray(data.planWalls) ? clone(data.planWalls) : [];
+  planStairs = Array.isArray(data.planStairs) ? clone(data.planStairs) : [];
+  planLabels = Array.isArray(data.planLabels) ? clone(data.planLabels) : [];
+  setState(data);
+}
 
 export function download(filename, text, mime) {
   const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
