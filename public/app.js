@@ -350,7 +350,24 @@ function furnishRoom(name) {
   scene.frameRoom();
 }
 
+let draftTimer = null;
+function refreshDraftButton() {
+  try { const rb = $('btn-restore-draft'); if (rb) rb.classList.toggle('hidden', !localStorage.getItem('stolarz_draft')); } catch (e) {}
+}
+function saveDraftSoon() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    try {
+      const s = store.state || {};
+      const hasContent = !!((s.elements && s.elements.length) || (store.planWalls && store.planWalls.length) || (store.openings && store.openings.length));
+      if (hasContent) localStorage.setItem('stolarz_draft', JSON.stringify(store.serializeProject()));
+      // pusty projekt nie kasuje zapisanego szkicu — można go przywrócić z menu Plik
+    } catch (e) {}
+    refreshDraftButton();
+  }, 500);
+}
 function afterStateChange() {
+  saveDraftSoon();
   $('project-name').value = store.state.name;
   scene.buildScene();
   scene.applyHighlight();
@@ -1542,6 +1559,19 @@ function bindEvents() {
   $('btn-save').onclick = api.saveProject;
   $('btn-open').onclick = api.openProjects;
   $('btn-download').onclick = api.downloadProject;
+  refreshDraftButton();
+  if ($('btn-restore-draft')) $('btn-restore-draft').onclick = () => {
+    try {
+      const d = JSON.parse(localStorage.getItem('stolarz_draft') || 'null');
+      if (!d) return;
+      store.applyProjectData(d);
+      store.setSelectedId(null);
+      store.clearHistory();
+      store.hooks.afterStateChange();
+      if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
+      $('file-menu').classList.add('hidden');
+    } catch (e) { alert('Nie udało się przywrócić szkicu: ' + e.message); }
+  };
   $('btn-fbx').onclick = exportFBX;
   $('file-import').onchange = (e) => { if (e.target.files[0]) api.importProject(e.target.files[0]); e.target.value = ''; };
   $('btn-file').onclick = (e) => { e.stopPropagation(); $('file-menu').classList.toggle('hidden'); };
@@ -1808,8 +1838,8 @@ function bindEvents() {
   $('btn-room-window').onclick = () => { store.addOpening('window', 'back', nextPos()); scene.updateRoom(); renderOpenings(); };
   $('btn-room-roof').onclick = () => { store.addOpening('roof', 'roof', nextPos()); scene.updateRoom(); renderOpenings(); };
   $('btn-room-clear').onclick = () => { store.clearOpenings(); scene.updateRoom(); renderOpenings(); };
-  plan.initPlan($('plan-canvas'), () => { scene.updateRoom(); renderOpenings(); });
-  plan.initPlan($('plan-full-canvas'), () => { scene.updateRoom(); renderOpenings(); });
+  plan.initPlan($('plan-canvas'), () => { scene.updateRoom(); renderOpenings(); saveDraftSoon(); });
+  plan.initPlan($('plan-full-canvas'), () => { scene.updateRoom(); renderOpenings(); saveDraftSoon(); });
   $('btn-plan').onclick = () => applyWorkMode('plan');
   if ($('plan-tool-select')) $('plan-tool-select').onclick = () => planSetToolUI('select');
   if ($('plan-tool-wall')) $('plan-tool-wall').onclick = () => planSetToolUI('wall');
@@ -1818,15 +1848,18 @@ function bindEvents() {
     store.clearPlanWalls();
     scene.updateRoom();
     drawPlanFull();
+    saveDraftSoon();
   };
   if ($('plan-wall-undo')) $('plan-wall-undo').onclick = () => {
     if (!store.removeLastPlanWall()) return;
     scene.updateRoom();
     drawPlanFull();
+    saveDraftSoon();
   };
   if ($('plan-label-undo')) $('plan-label-undo').onclick = () => {
     if (!store.removeLastPlanLabel()) return;
     drawPlanFull();
+    saveDraftSoon();
   };
   store.hooks.afterProjectLoad = () => {
     $('room-w').value = (store.room && store.room.width) || '';
@@ -1942,6 +1975,7 @@ function bindEvents() {
     applyViewUI('persp');
     scene.frameRoom();
     if (store.workMode === 'plan') drawPlanFull();
+    saveDraftSoon();
   };
   const rp = $('file-room-presets');
   rp.innerHTML = ROOM_PRESETS.map((p, i) => '<button class="file-item" data-room="' + i + '">' + p.name + ' (' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m)</button>').join('');

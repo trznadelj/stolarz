@@ -1,7 +1,7 @@
 const STRINGS = {
   en: {
     'app.title': 'Stolarz — furniture designer',
-    'btn.file': 'File', 'btn.new': 'New', 'btn.open': 'Open', 'btn.save': 'Save', 'btn.download': 'Download', 'btn.import': 'Import', 'btn.fbx': 'Export FBX',
+    'btn.file': 'File', 'btn.new': 'New', 'btn.open': 'Open', 'btn.save': 'Save', 'btn.restoreDraft': 'Restore draft', 'btn.download': 'Download', 'btn.import': 'Import', 'btn.fbx': 'Export FBX',
     'btn.undo': '↶ Undo', 'btn.redo': '↷ Redo',
     'axis': 'Move', 'axis.free': 'Free', 'axis.dominant': 'Auto',
     'axis.desc.free': 'any direction', 'axis.desc.dominant': 'dominant axis', 'axis.desc.x': 'X axis only', 'axis.desc.y': 'vertical (Y) only', 'axis.desc.z': 'Z axis only',
@@ -74,7 +74,7 @@ const STRINGS = {
   },
   pl: {
     'app.title': 'Stolarz — projektant mebli',
-    'btn.file': 'Plik', 'btn.new': 'Nowy', 'btn.open': 'Otwórz', 'btn.save': 'Zapisz', 'btn.download': 'Pobierz', 'btn.import': 'Wgraj', 'btn.fbx': 'Eksport FBX',
+    'btn.file': 'Plik', 'btn.new': 'Nowy', 'btn.open': 'Otwórz', 'btn.save': 'Zapisz', 'btn.restoreDraft': 'Przywróć szkic', 'btn.download': 'Pobierz', 'btn.import': 'Wgraj', 'btn.fbx': 'Eksport FBX',
     'btn.undo': '↶ Cofnij', 'btn.redo': '↷ Ponów',
     'axis': 'Ruch', 'axis.free': 'Swobodnie', 'axis.dominant': 'Auto',
     'axis.desc.free': 'dowolny kierunek', 'axis.desc.dominant': 'oś dominująca', 'axis.desc.x': 'tylko wzdłuż X', 'axis.desc.y': 'tylko pion (Y)', 'axis.desc.z': 'tylko wzdłuż Z',
