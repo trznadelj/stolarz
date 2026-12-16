@@ -74,10 +74,26 @@
   }
 
   function summary() {
-    var boards = 0, used = 0, total = 0;
-    groups.forEach(function (g) { g.boards.forEach(function (b) { boards++; b.placed.forEach(function (p) { used += p.w * p.h; }); total += boardW * boardH; }); });
+    var boards = 0, used = 0, total = 0, parts = [];
+    groups.forEach(function (g) {
+      var gb = 0, gu = 0, gt = 0;
+      g.boards.forEach(function (b) { gb++; b.placed.forEach(function (p) { gu += p.w * p.h; }); gt += boardW * boardH; });
+      boards += gb; used += gu; total += gt;
+      if (gb) parts.push(g.mat + ' ' + g.t + ' mm: ' + gb + ' płyt, odpad ' + (Math.round((1 - gu / gt) * 1000) / 10) + '%');
+    });
     var waste = total ? Math.round((1 - used / total) * 1000) / 10 : 0;
-    summaryEl.textContent = boards ? ('Płyty: ' + boards + ' · odpad: ' + waste + '%') : 'Brak płyt.';
+    summaryEl.textContent = boards ? ('Płyty: ' + boards + ' · odpad: ' + waste + '%' + (parts.length ? '  (' + parts.join(' | ') + ')' : '')) : 'Brak płyt.';
+  }
+  function printPlan() {
+    try {
+      var img = canvas.toDataURL('image/png');
+      var w = window.open('', '_blank');
+      if (!w) { alert('Zezwól na okna pop-up, aby wydrukować rozkrój.'); return; }
+      w.document.open();
+      w.document.write('<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Rozkrój płyt</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#222}h1{font-size:18px;margin:0 0 6px}p{font-size:13px;color:#333;margin:0 0 14px}img{max-width:100%;border:1px solid #bbb}</style></head><body><h1>Rozkrój płyt</h1><p>' + summaryEl.textContent + '</p><img src="' + img + '"></body></html>');
+      w.document.close();
+      setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 400);
+    } catch (e) {}
   }
 
   function render() {
@@ -233,6 +249,8 @@
   rotEl.onchange = compute;
   document.getElementById('csv').onclick = csv;
   document.getElementById('dxf').onclick = dxf;
+  var pr = document.getElementById('print');
+  if (pr) pr.onclick = printPlan;
 
   compute();
 })();
