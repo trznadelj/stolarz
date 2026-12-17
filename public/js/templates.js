@@ -30,12 +30,13 @@ import * as tplSzafkaCargo from './templates/szafka-cargo.js';
 export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
   return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, edgeBanding: eb ? { top: eb.top, bottom: eb.bottom, left: eb.left, right: eb.right } : { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: rx || 0, ry: ry || 0, rz: rz || 0 } };
 }
+export function hingeCountFor(h, w) { return h >= 1900 ? 4 : ((h >= 1100 || (w || 0) > 650) ? 3 : 2); }
 export function tplDoor(name, w, h, t, matId, x, y, z, hinges, side) {
   return { id: store.newId(), type: 'door', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, hingeCount: hinges, hingeSide: side, hingeModel: 'blum-clip', handle: true, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: 0, ry: 0, rz: 0 } };
 }
 
 // Skrzynia bez drzwi i bez kolizji: boki pełne, tył/dno/wierzch między bokami.
-export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, flatDepth) {
+export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, flatDepth, noTop) {
   const els = [];
   const innerW = w - 2 * t;
   const innerH = h - 2 * t;
@@ -65,7 +66,7 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, f
     els.push(tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebAll));
   }
   els.push(tplPanel(tr('n.bottom'), flatW, fd, t, matId, 0, -h / 2 + t / 2, fz, -Math.PI / 2, 0, 0, ebFlat));
-  els.push(tplPanel(tr('n.top'), flatW, fd, t, matId, 0, h / 2 - t / 2, fz, Math.PI / 2, 0, 0, ebFlat));
+  if (!noTop) els.push(tplPanel(tr('n.top'), flatW, fd, t, matId, 0, h / 2 - t / 2, fz, Math.PI / 2, 0, 0, ebFlat));
   return els;
 }
 
@@ -80,11 +81,11 @@ function generateDoors(w, h, d, t, matId, doors, doorMount, doorOpenDir, doorH, 
   const els = [];
   if (doors === 1) {
     const side = doorOpenDir === 'right' ? 'right' : 'left';
-    els.push(tplDoor(tr('n.door'), dw, dh, t, matId, 0, yc, z, 2, side));
+    els.push(tplDoor(tr('n.door'), dw, dh, t, matId, 0, yc, z, hingeCountFor(dh, dw), side));
   } else if (doors >= 2) {
     const half = (dw - 12) / 2;
-    els.push(tplDoor(tr('n.doorLeft'), half, dh, t, matId, -half / 2 - 3, yc, z, 2, 'left'));
-    els.push(tplDoor(tr('n.doorRight'), half, dh, t, matId, half / 2 + 3, yc, z, 2, 'right'));
+    els.push(tplDoor(tr('n.doorLeft'), half, dh, t, matId, -half / 2 - 3, yc, z, hingeCountFor(dh, half), 'left'));
+    els.push(tplDoor(tr('n.doorRight'), half, dh, t, matId, half / 2 + 3, yc, z, hingeCountFor(dh, half), 'right'));
   }
   return els;
 }
@@ -241,7 +242,7 @@ export function generateWitryna(p) {
   const half = (dw - 12) / 2;
   const glassDoor = (name, hx, side) => ({
     id: store.newId(), type: 'door', name, width: half, height: dh, thickness: t, materialId: 'm-glass4', grain: 0,
-    hingeCount: 2, hingeSide: side, hingeModel: 'blum-clip', edgeBanding: ebNone,
+    hingeCount: hingeCountFor(dh, half), hingeSide: side, hingeModel: 'blum-clip', edgeBanding: ebNone,
     transform: { x: hx, y: 0, z, rx: 0, ry: 0, rz: 0 }
   });
   els.push(glassDoor(tr('n.doorLeft'), -half / 2 - 3, 'left'));
@@ -357,10 +358,20 @@ export function generateDesk(p) {
 
   // łączniki blat–pionowe panele (po 2 na panel: przód + tył); typ z parametru (domyślnie mimośrody)
   for (const lx of legXs) {
+    const sxLeg = Math.sign(lx) || -1;
     for (const cz of [-(d / 2 - 60), d / 2 - 60]) {
-      const c = store.newConnection(p.connectionTop || 'eccentric', { x: lx, y: h - 31, z: cz });
-      c.transform.rx = -Math.PI / 2;
-      els.push(c);
+      const typ = p.connectionTop || 'eccentric';
+      if (typ === 'eccentric') {
+        // tarcza w pionowym panelu od wewnętrznej strony, trzpień w blat od spodu
+        const c = store.newConnection(typ, { x: lx - sxLeg * (t / 2 - 5), y: h - t + 2, z: cz });
+        const e = connectionEuler(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-sxLeg, 0, 0));
+        c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+        els.push(c);
+      } else {
+        const c = store.newConnection(typ, { x: lx, y: h - 20, z: cz });
+        c.transform.rx = -Math.PI / 2;
+        els.push(c);
+      }
     }
   }
 
@@ -495,30 +506,33 @@ function connectionEuler(boltDir, camDir) {
   return new THREE.Euler().setFromQuaternion(q, 'XYZ');
 }
 
-function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap) {
+function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap, noTop) {
   const conns = [];
   const zoff = d / 2 - 60;
   const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
   corners.forEach((pair) => {
     const sx = pair[0], sy = pair[1];
+    if (noTop && sy > 0) return; // brak wierzchu — blat kładziony na korpusie
     const type = sy > 0 ? connTop : connBottom;
     [-1, 1].forEach((sz) => {
       let c;
-      if (topOverlap === 'top') {
-        c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy > 0 ? (h / 2 - 31) : -(h / 2 - 20), z: sz * zoff });
-      } else {
-        c = store.newConnection(type, { x: sx * (w / 2 - 20), y: sy * (h / 2 - t / 2), z: sz * zoff });
-      }
       if (type === 'eccentric') {
-        // mimośród: śruba w płytę A (boltDir), tarcza prostopadle w płytę B (camDir)
-        const boltDir = topOverlap === 'top' ? new THREE.Vector3(0, -sy, 0) : new THREE.Vector3(-sx, 0, 0);
-        const camDir = topOverlap === 'top' ? new THREE.Vector3(-sx, 0, 0) : new THREE.Vector3(0, -sy, 0);
+        // mimośród: tarcza w boku (przy wewnętrznej stronie), śruba w płytę poziomą (wierzch/dno)
+        // przy wierzchu nachodzącym (topOverlap='top') tarcza w środku kieszeni boku; przy 'sides' bliżej krawędzi
+        const eccX = topOverlap === 'top' ? sx * (w / 2 - t + 5) : sx * (w / 2 - t - 1);
+        c = store.newConnection(type, { x: eccX, y: sy * (h / 2 - t + 2), z: sz * zoff });
+        const boltDir = new THREE.Vector3(0, sy, 0);
+        const camDir = new THREE.Vector3(-sx, 0, 0);
         const e = connectionEuler(boltDir, camDir);
         c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
+      } else if (topOverlap === 'top') {
+        c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy * (h / 2 - 20), z: sz * zoff });
+        // konfirmat: łeb na zewnątrz (lico na powierzchni płyty)
+        c.transform.rx = sy > 0 ? -Math.PI / 2 : Math.PI / 2;
       } else {
+        c = store.newConnection(type, { x: sx * (w / 2 - 20), y: sy * (h / 2 - t / 2), z: sz * zoff });
         // konfirmat: łeb na zewnątrz
-        if (topOverlap === 'top') c.transform.rx = sy > 0 ? -Math.PI / 2 : Math.PI / 2;
-        else c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
       conns.push(c);
     });
@@ -529,7 +543,7 @@ function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap) {
 export function generateAssemblyPanels(kind, p) {
   const matId = p.materialId || store.state.materials[0].id;
   const w = p.width, h = p.height, d = p.depth, t = p.thickness;
-  const els = boxCabinet(w, h, d, t, matId, p.backType, p.backMount, p.topOverlap);
+  const els = boxCabinet(w, h, d, t, matId, p.backType, p.backMount, p.topOverlap, undefined, p.noTop);
   const innerW = w - 2 * t;
   const innerD = d - 2 * t;
   const innerH = h - 2 * t;
@@ -549,8 +563,8 @@ export function generateAssemblyPanels(kind, p) {
     }
   }
   if (mix) {
-    // półka działowa pod szufladami (wierzch komory drzwi)
-    els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, -h / 2 + t + doorZone, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
+    // półka działowa pod szufladami (wierzch komory drzwi) — opuszczona o t/2, żeby nie wchodziła w szuflady
+    els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, -h / 2 + t + doorZone - t / 2, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
   }
   const drawers = [];
   if (drawerCount > 0) {
@@ -572,7 +586,7 @@ export function generateAssemblyPanels(kind, p) {
   } else {
     doors = generateDoors(w, h, d, t, matId, doorCount, p.doorMount || 'external', p.doorOpenDir || 'left');
   }
-  const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap);
+  const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap, p.noTop);
   const all = els.concat(doors).concat(drawers).concat(conns);
   all.forEach((e) => { e.transform.y += h / 2; });
   return all;

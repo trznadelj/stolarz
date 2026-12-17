@@ -33,6 +33,7 @@ export const connectionMeshes = [];
 export const panelMeshes = [];
 export const handleMeshes = [];
 export const doorPivots = new Map();
+const attachedConnectors = new Set();
 
 const modelCache = new Map();
 const modelLoading = new Set();
@@ -747,38 +748,58 @@ export function panelHolesGeometry(el, geom) {
     if (c.type !== 'confirmat' && c.type !== 'eccentric') return;
     const Cpos = new THREE.Vector3(c.transform.x || 0, c.transform.y || 0, c.transform.z || 0);
     const Cq = new THREE.Quaternion().setFromEuler(new THREE.Euler(c.transform.rx || 0, c.transform.ry || 0, c.transform.rz || 0, 'XYZ'));
+    // kierunek wiercenia: mimośród — trzpień w +Z; konfirmat — główka w +Z, ostrze w −Z
     const screw = new THREE.Vector3(0, 0, 1).applyQuaternion(Cq);
+    const drill = c.type === 'confirmat' ? screw.clone().negate() : screw;
     const cLocal = Cpos.clone().sub(Ppos).applyQuaternion(PinvQ);
-    const dLocal = screw.clone().applyQuaternion(PinvQ).normalize();
+    const dLocal = drill.clone().applyQuaternion(PinvQ).normalize();
     const r = c.type === 'confirmat' ? 3.2 : 4.0;
-    // 1) otwór pod śrubę: na wylot w płycie przewiercanej albo ślepy 34 mm z krawędzi
+    // 1) otwór pod śrubę: na wylot w płycie przewiercanej (główka/trzpień przy powierzchni)
+    //    albo ślepy 34 mm wiercony z krawędzi płyty (łącznik może stać do t+12 mm od krawędzi)
     if (Math.abs(dLocal.z) > 0.75) {
       if (Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(Math.abs(cLocal.z) - t / 2) <= 10) {
-        holes.push({ r, h: t + 6, center: new THREE.Vector3(cLocal.x, cLocal.y, 0), dir: new THREE.Vector3(0, 0, 1) });
-      }
-    } else if (Math.abs(dLocal.x) > 0.75) {
-      if (Math.abs(Math.abs(cLocal.x) - w / 2) <= 8 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1 && Math.sign(dLocal.x) !== Math.sign(cLocal.x || 1)) {
-        const len = 34;
-        holes.push({ r, h: len, center: cLocal.clone().addScaledVector(dLocal, len / 2), dir: dLocal.clone() });
-      }
-    } else if (Math.abs(dLocal.y) > 0.75) {
-      if (Math.abs(Math.abs(cLocal.y) - h / 2) <= 8 && Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1 && Math.sign(dLocal.y) !== Math.sign(cLocal.y || 1)) {
-        const len = 34;
-        holes.push({ r, h: len, center: cLocal.clone().addScaledVector(dLocal, len / 2), dir: dLocal.clone() });
+        if (c.type === 'eccentric') {
+          // śruba mimośrodu: otwór ślepy (12 mm) od strony łącznika, nie na wylot
+          const fs = Math.sign(cLocal.z || 1);
+          const depth = 12;
+          holes.push({ r, h: depth, center: new THREE.Vector3(cLocal.x, cLocal.y, fs * (t / 2 - depth / 2)), dir: new THREE.Vector3(0, 0, 1) });
+        } else {
+          holes.push({ r, h: t + 6, center: new THREE.Vector3(cLocal.x, cLocal.y, 0), dir: new THREE.Vector3(0, 0, 1) });
+        }
       }
     }
-    // 2) mimośród: kieszeń pod tarczę (oś = lokalne X łącznika, środek −6 wzdłuż lokalnego Z)
+    if (Math.abs(dLocal.x) > 0.75) {
+      const edgeSx = Math.sign(cLocal.x || 1);
+      const distEdge = Math.abs(cLocal.x) - w / 2;
+      const into = dLocal.x * (-edgeSx);
+      if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
+        const len = 34;
+        const edgeX = edgeSx * w / 2;
+        holes.push({ r, h: len, center: new THREE.Vector3(edgeX + dLocal.x * len / 2, cLocal.y, cLocal.z), dir: dLocal.clone() });
+      }
+    } else if (Math.abs(dLocal.y) > 0.75) {
+      const edgeSy = Math.sign(cLocal.y || 1);
+      const distEdge = Math.abs(cLocal.y) - h / 2;
+      const into = dLocal.y * (-edgeSy);
+      if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
+        const len = 34;
+        const edgeY = edgeSy * h / 2;
+        holes.push({ r, h: len, center: new THREE.Vector3(cLocal.x, edgeY + dLocal.y * len / 2, cLocal.z), dir: dLocal.clone() });
+      }
+    }
+    // 2) mimośród: kieszeń pod tarczę wiercona od najbliższej (wewnętrznej) strony płyty, głębokość 14 mm
     if (c.type === 'eccentric') {
       const camWorld = new THREE.Vector3(0, 0, -6).applyQuaternion(Cq).add(Cpos);
       const camAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(Cq);
       const camLocal = camWorld.clone().sub(Ppos).applyQuaternion(PinvQ);
       const camDir = camAxis.clone().applyQuaternion(PinvQ).normalize();
-      if (Math.abs(camDir.z) > 0.75 && Math.abs(Math.abs(camLocal.z) - t / 2) <= 12 &&
+      if (Math.abs(camDir.z) > 0.75 && Math.abs(camLocal.z) <= t / 2 + 14 &&
           Math.abs(camLocal.x) <= w / 2 + 2 && Math.abs(camLocal.y) <= h / 2 + 2) {
         const depth = 14;
-        const inward = camDir.clone().multiplyScalar(camLocal.z * camDir.z > 0 ? -1 : 1);
-        const center = camLocal.clone().addScaledVector(inward, depth / 2 - 3);
-        holes.push({ r: 7.4, h: depth, center, dir: camDir.clone() });
+        const faceSign = Math.sign(camLocal.z) || 1; // strona płyty, od której wiercimy kieszeń
+        const faceZ = faceSign * (t / 2);
+        const zc = faceZ - faceSign * (depth / 2 - 2);
+        holes.push({ r: 7.4, h: depth, center: new THREE.Vector3(camLocal.x, camLocal.y, zc), dir: new THREE.Vector3(0, 0, 1) });
       }
     }
   });
@@ -823,6 +844,7 @@ function addEdgeBands(mesh, el) {
   ];
   edges.forEach((e) => {
     const strip = new THREE.Mesh(new THREE.BoxGeometry(e[1], e[2], e[3]), el.edgeBanding[e[0]] ? bandMat : rawMat);
+    strip.userData.isEdgeBand = true; // okleina nie wpływa na wykrywanie kolizji / DRC
     strip.position.set(e[4], e[5], e[6]);
     strip.userData.isHardware = true;
     mesh.add(strip);
@@ -836,27 +858,29 @@ export function elementGroup(el) {
     const dark = connMaterial(0x444444);
     const holeMat = connMaterial(0x0a0a0a);
     // otwór w płycie — prawdziwy (CSG) gdy łącznik jest przypięty do płyt; w przeciwnym razie ciemny walec
-    const needPlug = !(Array.isArray(el.panelIds) && el.panelIds.length);
+    const attached = attachedConnectors.has(el.id);
     const hole = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 44, 14), holeMat);
     hole.rotation.x = Math.PI / 2;
-    if (needPlug) g.add(hole);
-    // trzpień gwintowany: 34 mm robocze + ~8 mm gwintu EURO ≈ 42 mm
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 42, 14), m);
+    if (!attached) g.add(hole);
+    // konfirmat ~40 mm: łeb (lico) na +Z (+20), ostrze na −Z (−20) — łeb licuje z powierzchnią płyty
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 36, 14), m);
     body.rotation.x = Math.PI / 2;
+    body.position.z = -2;
     // pogrubiony początek (szyjka pod łbem)
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 5, 14), m);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 3, 14), m);
     neck.rotation.x = Math.PI / 2;
-    neck.position.z = 23.5;
+    neck.position.z = 17.5;
     // łeb
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 4, 14), m);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 2, 14), m);
     head.rotation.x = Math.PI / 2;
-    head.position.z = 28;
+    head.position.z = 19;
     // gniazdo inbus na wierzchu łba
-    const inbus = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 1.2, 6), dark);
+    const inbus = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 1.4, 6), dark);
     inbus.rotation.x = Math.PI / 2;
-    inbus.position.z = 30.5;
+    inbus.position.z = 19.3;
     g.add(body, neck, head, inbus);
   } else if (el.type === 'eccentric') {
+    const attached = attachedConnectors.has(el.id);
     // Jeden szablon mimośrodu: śruba (trzpień + łeb) wzdłuż +Z, tarcza prostopadle (oś +X),
     // rowek na tarczy od strony śruby, 2 kołki równoległe do śruby (wzdłuż Z, po bokach).
     const wood = connMaterial(0xc9a06a);
@@ -864,19 +888,19 @@ export function elementGroup(el) {
     const camMat = connMaterial(0x4f8cff);
     const dark = connMaterial(0x444444);
     const holeMat = connMaterial(0x0a0a0a);
-    // otwory w płytach: pod śrubę (wzdłuż Z) i pod tarczę mimośrodu (wzdłuż X)
-    const shaftHole = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 34, 12), holeMat);
+    // otwory w płytach: pod śrubę (wzdłuż Z) i pod tarczę mimośrodu (wzdłuż X) — rysowane zawsze (jak pierwotnie)
+    const shaftHole = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 12, 12), holeMat);
     shaftHole.rotation.x = Math.PI / 2;
-    shaftHole.position.z = 6;
-    if (!(Array.isArray(el.panelIds) && el.panelIds.length)) g.add(shaftHole);
+    shaftHole.position.z = 4;
+    if (!attached) g.add(shaftHole);
     const camHole = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 10, 24), holeMat);
     camHole.rotation.z = Math.PI / 2;
     camHole.position.set(0, 0, -6);
-    g.add(camHole);
-    // śruba: trzpień wzdłuż +Z (w płytę A), łeb na −Z (w stronę tarczy)
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 30, 12), metal);
+    if (!attached) g.add(camHole);
+    // śruba: trzpień wzdłuż +Z (w płytę A), łeb na −Z (w stronę tarczy) — 16 mm, nie wystaje z płyty
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 16, 12), metal);
     shaft.rotation.x = Math.PI / 2;
-    shaft.position.z = 8;
+    shaft.position.z = 2;
     const head = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 6, 12), dark);
     head.rotation.x = Math.PI / 2;
     head.position.z = -6;
@@ -892,12 +916,12 @@ export function elementGroup(el) {
     hole.position.set(0, 0, -6);
     g.add(hole);
     // 2 kołki równoległe do śruby (w płaszczyźnie płyty)
-    const dowel1 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 30, 12), wood);
+    const dowel1 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 16, 12), wood);
     dowel1.rotation.x = Math.PI / 2;
-    dowel1.position.set(0, 13, 8);
-    const dowel2 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 30, 12), wood);
+    dowel1.position.set(0, 13, 2);
+    const dowel2 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 16, 12), wood);
     dowel2.rotation.x = Math.PI / 2;
-    dowel2.position.set(0, -13, 8);
+    dowel2.position.set(0, -13, 2);
     g.add(dowel1, dowel2);
   } else {
     const mat = (el.colliding || el.outOfRoom) ? collisionMaterial() : materialFor(el);
@@ -1105,8 +1129,8 @@ export function updateHandles() {
   const hh2 = (el.height || 100) / 2;
   const ht = (el.type === 'panel' || el.type === 'door') ? (el.thickness || 18) / 2 : (el.depth || 180) / 2;
   handlesGroup = new THREE.Group();
-  const mat = new THREE.MeshBasicMaterial({ color: 0x4f8cff, depthTest: false });
-  const s = 12;
+  const mat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, depthTest: false });
+  const s = 40; // duże, łatwe do chwycenia punkty powiększania (czytelne z odległości pokoju)
   const cs = [
     [-hw, -hh2, -ht], [hw, -hh2, -ht], [-hw, hh2, -ht], [hw, hh2, -ht],
     [-hw, -hh2, ht], [hw, -hh2, ht], [-hw, hh2, ht], [hw, hh2, ht]
@@ -1125,7 +1149,33 @@ export function updateHandles() {
   scene.add(handlesGroup);
 }
 
+// Czy środek łącznika leży wewnątrz bryły płyty (z małym luzem) — do wykrycia, że jest przypięty.
+function connectorInPanel(cpos, p) {
+  const w = p.width || 0, h = p.height || 0, t = p.thickness || 18;
+  if (!w || !h) return false;
+  const Pq = new THREE.Quaternion().setFromEuler(new THREE.Euler(p.transform.rx || 0, p.transform.ry || 0, p.transform.rz || 0, 'XYZ'));
+  const PinvQ = Pq.clone().invert();
+  const ppos = new THREE.Vector3(p.transform.x || 0, p.transform.y || 0, p.transform.z || 0);
+  const cLocal = cpos.clone().sub(ppos).applyQuaternion(PinvQ);
+  const tol = 2;
+  return Math.abs(cLocal.x) <= w / 2 + tol && Math.abs(cLocal.y) <= h / 2 + tol && Math.abs(cLocal.z) <= t / 2 + tol;
+}
+
+// Ustala, które łączniki są przypięte do płyty (środek wewnątrz płyty); pozostałe to "pływające".
+function computeConnectorAttachments() {
+  attachedConnectors.clear();
+  const panels = store.state.elements.filter((e) => e.type === 'panel' || e.type === 'door');
+  store.state.elements.forEach((c) => {
+    if (c.type !== 'confirmat' && c.type !== 'eccentric') return;
+    const cpos = new THREE.Vector3(c.transform.x || 0, c.transform.y || 0, c.transform.z || 0);
+    for (const p of panels) {
+      if (connectorInPanel(cpos, p)) { attachedConnectors.add(c.id); break; }
+    }
+  });
+}
+
 export function buildScene() {
+  computeConnectorAttachments();
   const renderAll = () => {
     elementGroups.forEach((g) => scene.remove(g));
     elementGroups.clear();
@@ -1148,6 +1198,7 @@ export function buildScene() {
   };
   renderAll();
   if (detectCollisions()) renderAll();
+  applyLayerVisibility();
   updateConnectionVisibility();
   store.$('empty-hint').style.display = store.state.elements.length ? 'none' : 'flex';
   raytrace.markDirty();
@@ -1155,7 +1206,24 @@ export function buildScene() {
 
 export function updateConnectionVisibility() {
   const selId = store.selectedId;
-  connectionMeshes.forEach((m) => { m.visible = store.xray || store.layer === 'joints' || m.userData.elId === selId; });
+  const jl = store.layers && store.layers.joints;
+  const jointsVisible = !!(jl && jl.visible);
+  connectionMeshes.forEach((m) => { m.visible = jointsVisible || store.xray || m.userData.elId === selId; });
+}
+
+// Warstwy: widoczność i zaznaczalność kategorii (meble/płyty, drzwi, łączenia, dekoracje).
+export function applyLayerVisibility() {
+  const ls = store.layers || {};
+  store.state.elements.forEach((el) => {
+    const g = elementGroups.get(el.id);
+    if (!g) return;
+    const lid = store.layerOfElement(el);
+    if (lid === 'joints') { g.visible = true; return; }
+    const cfg = ls[lid];
+    g.visible = !cfg || cfg.visible !== false;
+  });
+  updateConnectionVisibility();
+  if (store.selectedId) { updateHandles(); updateDimensions(); }
 }
 
 // Strzałka pokazująca o ile przesunięto obiekt (podczas przeciągania).
@@ -1343,30 +1411,76 @@ export function updateGrid() {
 
 function floorMaterial(w, d) {
   const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 512;
+  cv.width = 1024; cv.height = 1024;
   const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#b5824d';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < 512; y += 128) { ctx.fillStyle = 'rgba(0,0,0,0.10)'; ctx.fillRect(0, y, 512, 3); }
-  for (let r = 0; r < 4; r++) {
-    const off = (r % 2) * 180;
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
-    for (let x = off; x < 512; x += 360) ctx.fillRect(x, r * 128, 3, 128);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  ctx.fillStyle = '#b07a45';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  const rows = 8, rowH = cv.height / rows;
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rowH;
+    let x = -rnd(0, 420);
+    while (x < cv.width) {
+      const pw = rnd(360, 640);
+      const tone = rnd(0.9, 1.1);
+      const cr = Math.min(255, Math.round(176 * tone + rnd(-8, 8)));
+      const cg = Math.min(255, Math.round(126 * tone + rnd(-6, 6)));
+      const cb = Math.min(255, Math.round(78 * tone + rnd(-5, 5)));
+      const x1 = Math.max(0, x), x2 = Math.min(cv.width, x + pw);
+      if (x2 > x1) {
+        const g = ctx.createLinearGradient(0, y0, 0, y0 + rowH);
+        g.addColorStop(0, 'rgb(' + cr + ',' + cg + ',' + cb + ')');
+        g.addColorStop(0.5, 'rgb(' + Math.min(255, cr + 10) + ',' + Math.min(255, cg + 8) + ',' + Math.min(255, cb + 6) + ')');
+        g.addColorStop(1, 'rgb(' + Math.max(0, cr - 12) + ',' + Math.max(0, cg - 9) + ',' + Math.max(0, cb - 7) + ')');
+        ctx.fillStyle = g;
+        ctx.fillRect(x1, y0, x2 - x1, rowH);
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x1, y0, x2 - x1, rowH); ctx.clip();
+        for (let k = 0; k < 16; k++) {
+          const gy = y0 + rnd(6, rowH - 6);
+          ctx.strokeStyle = 'rgba(' + Math.round(cr * 0.55) + ',' + Math.round(cg * 0.5) + ',' + Math.round(cb * 0.45) + ',' + rnd(0.08, 0.22).toFixed(2) + ')';
+          ctx.lineWidth = rnd(0.6, 2.2);
+          const amp = rnd(1, 5);
+          ctx.beginPath();
+          ctx.moveTo(x1, gy);
+          for (let xx = x1; xx <= x2; xx += 24) ctx.lineTo(xx, gy + Math.sin((xx - x1) * 0.02 + k) * amp + rnd(-1, 1));
+          ctx.stroke();
+        }
+        if (Math.random() < 0.12) {
+          const kx = rnd(x1 + 40, Math.max(x1 + 41, x2 - 40)), ky = y0 + rnd(rowH * 0.3, rowH * 0.7);
+          for (let ring = 0; ring < 4; ring++) {
+            ctx.strokeStyle = 'rgba(70,42,20,' + (0.35 - ring * 0.07).toFixed(2) + ')';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.ellipse(kx, ky, 6 + ring * 3.5, 4 + ring * 2.2, rnd(-0.3, 0.3), 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(60,36,16,0.5)';
+          ctx.beginPath(); ctx.ellipse(kx, ky, 4, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      }
+      if (x > 0 && x < cv.width) {
+        ctx.fillStyle = 'rgba(40,24,10,0.45)';
+        ctx.fillRect(x - 1.5, y0, 3, rowH);
+        ctx.fillStyle = 'rgba(255,240,220,0.10)';
+        ctx.fillRect(x + 1.5, y0, 1, rowH);
+      }
+      x += pw;
+    }
+    ctx.fillStyle = 'rgba(40,24,10,0.5)';
+    ctx.fillRect(0, y0 - 1.5, cv.width, 3);
+    ctx.fillStyle = 'rgba(255,240,220,0.10)';
+    ctx.fillRect(0, y0 + 1.5, cv.width, 1);
   }
-  ctx.strokeStyle = 'rgba(0,0,0,0.06)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 120; i++) {
-    const y = Math.random() * 512;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(512, y + (Math.random() * 30 - 15));
-    ctx.stroke();
+  for (let i = 0; i < 14000; i++) {
+    ctx.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '0,0,0' : '255,255,255') + ',' + (0.02 + Math.random() * 0.05).toFixed(3) + ')';
+    ctx.fillRect(Math.random() * cv.width, Math.random() * cv.height, 2, 2);
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(Math.max(1, Math.round(w / 600)), Math.max(1, Math.round(d / 600)));
+  tex.repeat.set(Math.max(1, w / 1600), Math.max(1, d / 1600));
   tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.65, metalness: 0.0 });
+  if (renderer && renderer.capabilities) tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.0 });
 }
 
 function wallMaterial() {
@@ -1468,7 +1582,7 @@ export function updateRoom() {
     const addHoles = (shape, bottom) => {
       for (const o of openings) {
         const c = ((o.pos || 0.5) - 0.5) * wd.len;
-        const oLen = o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW);
+        const oLen = o.w || (o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW));
         const x0 = c - oLen / 2, x1 = c + oLen / 2;
         let y0 = 0, y1;
         if (o.type === 'window') { y0 = oSillY; y1 = oSillY + oWinH; }
@@ -1517,7 +1631,7 @@ export function updateRoom() {
     const half = wd.len / 2;
     const ranges = opens.map((o) => {
       const c = ((o.pos || 0.5) - 0.5) * wd.len;
-      const oLen = o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW);
+      const oLen = o.w || (o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW));
       return { o, c0: c - oLen / 2, c1: c + oLen / 2 };
     });
     const seg = (c0, c1, y0, y1) => {
@@ -1574,7 +1688,7 @@ export function updateRoom() {
         .filter((o) => o.type === 'door' || o.type === 'garage')
         .map((o) => {
           const c = ((o.pos || 0.5) - 0.5) * wd.len;
-          const oLen = o.type === 'garage' ? oGarageW : oDoorW;
+          const oLen = o.w || (o.type === 'garage' ? oGarageW : oDoorW);
           return { c0: c - oLen / 2, c1: c + oLen / 2 };
         })
         .sort((a, b) => a.c0 - b.c0);
@@ -1591,31 +1705,29 @@ export function updateRoom() {
     if (len < 1) return;
     const wallT = pw.t || 120;
     const wallH = pw.h || hh;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(len, wallH, wallT), wallMat);
-    m.position.set((pw.x1 + pw.x2) / 2, wallH / 2, (pw.z1 + pw.z2) / 2);
+    const lintelY0 = pw.lintel ? Math.min(pw.y0 || 2050, wallH - 10) : 0;
+    const segH = Math.max(10, wallH - lintelY0);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(len, segH, wallT), wallMat);
+    m.position.set((pw.x1 + pw.x2) / 2, lintelY0 + segH / 2, (pw.z1 + pw.z2) / 2);
     m.rotation.y = -Math.atan2(dz, dx);
     m.receiveShadow = true;
     m.userData.wallNormal = { x: 0, y: 0, z: 0 };
     roomGroup.add(m);
   });
 
-  // Schody z planu (klatka U-kształtna): stopnie w 3D.
+  // Schody z planu (klatka niesymetryczna): długi bieg po prawej + 3 stopnie od strony pokoju.
   (store.planStairs || []).forEach((st) => {
     const xa = Math.min(st.x1, st.x2), xb = Math.max(st.x1, st.x2);
     const za = Math.min(st.z1, st.z2), zb = Math.max(st.z1, st.z2);
-    const landing = Math.min(900, (zb - za) * 0.35);
-    const mid = (xa + xb) / 2;
+    const landing = Math.min(900, (zb - za) * 0.32);
+    const mid = xa + (xb - xa) * 0.38;
     const steps = 8;
     const run = Math.max(80, (zb - za - landing - 100) / steps);
-    const rise = (hh * 0.45) / steps;
+    const rise = (hh * 0.42) / steps;
     for (let i = 0; i < steps; i++) {
       const z = zb - 50 - run * (i + 0.5);
-      const left = new THREE.Mesh(new THREE.BoxGeometry(mid - xa - 30, rise, run), wallMat);
-      left.position.set((xa + mid) / 2, rise * i + rise / 2, z);
-      left.receiveShadow = true; left.castShadow = true;
-      roomGroup.add(left);
       const right = new THREE.Mesh(new THREE.BoxGeometry(xb - mid - 30, rise, run), wallMat);
-      right.position.set((mid + xb) / 2, rise * (steps - 1 - i) + rise / 2, z);
+      right.position.set((mid + xb) / 2, rise * i + rise / 2, z);
       right.receiveShadow = true; right.castShadow = true;
       roomGroup.add(right);
     }
@@ -1623,6 +1735,13 @@ export function updateRoom() {
     land.position.set((xa + xb) / 2, rise * steps + rise / 2, za + 50 + landing / 2);
     land.receiveShadow = true; land.castShadow = true;
     roomGroup.add(land);
+    for (let k = 0; k < 3; k++) {
+      const z = za + 50 + landing + run * (k + 0.5);
+      const stepL = new THREE.Mesh(new THREE.BoxGeometry(mid - xa - 30, rise, run), wallMat);
+      stepL.position.set((xa + mid) / 2, rise * (steps + k) + rise / 2, z);
+      stepL.receiveShadow = true; stepL.castShadow = true;
+      roomGroup.add(stepL);
+    }
   });
 
   // sufit (płaski, ze skosem zwykłym lub łamanym); okna dachowe wycinane w skosie.
@@ -1824,6 +1943,7 @@ function makeTextSprite(text, color) {
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true }));
   sprite.scale.set(180, 45, 1);
+  sprite.renderOrder = 1001;
   return sprite;
 }
 
@@ -1835,9 +1955,19 @@ function dimensionLine(p1, p2, label, labelPos) {
   const head = Math.min(40, len * 0.4);
   const bodyStart = p1.clone().addScaledVector(dir, head);
   const bodyEnd = p2.clone().addScaledVector(dir, -head);
-  g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([bodyStart, bodyEnd]), new THREE.LineBasicMaterial({ color })));
-  g.add(new THREE.ArrowHelper(dir.clone().negate(), p1.clone().addScaledVector(dir, head), head, color, head, head * 0.5));
-  g.add(new THREE.ArrowHelper(dir, p2.clone().addScaledVector(dir, -head), head, color, head, head * 0.5));
+  const lineMat = new THREE.LineBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true });
+  const body = new THREE.Line(new THREE.BufferGeometry().setFromPoints([bodyStart, bodyEnd]), lineMat);
+  body.renderOrder = 1000;
+  g.add(body);
+  const noDepth = (obj) => {
+    obj.traverse((o) => {
+      o.renderOrder = 1000;
+      if (o.material) { o.material.depthTest = false; o.material.depthWrite = false; o.material.transparent = true; }
+    });
+    return obj;
+  };
+  g.add(noDepth(new THREE.ArrowHelper(dir.clone().negate(), p1.clone().addScaledVector(dir, head), head, color, head, head * 0.5)));
+  g.add(noDepth(new THREE.ArrowHelper(dir, p2.clone().addScaledVector(dir, -head), head, color, head, head * 0.5)));
   const sprite = makeTextSprite(label, color);
   sprite.position.copy(labelPos);
   g.add(sprite);
@@ -1852,6 +1982,9 @@ function buildDimensionGroup(box) {
   g.add(dimensionLine(new THREE.Vector3(min.x, min.y - off, cz), new THREE.Vector3(max.x, min.y - off, cz), Math.round(max.x - min.x) + ' mm', new THREE.Vector3(cx, min.y - off - 45, cz)));
   g.add(dimensionLine(new THREE.Vector3(max.x + off, min.y, cz), new THREE.Vector3(max.x + off, max.y, cz), Math.round(max.y - min.y) + ' mm', new THREE.Vector3(max.x + off + 55, cy, cz)));
   g.add(dimensionLine(new THREE.Vector3(min.x - off, cy, min.z), new THREE.Vector3(min.x - off, cy, max.z), Math.round(max.z - min.z) + ' mm', new THREE.Vector3(min.x - off - 55, cy, cz)));
+  // zawsze rysowane przed obiektem (od strony kamery), niezależnie od głębokości
+  g.traverse((o) => { o.renderOrder = 1000; o.frustumCulled = false; });
+  g.renderOrder = 1000;
   return g;
 }
 

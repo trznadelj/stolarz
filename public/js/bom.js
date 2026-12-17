@@ -24,7 +24,7 @@ export function computeBOM() {
       if (el.edgeBanding.left) edges.push(t('p.edge.left'));
       if (el.edgeBanding.right) edges.push(t('p.edge.right'));
       const grain = (el.grain === 90) ? t('p.grain.v') : t('p.grain.h');
-      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn });
+      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform });
       if (el.type === 'door') hardware.hinge += el.hingeCount || 0;
       if (md) {
         if (!matMap.has(md.id)) matMap.set(md.id, { name: md.name, thickness: md.thickness, kind: md.kind, count: 0, area: 0 });
@@ -33,9 +33,9 @@ export function computeBOM() {
         m.area += (el.width * el.height) / 1000000;
       }
     } else if (el.type === 'drawer') {
-      rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front', furniture: furn });
+      rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front', furniture: furn, elType: el.type, transform: el.transform });
     } else if (el.type === 'frame') {
-      rows.push({ kind: t('n.frame'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn });
+      rows.push({ nr: 'P' + (++nr), kind: t('n.frame'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn, elType: el.type, transform: el.transform });
     } else if (el.type === 'confirmat' || el.type === 'eccentric') {
       hardware[el.type] += 1;
     }

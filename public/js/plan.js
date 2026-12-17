@@ -3,6 +3,60 @@ import * as store from './store.js';
 let planTool = 'select';
 let wallDraft = null;
 const planCanvases = [];
+let planDims = true;      // wymiary ścian na rzucie (CAD)
+let wallThick = 120;      // grubość nowych ścian (mm)
+let onChangeCb = null;
+let activeCanvas = null;
+let wallKeysReady = false;
+const redrawAll = () => planCanvases.forEach((cv) => drawPlan(cv));
+export function setPlanDims(v) { planDims = !!v; redrawAll(); }
+export function getPlanDims() { return planDims; }
+export function setWallThickness(t) { wallThick = Math.max(60, Math.min(500, Number(t) || 120)); }
+export function getWallThickness() { return wallThick; }
+
+function applyTypedLength() {
+  if (!wallDraft || !wallDraft.pts.length) return false;
+  const val = parseFloat(wallDraft.typed);
+  if (!isFinite(val) || val < 10) return false;
+  const last = wallDraft.pts[wallDraft.pts.length - 1];
+  const cur = wallDraft.cur || last;
+  let dx = cur[0] - last[0], dz = cur[1] - last[1];
+  let len = Math.hypot(dx, dz);
+  if (len < 1) { dx = 1; dz = 0; len = 1; }
+  const p = [Math.round(last[0] + (dx / len) * val), Math.round(last[1] + (dz / len) * val)];
+  store.addPlanWall({ x1: last[0], z1: last[1], x2: p[0], z2: p[1], t: wallThick, h: 0 });
+  wallDraft.pts.push(p);
+  wallDraft.cur = p;
+  wallDraft.typed = '';
+  if (onChangeCb) onChangeCb();
+  redrawAll();
+  return true;
+}
+
+function installWallKeys() {
+  if (wallKeysReady) return;
+  wallKeysReady = true;
+  window.addEventListener('keydown', (e) => {
+    if (planTool !== 'wall') return;
+    if (e.key === 'Escape') { wallDraft = null; redrawAll(); return; }
+    if (!wallDraft) return;
+    if (e.key === 'Enter') {
+      if (applyTypedLength()) { e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
+    if (e.key === 'Backspace') {
+      if (wallDraft.typed) { wallDraft.typed = wallDraft.typed.slice(0, -1); e.preventDefault(); e.stopPropagation(); redrawAll(); }
+      return;
+    }
+    if (e.key === '.' || e.key === ',') {
+      if (wallDraft.typed.length < 6 && wallDraft.typed.indexOf('.') < 0) { wallDraft.typed += '.'; e.preventDefault(); e.stopPropagation(); redrawAll(); }
+      return;
+    }
+    if (/^[0-9]$/.test(e.key)) {
+      if (wallDraft.typed.length < 6) { wallDraft.typed += e.key; e.preventDefault(); e.stopPropagation(); redrawAll(); }
+    }
+  }, true);
+}
 
 export function setPlanTool(t) {
   planTool = (t === 'wall' || t === 'label') ? t : 'select';
@@ -13,6 +67,7 @@ export function getPlanTool() { return planTool; }
 export function cancelWallDraft() { wallDraft = null; planCanvases.forEach((cv) => drawPlan(cv)); }
 
 function openingLen(o) {
+  if (o.w) return o.w;
   if (o.type === 'garage') return 2600;
   if (o.type === 'window') return 1200;
   return 900;
@@ -137,6 +192,133 @@ function openingSeg(v, o) {
   return { o, x0, y0, x1, y1, wall };
 }
 
+// Wymiary ścian działowych na rzucie (jak w CAD): linia wymiarowa z odsunięciem, znaczniki końców, wartość w mm.
+function drawWallDims(ctx, v) {
+  if (!planDims) return;
+  ctx.save();
+  ctx.font = '600 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const cx0 = v.px(0), cy0 = v.pz(0);
+  (store.planWalls || []).forEach((w) => {
+    if (w.lintel) return;
+    const p1x = v.px(w.x1), p1y = v.pz(w.z1), p2x = v.px(w.x2), p2y = v.pz(w.z2);
+    const len = Math.hypot(w.x2 - w.x1, w.z2 - w.z1);
+    const lpx = Math.hypot(p2x - p1x, p2y - p1y);
+    if (len < 150 || lpx < 16) return;
+    let nx = -(p2y - p1y) / lpx, ny = (p2x - p1x) / lpx;
+    const mx = (p1x + p2x) / 2, my = (p1y + p2y) / 2;
+    if (nx * (mx - cx0) + ny * (my - cy0) < 0) { nx = -nx; ny = -ny; }
+    const off = 16;
+    const ax = p1x + nx * off, ay = p1y + ny * off, bx = p2x + nx * off, by = p2y + ny * off;
+    ctx.strokeStyle = 'rgba(75,85,99,0.8)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+    ctx.moveTo(p1x + nx * (off - 4), p1y + ny * (off - 4)); ctx.lineTo(p1x + nx * (off + 4), p1y + ny * (off + 4));
+    ctx.moveTo(p2x + nx * (off - 4), p2y + ny * (off - 4)); ctx.lineTo(p2x + nx * (off + 4), p2y + ny * (off + 4));
+    ctx.stroke();
+    const label = Math.round(len).toString();
+    const tw = ctx.measureText(label).width + 8;
+    const tx = (ax + bx) / 2, ty = (ay + by) / 2;
+    ctx.fillStyle = 'rgba(242,239,232,0.94)';
+    ctx.fillRect(tx - tw / 2, ty - 7, tw, 14);
+    ctx.fillStyle = '#4b5563';
+    ctx.fillText(label, tx, ty + 0.5);
+  });
+  ctx.restore();
+}
+
+// Podgląd rysowanej ściany w stylu CAD: pas o grubości ściany, oś, węzły, wymiar z grotami, kąt, wpisywana długość.
+function drawWallPreview(ctx, v) {
+  if (!wallDraft || !wallDraft.pts.length) return;
+  ctx.save();
+  const thickPx = Math.max(3, wallThick * v.s);
+  // wcześniejsze odcinki łańcucha
+  if (wallDraft.pts.length > 1) {
+    ctx.strokeStyle = 'rgba(180,83,9,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(v.px(wallDraft.pts[0][0]), v.pz(wallDraft.pts[0][1]));
+    for (let i = 1; i < wallDraft.pts.length; i++) ctx.lineTo(v.px(wallDraft.pts[i][0]), v.pz(wallDraft.pts[i][1]));
+    ctx.stroke();
+  }
+  const drawNode = (p, filled) => {
+    const x = v.px(p[0]), y = v.pz(p[1]);
+    ctx.fillStyle = filled ? '#b45309' : '#fff7e6';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+    ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+  };
+  wallDraft.pts.forEach((p) => drawNode(p, true));
+  const last = wallDraft.pts[wallDraft.pts.length - 1];
+  const cur = wallDraft.cur || last;
+  const dx = cur[0] - last[0], dz = cur[1] - last[1];
+  const len = Math.hypot(dx, dz);
+  if (len > 0.5) {
+    const p1x = v.px(last[0]), p1y = v.pz(last[1]), p2x = v.px(cur[0]), p2y = v.pz(cur[1]);
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = 'rgba(224,163,59,0.38)';
+    ctx.lineWidth = thickPx;
+    ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
+    ctx.setLineDash([]);
+    const lpx = Math.hypot(p2x - p1x, p2y - p1y);
+    if (lpx > 18) {
+      const nx = -(p2y - p1y) / lpx, ny = (p2x - p1x) / lpx;
+      const off = Math.max(24, thickPx / 2 + 14);
+      const ax = p1x + nx * off, ay = p1y + ny * off, bx = p2x + nx * off, by = p2y + ny * off;
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+      ctx.moveTo(p1x + nx * (off - 5), p1y + ny * (off - 5)); ctx.lineTo(p1x + nx * (off + 5), p1y + ny * (off + 5));
+      ctx.moveTo(p2x + nx * (off - 5), p2y + ny * (off - 5)); ctx.lineTo(p2x + nx * (off + 5), p2y + ny * (off + 5));
+      ctx.stroke();
+      const ah = 6;
+      const ux = (bx - ax) / lpx, uy = (by - ay) / lpx;
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + ux * ah + nx * ah * 0.45, ay + uy * ah + ny * ah * 0.45); ctx.lineTo(ax + ux * ah - nx * ah * 0.45, ay + uy * ah - ny * ah * 0.45); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - ux * ah + nx * ah * 0.45, by - uy * ah + ny * ah * 0.45); ctx.lineTo(bx - ux * ah - nx * ah * 0.45, by - uy * ah - ny * ah * 0.45); ctx.closePath(); ctx.fill();
+      let angDeg = Math.round(Math.atan2(-dz, dx) * 180 / Math.PI);
+      if (angDeg < 0) angDeg += 360;
+      const label = (wallDraft.typed ? '→ ' + wallDraft.typed + ' mm' : Math.round(len) + ' mm') + '  ·  ' + angDeg + '°';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(label).width + 12;
+      const tx = (ax + bx) / 2, ty = (ay + by) / 2;
+      const rx = tx - tw / 2, ry = ty - 10;
+      ctx.fillStyle = 'rgba(30,31,36,0.92)';
+      ctx.strokeStyle = '#e0a33b';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(rx, ry, tw, 20, 5); else ctx.rect(rx, ry, tw, 20);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = wallDraft.typed ? '#ffd166' : '#f3f4f6';
+      ctx.fillText(label, tx, ty + 1);
+    }
+  }
+  drawNode(cur, false);
+  if (wallDraft.pts.length === 1) {
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const msg = 'Kliknij koniec ściany · Shift = 45° · wpisz długość + Enter · Esc/PPN anuluj';
+    const x = v.px(last[0]) + 12, y = v.pz(last[1]) - 26;
+    const tw = ctx.measureText(msg).width + 12;
+    ctx.fillStyle = 'rgba(30,31,36,0.88)';
+    ctx.fillRect(x, y - 10, tw, 20);
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillText(msg, x + 6, y + 1);
+  }
+  ctx.restore();
+}
+
 export function drawPlan(canvas) {
   const ctx = canvas.getContext('2d');
   const v = view(canvas);
@@ -163,30 +345,41 @@ export function drawPlan(canvas) {
   // ściany z planu (wielopokojowe mieszkanie)
   ctx.lineCap = 'round';
   (store.planWalls || []).forEach((w) => {
+    if (w.lintel) return; // nadproże nad drzwiami — tylko 3D, w rzucie drzwi bez linii ściany
     const x1 = v.px(w.x1), y1 = v.pz(w.z1), x2 = v.px(w.x2), y2 = v.pz(w.z2);
     const th = Math.max(3, (w.t || 120) * v.s);
     ctx.strokeStyle = '#8b95a1';
     ctx.lineWidth = th;
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   });
-  // schody (klatka) — biegi z podestem, stopnie i strzałka „w górę”
+  // schody (klatka) — niesymetryczne: wąski krótki bieg od strony pokoju, długi bieg po prawej
   (store.planStairs || []).forEach((st) => {
     const xa = Math.min(st.x1, st.x2) + 40, xb = Math.max(st.x1, st.x2) - 40;
     const za = Math.min(st.z1, st.z2) + 40, zb = Math.max(st.z1, st.z2) - 40;
-    const landing = Math.min(900, (zb - za) * 0.35);
-    const mid = (xa + xb) / 2;
+    const landing = Math.min(900, (zb - za) * 0.32);
+    const mid = xa + (xb - xa) * 0.38; // wąski bieg od strony pokoju
+    const step = 260;
+    const leftZones = 3;
+    const leftEnd = za + landing + step * leftZones;
     const lw = 25 * v.s;
     ctx.strokeStyle = '#5f6d7e';
     ctx.lineWidth = Math.max(1, lw);
     ctx.strokeRect(v.px(xa), v.pz(za), (xb - xa) * v.s, (zb - za) * v.s);
+    // podest na górze
     ctx.beginPath(); ctx.moveTo(v.px(xa), v.pz(za + landing)); ctx.lineTo(v.px(xb), v.pz(za + landing)); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(v.px(mid), v.pz(za + landing)); ctx.lineTo(v.px(mid), v.pz(zb)); ctx.stroke();
-    const step = 260;
-    for (let z = za + landing + step; z < zb - 20; z += step) {
+    // krótki bieg od strony pokoju: tylko górna część + 3 stopnie
+    ctx.beginPath(); ctx.moveTo(v.px(mid), v.pz(za + landing)); ctx.lineTo(v.px(mid), v.pz(leftEnd)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(v.px(xa), v.pz(leftEnd)); ctx.lineTo(v.px(mid), v.pz(leftEnd)); ctx.stroke();
+    for (let i = 1; i <= leftZones; i++) {
+      const z = za + landing + step * i;
       ctx.beginPath(); ctx.moveTo(v.px(xa + 15), v.pz(z)); ctx.lineTo(v.px(mid - 20), v.pz(z)); ctx.stroke();
+    }
+    // długi bieg po prawej — pełna głębokość
+    for (let z = za + landing + step; z < zb - 20; z += step) {
       ctx.beginPath(); ctx.moveTo(v.px(mid + 20), v.pz(z)); ctx.lineTo(v.px(xb - 15), v.pz(z)); ctx.stroke();
     }
-    const ax = v.px((xa + mid) / 2), ay0 = v.pz(zb - 120), ay1 = v.pz(za + landing + 110);
+    // strzałka „w górę” na prawym biegu
+    const ax = v.px((mid + xb) / 2), ay0 = v.pz(zb - 120), ay1 = v.pz(za + landing + 110);
     ctx.beginPath(); ctx.moveTo(ax, ay0); ctx.lineTo(ax, ay1); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(ax - 7, ay1 + 12); ctx.lineTo(ax, ay1); ctx.lineTo(ax + 7, ay1 + 12); ctx.stroke();
   });
@@ -213,30 +406,17 @@ export function drawPlan(canvas) {
     ctx.lineTo(v.px(cx + dx), v.pz(cz + dz));
     ctx.stroke();
   });
-  // podgląd rysowanej ściany
-  if (wallDraft && wallDraft.pts.length) {
-    const pts = wallDraft.pts.slice();
-    if (wallDraft.cur) pts.push(wallDraft.cur);
-    ctx.strokeStyle = '#ffc107';
-    ctx.lineWidth = Math.max(3, 120 * v.s);
-    ctx.beginPath();
-    ctx.moveTo(v.px(pts[0][0]), v.pz(pts[0][1]));
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(v.px(pts[i][0]), v.pz(pts[i][1]));
-    ctx.stroke();
-    ctx.fillStyle = '#ffc107';
-    wallDraft.pts.forEach((p) => {
-      ctx.beginPath(); ctx.arc(v.px(p[0]), v.pz(p[1]), 4, 0, Math.PI * 2); ctx.fill();
-    });
-    if (wallDraft.cur) {
-      ctx.beginPath(); ctx.arc(v.px(wallDraft.cur[0]), v.pz(wallDraft.cur[1]), 4, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  // wymiary
+  // podgląd rysowanej ściany (CAD: pas, wymiar roboczy, kąt, wpisywana długość)
+  drawWallPreview(ctx, v);
+  // wymiary ścian działowych
+  drawWallDims(ctx, v);
+  // wymiary pomieszczenia
   drawDimensions(ctx, v);
 }
 
 export function initPlan(canvas, onChange) {
   if (planCanvases.indexOf(canvas) < 0) planCanvases.push(canvas);
+  onChangeCb = onChange || onChangeCb;
   let drag = null;
   const toCanvas = (e) => {
     const rect = canvas.getBoundingClientRect();
@@ -281,7 +461,32 @@ export function initPlan(canvas, onChange) {
     planCanvases.forEach((cv) => drawPlan(cv));
   }, { passive: false });
   let pan = null;
+  // Snap do ścian w stylu CAD: końce istniejących ścian, siatka, kąty 45° (Shift wymusza)
+  const snapWallPoint = (e) => {
+    const p = toWorld(e);
+    if (!wallDraft || !wallDraft.pts.length) return p;
+    const last = wallDraft.pts[wallDraft.pts.length - 1];
+    const v = view(canvas);
+    const tol = 15 / v.s;
+    let isEnd = false;
+    (store.planWalls || []).forEach((w) => {
+      if (w.lintel) return;
+      if (Math.hypot(w.x1 - p[0], w.z1 - p[1]) <= tol || Math.hypot(w.x2 - p[0], w.z2 - p[1]) <= tol) isEnd = true;
+    });
+    if (isEnd) return p;
+    let dx = p[0] - last[0], dz = p[1] - last[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 5) return p;
+    let ang = Math.atan2(dz, dx);
+    const step = Math.PI / 4;
+    const near = Math.round(ang / step) * step;
+    let diff = Math.abs(ang - near);
+    if (diff > Math.PI) diff = Math.PI * 2 - diff;
+    if (e.shiftKey || diff <= (7 * Math.PI / 180)) ang = near;
+    return [Math.round(last[0] + Math.cos(ang) * len), Math.round(last[1] + Math.sin(ang) * len)];
+  };
   canvas.addEventListener('mousedown', (e) => {
+    activeCanvas = canvas;
     if (planTool === 'label' && e.button === 0) {
       const p = toWorld(e);
       const nm = window.prompt('Nazwa pomieszczenia:', '');
@@ -302,18 +507,31 @@ export function initPlan(canvas, onChange) {
     }
     if (planTool === 'wall') {
       if (e.button !== 0) return;
-      const p = toWorld(e);
-      if (!wallDraft) wallDraft = { pts: [p], cur: p };
-      else {
-        const last = wallDraft.pts[wallDraft.pts.length - 1];
-        if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 10) {
-          store.addPlanWall({ x1: last[0], z1: last[1], x2: p[0], z2: p[1], t: 120, h: 0 });
-          wallDraft.pts.push(p);
-          if (onChange) onChange();
-        }
+      installWallKeys();
+      const p = snapWallPoint(e);
+      if (!wallDraft) {
+        wallDraft = { pts: [p], cur: p, typed: '' };
+        redrawAll();
+        return;
       }
-      wallDraft.cur = p;
-      drawPlan(canvas);
+      const last = wallDraft.pts[wallDraft.pts.length - 1];
+      if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 10) { redrawAll(); return; }
+      let closing = false;
+      if (wallDraft.pts.length >= 2) {
+        const first = wallDraft.pts[0];
+        const tol = 15 / view(canvas).s;
+        if (Math.hypot(p[0] - first[0], p[1] - first[1]) <= tol) { p[0] = first[0]; p[1] = first[1]; closing = true; }
+      }
+      store.addPlanWall({ x1: last[0], z1: last[1], x2: p[0], z2: p[1], t: wallThick, h: 0 });
+      if (closing) {
+        wallDraft = null;
+      } else {
+        wallDraft.pts.push(p);
+        wallDraft.cur = p;
+        wallDraft.typed = '';
+      }
+      if (onChange) onChange();
+      redrawAll();
       return;
     }
     const [mx, my] = toCanvas(e);
@@ -321,18 +539,15 @@ export function initPlan(canvas, onChange) {
   });
   canvas.addEventListener('mousemove', (e) => {
     if (planTool === 'wall' && wallDraft) {
-      wallDraft.cur = toWorld(e);
-      drawPlan(canvas);
+      wallDraft.cur = snapWallPoint(e);
+      redrawAll();
     }
   });
   canvas.addEventListener('dblclick', () => {
-    if (planTool === 'wall') { wallDraft = null; drawPlan(canvas); }
+    if (planTool === 'wall') { wallDraft = null; redrawAll(); }
   });
   canvas.addEventListener('contextmenu', (e) => {
-    if (planTool === 'wall') { e.preventDefault(); wallDraft = null; drawPlan(canvas); }
-  });
-  window.addEventListener('keydown', (e) => {
-    if (planTool === 'wall' && e.key === 'Escape') { wallDraft = null; drawPlan(canvas); }
+    if (planTool === 'wall') { e.preventDefault(); wallDraft = null; redrawAll(); }
   });
   window.addEventListener('mousemove', (e) => {
     if (pan) {

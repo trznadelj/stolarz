@@ -53,6 +53,7 @@
         </div>
       </div>
       <hr class="file-sep">
+      <button id="btn-learn-menu" data-i18n="btn.learn">🎓 Tryb nauki</button>
       <button id="btn-help" data-i18n="btn.help">❓ Pomoc</button>
     </div>
   </div>
@@ -108,11 +109,13 @@
       </div>
     </div>
     <div class="tb-menu" id="layer-wrap">
-      <button id="layer-btn" title="Warstwa wyboru"><span class="tb-ico"><span id="layer-icon">◉</span><span class="tb-caret">▾</span></span><span id="layer-label" data-i18n="layer.all">Wszystko</span></button>
-      <div id="layer-menu" class="file-menu-items hidden">
-        <button data-layer="all"><span class="menu-main" data-i18n="layer.all">Wszystko</span><span class="menu-sub" data-i18n="layer.desc.all">płyty i złącza</span></button>
-        <button data-layer="panels"><span class="menu-main" data-i18n="layer.panels">Płyty</span><span class="menu-sub" data-i18n="layer.desc.panels">tylko płyty</span></button>
-        <button data-layer="joints"><span class="menu-main" data-i18n="layer.joints">Złącza</span><span class="menu-sub" data-i18n="layer.desc.joints">tylko łączniki</span></button>
+      <button id="layer-btn" title="Warstwy — widoczność i zaznaczalność"><span class="tb-ico"><span id="layer-icon">▤</span><span class="tb-caret">▾</span></span><span id="layer-label" data-i18n="layer.title">Warstwy</span></button>
+      <div id="layer-menu" class="file-menu-items hidden layer-panel">
+        <div class="layer-row layer-head"><span data-i18n="layer.cat">Warstwa</span><span data-i18n="layer.visible">Widoczne</span><span data-i18n="layer.selectable">Zaznaczalne</span></div>
+        <div class="layer-row" data-layer="panels"><span data-i18n="layer.cat.panels">Meble</span><label><input type="checkbox" data-layer-vis="panels" checked></label><label><input type="checkbox" data-layer-sel="panels" checked></label></div>
+        <div class="layer-row" data-layer="doors"><span data-i18n="layer.cat.doors">Drzwi</span><label><input type="checkbox" data-layer-vis="doors" checked></label><label><input type="checkbox" data-layer-sel="doors" checked></label></div>
+        <div class="layer-row" data-layer="joints"><span data-i18n="layer.cat.joints">Łączenia</span><label><input type="checkbox" data-layer-vis="joints"></label><label><input type="checkbox" data-layer-sel="joints" checked></label></div>
+        <div class="layer-row" data-layer="decor"><span data-i18n="layer.cat.decor">Dekoracje</span><label><input type="checkbox" data-layer-vis="decor" checked></label><label><input type="checkbox" data-layer-sel="decor" checked></label></div>
       </div>
     </div>
     <div class="tb-menu" id="render-wrap">
@@ -260,6 +263,10 @@
         <button id="plan-tool-select" class="active" data-i18n="plan.select">Zaznacz</button>
         <button id="plan-tool-wall" data-i18n="plan.wall">Ściana</button>
         <button id="plan-tool-label" data-i18n="plan.label">Nazwa</button>
+        <label class="plan-thick"><span data-i18n="plan.thick">Grubość</span>
+          <select id="plan-wall-thick"><option value="120">12 cm</option><option value="180">18 cm</option><option value="250">25 cm</option></select>
+        </label>
+        <button id="plan-dims-toggle" class="active" data-i18n="plan.dims">📏 Wymiary</button>
         <button id="plan-wall-undo" data-i18n="plan.undoWall">Cofnij ścianę</button>
         <button id="plan-label-undo" data-i18n="plan.undoLabel">Cofnij nazwę</button>
         <button id="plan-walls-clear" data-i18n="plan.clearWalls">Wyczyść ściany</button>
@@ -300,6 +307,7 @@
         <button id="bom-print" data-i18n="bom.print">🖨 Drukuj</button>
         <button id="bom-offer" data-i18n="bom.offer">🧾 Oferta</button>
         <button id="btn-cut" data-i18n="cut.btn">🪚 Rozkrój</button>
+        <button id="btn-assembly" data-i18n="bom.assembly">📘 Instrukcja składania</button>
       </div>
     </div>
   </div>
@@ -326,6 +334,10 @@
       <button class="close" data-close="overlay-help">✕</button>
     </div>
     <div class="dialog-body">
+      <div class="help-tutorial">
+        <button id="btn-tour" class="primary" data-i18n="btn.tour">▶ Samouczek</button>
+        <button id="btn-learn" data-i18n="btn.learn">🎓 Tryb nauki</button>
+      </div>
       <div id="help-content"></div>
     </div>
   </div>
@@ -349,6 +361,7 @@
       <div class="bom-actions">
         <button id="btn-intro-sample" data-i18n="intro.sample">Wczytaj przykład (Kuchnia)</button>
         <button id="btn-intro-blank" data-i18n="intro.blank">Zacznij pusty projekt</button>
+        <button id="btn-intro-tour" data-i18n="btn.tour">▶ Samouczek</button>
       </div>
     </div>
   </div>
@@ -450,6 +463,23 @@
 </div>
 
 <div id="ctx-menu" class="ctx-menu hidden"></div>
+
+<!-- Coach marks (samouczek) -->
+<div id="coach" class="coach hidden">
+  <div id="coach-hole"></div>
+  <div id="coach-tip" class="coach-tip">
+    <div class="coach-head"><span id="coach-step" class="coach-step">1/7</span><b id="coach-title"></b><button id="coach-skip" class="coach-x" title="Pomiń">✕</button></div>
+    <p id="coach-text"></p>
+    <div class="coach-actions"><button id="coach-prev">Wstecz</button><button id="coach-next" class="primary">Dalej</button></div>
+  </div>
+</div>
+
+<!-- Tryb nauki -->
+<div id="learn-panel" class="learn-panel hidden">
+  <div class="learn-head"><b>🎓 <span id="learn-title">Tryb nauki</span></b><span id="learn-count">0/7</span><button id="learn-close" title="Zamknij">✕</button></div>
+  <div id="learn-list"></div>
+  <div class="learn-foot"><button id="learn-reset">Reset postępu</button></div>
+</div>
 
 <script type="module" src="app.js"></script>
 </body>

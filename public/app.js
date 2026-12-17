@@ -13,6 +13,7 @@ import * as drc from './js/drc.js';
 import * as i18n from './js/i18n.js';
 import { preloadHingeModels } from './js/hinge.js';
 import * as THREE from 'three';
+import * as hints from './js/hints.js';
 
 const $ = store.$;
 
@@ -129,27 +130,27 @@ const ROOM_FURNISH = {
     { dec: 'lampa-sufitowa', x: -300, z: -300 }
   ],
   'Kuchnia': [
-    { kind: 'szafka-kuchenna', x: -1050, z: -1450, ry: 0, material: 'm-white18' },
-    { kind: 'szuflady-kuchnia', x: -450, z: -1450, ry: 0, material: 'm-white18' },
-    { kind: 'szafka-kuchenna', x: 150, z: -1450, ry: 0, material: 'm-white18' },
-    { kind: 'szuflady-kuchnia', x: 750, z: -1450, ry: 0, material: 'm-white18' },
-    { kind: 'szafka-cargo', x: 1200, z: -1450, ry: 0, material: 'm-white18' },
-    { kind: 'blat', x: 0, z: -1450, ry: 0, material: 'm-sonoma18', overrides: { width: 2700 } },
-    { kind: 'szafka-wiszaca', x: -450, z: -1450, ry: 0, material: 'm-white18', y: 1400, overrides: { height: 1100 } },
-    { kind: 'szafka-wiszaca', x: 750, z: -1450, ry: 0, material: 'm-white18', y: 1400, overrides: { height: 1100 } },
-    { kind: 'slupek', x: 1750, z: -1450, ry: 0, material: 'm-white18' },
+    { kind: 'szafka-kuchenna', x: -1050, z: -1420, ry: 0, material: 'm-white18' },
+    { kind: 'szuflady-kuchnia', x: -450, z: -1420, ry: 0, material: 'm-white18' },
+    { kind: 'szafka-kuchenna', x: 150, z: -1420, ry: 0, material: 'm-white18' },
+    { kind: 'szuflady-kuchnia', x: 750, z: -1420, ry: 0, material: 'm-white18' },
+    { kind: 'szafka-cargo', x: 1200, z: -1420, ry: 0, material: 'm-white18' },
+    { kind: 'blat', x: 0, z: -1420, ry: 0, material: 'm-sonoma18', overrides: { width: 2700 } },
+    { kind: 'szafka-wiszaca', x: -450, z: -1420, ry: 0, material: 'm-white18', y: 1400, overrides: { height: 1100 } },
+    { kind: 'szafka-wiszaca', x: 750, z: -1420, ry: 0, material: 'm-white18', y: 1400, overrides: { height: 1100 } },
+    { kind: 'slupek', x: 1750, z: -1420, ry: 0, material: 'm-white18' },
     { kind: 'stol', x: -600, z: 200, ry: 0, material: 'm-oak-natural18' },
     { kind: 'krzeslo', x: -600, z: -400, ry: 0, material: 'm-oak-natural18' },
     { kind: 'krzeslo', x: -600, z: 800, ry: 180, material: 'm-oak-natural18' },
     { kind: 'krzeslo', x: -1200, z: 200, ry: -90, material: 'm-oak-natural18' },
     { kind: 'krzeslo', x: 0, z: 200, ry: 90, material: 'm-oak-natural18' },
-    { dec: 'mikrofalowka', x: -450, z: -1450, y: 759 },
-    { dec: 'wazon-kwiaty', x: 750, z: -1450, y: 759 },
-    { dec: 'obraz', x: 1750, z: -1740, y: 1600 },
-    { dec: 'kuchenka-indukcyjna', x: 150, z: -1450, y: 759 },
-    { dec: 'okap', x: 150, z: -1450, y: 1400 },
-    { dec: 'zlew', x: -1050, z: -1450, y: 759 },
-    { dec: 'lodowka', x: -1700, z: -1425, ry: 0 }
+    { dec: 'mikrofalowka', x: -450, z: -1420, y: 759 },
+    { dec: 'wazon-kwiaty', x: 750, z: -1420, y: 759 },
+    { dec: 'obraz', x: 1750, z: -1680, y: 1600 },
+    { dec: 'kuchenka-indukcyjna', x: 150, z: -1420, y: 759 },
+    { dec: 'okap', x: 150, z: -1420, y: 1400 },
+    { dec: 'zlew', x: -1050, z: -1420, y: 759 },
+    { dec: 'lodowka', x: -1700, z: -1390, ry: 0 }
   ]
 };
 
@@ -157,26 +158,23 @@ const ROOM_FURNISH = {
 // Ściany działowe definiowane odcinkami; doors = przerwy [od, do] w mm liczone wzdłuż odcinka.
 const PARTER_WALL_DEFS = [
   // lewa kolumna (pokój / łazienka) | rdzeń: pion x=-1750
-  // drzwi: schody (D2 90), pokój (D1 90), łazienka; na dole otwarte przejście wiatrołapu
-  { x1: -1750, z1: -4475, x2: -1750, z2: 4475, doors: [[2075, 2975], [3225, 4125], [4475, 5275], [7375, 8950]] },
-  // pokój (góra) | łazienka (dół): głębokość pokoju 353 cm
+  // drzwi: pokój (jedne, D1 90), łazienka; na dole otwarte przejście wiatrołapu
+  { x1: -1750, z1: -4475, x2: -1750, z2: 4475, doors: [[3025, 3925], [4575, 5375], [7375, 8950]] },
+  // pokój (góra) | łazienka (dół)
   { x1: -5725, z1: -495, x2: -1750, z2: -495, doors: [] },
-  // łazienka 1/7 (L): główna część 340×138 — dolna ściana na prawo od wnęki 80
-  { x1: -4475, z1: 1005, x2: -1750, z2: 1005, doors: [] },
-  { x1: -4475, z1: 1005, x2: -4475, z2: 1625, doors: [] },
-  { x1: -5725, z1: 1625, x2: -4475, z2: 1625, doors: [] },
+  // łazienka: dolna ściana przy kotłowni (na prawo od x=-3655)
+  { x1: -3655, z1: 1005, x2: -1750, z2: 1005, doors: [] },
+  // łazienka większa: prosta ściana Pom. gosp. cofnięta do z=1625 (od lewej ściany do x=-3655)
+  { x1: -5725, z1: 1625, x2: -3655, z2: 1625, doors: [] },
   // podział 1/8 (Pom. gosp. 156) | 1/9 (Kotłownia 172) — pion x=-3655, do z=3025
   { x1: -3655, z1: 1005, x2: -3655, z2: 3025, doors: [] },
   // dolna ściana 1/8 i 1/9 — nad wiatrołapem (1/1, kształt L: pas przy oknach + część w rdzeniu)
   { x1: -5275, z1: 3025, x2: -1750, z2: 3025, doors: [[0, 1575], [2575, 3575]] },
-  // rdzeń | salon: pion x=+400
-  { x1: 400, z1: -4475, x2: 400, z2: 4475, doors: [[4575, 5475], [7275, 8175]] },
-  // schody (góra rdzenia) | hol — ściana pełna, wejście na schody od strony pokoju (w x=-1750)
-  { x1: -1750, z1: -1035, x2: 400, z2: -1035, doors: [] },
-  // salon (głębokość 555 cm) | kuchnia (1/4) — otwór 220 cm
-  { x1: -1750, z1: 1525, x2: 5275, z2: 1525, doors: [[1150, 2050], [3950, 6150]] },
-  // pokój dolny (1/3) | kuchnia (1/4)
-  { x1: 800, z1: 1525, x2: 800, z2: 4025, doors: [[975, 1875]] },
+  // rdzeń | salon/kuchnia: pion x=+400 — odcinek przy schodach (góra) i przy wiatrołapie (dół); między holem a salonem brak ściany
+  { x1: 400, z1: -4475, x2: 400, z2: -1035, doors: [] },
+  { x1: 400, z1: 1525, x2: 400, z2: 4475, doors: [] },
+  // salon (głębokość 555 cm) | kuchnia (1/4) — otwór 220 cm (bliżej środka, dłuższa ścianka po prawej)
+  { x1: -1750, z1: 1525, x2: 5275, z2: 1525, doors: [[150, 1050], [3225, 5425]] },
   // garaż (obrócony 45°) + łącznik do bryły głównej
   ...(() => {
     const C = { x: -10764, z: 5800 };
@@ -197,20 +195,29 @@ const PARTER_WALL_DEFS = [
   })()
 ];
 const PARTER_DOORS = [
-  { x: -1750, z: -1950, w: 900, ry: Math.PI / 2 }, // wejście na schody (D2 90)
-  { x: -1750, z: -800, w: 900, ry: Math.PI / 2 },  // pokój (D1 90)
-  { x: -1750, z: 400, w: 900, ry: Math.PI / 2 },   // łazienka
+  { x: -1750, z: -1000, w: 900, ry: Math.PI / 2 }, // pokój (jedyne drzwi, D1 90)
+  { x: -1750, z: 500, w: 800, ry: Math.PI / 2 },   // łazienka
   { x: -2200, z: 3025, w: 900, ry: 0 },            // 1/9 Kotłownia (z wiatrołapu)
-  { x: 400, z: 550, w: 900, ry: Math.PI / 2 },     // hol → salon
-  { x: 400, z: 3250, w: 900, ry: Math.PI / 2 },    // pokój dolny → rdzeń
-  { x: -150, z: 1525, w: 900, ry: 0 },             // hol → wiatrołap
-  { x: 800, z: 2950, w: 900, ry: Math.PI / 2 },    // 1/3 ↔ kuchnia
-  { x: -1100, z: 4400, w: 1000, ry: 0 },           // drzwi wejściowe (DW 100)
-  { x: 1500, z: -4400, w: 1800, ry: 0 },           // drzwi tarasowe (salon, 180)
+  { x: -1150, z: 1525, w: 900, ry: 0 },            // hol → wiatrołap (druga strona tej samej ściany)
+  { x: -1100, z: 4450, w: 1000, ry: 0 },           // drzwi wejściowe (DW 100) — jedne
+  { x: 1040, z: -4466, w: 880, ry: 0, mat: 'm-glass4', th: 8 }, // taras 1. skrzydło (szkło)
+  { x: 1950, z: -4466, w: 880, ry: 0, mat: 'm-glass4', th: 8 }, // taras 2. skrzydło (szkło)
+  { x: 2860, z: -4466, w: 880, ry: 0, mat: 'm-glass4', th: 8 }, // taras 3. skrzydło (szkło)
   { x: -5690, z: 2600, w: 1000, ry: Math.PI / 2 }  // dom → łącznik / garaż
 ];
-// Klatka schodowa (U-kształtna) w rzucie — rysowana w obrysie słupka schodów.
+// Klatka schodowa (U-kształtna, niesymetryczna) w rzucie.
 const PARTER_STAIRS = [{ x1: -1600, x2: 250, z1: -4000, z2: -1150 }];
+// Otwory (okna/drzwi) na ścianach zewnętrznych parteru wg rzutu.
+const PARTER_OPENINGS = [
+  { type: 'window', wall: 'back', pos: 0.15 },          // pokój — okno od ogrodu (jedyne)
+  { type: 'window', wall: 'left', pos: 0.53 },          // łazienka
+  { type: 'window', wall: 'right', pos: 0.366 },        // salon — okno w prawej ścianie
+  { type: 'door', wall: 'back', pos: 0.670, w: 2700 },   // szklane drzwi tarasowe 3-skrzydłowe (salon, przesunięte)
+  { type: 'window', wall: 'front', pos: 0.15, w: 700 }, // wiatrołap — wąskie okno 1
+  { type: 'window', wall: 'front', pos: 0.33, w: 700 }, // wiatrołap — wąskie okno 2
+  { type: 'door', wall: 'front', pos: 0.404, w: 1000 }, // drzwi wejściowe (jedne)
+  { type: 'window', wall: 'front', pos: 0.762 }         // kuchnia — okno
+];
 // Nazwy pomieszczeń na przykładowym rzucie parteru.
 const PARTER_LABELS = [
   { x: -3500, z: -2300, name: 'Pokój' },
@@ -235,8 +242,14 @@ function parterWallSegments() {
     const ux = dx / L, uz = dz / L;
     const gaps = (def.doors || []).map(([a, b]) => [Math.max(0, Math.min(L, a)), Math.max(0, Math.min(L, b))]).sort((p, q) => p[0] - q[0]);
     let cur = 0;
-    const push = (a, b) => { if (b - a > 1) out.push({ x1: def.x1 + ux * a, z1: def.z1 + uz * a, x2: def.x1 + ux * b, z2: def.z1 + uz * b }); };
-    gaps.forEach(([a, b]) => { push(cur, a); cur = Math.max(cur, b); });
+    const make = (a, b, extra) => ({ x1: def.x1 + ux * a, z1: def.z1 + uz * a, x2: def.x1 + ux * b, z2: def.z1 + uz * b, ...(extra || {}) });
+    const push = (a, b) => { if (b - a > 1) out.push(make(a, b)); };
+    gaps.forEach(([a, b]) => {
+      push(cur, a);
+      // nad drzwiami (otwory do ~105 cm) — nadproże / ściana nad drzwiami
+      if (b - a > 1 && b - a <= 1050) out.push(make(a, b, { lintel: true, y0: 2050 }));
+      cur = Math.max(cur, b);
+    });
     push(cur, L);
   });
   return out;
@@ -272,7 +285,7 @@ const ROOM_OPENINGS = {
   ],
   'Kuchnia': [
     { type: 'door', wall: 'front', pos: 0.25 },
-    { type: 'window', wall: 'back', pos: 0.3 }
+    { type: 'window', wall: 'back', pos: 0.225, w: 700 }
   ]
 };
 
@@ -336,7 +349,7 @@ function furnishRoom(name) {
   store.clearPlanWalls();
   store.setPlanStairs([]);
   store.setPlanLabels([{ x: 0, z: 0, name: name }]);
-  (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos));
+  (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
   furn.forEach((f) => {
     if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0);
     else placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material, f.y, f.overrides);
@@ -770,6 +783,7 @@ function addHardware(type) {
 
 function showHelp() {
   $('help-content').innerHTML =
+    hints.animationsHTML() +
     '<p><b>Tryby pracy (zakładki u góry):</b> Konstrukcja / Ustawianie / Prezentacja / Rzut — Rzut to pełnoekranowy plan 2D (ściany, drzwi, schody, nazwy pomieszczeń; kółko = zoom, środkowy przycisk = przesuń).</p>' +
     '<p><b>Plik → Lista elementów (BOM):</b> marża % i VAT %, przycisk Oferta (gotowa do druku wycena), Rozkrój płyt, CSV; w menu Plik „Przywróć szkic” odzyskuje ostatnią autozapisaną wersję.</p>' +
     '<p><b>Commands (English):</b></p>' +
@@ -1641,6 +1655,12 @@ function bindEvents() {
     localStorage.setItem('stolarz_cut_data', JSON.stringify({ panels }));
     window.open('cut.html', '_blank');
   };
+  if ($('btn-assembly')) $('btn-assembly').onclick = () => {
+    $('overlay-bom').classList.add('hidden');
+    const b = bom.computeBOM();
+    localStorage.setItem('stolarz_assembly_data', JSON.stringify({ name: store.state.name || '', rows: b.rows, hardware: b.hardware, materials: b.materials || [] }));
+    window.open('assembly.html', '_blank');
+  };
   $('btn-login').onclick = () => api.openAuth('login');
   $('btn-register').onclick = () => api.openAuth('register');
   $('btn-logout').onclick = api.logout;
@@ -1681,7 +1701,23 @@ function bindEvents() {
   wireTbMenu('layer-btn', 'layer-menu', 'data-layer', (v) => applyLayerUI(v));
   wireTbMenu('render-btn', 'render-menu', 'data-render', (v) => applyRenderUI(v));
   applyGridUI('1');
-  applyLayerUI('all');
+  const syncLayersUI = () => {
+    store.LAYER_IDS.forEach((id) => {
+      const vis = document.querySelector('[data-layer-vis="' + id + '"]');
+      const sel = document.querySelector('[data-layer-sel="' + id + '"]');
+      const cfg = store.layers[id] || {};
+      if (vis) vis.checked = cfg.visible !== false;
+      if (sel) sel.checked = cfg.selectable !== false;
+    });
+  };
+  document.querySelectorAll('[data-layer-vis]').forEach((cb) => {
+    cb.onchange = () => { store.setLayerProp(cb.dataset.layerVis, 'visible', cb.checked); scene.applyLayerVisibility(); saveDraftSoon(); };
+  });
+  document.querySelectorAll('[data-layer-sel]').forEach((cb) => {
+    cb.onchange = () => { store.setLayerProp(cb.dataset.layerSel, 'selectable', cb.checked); saveDraftSoon(); };
+  });
+  syncLayersUI();
+  scene.applyLayerVisibility();
   document.addEventListener('click', (e) => {
     [['grid-menu', 'grid-btn'], ['layer-menu', 'layer-btn'], ['render-menu', 'render-btn']].forEach(([mid, bid]) => {
       if (!e.target.closest('#' + mid) && !e.target.closest('#' + bid)) { const m = $(mid); if (m) m.classList.add('hidden'); }
@@ -1846,6 +1882,8 @@ function bindEvents() {
   if ($('plan-tool-select')) $('plan-tool-select').onclick = () => planSetToolUI('select');
   if ($('plan-tool-wall')) $('plan-tool-wall').onclick = () => planSetToolUI('wall');
   if ($('plan-tool-label')) $('plan-tool-label').onclick = () => planSetToolUI('label');
+  if ($('plan-wall-thick')) $('plan-wall-thick').onchange = (e) => { plan.setWallThickness(e.target.value); };
+  if ($('plan-dims-toggle')) $('plan-dims-toggle').onclick = () => { const b = $('plan-dims-toggle'); b.classList.toggle('active'); plan.setPlanDims(b.classList.contains('active')); };
   if ($('plan-walls-clear')) $('plan-walls-clear').onclick = () => {
     store.clearPlanWalls();
     scene.updateRoom();
@@ -1885,6 +1923,8 @@ function bindEvents() {
     scene.updateGrid();
     scene.updateRoom();
     renderOpenings();
+    syncLayersUI();
+    scene.applyLayerVisibility();
     if (store.workMode === 'plan') { drawPlanFull(); planSetToolUI('select'); }
   };
   function renderOpenings() {
@@ -1951,6 +1991,7 @@ function bindEvents() {
     store.setShowRoom(true);
     if ($('room-show')) $('room-show').checked = true;
     store.clearOpenings();
+    PARTER_OPENINGS.forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
     store.setRoom({ width: 11450, height: 2700, depth: 8950 });
     store.clearPlanWalls();
     parterWallSegments().forEach((w) => store.addPlanWall(Object.assign({ t: 120, h: 0 }, w)));
@@ -1961,8 +2002,8 @@ function bindEvents() {
     store.state.hardware = [];
     PARTER_DOORS.forEach((d) => {
       const door = store.newDoor({
-        name: 'Drzwi', width: d.w, height: 2050, thickness: 40,
-        hingeCount: 0, materialId: 'm-white18', grain: 0,
+        name: d.mat === 'm-glass4' ? 'Drzwi tarasowe' : 'Drzwi', width: d.w, height: 2050, thickness: d.th || 40,
+        hingeCount: 0, materialId: d.mat || 'm-white18', grain: 0,
         edgeBanding: { top: true, bottom: true, left: true, right: true }
       });
       door.transform = { x: d.x, y: 1025, z: d.z, rx: 0, ry: d.ry || 0, rz: 0 };
@@ -2135,3 +2176,4 @@ store.hooks.detachAssembly = detachAssembly;
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 boot();
+hints.initHints();

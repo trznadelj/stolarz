@@ -54,7 +54,35 @@ export let redoStack = [];
 export let multiSelect = [];
 export let xray = false;
 export let gridSize = 1;
-export let layer = 'all'; // 'all' | 'panels' | 'joints'
+export let layer = 'all'; // (legacy) filtr warstwy wyboru
+export const LAYER_IDS = ['panels', 'doors', 'joints', 'decor'];
+export let layers = {
+  panels: { visible: true, selectable: true },
+  doors: { visible: true, selectable: true },
+  joints: { visible: false, selectable: true },
+  decor: { visible: true, selectable: true }
+};
+export function layerOfElement(el) {
+  const t = el && el.type;
+  if (t === 'door') return 'doors';
+  if (t === 'confirmat' || t === 'eccentric') return 'joints';
+  if (t === 'model' || t === 'appliance' || t === 'decor' || t === 'decoration') return 'decor';
+  return 'panels';
+}
+export function setLayerProp(id, prop, val) {
+  if (!layers[id] || (prop !== 'visible' && prop !== 'selectable')) return;
+  layers[id][prop] = !!val;
+}
+export function setLayers(next) {
+  const base = { panels: true, doors: true, joints: false, decor: true };
+  LAYER_IDS.forEach((id) => {
+    const src = next && next[id] ? next[id] : {};
+    layers[id] = {
+      visible: src.visible !== undefined ? !!src.visible : base[id],
+      selectable: src.selectable !== undefined ? !!src.selectable : true
+    };
+  });
+}
 export let collisionResist = true;
 export let snapEnabled = true; // przyciąganie do krawędzi sąsiadów
 export let workMode = 'construction'; // 'construction' | 'furniture' | 'presentation'
@@ -185,7 +213,7 @@ export function setSlopeAngle(v) { slopeAngle = v; }
 export function setSun(s) { sun = s; }
 
 export let openings = [];
-export function addOpening(type, wall, pos) { openings.push({ id: newId('o'), type, wall, pos: pos || 0.5, open: 0 }); }
+export function addOpening(type, wall, pos, w) { const o = { id: newId('o'), type, wall, pos: pos || 0.5, open: 0 }; if (w) o.w = w; openings.push(o); }
 export function clearOpenings() { openings = []; }
 
 // Pełny zapis projektu: elementy + ustawienia pomieszczenia, otwory i dane rzutu 2D.
@@ -204,6 +232,7 @@ export function serializeProject() {
   data.planWalls = clone(planWalls);
   data.planStairs = clone(planStairs);
   data.planLabels = clone(planLabels);
+  data.layers = clone(layers);
   return data;
 }
 export function resetProjectDefaults() {
@@ -219,6 +248,7 @@ export function resetProjectDefaults() {
   planWalls = [];
   planStairs = [];
   planLabels = [];
+  setLayers(null);
 }
 export function applyProjectData(data) {
   if (!data) return;
@@ -234,6 +264,7 @@ export function applyProjectData(data) {
   planWalls = Array.isArray(data.planWalls) ? clone(data.planWalls) : [];
   planStairs = Array.isArray(data.planStairs) ? clone(data.planStairs) : [];
   planLabels = Array.isArray(data.planLabels) ? clone(data.planLabels) : [];
+  setLayers(data.layers);
   setState(data);
 }
 

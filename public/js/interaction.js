@@ -142,9 +142,9 @@ export function pick(e) {
     if (o.userData.isGround) return null;
     const el = store.getEl(o.userData.elId);
     if (!el) continue;
-    const isJoint = el.type === 'confirmat' || el.type === 'eccentric';
-    if (store.layer === 'panels' && isJoint) continue;
-    if (store.layer === 'joints' && !isJoint) continue;
+    const lid = store.layerOfElement(el);
+    const lcfg = store.layers && store.layers[lid];
+    if (lcfg && (lcfg.visible === false || lcfg.selectable === false)) continue;
     return { elId: o.userData.elId, point: hit.point, normal: hit.face ? hit.face.normal.clone().transformDirection(o.matrixWorld) : null };
   }
   return null;

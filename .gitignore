@@ -3,3 +3,5 @@ data/
 *.log
 *.zip
 .DS_Store
+.video_tools/
+docs/videos/*.mp4

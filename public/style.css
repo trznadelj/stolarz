@@ -124,7 +124,9 @@ aside h3:first-child { margin-top: 0; }
 #viewport-wrap { position: relative; background: #17181c; min-width: 0; }
 #plan-full { position: absolute; inset: 0; background: #1b1c21; z-index: 4; }
 #plan-full canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-#plan-full .plan-toolbar { position: absolute; left: 14px; top: 14px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; max-width: calc(100% - 28px); }
+#plan-full .plan-toolbar .plan-thick { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #c8ccd4; }
+.plan-toolbar select { background: #2f323b; color: #e8e9ec; border: 1px solid #3a3d47; border-radius: 5px; padding: 4px 5px; font-size: 12px; }
+.plan-toolbar { position: absolute; left: 14px; top: 14px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; max-width: calc(100% - 28px); }
 #plan-full .plan-toolbar button { padding: 6px 10px; font-size: 12px; }
 #plan-full .plan-hint { position: absolute; left: 16px; bottom: 14px; color: var(--muted); font-size: 12px; pointer-events: none; }
 .icon-mode #topbar, .icon-mode #left, .icon-mode #right, .icon-mode #cmd-bar { display: none !important; }
@@ -149,6 +151,79 @@ aside h3:first-child { margin-top: 0; }
 
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .hidden { display: none !important; }
+
+/* ---- Samouczek (coach marks) ---- */
+.coach { position: fixed; inset: 0; z-index: 2100; pointer-events: none; }
+.coach.hidden { display: none !important; }
+#coach-hole { position: absolute; border: 2px solid #e0a33b; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.58); transition: all .22s ease; pointer-events: none; }
+.coach-tip { position: absolute; width: 330px; max-width: calc(100vw - 24px); background: #262830; color: #e8e9ec; border: 1px solid #e0a33b; border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 34px rgba(0,0,0,.5); pointer-events: auto; font-size: 13px; line-height: 1.45; }
+.coach-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.coach-step { background: #e0a33b; color: #1c1d20; border-radius: 12px; padding: 1px 8px; font-size: 11px; font-weight: 800; }
+.coach-head b { flex: 1; font-size: 14px; }
+.coach-x { background: transparent; border: none; color: #9aa0ad; cursor: pointer; font-size: 14px; padding: 0 2px; }
+.coach-x:hover { color: #fff; }
+.coach-tip p { margin: 0 0 10px; color: #d5d8de; }
+.coach-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.coach-actions button { background: #2f323b; color: #e8e9ec; border: 1px solid #3a3d47; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+.coach-actions button.primary, .help-tutorial button.primary { background: #e0a33b; color: #1c1d20; border-color: #e0a33b; font-weight: 700; }
+.coach-actions button:hover { border-color: #e0a33b; }
+.help-tutorial { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #3a3d47; }
+.help-video-row { margin: 4px 0 10px; }
+.help-video { display: inline-block; background: #c4302b; color: #fff; text-decoration: none; padding: 7px 14px; border-radius: 6px; font-weight: 700; font-size: 13px; }
+.help-video:hover { filter: brightness(1.12); }
+.help-tutorial button { background: #2f323b; color: #e8e9ec; border: 1px solid #3a3d47; padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.help-tutorial button:hover { border-color: #e0a33b; }
+/* ---- Tryb nauki ---- */
+.learn-panel { position: fixed; right: 16px; bottom: 16px; z-index: 1500; width: 310px; background: #262830; color: #e8e9ec; border: 1px solid #3a3d47; border-radius: 10px; box-shadow: 0 12px 34px rgba(0,0,0,.45); font-size: 13px; overflow: hidden; }
+.learn-panel.hidden { display: none !important; }
+.learn-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: #2f323b; border-bottom: 1px solid #3a3d47; }
+.learn-head b { flex: 1; }
+#learn-count { color: #f0c36a; font-weight: 700; font-size: 12px; }
+#learn-close { background: transparent; border: none; color: #9aa0ad; cursor: pointer; font-size: 14px; }
+#learn-close:hover { color: #fff; }
+.learn-item { display: flex; gap: 8px; align-items: flex-start; padding: 7px 12px; border-bottom: 1px solid #30333c; color: #d5d8de; line-height: 1.35; }
+.learn-item .box { flex: 0 0 18px; height: 18px; border-radius: 50%; border: 1.5px solid #565b66; text-align: center; line-height: 16px; font-size: 11px; color: transparent; margin-top: 1px; }
+.learn-item.done { color: #8f96a3; }
+.learn-item.done .box { background: #3fa66a; border-color: #3fa66a; color: #fff; }
+.learn-foot { padding: 7px 12px; display: flex; justify-content: flex-end; background: #22242b; }
+.learn-foot button { background: transparent; border: 1px solid #3a3d47; color: #9aa0ad; padding: 4px 10px; border-radius: 5px; cursor: pointer; font-size: 11.5px; }
+.learn-foot button:hover { color: #e8e9ec; border-color: #e0a33b; }
+/* ---- Podpowiedzi "?" ---- */
+.hint-q { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; margin-left: 6px; border-radius: 50%; border: 1px solid #565b66; color: #9aa0ad; font-size: 11px; font-weight: 700; cursor: pointer; vertical-align: middle; user-select: none; }
+.hint-q:hover { color: #1c1d20; background: #e0a33b; border-color: #e0a33b; }
+.hint-pop { position: fixed; z-index: 1400; max-width: 300px; background: #2f323b; color: #e8e9ec; border: 1px solid #e0a33b; border-radius: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.hint-pop.hidden { display: none !important; }
+
+
+/* ---- Mini-animacje w Pomocy ---- */
+.anim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; margin: 6px 0 14px; }
+.anim-card { background: #22242b; border: 1px solid #353842; border-radius: 9px; padding: 8px 8px 7px; }
+.anim-card svg { width: 100%; height: auto; display: block; background: #1b1c21; border-radius: 6px; }
+.anim-card b { display: block; font-size: 12.5px; margin-top: 6px; color: #f0c36a; }
+.anim-card span { font-size: 11.5px; color: #9aa0ad; line-height: 1.3; }
+@keyframes animSlide { 0%,100% { transform: translateX(0); } 50% { transform: translateX(46px); } }
+@keyframes animResize { 0%,100% { transform: scaleX(1); } 50% { transform: scaleX(1.55); } }
+@keyframes animHandle { 0%,100% { transform: translateX(0); } 50% { transform: translateX(33px); } }
+@keyframes animDraw { to { stroke-dashoffset: 0; } }
+@keyframes animJoinL { 0%,100% { transform: translateX(0); } 45%,55% { transform: translateX(34px); } }
+@keyframes animJoinR { 0%,100% { transform: translateX(0); } 45%,55% { transform: translateX(-34px); } }
+@keyframes animPop { 0%,40% { opacity: 0; transform: scale(.4); } 55%,82% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+@keyframes animRotate { to { transform: rotate(360deg); } }
+.anim-card .slide { animation: animSlide 3.2s ease-in-out infinite; }
+.anim-card .resize { animation: animResize 3.2s ease-in-out infinite; transform-origin: 20px 53px; transform-box: view-box; }
+.anim-card .handle { animation: animHandle 3.2s ease-in-out infinite; }
+.anim-card .draw { stroke-dasharray: 190; stroke-dashoffset: 190; animation: animDraw 2.4s ease-in-out infinite alternate; }
+.anim-card .joinL { animation: animJoinL 3s ease-in-out infinite; }
+.anim-card .joinR { animation: animJoinR 3s ease-in-out infinite; }
+.anim-card .pop { animation: animPop 3s ease-in-out infinite; transform-origin: 100px 53px; transform-box: view-box; }
+.anim-card .rotate { animation: animRotate 3.2s linear infinite; transform-origin: 100px 55px; transform-box: view-box; }
+@media (prefers-reduced-motion: reduce) { .anim-card * { animation: none !important; } }
+
+.layer-panel { padding: 6px 8px; min-width: 238px; }
+.layer-row { display: grid; grid-template-columns: 1fr 62px 78px; align-items: center; gap: 4px; padding: 4px 2px; font-size: 12px; color: var(--text); white-space: nowrap; }
+.layer-row.layer-head { color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--border); padding-bottom: 5px; margin-bottom: 2px; }
+.layer-row label { display: flex; justify-content: center; cursor: pointer; }
+.layer-row input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; margin: 0; }
 .dialog { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; width: min(760px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
 .dialog.small { width: min(360px, 92vw); }
 .dialog.wide { width: min(1000px, 94vw); max-height: 90vh; }

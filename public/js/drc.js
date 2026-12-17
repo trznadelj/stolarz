@@ -10,7 +10,7 @@ function box(id) {
   const b = new THREE.Box3();
   const tmp = new THREE.Box3();
   g.traverse((o) => {
-    if (!o.isMesh || o.userData.isHardware) return; // pomijamy zawiasy/okleinę (jak w detekcji kolizji)
+    if (!o.isMesh || o.userData.isHardware || o.userData.isEdgeBand) return; // pomijamy zawiasy/okleinę (jak w detekcji kolizji)
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
     tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
     b.union(tmp);
@@ -49,9 +49,107 @@ export function runDRC() {
     if (!inside) issues.push({ kind: 'warning', text: t('drc.floating') + ': „' + c.name + '"' });
   });
 
+  // 2b) Łączniki (konfirmat/mimośród): otwór pod śrubę w płycie i kieszeń pod tarczę mimośrodu od wewnętrznej strony
+  const panelsAll = store.state.elements.filter((e) => e.type === 'panel');
+  const wpos = (el) => new THREE.Vector3(el.transform.x || 0, el.transform.y || 0, el.transform.z || 0);
+  const wq = (el) => new THREE.Quaternion().setFromEuler(new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ'));
+  const panelInfo = panelsAll.map((p) => ({ el: p, pos: wpos(p), q: wq(p), invQ: wq(p).invert() }));
+  const groupCenters = new Map();
+  panelInfo.forEach(({ el: p, pos }) => {
+    if (!p.groupId) return;
+    const gc = groupCenters.get(p.groupId) || new THREE.Vector3();
+    gc.add(pos);
+    groupCenters.set(p.groupId, gc);
+  });
+  groupCenters.forEach((gc, gid) => {
+    const n = panelInfo.filter((x) => x.el.groupId === gid).length || 1;
+    gc.multiplyScalar(1 / n);
+  });
+  const connectorCheck = (c) => {
+    const Cpos = wpos(c), Cq = wq(c);
+    const screw = new THREE.Vector3(0, 0, 1).applyQuaternion(Cq);
+    const drill = c.type === 'confirmat' ? screw.clone().negate() : screw;
+    const res = { bolt: false, cam: false, camOuter: false, camThin: false, glass: false, edge: 999 };
+    const camWorld = new THREE.Vector3(0, 0, -6).applyQuaternion(Cq).add(Cpos);
+    const camAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(Cq);
+    panelInfo.forEach(({ el: p, pos: Ppos, q: Pq, invQ }) => {
+      const w = p.width || 0, h = p.height || 0, t = p.thickness || 18;
+      if (!w || !h) return;
+      const cLocal = Cpos.clone().sub(Ppos).applyQuaternion(invQ);
+      const dLocal = drill.clone().applyQuaternion(invQ).normalize();
+      if (Math.abs(dLocal.z) > 0.75) {
+        const faceS = Math.sign(cLocal.z || 1);
+        const inward = dLocal.z * (-faceS); // wiercenie w głąb płyty od strony łącznika
+        const nearFace = Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(Math.abs(cLocal.z) - t / 2) <= 10;
+        if (nearFace && (c.type !== 'eccentric' || inward > 0.75)) {
+          res.bolt = true; // mimośród: otwór ślepy wystarczy
+          res.edge = Math.min(res.edge, w / 2 - Math.abs(cLocal.x), h / 2 - Math.abs(cLocal.y));
+          if (p.materialId === 'm-glass4' || p.materialId === 'm-mirror' || t < 8) res.glass = true;
+        }
+      } else if (Math.abs(dLocal.x) > 0.75) {
+        const edgeSx = Math.sign(cLocal.x || 1);
+        const distEdge = Math.abs(cLocal.x) - w / 2;
+        const into = dLocal.x * (-edgeSx);
+        if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
+          res.bolt = true;
+          res.edge = Math.min(res.edge, h / 2 - Math.abs(cLocal.y), t / 2 - Math.abs(cLocal.z));
+          if (p.materialId === 'm-glass4' || p.materialId === 'm-mirror' || t < 8) res.glass = true;
+        }
+      } else if (Math.abs(dLocal.y) > 0.75) {
+        const edgeSy = Math.sign(cLocal.y || 1);
+        const distEdge = Math.abs(cLocal.y) - h / 2;
+        const into = dLocal.y * (-edgeSy);
+        if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
+          res.bolt = true;
+          res.edge = Math.min(res.edge, w / 2 - Math.abs(cLocal.x), t / 2 - Math.abs(cLocal.z));
+          if (p.materialId === 'm-glass4' || p.materialId === 'm-mirror' || t < 8) res.glass = true;
+        }
+      }
+      if (c.type === 'eccentric') {
+        const camLocal = camWorld.clone().sub(Ppos).applyQuaternion(invQ);
+        const camDir = camAxis.clone().applyQuaternion(invQ).normalize();
+        if (Math.abs(camDir.z) > 0.75 && Math.abs(camLocal.z) <= t / 2 + 14 && Math.abs(camLocal.x) <= w / 2 + 2 && Math.abs(camLocal.y) <= h / 2 + 2) {
+          res.cam = true;
+          if (t < 15) res.camThin = true;
+          if (p.materialId === 'm-glass4' || p.materialId === 'm-mirror' || t < 8) res.glass = true;
+          const faceSign = Math.sign(camLocal.z) || 1;
+          const faceN = new THREE.Vector3(0, 0, faceSign).applyQuaternion(Pq);
+          const gid = p.groupId;
+          if (gid && groupCenters.has(gid)) {
+            const toCenter = groupCenters.get(gid).clone().sub(Ppos);
+            if (faceN.dot(toCenter) < 0) res.camOuter = true; // ścianka kieszeni skierowana na zewnątrz zestawu
+          }
+        }
+      }
+    });
+    return res;
+  };
+  conns.forEach((c) => {
+    const rep = connectorCheck(c);
+    if (!rep.bolt) issues.push({ kind: 'warning', text: t('drc.connNoHole') + ': „' + c.name + '”' });
+    if (c.type === 'eccentric' && !rep.cam) issues.push({ kind: 'error', text: t('drc.eccNoCam') + ': „' + c.name + '”' });
+    if (c.type === 'eccentric' && rep.cam && rep.camOuter) issues.push({ kind: 'error', text: t('drc.eccCamOuter') + ': „' + c.name + '”' });
+    if (rep.glass) issues.push({ kind: 'error', text: t('drc.connGlass') + ': „' + c.name + '”' });
+    if (rep.camThin) issues.push({ kind: 'warning', text: t('drc.camThinPanel') + ': „' + c.name + '”' });
+    if (rep.bolt && rep.edge < 6) issues.push({ kind: 'warning', text: t('drc.connNearEdge') + ': „' + c.name + '” (' + Math.round(rep.edge) + ' mm)' });
+  });
+  // 2c) Zdublowane łączniki (dwa w tym samym miejscu)
+  for (let i = 0; i < conns.length; i++) {
+    for (let j = i + 1; j < conns.length; j++) {
+      const a = conns[i], b = conns[j];
+      const dx = (a.transform.x || 0) - (b.transform.x || 0), dy = (a.transform.y || 0) - (b.transform.y || 0), dz = (a.transform.z || 0) - (b.transform.z || 0);
+      if (Math.hypot(dx, dy, dz) < 12) issues.push({ kind: 'warning', text: t('drc.connDuplicate') + ': „' + a.name + '”' });
+    }
+  }
+
   // 3) Małe szczeliny między płytami (prawie styk, ale nie dotyka)
   const gapMin = 0.1, gapMax = 3;
-  const isMoving = (e) => e.type === 'drawer' || (e.type === 'door' && e.doorType === 'sliding');
+  const isCountertop = (e) => {
+    const g = store.getGroup(e.groupId);
+    const k = g && g.assembly && g.assembly.kind;
+    return k === 'blat'; // blat kładziony na korpusie ma celowy 1 mm luzu montażowego
+  };
+  const isMoving = (e) => e.type === 'drawer' || (e.type === 'door' && e.doorType === 'sliding') || isCountertop(e);
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
@@ -75,6 +173,7 @@ export function runDRC() {
     const margin = 80;
     store.state.elements.forEach((el) => {
       if (el.type !== 'door' || el.doorType === 'sliding') return;
+      if ((el.hingeCount || 0) <= 0) return; // drzwi pomieszczenia (nie meblowe)
       const e = new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ');
       const front = new THREE.Vector3(0, 0, 1).applyEuler(e);
       const px = el.transform.x || 0, pz = el.transform.z || 0;
@@ -108,10 +207,111 @@ export function runDRC() {
     if (!supported) issues.push({ kind: 'warning', text: t('drc.unsupported') + ': „' + el.name + '"' });
   });
 
+  // 5b) Meble/dekoracje zasłaniające otwory (okna/drzwi) w ścianach pomieszczenia
+  if (store.room && store.room.width > 0 && store.room.depth > 0 && (store.openings || []).length) {
+    const rw = store.room.width, rd = store.room.depth;
+    const allBoxes = [];
+    store.state.elements.forEach((el) => {
+      if (el.type === 'confirmat' || el.type === 'eccentric') return;
+      if (el.type === 'door') return; // skrzydła drzwi należą do otworu
+      const b = box(el.id);
+      if (b) allBoxes.push({ el, b });
+    });
+    const near = (d) => d >= -25 && d <= 600; // odległość od płaszczyzny ściany w stronę wnętrza
+    store.openings.forEach((o) => {
+      if (o.type === 'roof') return;
+      const alongX = o.wall === 'front' || o.wall === 'back';
+      const len = alongX ? rw : rd;
+      const c = ((o.pos || 0.5) - 0.5) * len;
+      const oLen = o.w || (o.type === 'garage' ? 2600 : (o.type === 'window' ? 1200 : 900));
+      const c0 = c - oLen / 2, c1 = c + oLen / 2;
+      const y0 = o.type === 'window' ? 1000 : 0;
+      const y1 = o.type === 'window' ? 2200 : (o.type === 'garage' ? 2200 : 2000);
+      allBoxes.forEach(({ el, b }) => {
+        const u0 = alongX ? b.min.x : b.min.z;
+        const u1 = alongX ? b.max.x : b.max.z;
+        const ovU = Math.min(u1, c1) - Math.max(u0, c0);
+        const ovY = Math.min(b.max.y, y1) - Math.max(b.min.y, y0);
+        const minOvY = o.type === 'window' ? 300 : 100; // parapet/nad blatem nie zasłania okna
+        if (ovU <= 10 || ovY <= minOvY) return;
+        let dist;
+        if (o.wall === 'front') dist = rd / 2 - b.min.z;
+        else if (o.wall === 'back') dist = b.max.z + rd / 2;
+        else if (o.wall === 'left') dist = b.min.x + rw / 2;
+        else dist = rw / 2 - b.max.x;
+        if (!near(dist)) return;
+        const label = o.type === 'window' ? t('room.window') : (o.type === 'garage' ? t('room.garage') : t('room.door'));
+        issues.push({ kind: 'warning', text: t('drc.blocksOpening') + ': „' + el.name + '” — ' + label });
+      });
+    });
+  }
+
   // 6) Szerokie drzwi (długie ramię — ryzyko zwisania, zalecane 3 zawiasy)
   store.state.elements.forEach((el) => {
     if (el.type !== 'door' || el.doorType === 'sliding') return;
-    if ((el.width || 0) > 650) issues.push({ kind: 'warning', text: t('drc.doorWide') + ': „' + el.name + '" (' + Math.round(el.width) + ' mm)' });
+    const hc = el.hingeCount || 0;
+    if (hc <= 0) return; // drzwi pomieszczenia (bez zawiasów meblowych)
+    if ((el.width || 0) > 650 && hc < 3) issues.push({ kind: 'warning', text: t('drc.doorWide') + ': „' + el.name + '" (' + Math.round(el.width) + ' mm)' });
+  });
+
+  // 7) Poza pomieszczeniem / poniżej podłogi (wszystkie elementy poza łącznikami i skrzydłami drzwi)
+  const roomBoxes = [];
+  store.state.elements.forEach((el) => {
+    if (el.type === 'confirmat' || el.type === 'eccentric' || el.type === 'door') return;
+    const b = box(el.id);
+    if (b) roomBoxes.push({ el, b });
+  });
+  if (store.room && store.room.width > 0 && store.room.depth > 0) {
+    const hw = store.room.width / 2, hd = store.room.depth / 2;
+    roomBoxes.forEach(({ el, b }) => {
+      const isSolid = ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0;
+      const tol = isSolid ? 15 : 120; // dywany/obrazy mogą lekko wchodzić w ścianę
+      if (b.max.x > hw + tol || b.min.x < -hw - tol || b.max.z > hd + tol || b.min.z < -hd - tol) {
+        issues.push({ kind: 'warning', text: t('drc.outOfRoom') + ': „' + el.name + '”' });
+      }
+    });
+  }
+  roomBoxes.forEach(({ el, b }) => {
+    if (b.min.y < -2) issues.push({ kind: 'warning', text: t('drc.belowFloor') + ': „' + el.name + '”' });
+  });
+
+  // 8) Wysokie i wąskie meble — ryzyko wywrócenia (mocowanie do ściany)
+  const wallHung = ['szafka-wiszaca', 'polka-wiszaca', 'lamele', 'witryna'];
+  (store.state.groups || []).forEach((g) => {
+    const kind = g.assembly && g.assembly.kind;
+    if (wallHung.indexOf(kind) >= 0) return;
+    const gb = new THREE.Box3();
+    let any = false;
+    store.state.elements.forEach((el) => {
+      if (el.groupId !== g.id) return;
+      if (['confirmat', 'eccentric', 'model', 'appliance', 'decor', 'decoration'].indexOf(el.type) >= 0) return;
+      const b = box(el.id);
+      if (b) { gb.union(b); any = true; }
+    });
+    if (!any || gb.isEmpty()) return;
+    const gh = gb.max.y - gb.min.y, gd = Math.min(gb.max.z - gb.min.z, gb.max.x - gb.min.x);
+    if (gh >= 1200 && gd > 0 && gd < gh * 0.45) {
+      const nm = g.name || kind || 'meble';
+      issues.push({ kind: 'warning', text: t('drc.tipOver') + ': „' + nm + '” (' + Math.round(gh) + ' mm)' });
+    }
+  });
+
+  // 9) Zbyt szerokie półki (ugięcie) — > 900 mm
+  panelsAll.forEach((el) => {
+    if (!/półk|shelf/i.test(el.name || '')) return;
+    if ((el.width || 0) <= 900) return;
+    const g = store.getGroup(el.groupId);
+    const gname = g ? ((g.assembly && g.assembly.kind) || g.name || '') : '';
+    issues.push({ kind: 'warning', text: t('drc.shelfSpan') + ': „' + el.name + '” (' + Math.round(el.width) + ' mm)' + (gname ? ' — ' + gname : '') });
+  });
+
+  // 10) Za mało zawiasów (wysokie skrzydła)
+  store.state.elements.forEach((el) => {
+    if (el.type !== 'door' || el.doorType === 'sliding') return;
+    const hc = el.hingeCount || 0;
+    if (hc <= 0) return; // drzwi pomieszczenia (bez zawiasów meblowych)
+    const need = (el.height || 0) >= 1900 ? 4 : ((el.height || 0) >= 1100 ? 3 : 2);
+    if (hc < need) issues.push({ kind: 'warning', text: t('drc.hingesNeeded') + ': „' + el.name + '” (' + hc + '/' + need + ')' });
   });
 
   return issues;
