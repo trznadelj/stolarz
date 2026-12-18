@@ -8,6 +8,8 @@ Aplikacja webowa (PWA) do projektowania mebli na wymiar: szafki, szafy (w tym pr
 
 Aplikacja jest instalowalną PWA (offline, biblioteki lokalnie w `public/vendor` — zero CDN przy starcie, service worker `public/sw.js` precache'uje 292 pliki i jest generowany przez `npm run gen-sw`), z przyciskiem „Zainstaluj aplikację…” w hamburgerze, gotową do zapakowania jako TWA w Google Play. Test offline (headless): po instalacji SW i przełączeniu w tryb offline aplikacja ładuje się z cache bez błędów. Pełna instrukcja: **[docs/ANDROID.md](docs/ANDROID.md)** (ikonki, manifest TWA w `android/`, assetlinks, Play Console, aktualizacje).
 
+**VR / Meta Quest (WebXR):** w hamburgerze jest pozycja „VR / Oculus” (WebXR `immersive-vr`, skala 1:1, teleport, smooth locomotion na lewym drążku, snap turn na prawym, panel 3D w goglach). Uruchamiaj w **Meta Quest Browser** na goglach Meta Quest (lub w Chrome z rozszerzeniem *WebXR API Emulator* na desktopie). Na zwykłym telefonie/desktopie bez XR przycisk pokazuje komunikat o wymaganiach.
+
 ## Szybki start
 
 Wymagania: Node.js >= 22.5 (aplikacja działa też jako statyczne pliki — patrz niżej).

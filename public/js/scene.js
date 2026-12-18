@@ -5,6 +5,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { BwShader } from './bw.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as store from './store.js';
@@ -12,6 +14,7 @@ import { materialFor, preloadKrono } from './materials.js';
 import { buildHinge } from './hinge.js';
 import { drawerDims } from './drawer-systems.js';
 import { handleSpecFor } from './handles.js';
+import { connectorHolesForPanel } from './drilling.js';
 import * as raytrace from './raytrace.js';
 import { sunInfo } from './sun.js';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
@@ -24,6 +27,7 @@ const quadOrthos = { top: null, left: null, front: null };
 let iconMode = false;
 let composer = null;
 let ssaoPass = null;
+let bwPass = null;
 let hemiLight = null;
 let dirLight = null;
 let ambientLight = null;
@@ -127,6 +131,9 @@ export function initThree() {
   ssaoPass.enabled = false;
   composer.addPass(ssaoPass);
   composer.addPass(new OutputPass());
+  bwPass = new ShaderPass(BwShader);
+  bwPass.enabled = false;
+  composer.addPass(bwPass);
   composer.setSize(store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
   setPhotoreal(false);
   if (!iconMode) loadStudioHDR(); // załaduj scenerię (HDRI) od razu, żeby była widoczna za oknem
@@ -266,8 +273,10 @@ function renderQuad() {
 
 export function renderFrame() {
   panCamera();
-  if (activeView === 'quad') { renderQuad(); return; }
+  if (activeView === 'quad') { if (bwPass) bwPass.enabled = false; renderQuad(); return; }
   if (raytrace.isActive()) {
+    // w raytracingu pass czarno-bialy jest wylaczony (raytrace renderuje wlasnym pipeline)
+    if (bwPass) bwPass.enabled = false;
     if (raytrace.shouldRebuild()) raytrace.rebuild(scene, renderer);
     if (raytrace.renderSample(camera, renderer)) {
       if (raytrace.samples() >= 1) {
@@ -286,7 +295,21 @@ export function renderFrame() {
       ssaoPass.ssaoMaterial.uniforms['cameraProjectionMatrix'].value.copy(camera.projectionMatrix);
       ssaoPass.ssaoMaterial.uniforms['cameraInverseProjectionMatrix'].value.copy(camera.projectionMatrixInverse);
     }
+    const bwOn = !!store.bwMode && !raytrace.isActive();
+    if (bwPass) {
+      bwPass.enabled = bwOn;
+      if (bwOn) {
+        const rw = (composer.renderTarget1 && composer.renderTarget1.width) || 1;
+        const rh = (composer.renderTarget1 && composer.renderTarget1.height) || 1;
+        bwPass.uniforms.texelSize.value.set(1 / rw, 1 / rh);
+      }
+    }
+    // w B&W: biale tlo (papier) i bez mgly — latamy tylko na czas renderu
+    const oldBg = bwOn ? scene.background : null;
+    const oldFog = bwOn ? scene.fog : null;
+    if (bwOn) { scene.background = new THREE.Color(0xffffff); scene.fog = null; }
     composer.render();
+    if (bwOn) { scene.background = oldBg; scene.fog = oldFog; }
   } else {
     renderer.render(scene, camera);
   }
@@ -318,6 +341,8 @@ export function raytraceSupported() { return raytrace.supported(); }
 export function raytraceSamples() { return raytrace.samples(); }
 export function setRayQuality(n) { raytrace.setSamplesPerFrame(n); }
 export function setDenoise(v) { raytrace.setDenoise(v); }
+export function setDenoiseStrength(v) { raytrace.setDenoiseStrength(v); }
+export function getDenoiseStrength() { return raytrace.getDenoiseStrength ? raytrace.getDenoiseStrength() : 'strong'; }
 
 export function updateSize() {
   const w = store.$('viewport-wrap').clientWidth;
@@ -817,84 +842,23 @@ function cutPanelGeometry(el) {
 export function panelHolesGeometry(el, geom) {
   const w = el.width || 0, h = el.height || 0, t = el.thickness || 18;
   if (!w || !h) return geom;
-  const Ppos = new THREE.Vector3(el.transform.x || 0, el.transform.y || 0, el.transform.z || 0);
-  const Pq = new THREE.Quaternion().setFromEuler(new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ'));
-  const PinvQ = Pq.clone().invert();
-  const holes = [];
-  store.state.elements.forEach((c) => {
-    if (c.type !== 'confirmat' && c.type !== 'eccentric') return;
-    const Cpos = new THREE.Vector3(c.transform.x || 0, c.transform.y || 0, c.transform.z || 0);
-    const Cq = new THREE.Quaternion().setFromEuler(new THREE.Euler(c.transform.rx || 0, c.transform.ry || 0, c.transform.rz || 0, 'XYZ'));
-    // kierunek wiercenia: mimośród — trzpień w +Z; konfirmat — główka w +Z, ostrze w −Z
-    const screw = new THREE.Vector3(0, 0, 1).applyQuaternion(Cq);
-    const drill = c.type === 'confirmat' ? screw.clone().negate() : screw;
-    const cLocal = Cpos.clone().sub(Ppos).applyQuaternion(PinvQ);
-    const dLocal = drill.clone().applyQuaternion(PinvQ).normalize();
-    const r = c.type === 'confirmat' ? 3.2 : 4.0;
-    // 1) otwór pod śrubę: na wylot w płycie przewiercanej (główka/trzpień przy powierzchni)
-    //    albo ślepy 34 mm wiercony z krawędzi płyty (łącznik może stać do t+12 mm od krawędzi)
-    if (Math.abs(dLocal.z) > 0.75) {
-      if (Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(Math.abs(cLocal.z) - t / 2) <= 10) {
-        if (c.type === 'eccentric') {
-          // śruba mimośrodu: otwór ślepy (12 mm) od strony łącznika, nie na wylot
-          const fs = Math.sign(cLocal.z || 1);
-          const depth = 12;
-          holes.push({ r, h: depth, center: new THREE.Vector3(cLocal.x, cLocal.y, fs * (t / 2 - depth / 2)), dir: new THREE.Vector3(0, 0, 1) });
-        } else {
-          holes.push({ r, h: t + 6, center: new THREE.Vector3(cLocal.x, cLocal.y, 0), dir: new THREE.Vector3(0, 0, 1) });
-        }
-      }
-    }
-    if (Math.abs(dLocal.x) > 0.75) {
-      const edgeSx = Math.sign(cLocal.x || 1);
-      const distEdge = Math.abs(cLocal.x) - w / 2;
-      const into = dLocal.x * (-edgeSx);
-      if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
-        const len = 34;
-        const edgeX = edgeSx * w / 2;
-        holes.push({ r, h: len, center: new THREE.Vector3(edgeX + dLocal.x * len / 2, cLocal.y, cLocal.z), dir: dLocal.clone() });
-      }
-    } else if (Math.abs(dLocal.y) > 0.75) {
-      const edgeSy = Math.sign(cLocal.y || 1);
-      const distEdge = Math.abs(cLocal.y) - h / 2;
-      const into = dLocal.y * (-edgeSy);
-      if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
-        const len = 34;
-        const edgeY = edgeSy * h / 2;
-        holes.push({ r, h: len, center: new THREE.Vector3(cLocal.x, edgeY + dLocal.y * len / 2, cLocal.z), dir: dLocal.clone() });
-      }
-    }
-    // 2) mimośród: kieszeń pod tarczę wiercona od najbliższej (wewnętrznej) strony płyty, głębokość 14 mm
-    if (c.type === 'eccentric') {
-      const camWorld = new THREE.Vector3(0, 0, -6).applyQuaternion(Cq).add(Cpos);
-      const camAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(Cq);
-      const camLocal = camWorld.clone().sub(Ppos).applyQuaternion(PinvQ);
-      const camDir = camAxis.clone().applyQuaternion(PinvQ).normalize();
-      if (Math.abs(camDir.z) > 0.75 && Math.abs(camLocal.z) <= t / 2 + 14 &&
-          Math.abs(camLocal.x) <= w / 2 + 2 && Math.abs(camLocal.y) <= h / 2 + 2) {
-        const depth = 14;
-        const faceSign = Math.sign(camLocal.z) || 1; // strona płyty, od której wiercimy kieszeń
-        const faceZ = faceSign * (t / 2);
-        const zc = faceZ - faceSign * (depth / 2 - 2);
-        holes.push({ r: 7.4, h: depth, center: new THREE.Vector3(camLocal.x, camLocal.y, zc), dir: new THREE.Vector3(0, 0, 1) });
-      }
-    }
-  });
+  // otwory liczone wspólnym modułem drilling.js (te same co w mapach wierceń instrukcji)
+  const holes = connectorHolesForPanel(el, store.state.elements);
   if (!holes.length) return geom;
   // cache: ta sama płyta + te same otwory = gotowa geometria CSG (oszczędza przeliczanie przy każdej przebudowie sceny)
   const cacheKey = [w, h, t].map((v) => Number(v).toFixed(1)).join('x') + '|' + holes.map((h) =>
-    h.r.toFixed(1) + ',' + h.h.toFixed(1) + ',' + h.center.x.toFixed(0) + ',' + h.center.y.toFixed(0) + ',' + h.center.z.toFixed(0) + ',' +
-    h.dir.x.toFixed(2) + ',' + h.dir.y.toFixed(2) + ',' + h.dir.z.toFixed(2)).join(';');
+    h.r.toFixed(1) + ',' + h.depth.toFixed(1) + ',' + h.center[0].toFixed(0) + ',' + h.center[1].toFixed(0) + ',' + h.center[2].toFixed(0) + ',' +
+    h.dir[0].toFixed(2) + ',' + h.dir[1].toFixed(2) + ',' + h.dir[2].toFixed(2)).join(';');
   const cached = holeGeomCache.get(cacheKey);
   if (cached) { geom.dispose(); return cached; }
   csgEvaluator.useGroups = false;
   let current = new Brush(geom, csgMat);
   current.updateMatrixWorld();
   holes.forEach((h) => {
-    const cg = new THREE.CylinderGeometry(h.r, h.r, h.h, 16);
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), h.dir);
+    const cg = new THREE.CylinderGeometry(h.r, h.r, h.depth, 16);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(h.dir[0], h.dir[1], h.dir[2]));
     cg.applyQuaternion(q);
-    cg.translate(h.center.x, h.center.y, h.center.z);
+    cg.translate(h.center[0], h.center[1], h.center[2]);
     const b = new Brush(cg, csgMat);
     b.updateMatrixWorld();
     current = csgEvaluator.evaluate(current, b, SUBTRACTION);
@@ -1504,33 +1468,37 @@ export function updateAnimations() {
     const o = (store.openings || []).find((x) => x.id === id);
     if (!o) return;
     if (o._open === undefined) o._open = o.open || 0;
-    // brama garażowa otwiera się wolniej niż drzwi/okna (~2,5 s)
-    const openSpeed = (op.type === 'garage-section' || op.type === 'garage') ? 0.014 : 0.15;
-    o._open += ((o.open || 0) - o._open) * openSpeed;
-    if (Math.abs((o.open || 0) - o._open) > 0.01) moving = true;
+    // brama garażowa otwiera się wolniej niż drzwi/okna (płynne ~6–8 s)
+    const openSpeed = (op.type === 'garage-section' || op.type === 'garage') ? 0.010 : 0.15;
+    const openTarget = o.open || 0;
+    o._open += (openTarget - o._open) * openSpeed;
+    if (Math.abs(openTarget - o._open) > 0.01) moving = true; else o._open = openTarget;
     if (op.type === 'garage-section') {
-      // Brama segmentowa: panele odrywają się kolejno (od dolnego), każdy jedzie w górę,
-      // obraca się o 90° w łuku i kładzie poziomo pod sufitem w głąb pomieszczenia.
+      // Brama segmentowa: panele są połączone krawędziami i jadą po wspólnej ścieżce
+      // (pion → łuk o promieniu R → poziom pod sufitem). Krawędź prowadząca to linia
+      // zawiasów na wewnętrznej stronie paneli; grubość paneli (46 mm) jest uwzględniana
+      // przez przesunięcie środka panelu na zewnątrz łuku.
       const tOpen = o._open;
       const N = op.N, ph = op.ph, H = op.doorH, inZ = op.inZ;
-      const yTop = H + 170;                 // pozioma prowadnica pod sufitem
-      const R = Math.min(360, ph * 0.8);    // promień łuku (zakrętu) paneli
-      const cornerY = yTop - R;
+      const TH = 46;                        // grubość panelu bramy (mm)
+      const yTop = H + 170;                 // docelowa wysokość środków paneli poziomo pod sufitem
+      const R = Math.min(360, ph * 0.8);    // promień łuku linii zawiasów (wewnętrzna krawędź)
+      const yHinge = yTop - TH / 2;         // linia zawiasów po złożeniu (środek panelu wyżej o TH/2)
+      const cornerY = yHinge - R;
+      const z0 = inZ * (TH / 2);            // linia zawiasów przy pionie (wewnętrzna krawędź)
+      const vLen = cornerY;
       const arcLen = R * Math.PI / 2;
-      const k = N;                          // panele ruszają kolejno, z zakładem ~1/(2N) cyklu (każdy jedzie ~połowę czasu otwierania)
+      const u = tOpen * (vLen + arcLen);    // wspólne przesunięcie całego łańcucha paneli
       for (let j = 0; j < N; j++) {
         const pm = op.panels[j];
-        const p = Math.max(0, Math.min(1, (tOpen * (N + k) - j) / k));
-        const edge0 = j * ph;               // dolna krawędź panelu (wysokość startowa)
-        const vLen = Math.max(10, cornerY - edge0);
-        const hLen = (N - 1 - j) * ph;      // odjazd w głąb po złożeniu
-        const s = p * (vLen + arcLen + hLen);
+        const s = u + j * ph;               // dolna krawędź panelu j; górna = dolna następnego (połączone)
         let ey, ez, th;
-        if (s <= vLen) { ey = edge0 + s; ez = 0; th = 0; }
-        else if (s <= vLen + arcLen) { th = (s - vLen) / R; ey = cornerY + R * Math.sin(th); ez = inZ * R * (1 - Math.cos(th)); }
-        else { th = Math.PI / 2; ey = yTop; ez = inZ * (R + (s - vLen - arcLen)); }
-        // środek panelu = krawędź prowadząca + obrócona połówka wysokości
-        pm.position.set((op.doorW || 0) / 2, ey + (ph / 2) * Math.cos(th), ez + inZ * (ph / 2) * Math.sin(th));
+        if (s <= vLen) { ey = s; ez = z0; th = 0; }
+        else if (s <= vLen + arcLen) { th = (s - vLen) / R; ey = cornerY + R * Math.sin(th); ez = z0 + inZ * R * (1 - Math.cos(th)); }
+        else { th = Math.PI / 2; ey = yHinge; ez = z0 + inZ * (R + (s - vLen - arcLen)); }
+        const cs = Math.cos(th), sn = Math.sin(th);
+        // środek panelu = punkt na linii zawiasów + (ph/2) wzdłuż stycznej + (TH/2) na zewnątrz łuku
+        pm.position.set((op.doorW || 0) / 2, ey + (ph / 2) * cs + (TH / 2) * sn, ez + inZ * ((ph / 2) * sn - (TH / 2) * cs));
         pm.rotation.x = inZ * th;
       }
     } else if (op.type === 'garage') {

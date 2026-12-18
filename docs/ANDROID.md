@@ -41,6 +41,11 @@ Wymagania: Node 18+, JDK 17, Android SDK (Bubblewrap sam zaproponuje instalację
    - Data Safety: brak sprzedaży danych; opcjonalne konto = e-mail/login.
 5. **Aktualizacje**: po zmianie kodu wgraj nową wersję na hosting, uruchom `npm run gen-sw` (nowy CACHE; SW `skipWaiting` + `clients.claim`), podbij `appVersionCode` w TWA i zbuduj nowy AAB (opcjonalnie: aktualizacje treści web nie wymagają nowego AAB, tylko zmiany na hostingu + SW).
 
+## VR / Meta Quest (WebXR)
+- Aplikacja ma tryb VR (WebXR `immersive-vr`) — pozycja **VR / Oculus** w menu hamburgera. Najprościej uruchomić ją w **Meta Quest Browser** na goglach Meta Quest (Quest 2/3/Pro); na desktopie bez gogli można testować w Chrome z rozszerzeniem **WebXR API Emulator**.
+- W VR scena (pomieszczenie + meble) jest w skali 1:1 (mm → m), działają: teleport (wskaźnik w dół + spust, zielony/czerwony pierścień na podłodze i blokadą ścian/mepli), smooth locomotion lewym drążkiem, snap turn 35° prawym drążkiem oraz panel 3D przed graczem (Dzień/Noc, Wymiary, tryb Mebel/Pokój/Prezentacja, Wyjście z VR). Po wyjściu wraca zwykły interfejs, kamera i pętla renderowania.
+- W VR raytracing/pathtracer jest wyłączony, cienie mają niższą rozdzielczość, a pixelRatio = 1 (wydajność).
+
 ## Alternatywy
 - **PWABuilder** (https://www.pwabuilder.com): wpisz URL działającej PWA → gotowy pakiet AAB (Android) bez ręcznego Bubblewrap.
 - **Capacitor** (`@capacitor/android`): gdy potrzebne natywne funkcje (zapis/otwieranie plików, udostępnianie, druk) — wrap `public/` jako WebView + plugin `@capacitor/filesystem`, `@capacitor/share`, `@capacitor/browser`.

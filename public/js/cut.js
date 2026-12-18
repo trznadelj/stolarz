@@ -15,16 +15,17 @@ export function collectPanels(scope) {
     const matName = md ? md.name : '?';
     const w = Math.round(el.width || 0), h = Math.round(el.height || 0);
     if (w <= 0 || h <= 0) return;
-    const rotatable = !(md && md.kind === 'wood'); // płyta jednolita (bez kierunku usłojenia) może być obracana
+    const hasGrain = store.materialHasGrain(md);
+    const rotatable = !hasGrain; // płyta jednolita (bez kierunku usłojenia) może być obracana
     if ((el.type === 'panel' || el.type === 'door') && !el.light) {
       nr++;
-      panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.thickness || 18, mat: matName, matId: el.materialId, grain: el.grain || 0, rotatable });
+      panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.thickness || 18, mat: matName, matId: el.materialId, grain: hasGrain ? (el.grain || 0) : 0, rotatable });
     } else if (el.type === 'drawer') {
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
         const push = (suffix, pw, ph, pt) => {
           nr++;
-          panels.push({ nr: 'P' + nr, name: el.name + ' — ' + suffix, w: Math.round(pw), h: Math.round(ph), t: pt, mat: matName, matId: el.materialId, grain: 0, rotatable: true });
+          panels.push({ nr: 'P' + nr, name: el.name + ' — ' + suffix, w: Math.round(pw), h: Math.round(ph), t: pt, mat: matName, matId: el.materialId, grain: 0, rotatable });
         };
         push('front', dv.frontW, dv.frontH, dv.frontT);
         if (!dv.metal) {
@@ -67,11 +68,11 @@ function packBoards(items, boardW, boardH, kerf) {
   return boards;
 }
 
-export function computeCutPlan(boardW, boardH, kerf) {
+export function computeCutPlan(boardW, boardH, kerf, scope) {
   const groups = new Map();
-  collectPanels().forEach((p) => {
+  collectPanels(scope).forEach((p) => {
     const key = p.matId + '|' + p.t;
-    if (!groups.has(key)) groups.set(key, { mat: p.mat, t: p.t, items: [] });
+    if (!groups.has(key)) groups.set(key, { mat: p.mat, matId: p.matId, t: p.t, items: [] });
     groups.get(key).items.push(p);
   });
   const plan = [];
@@ -79,7 +80,7 @@ export function computeCutPlan(boardW, boardH, kerf) {
     const boards = packBoards(g.items, boardW, boardH, kerf);
     let usedArea = 0;
     boards.forEach((b) => b.placed.forEach((p) => { usedArea += p.w * p.h; }));
-    plan.push({ mat: g.mat, t: g.t, boards, count: boards.length, usedArea, totalArea: boards.length * boardW * boardH });
+    plan.push({ mat: g.mat, matId: g.matId, t: g.t, boards, count: boards.length, usedArea, totalArea: boards.length * boardW * boardH });
   });
   return plan;
 }

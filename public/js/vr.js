@@ -1,0 +1,523 @@
+import * as THREE from 'three';
+import * as store from './store.js';
+import * as scene from './scene.js';
+import { t } from './i18n.js';
+
+// WebXR (Meta Quest / Oculus): chodzenie po pomieszczeniu w skali 1:1.
+// Scena jest w milimetrach, więc rig gracza ma skalę 1000 (1 m XR = 1000 mm).
+// Kamera XR jest dzieckiem riga: pozycje z sesji (m) trafiają do świata w mm.
+
+let api = null;
+let active = false;
+let session = null;
+let rig = null;
+let vrCam = null;
+let panel = null;
+let panelCanvas = null;
+let panelCtx = null;
+let panelTexture = null;
+let marker = null;
+let controllers = [];
+let panelButtons = [];
+let furnitureBoxes = [];
+let saved = null;
+let refFallback = false;
+let floorOffsetY = 0;
+let lastTime = 0;
+let frameCount = 0;
+let turnLocked = false;
+
+const raycaster = new THREE.Raycaster();
+const tmpDir = new THREE.Vector3();
+const tmpRight = new THREE.Vector3();
+const tmpPos = new THREE.Vector3();
+const tmpOrigin = new THREE.Vector3();
+const tmpMat = new THREE.Matrix4();
+
+export function isActive() { return active; }
+
+async function checkSupported() {
+  try {
+    if (!navigator.xr || !navigator.xr.isSessionSupported) return false;
+    return await navigator.xr.isSessionSupported('immersive-vr');
+  } catch (e) { return false; }
+}
+
+function showUnsupported() {
+  try { alert(t('vr.unsupported')); } catch (e) {}
+}
+
+export function initVR(options) {
+  api = options || {};
+  const btn = document.getElementById('btn-vr');
+  if (!btn) return;
+  btn.onclick = () => { enterVR().catch((err) => { console.warn('VR:', err); showUnsupported(); }); };
+  (async () => {
+    const ok = await checkSupported();
+    btn.dataset.xr = ok ? '1' : '0';
+    btn.title = ok ? t('vr.enter') : t('vr.unavailable');
+    btn.classList.toggle('vr-ready', !!ok);
+  })();
+}
+
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawPanel() {
+  if (!panelCtx || !panelCanvas) return;
+  const ctx = panelCtx, W = panelCanvas.width, H = panelCanvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#141821';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#1e2633';
+  rr(ctx, 14, 14, W - 28, H - 28, 24); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.fillText(t('vr.title'), W / 2, 64);
+
+  const buttons = [];
+  const btn = (label, x, y, w, h, action, on, onColor) => {
+    buttons.push({ x, y, w, h, action });
+    ctx.fillStyle = on ? (onColor || '#2563eb') : '#2a3342';
+    rr(ctx, x, y, w, h, 14); ctx.fill();
+    ctx.strokeStyle = on ? '#8ab6ff' : '#3d4a5c';
+    ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = on ? '#ffffff' : '#dbe4f0';
+    ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+  };
+
+  const dayOn = (() => { const cb = document.getElementById('sun-enabled'); return cb ? !!cb.checked : store.sun.enabled !== false; })();
+  btn(t('vr.day'), 24, 98, 220, 64, 'day', dayOn, '#b7791f');
+  btn(t('vr.night'), 268, 98, 220, 64, 'night', !dayOn, '#3b5b9a');
+  btn(t('dims.furniture'), 24, 176, 464, 64, 'dims', !!store.showFurnitureDims, '#0f766e');
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#9fb0c8';
+  ctx.font = 'bold 21px system-ui, sans-serif';
+  ctx.fillText(t('vr.mode'), 26, 268);
+  ctx.textAlign = 'center';
+  const mode = store.workMode;
+  btn(t('mode.construction'), 24, 290, 146, 64, 'mode:construction', mode === 'construction');
+  btn(t('mode.furniture'), 183, 290, 146, 64, 'mode:furniture', mode === 'furniture');
+  btn(t('mode.presentation'), 342, 290, 146, 64, 'mode:presentation', mode === 'presentation');
+
+  ctx.fillStyle = '#9fb0c8';
+  ctx.font = '18px system-ui, sans-serif';
+  ctx.fillText(t('vr.hint1'), W / 2, 404);
+  ctx.fillText(t('vr.hint2'), W / 2, 432);
+
+  btn(t('vr.exit'), 24, 520, 464, 72, 'exit', false);
+  ctx.fillStyle = '#ff6b6b';
+  rr(ctx, 24, 520, 464, 72, 14); ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#ffd7d7'; ctx.font = 'bold 24px system-ui, sans-serif';
+  ctx.fillText(t('vr.exit'), W / 2, 557);
+
+  panelButtons = buttons;
+  if (panelTexture) panelTexture.needsUpdate = true;
+}
+
+function controllerRay(c) {
+  tmpMat.extractRotation(c.matrixWorld);
+  tmpOrigin.setFromMatrixPosition(c.matrixWorld);
+  tmpDir.set(0, 0, -1).applyMatrix4(tmpMat).normalize();
+  return { origin: tmpOrigin.clone(), dir: tmpDir.clone() };
+}
+
+function rebuildFurnitureBoxes() {
+  furnitureBoxes = [];
+  try {
+    scene.elementGroups.forEach((g) => {
+      const b = new THREE.Box3().setFromObject(g);
+      if (!b.isEmpty() && b.max.y > 60) furnitureBoxes.push(b);
+    });
+  } catch (e) {}
+}
+
+function isPointFree(x, z) {
+  const room = store.room || {};
+  if (room.width > 0 && room.depth > 0) {
+    const m = 300; // promień gracza + zapas od ściany
+    if (x < -room.width / 2 + m || x > room.width / 2 - m || z < -room.depth / 2 + m || z > room.depth / 2 - m) return false;
+  }
+  for (const b of furnitureBoxes) {
+    const m = 230;
+    if (x >= b.min.x - m && x <= b.max.x + m && z >= b.min.z - m && z <= b.max.z + m) return false;
+  }
+  return true;
+}
+
+function teleportTargetFor(c) {
+  const { origin, dir } = controllerRay(c);
+  if (dir.y > -0.18) return null;
+  const th = (0 - origin.y) / dir.y;
+  if (!(th > 80 && th < 9000)) return null;
+  const p = origin.clone().addScaledVector(dir, th);
+  p.y = 0;
+  return { point: p, valid: isPointFree(p.x, p.z) };
+}
+
+function updateTeleportMarker() {
+  let best = null;
+  for (let i = 0; i < controllers.length; i++) {
+    const target = teleportTargetFor(controllers[i]);
+    if (!target) continue;
+    if (!best || target.valid) best = target;
+  }
+  if (!marker) return;
+  if (best) {
+    marker.visible = true;
+    marker.position.set(best.point.x, 4, best.point.z);
+    if (marker.material) marker.material.color.setHex(best.valid ? 0x44ff88 : 0xff4455);
+  } else {
+    marker.visible = false;
+  }
+}
+
+function teleportTo(p) {
+  if (!rig) return;
+  rig.position.x = p.x;
+  rig.position.z = p.z;
+}
+
+function handlePanelUV(uv) {
+  if (!uv || !panelCanvas) return false;
+  const px = uv.x * panelCanvas.width;
+  const py = (1 - uv.y) * panelCanvas.height;
+  for (const b of panelButtons) {
+    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+      doPanelAction(b.action);
+      return true;
+    }
+  }
+  return true;
+}
+
+function doPanelAction(action) {
+  if (action === 'exit') { exitVR(); return; }
+  if (action === 'day' || action === 'night') {
+    const want = action === 'day';
+    const cb = document.getElementById('sun-enabled');
+    if (cb) {
+      if (cb.checked !== want) { cb.checked = want; cb.dispatchEvent(new Event('change', { bubbles: true })); }
+    } else {
+      store.setSun(Object.assign({}, store.sun, { enabled: want }));
+      scene.updateSun();
+    }
+  } else if (action === 'dims') {
+    const b = document.getElementById('dims-label');
+    if (b) b.click();
+    else { store.setShowFurnitureDims(!store.showFurnitureDims); scene.updateDimensions(); }
+  } else if (action.indexOf('mode:') === 0) {
+    const m = action.slice(5);
+    const b = document.querySelector('.mode-btn[data-mode="' + m + '"]');
+    if (b) b.click();
+  }
+  drawPanel();
+}
+
+function onControllerSelect(c) {
+  if (!active || !rig || !panel) return;
+  try { scene.scene.updateMatrixWorld(true); } catch (e) {}
+  const { origin, dir } = controllerRay(c);
+  if (dir.y > -0.35) {
+    raycaster.set(origin, dir);
+    raycaster.near = 0;
+    raycaster.far = 6000;
+    const hit = raycaster.intersectObject(panel, false)[0];
+    if (hit && hit.uv) { handlePanelUV(hit.uv); return; }
+  }
+  const target = teleportTargetFor(c);
+  if (target && target.valid) teleportTo(target.point);
+}
+
+function readStick(gp) {
+  const a = gp && gp.axes ? gp.axes : [];
+  if (a.length >= 4) {
+    const tSum = Math.abs(a[0] || 0) + Math.abs(a[1] || 0);
+    const sSum = Math.abs(a[2] || 0) + Math.abs(a[3] || 0);
+    if (sSum > 0.001 || tSum < 0.001) return { x: a[2] || 0, y: a[3] || 0 };
+    return { x: a[0] || 0, y: a[1] || 0 };
+  }
+  if (a.length >= 2) return { x: a[0] || 0, y: a[1] || 0 };
+  return { x: 0, y: 0 };
+}
+
+function processInputs(dt) {
+  if (!session || !rig) return;
+  let moveX = 0, moveY = 0, turnX = 0;
+  const srcs = session.inputSources || [];
+  for (const src of srcs) {
+    if (!src || !src.gamepad) continue;
+    const st = readStick(src.gamepad);
+    if (src.handedness === 'left') { moveX = st.x; moveY = st.y; }
+    else if (src.handedness === 'right') { turnX = st.x; }
+  }
+  if (Math.abs(moveX) < 0.15) moveX = 0;
+  if (Math.abs(moveY) < 0.15) moveY = 0;
+  if (moveX || moveY) {
+    if (vrCam) {
+      vrCam.getWorldDirection(tmpDir);
+      tmpDir.y = 0;
+      if (tmpDir.lengthSq() < 1e-5) tmpDir.set(0, 0, -1);
+      tmpDir.normalize();
+      tmpRight.set(-tmpDir.z, 0, tmpDir.x);
+      const speed = 1600; // mm/s (~1.6 m/s)
+      let nx = rig.position.x + (tmpRight.x * moveX + tmpDir.x * (-moveY)) * speed * dt;
+      let nz = rig.position.z + (tmpRight.z * moveX + tmpDir.z * (-moveY)) * speed * dt;
+      const room = store.room || {};
+      if (room.width > 0 && room.depth > 0) {
+        const mx = 300, mz = 300;
+        nx = Math.max(-room.width / 2 + mx, Math.min(room.width / 2 - mx, nx));
+        nz = Math.max(-room.depth / 2 + mz, Math.min(room.depth / 2 - mz, nz));
+      }
+      rig.position.x = nx;
+      rig.position.z = nz;
+    }
+  }
+  if (Math.abs(turnX) > 0.7 && !turnLocked) {
+    rig.rotation.y -= Math.sign(turnX) * (35 * Math.PI / 180);
+    turnLocked = true;
+  } else if (Math.abs(turnX) < 0.3) {
+    turnLocked = false;
+  }
+}
+
+function vrFrame(time) {
+  if (!active || !rig || !vrCam) return;
+  const dt = lastTime ? Math.min(0.05, Math.max(0.001, (time - lastTime) / 1000)) : 0.016;
+  lastTime = time;
+  scene.scene.updateMatrixWorld(true);
+  processInputs(dt);
+  if (panel) {
+    // panel w lokalnych metrach riga, tuż przed graczem; w fallbacku 'local' korekta wysokości
+    panel.position.set(0, 1.55 - rig.position.y / 1000, -0.95);
+    panel.rotation.set(0, 0, 0);
+  }
+  updateTeleportMarker();
+  scene.updateAnimations();
+  if (vrCam) {
+    vrCam.getWorldPosition(tmpPos);
+    scene.updateRoomVisibility(tmpPos);
+  }
+  frameCount++;
+  if (frameCount % 30 === 0) drawPanel();
+  if (frameCount % 120 === 0) rebuildFurnitureBoxes();
+  scene.renderer.render(scene.scene, vrCam);
+}
+
+function setupRig() {
+  const R = scene.renderer;
+  rig = new THREE.Group();
+  rig.name = 'vr-rig';
+  rig.scale.setScalar(1000); // 1 m XR = 1000 mm sceny
+  scene.scene.add(rig);
+
+  vrCam = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
+  vrCam.position.set(0, 1.6, 0);
+  rig.add(vrCam);
+
+  panelCanvas = document.createElement('canvas');
+  panelCanvas.width = 512;
+  panelCanvas.height = 640;
+  panelCtx = panelCanvas.getContext('2d');
+  panelTexture = new THREE.CanvasTexture(panelCanvas);
+  panelTexture.colorSpace = THREE.SRGBColorSpace;
+  panel = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), new THREE.MeshBasicMaterial({ map: panelTexture, side: THREE.DoubleSide }));
+  panel.name = 'vr-panel';
+  panel.position.set(0, 1.55, -0.95);
+  rig.add(panel);
+
+  marker = new THREE.Mesh(
+    new THREE.RingGeometry(140, 200, 40),
+    new THREE.MeshBasicMaterial({ color: 0x44ff88, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+  );
+  marker.rotation.x = -Math.PI / 2;
+  marker.position.y = 4;
+  marker.visible = false;
+  scene.scene.add(marker);
+
+  controllers = [];
+  for (let i = 0; i < 2; i++) {
+    const c = R.xr.getController(i);
+    c.userData.vrIndex = i;
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.85 }));
+    line.scale.z = 3;
+    c.add(line);
+    const onSelect = () => onControllerSelect(c);
+    c.addEventListener('select', onSelect);
+    c.userData._vrOnSelect = onSelect;
+    c.userData._vrLine = line;
+    rig.add(c);
+    controllers.push(c);
+  }
+  drawPanel();
+}
+
+function cleanupRig() {
+  for (const c of controllers) {
+    if (c.userData._vrOnSelect) c.removeEventListener('select', c.userData._vrOnSelect);
+    if (c.userData._vrLine) {
+      c.remove(c.userData._vrLine);
+      if (c.userData._vrLine.geometry) c.userData._vrLine.geometry.dispose();
+      if (c.userData._vrLine.material) c.userData._vrLine.material.dispose();
+    }
+    if (c.parent) c.parent.remove(c);
+  }
+  controllers = [];
+  if (rig && rig.parent) rig.parent.remove(rig);
+  rig = null;
+  vrCam = null;
+  panel = null;
+  panelCanvas = null;
+  panelCtx = null;
+  panelTexture = null;
+  panelButtons = [];
+  if (marker) {
+    if (marker.parent) marker.parent.remove(marker);
+    if (marker.geometry) marker.geometry.dispose();
+    if (marker.material) marker.material.dispose();
+    marker = null;
+  }
+}
+
+function restoreSaved() {
+  if (!saved) return;
+  const R = scene.renderer;
+  const C = scene.controls;
+  const s = saved;
+  saved = null;
+  try { R.shadowMap.type = s.shadowType; } catch (e) {}
+  for (const sh of s.shadows) {
+    try {
+      sh.light.shadow.mapSize.set(sh.w, sh.h);
+      if (sh.light.shadow.map) { sh.light.shadow.map.dispose(); sh.light.shadow.map = null; }
+    } catch (e) {}
+  }
+  try { if (scene.setPhotoreal) scene.setPhotoreal(s.photoreal); } catch (e) {}
+  try { R.setPixelRatio(s.pixelRatio); } catch (e) {}
+  try { if (C) C.enabled = s.controlsEnabled; } catch (e) {}
+  try { if (s.camState && scene.setCamState) scene.setCamState(s.camState); } catch (e) {}
+  try { R.xr.enabled = s.xrEnabled; } catch (e) {}
+}
+
+function finishSession() {
+  if (!active && !session && !saved) return;
+  active = false;
+  lastTime = 0;
+  frameCount = 0;
+  turnLocked = false;
+  try { scene.renderer.setAnimationLoop(null); } catch (e) {}
+  cleanupRig();
+  restoreSaved();
+  session = null;
+  refFallback = false;
+  floorOffsetY = 0;
+  document.body.classList.remove('vr-active');
+  try { scene.updateSize(); } catch (e) {}
+  window.dispatchEvent(new Event('resize'));
+  if (api && api.onExit) { try { api.onExit(); } catch (e) {} }
+}
+
+function onSessionEnd() {
+  if (session) { try { session.removeEventListener('end', onSessionEnd); } catch (e) {} }
+  finishSession();
+}
+
+export async function enterVR() {
+  if (active) return true;
+  if (!(await checkSupported())) { showUnsupported(); return false; }
+  const R = scene.renderer;
+  if (!R || !scene.scene) { showUnsupported(); return false; }
+  if (scene.isRaytracing && scene.isRaytracing()) { try { scene.stopRaytrace(); } catch (e) {} }
+
+  // zapamiętaj stan zwykłego UI/kamery/renderera do przywrócenia po wyjściu
+  saved = {
+    pixelRatio: R.getPixelRatio(),
+    controlsEnabled: scene.controls ? scene.controls.enabled : true,
+    camState: scene.getCamState ? scene.getCamState() : null,
+    photoreal: scene.isPhotoreal ? scene.isPhotoreal() : false,
+    shadowType: R.shadowMap.type,
+    shadows: [],
+    xrEnabled: R.xr.enabled
+  };
+  scene.scene.traverse((o) => {
+    if (o.isDirectionalLight && o.castShadow && o.shadow) {
+      saved.shadows.push({ light: o, w: o.shadow.mapSize.x, h: o.shadow.mapSize.y });
+      o.shadow.mapSize.set(1024, 1024);
+      if (o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; }
+    }
+  });
+  R.shadowMap.type = THREE.PCFShadowMap;
+  try { if (scene.setPhotoreal) scene.setPhotoreal(true); } catch (e) {}
+  if (scene.controls) scene.controls.enabled = false;
+  R.xr.enabled = true;
+  R.setPixelRatio(1);
+
+  let sess = null;
+  try {
+    sess = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+  } catch (e) {
+    restoreSaved();
+    showUnsupported();
+    return false;
+  }
+  session = sess;
+
+  // reference space: local-floor, z fallbackiem do local + podniesienie o wzrost gracza (1.6 m)
+  let refType = 'local-floor';
+  try { await sess.requestReferenceSpace('local-floor'); } catch (e) { refType = 'local'; }
+  refFallback = refType === 'local';
+  floorOffsetY = refFallback ? 1600 : 0;
+  R.xr.setReferenceSpaceType(refType);
+
+  setupRig();
+  // start w pobliżu środka pomieszczenia (lub celu kontrolera OrbitControls)
+  let px = 0, pz = 0;
+  if (scene.controls && scene.controls.target) { px = scene.controls.target.x; pz = scene.controls.target.z; }
+  const room = store.room || {};
+  if (room.width > 0 && room.depth > 0) {
+    const mx = 400, mz = 400;
+    px = Math.max(-room.width / 2 + mx, Math.min(room.width / 2 - mx, px));
+    pz = Math.max(-room.depth / 2 + mz, Math.min(room.depth / 2 - mz, pz));
+  }
+  rig.position.set(px, floorOffsetY, pz);
+  rig.rotation.y = 0;
+  rebuildFurnitureBoxes();
+  drawPanel();
+
+  R.setAnimationLoop(vrFrame);
+  try {
+    await R.xr.setSession(sess);
+  } catch (e) {
+    try { await sess.end(); } catch (_) {}
+    cleanupRig();
+    restoreSaved();
+    session = null;
+    R.setAnimationLoop(null);
+    showUnsupported();
+    return false;
+  }
+  sess.addEventListener('end', onSessionEnd);
+  active = true;
+  document.body.classList.add('vr-active');
+  return true;
+}
+
+export async function exitVR() {
+  if (session) {
+    try { await session.end(); } catch (e) { finishSession(); }
+    return;
+  }
+  finishSession();
+}

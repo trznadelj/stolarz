@@ -1,3 +1,6 @@
+import { t, getLang } from './i18n.js';
+import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, panelNrPadded, HOLE_TYPE_COLORS } from './drilling.js';
+
 (function () {
   var raw = localStorage.getItem('stolarz_assembly_data');
   var data = null;
@@ -152,6 +155,70 @@
   });
   steps.push({ title: 'Wykończenie i ustawienie', text: 'Zamontuj pozostałe okucia (zawiasy, prowadnice, zawieszenia), ustaw meble w poziomie i wypoziomuj fronty. Sprawdź całość narzędziem Kontrola (DRC) w Stolarzu.', group: null, hl: [] });
 
+  // ---- mapy wierceń (sekcja przed krokami montażu) ----
+  var lang = getLang();
+  function grainOf(r) {
+    if (r.grainDir === 0 || r.grainDir === 90) return r.grainDir;
+    var g = String(r.grain || '');
+    if (/poziom|horiz/i.test(g)) return 0;
+    if (/pion|vert/i.test(g)) return 90;
+    return null;
+  }
+  var drillPlates = [];
+  var holeTotal = 0;
+  rows.forEach(function (r) {
+    var holes = Array.isArray(r.holes) ? r.holes : [];
+    if (!holes.length) return;
+    holeTotal += holes.length;
+    drillPlates.push({ nr: r.nr, name: r.name, w: r.w, h: r.h, t: r.t, grain: grainOf(r), holes: holes });
+  });
+  function sideText(h) {
+    if (h.side === 'edge') {
+      var d = { left: 'drill.side.left', right: 'drill.side.right', top: 'drill.side.top', bottom: 'drill.side.bottom' };
+      return t('drill.side.edge') + ' ' + (d[h.edge] ? t(d[h.edge]) : (h.edge || ''));
+    }
+    return t('drill.side.face') + (h.faceSign < 0 ? ' (tył)' : '');
+  }
+  var drillHtml = '<div class="card" id="drill-section"><h2>🔩 ' + esc(t('drill.title')) + '</h2><p class="muted">' + esc(t('drill.intro')) + '</p>';
+  if (!drillPlates.length) {
+    drillHtml += '<p class="muted">' + esc(t('drill.noPanels')) + '</p></div>';
+  } else {
+    var order = ['confirmat-face', 'confirmat-edge', 'eccentric-cam', 'eccentric-bolt', 'hinge-cup', 'hinge-screw', 'hinge-plate', 'hinge-clamp', 'handle', 'runner', 'dowel', 'groove'];
+    var present = {};
+    drillPlates.forEach(function (p) { p.holes.forEach(function (h) { present[h.type] = (present[h.type] || 0) + 1; }); });
+    drillHtml += '<p class="muted">' + esc(t('drill.summary').replace('{n}', drillPlates.length).replace('{h}', holeTotal)) + '</p>';
+    drillHtml += '<div class="chips drill-legend">';
+    order.forEach(function (tp) {
+      if (!present[tp]) return;
+      drillHtml += '<span class="chip"><span class="dot" style="background:' + (HOLE_TYPE_COLORS[tp] || '#999') + '"></span>' + esc(holeTypeLabel(tp, lang)) + ' <b>' + present[tp] + '</b></span>';
+    });
+    drillHtml += '</div>';
+    drillHtml += '<div class="drill-tools"><span class="muted">' + esc(t('drill.dxfHint')) + '</span><button id="dxf-all">⬇ ' + esc(t('drill.dxf')) + '</button></div>';
+    drillHtml += '</div>';
+    drillPlates.forEach(function (p, pi) {
+      drillHtml += '<div class="card drill-plate">';
+      drillHtml += '<div class="drill-head"><h3><span class="plate-nr">' + esc(panelNrPadded(p.nr)) + '</span> ' + esc(p.name) + '</h3>';
+      drillHtml += '<div class="drill-meta muted">' + esc(t('drill.dims')) + ': ' + Math.round(p.w) + ' × ' + Math.round(p.h) + ' × ' + Math.round(p.t) + ' ' + esc(t('drill.mm')) + (p.grain === 0 || p.grain === 90 ? ' · ' + esc(t('drill.grain')) + ': ' + esc(t(p.grain === 0 ? 'drill.grainH' : 'drill.grainV')) : '') + '</div>';
+      drillHtml += '<button class="drill-dxf-one" data-pi="' + pi + '">⬇ ' + esc(t('drill.dxfOne')) + '</button></div>';
+      drillHtml += drillMapSVG(p, t, lang);
+      drillHtml += '<table class="drill-table"><thead><tr><th>' + esc(t('drill.col.nr')) + '</th><th>' + esc(t('drill.col.type')) + '</th><th>' + esc(t('drill.col.size')) + '</th><th>' + esc(t('drill.col.side')) + '</th><th class="r">' + esc(t('drill.col.x')) + '</th><th class="r">' + esc(t('drill.col.y')) + '</th></tr></thead><tbody>';
+      p.holes.forEach(function (h, hi) {
+        drillHtml += '<tr><td>' + (hi + 1) + '</td><td>' + esc(holeTypeLabel(h.type, lang)) + '</td><td>' + esc(holeSizeText(h)) + '</td><td>' + esc(sideText(h)) + '</td><td class="r">' + (Math.round(h.x * 10) / 10) + '</td><td class="r">' + (Math.round(h.y * 10) / 10) + '</td></tr>';
+      });
+      drillHtml += '</tbody></table></div>';
+    });
+  }
+  function dxfDownload(panel) {
+    var text = buildPanelDXF(panel);
+    var blob = new Blob([text], { type: 'application/dxf' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = dxfFileName(panel);
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  }
+
   var html = '<div class="card"><h2>Kroki składania</h2>';
   steps.forEach(function (s, i) {
     var diag = '';
@@ -169,5 +236,14 @@
     html += '<tr><td>' + esc(r.nr) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.furniture || '-') + '</td><td class="r">' + r.w + '</td><td class="r">' + r.h + '</td><td class="r">' + r.t + '</td><td>' + esc(r.mat) + '</td><td>' + esc(r.edges || '-') + '</td></tr>';
   });
   html += '</tbody></table></div>';
-  content.innerHTML = html;
+  content.innerHTML = drillHtml + html;
+  var allBtn = document.getElementById('dxf-all');
+  if (allBtn && drillPlates.length) {
+    allBtn.onclick = function () {
+      drillPlates.forEach(function (p, i) { setTimeout(function () { dxfDownload(p); }, i * 300); });
+    };
+  }
+  document.querySelectorAll('.drill-dxf-one').forEach(function (b) {
+    b.onclick = function () { var p = drillPlates[+b.getAttribute('data-pi')]; if (p) dxfDownload(p); };
+  });
 })();

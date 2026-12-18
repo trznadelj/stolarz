@@ -5,8 +5,10 @@ import * as props from './js/props.js';
 import * as templates from './js/templates.js';
 import * as decorations from './js/decorations.js';
 import * as plan from './js/plan.js';
+import { planDXF } from './js/plan-dxf.js';
 import * as bom from './js/bom.js';
 import * as cut from './js/cut.js';
+import * as shopping from './js/shopping.js';
 import * as api from './js/api.js';
 import * as ui from './js/ui.js';
 import * as drc from './js/drc.js';
@@ -17,6 +19,7 @@ import * as hints from './js/hints.js';
 import { SLIDING_SYSTEMS } from './js/sliding-systems.js';
 import * as nlp from './js/nlp.js';
 import { initWardrobeWizard } from './js/wardrobe-wizard.js';
+import * as vr from './js/vr.js';
 
 const $ = store.$;
 const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
@@ -1713,6 +1716,24 @@ function bindEvents() {
     localStorage.setItem('stolarz_cut_data', JSON.stringify({ panels }));
     window.open('cut.html', '_blank');
   };
+  const renderShop = () => {
+    const mode = $('shop-board-mode') ? $('shop-board-mode').value : 'sheets';
+    $('shop-content').innerHTML = shopping.shopHTML(bomScope(), { boardMode: mode });
+  };
+  const openShop = () => {
+    if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
+    if ($('file-menu')) $('file-menu').classList.add('hidden');
+    renderShop();
+    $('overlay-shop').classList.remove('hidden');
+  };
+  if ($('btn-shop')) $('btn-shop').onclick = openShop;
+  if ($('btn-shop-bom')) $('btn-shop-bom').onclick = openShop;
+  if ($('shop-board-mode')) $('shop-board-mode').onchange = renderShop;
+  if ($('shop-csv')) $('shop-csv').onclick = () => {
+    const mode = $('shop-board-mode') ? $('shop-board-mode').value : 'sheets';
+    store.download('lista_zakupow.csv', shopping.shopCSV(bomScope(), { boardMode: mode }), 'text/csv;charset=utf-8');
+  };
+  if ($('shop-print')) $('shop-print').onclick = () => window.print();
   if ($('btn-assembly')) $('btn-assembly').onclick = () => {
     $('overlay-bom').classList.add('hidden');
     const b = bom.computeBOM(bomScope());
@@ -1758,6 +1779,18 @@ function bindEvents() {
   wireTbMenu('grid-btn', 'grid-menu', 'data-grid', (v) => applyGridUI(v));
   wireTbMenu('layer-btn', 'layer-menu', 'data-layer', (v) => applyLayerUI(v));
   wireTbMenu('render-btn', 'render-menu', 'data-render', (v) => applyRenderUI(v));
+  const syncDenoiseUI = () => {
+    const v = scene.getDenoiseStrength();
+    const lb = $('denoise-strength-label');
+    if (lb) lb.textContent = i18n.t(v === 'strong' ? 'render.denoiseStrong' : 'render.denoiseLight');
+    const b = $('btn-denoise-strength');
+    if (b) b.classList.toggle('active', v === 'strong');
+  };
+  if ($('btn-denoise-strength')) $('btn-denoise-strength').onclick = () => {
+    scene.setDenoiseStrength(scene.getDenoiseStrength() === 'strong' ? 'light' : 'strong');
+    syncDenoiseUI();
+  };
+  syncDenoiseUI();
   if (IS_ANDROID) {
     document.querySelectorAll('#render-menu button[data-render^="ray"]').forEach((b) => { b.disabled = true; b.style.opacity = '0.45'; b.title = 'Ray tracing niedostępny w wersji Android'; });
     const rlbl = document.querySelector('#render-menu .file-menu-label');
@@ -1807,6 +1840,8 @@ function bindEvents() {
   const viewMenuEl = $('view-select-menu');
   if (viewMenuEl) {
     viewMenuEl.addEventListener('click', (e) => {
+      // Przełączniki X-ray / Krawędzie: tylko zamykają menu, nie zmieniają widoku.
+      if (e.target.closest('#btn-xray') || e.target.closest('#btn-edges') || e.target.closest('#btn-bw')) { viewMenuEl.classList.add('hidden'); return; }
       const b = e.target.closest('button[data-view]');
       if (!b) return;
       applyViewUI(b.dataset.view);
@@ -1871,9 +1906,9 @@ function bindEvents() {
   };
   const MODE_TOOLBAR_HIDE = {
     presentation: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'undo-group', 'btn-cmd'], // krawędzie (btn-edges) i widok dostępne też w prezentacji
-    furniture: ['layer-wrap', 'render-wrap', 'btn-xray', 'tool-resize', 'tool-pencil', 'btn-daynight', 'btn-cinema', 'btn-shot-png'], // w Pokoju: szablony/dekoracje/pokój/kolizje + widok/siatka
+    furniture: ['layer-wrap', 'tool-resize', 'tool-pencil', 'btn-daynight', 'btn-cinema', 'btn-shot-png'], // w Pokoju: szablony/dekoracje/pokój/kolizje + widok/siatka + tryb renderowania; X-ray i krawędzie widoczne
     construction: ['dims-label', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'layer-wrap', 'render-wrap'], // w Meblu: narzędzia, cofnij, widok, siatka
-    plan: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-edges', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'render-wrap']
+    plan: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-edges', 'btn-bw', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'render-wrap']
   };
   const drawPlanFull = () => {
     const wrap = $('plan-full'), cv = $('plan-full-canvas');
@@ -1900,7 +1935,7 @@ function bindEvents() {
     const sections = ['sec-elements', 'sec-hardware', 'sec-materials', 'sec-templates', 'sec-decorations', 'sec-room', 'sec-sun', 'sec-shots', 'sec-controls'];
     const visible = MODE_SECTIONS[mode] || MODE_SECTIONS.construction;
     sections.forEach((id) => { const el = $(id); if (el) el.style.display = visible.indexOf(id) >= 0 ? '' : 'none'; });
-    ['tool-group', 'tool-resize', 'tool-pencil', 'collision-label', 'snap-label', 'dims-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'render-wrap', 'btn-xray', 'btn-edges', 'view-btn', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
+    ['tool-group', 'tool-resize', 'tool-pencil', 'collision-label', 'snap-label', 'dims-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'render-wrap', 'btn-xray', 'btn-edges', 'btn-bw', 'view-btn', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
     (MODE_TOOLBAR_HIDE[mode] || []).forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
     document.body.classList.toggle('mode-presentation', mode === 'presentation');
     document.body.classList.toggle('mode-plan', mode === 'plan');
@@ -2007,6 +2042,114 @@ function bindEvents() {
   $('btn-room-clear').onclick = () => { store.clearOpenings(); scene.updateRoom(); renderOpenings(); };
   plan.initPlan($('plan-canvas'), () => { scene.updateRoom(); renderOpenings(); if (store.workMode === 'plan') drawPlanFull(); saveDraftSoon(); });
   plan.initPlan($('plan-full-canvas'), () => { scene.updateRoom(); renderOpenings(); saveDraftSoon(); });
+  // --- Tło rysunku w trybie Rzut: import, skala, przesuwanie, obrót, przezroczystość, zapis localStorage ---
+  const PLAN_BG_KEY = 'stolarz_plan_bg';
+  const bgMsg = (key) => { const el = $('plan-bg-msg'); if (el) el.textContent = key ? i18n.t(key) : ''; };
+  const savePlanBg = () => {
+    try {
+      if (store.planBg) localStorage.setItem(PLAN_BG_KEY, JSON.stringify(store.planBg));
+      else localStorage.removeItem(PLAN_BG_KEY);
+      return true;
+    } catch (e) {
+      bgMsg('plan.bg.noSpace');
+      return false;
+    }
+  };
+  let bgSaveTimer = null;
+  const savePlanBgSoon = () => { clearTimeout(bgSaveTimer); bgSaveTimer = setTimeout(() => { savePlanBg(); }, 200); };
+  const syncPlanBgUI = (resetCalib) => {
+    const bg = store.planBg;
+    if ($('plan-bg-show')) $('plan-bg-show').checked = bg ? bg.visible !== false : false;
+    if ($('plan-bg-opacity')) $('plan-bg-opacity').value = bg ? Math.round((bg.opacity != null ? bg.opacity : 0.6) * 100) : 60;
+    if ($('plan-bg-rot')) $('plan-bg-rot').value = bg ? Math.round(Number(bg.rot) || 0) : 0;
+    if ($('plan-bg-scale')) $('plan-bg-scale').value = bg ? (Math.round((Number(bg.scale) || 0) * 1000) / 1000) : '';
+    if ($('plan-bg-name')) $('plan-bg-name').textContent = bg ? (bg.name || '') : '';
+    if ($('plan-bg-del')) $('plan-bg-del').disabled = !bg;
+    if (resetCalib) { plan.stopBgCalib(); if ($('plan-bg-calib')) $('plan-bg-calib').classList.remove('active'); bgMsg(''); }
+  };
+  const redrawPlanBg = () => { if (store.workMode === 'plan') drawPlanFull(); plan.redrawPlans(); };
+  const applyPlanBgChange = (reason) => {
+    syncPlanBgUI(false);
+    if (reason === 'move') savePlanBgSoon(); else savePlanBg();
+    redrawPlanBg();
+    saveDraftSoon();
+  };
+  plan.setPlanBgChangeCb(applyPlanBgChange);
+  plan.setPlanBgCalibMm(() => Number($('plan-bg-refmm') && $('plan-bg-refmm').value) || 1000);
+  const loadPlanBgFromStorage = () => {
+    try {
+      const raw = localStorage.getItem(PLAN_BG_KEY);
+      if (raw) { const bg = JSON.parse(raw); if (bg && bg.image) store.setPlanBg(bg); }
+    } catch (e) {}
+    syncPlanBgUI(true);
+    redrawPlanBg();
+  };
+  const downscaleBgImage = (img) => {
+    const MAX = 1600;
+    const sw = img.naturalWidth || img.width || 1200, sh = img.naturalHeight || img.height || 800;
+    const k = Math.min(1, MAX / Math.max(sw, sh));
+    let w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+    let q = 0.72, data = '';
+    for (let i = 0; i < 6; i++) {
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d'); cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, w, h); cx.drawImage(img, 0, 0, w, h);
+      data = cv.toDataURL('image/jpeg', q);
+      if (data.length <= 1200000) break;
+      if (i === 0) q = 0.56; else if (i === 1) q = 0.46; else if (i === 2) q = 0.36; else { w = Math.max(240, Math.round(w * 0.75)); h = Math.max(240, Math.round(h * 0.75)); q = 0.45; }
+    }
+    return { data, w, h };
+  };
+  if ($('plan-tool-bg')) $('plan-tool-bg').onclick = () => { const p = $('plan-bg-panel'); if (p) p.classList.toggle('hidden'); };
+  if ($('plan-bg-close')) $('plan-bg-close').onclick = () => { const p = $('plan-bg-panel'); if (p) p.classList.add('hidden'); };
+  if ($('plan-bg-choose')) $('plan-bg-choose').onclick = () => { if ($('plan-bg-file')) $('plan-bg-file').click(); };
+  if ($('plan-bg-file')) $('plan-bg-file').addEventListener('change', (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let ds;
+        try { ds = downscaleBgImage(img); } catch (e) { bgMsg('plan.bg.loadErr'); return; }
+        if (!ds || !ds.data || ds.data.length > 1600000) { bgMsg('plan.bg.tooBig'); return; }
+        const rw = (store.room && store.room.width) || 3000, rd = (store.room && store.room.depth) || 3000;
+        const fit = Math.min(rw / ds.w, rd / ds.h);
+        store.setPlanBg({ image: ds.data, w: ds.w, h: ds.h, scale: Math.round(fit * 1000) / 1000, cx: 0, cz: 0, rot: 0, opacity: 0.6, visible: true, name: file.name || '' });
+        syncPlanBgUI(true);
+        bgMsg('');
+        savePlanBg();
+        redrawPlanBg();
+        saveDraftSoon();
+      };
+      img.onerror = () => bgMsg('plan.bg.loadErr');
+      img.src = fr.result;
+    };
+    fr.onerror = () => bgMsg('plan.bg.loadErr');
+    fr.readAsDataURL(file);
+    ev.target.value = '';
+  });
+  if ($('plan-bg-show')) $('plan-bg-show').onchange = (e) => { if (!store.planBg) return; store.patchPlanBg({ visible: e.target.checked }); applyPlanBgChange('toggle'); };
+  if ($('plan-bg-opacity')) $('plan-bg-opacity').oninput = (e) => { if (!store.planBg) return; store.patchPlanBg({ opacity: Math.max(0, Math.min(1, Number(e.target.value) / 100)) }); applyPlanBgChange('move'); };
+  if ($('plan-bg-rot')) $('plan-bg-rot').oninput = (e) => { if (!store.planBg) return; store.patchPlanBg({ rot: Number(e.target.value) || 0 }); applyPlanBgChange('move'); };
+  if ($('plan-bg-scale')) $('plan-bg-scale').onchange = (e) => { const v = Number(e.target.value); if (!store.planBg || !(v > 0)) return; store.patchPlanBg({ scale: v }); applyPlanBgChange('scale'); };
+  if ($('plan-bg-calib')) $('plan-bg-calib').onclick = () => {
+    if (!store.planBg) { bgMsg('plan.bg.none'); return; }
+    if (plan.isBgCalib()) { plan.stopBgCalib(); $('plan-bg-calib').classList.remove('active'); return; }
+    planSetToolUI('select');
+    plan.startBgCalib();
+    $('plan-bg-calib').classList.add('active');
+    bgMsg('plan.bg.calibOn');
+  };
+  if ($('plan-bg-del')) $('plan-bg-del').onclick = () => {
+    store.setPlanBg(null);
+    syncPlanBgUI(true);
+    savePlanBg();
+    redrawPlanBg();
+    saveDraftSoon();
+  };
+  loadPlanBgFromStorage();
+
+
   $('btn-plan').onclick = () => applyWorkMode('plan');
   if ($('plan-tool-select')) $('plan-tool-select').onclick = () => planSetToolUI('select');
   if ($('plan-tool-wall')) $('plan-tool-wall').onclick = () => planSetToolUI('wall');
@@ -2020,6 +2163,11 @@ function bindEvents() {
     const png = cv.toDataURL('image/png');
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + cv.width + '" height="' + cv.height + '" viewBox="0 0 ' + cv.width + ' ' + cv.height + '"><rect width="100%" height="100%" fill="#ffffff"/><image width="' + cv.width + '" height="' + cv.height + '" href="' + png + '"/></svg>';
     store.download(safe + '_rzut.svg', svg, 'image/svg+xml;charset=utf-8');
+  };
+  if ($('btn-plan-dxf')) $('btn-plan-dxf').onclick = () => {
+    const raw = (store.state && store.state.name) || 'rzut';
+    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'rzut';
+    store.download(safe + '_rzut.dxf', planDXF(), 'application/dxf');
   };
   if ($('plan-dims-toggle')) $('plan-dims-toggle').onclick = () => { const b = $('plan-dims-toggle'); b.classList.toggle('active'); plan.setPlanDims(b.classList.contains('active')); };
   if ($('btn-plan-png')) $('btn-plan-png').onclick = () => {
@@ -2085,6 +2233,9 @@ function bindEvents() {
     syncLayersUI();
     scene.applyLayerVisibility();
     if (store.workMode === 'plan') { drawPlanFull(); planSetToolUI('select'); }
+    syncPlanBgUI(true);
+    savePlanBg();
+    plan.redrawPlans();
   };
   function renderOpenings() {
     const wrap = $('room-openings');
@@ -2301,6 +2452,10 @@ function bindEvents() {
     $('btn-edges').classList.toggle('active', store.edgeHighlight);
     scene.buildScene();
   };
+  if ($('btn-bw')) $('btn-bw').onclick = () => {
+    store.setBwMode(!store.bwMode);
+    $('btn-bw').classList.toggle('active', store.bwMode);
+  };
   async function setRenderMode(mode) {
     if (mode && mode.indexOf('ray') === 0 && IS_ANDROID) { alert('Ray tracing nie jest dostępny w wersji Android — używam trybu Normalny.'); applyRenderUI('normal'); return; }
     if (mode === 'normal') {
@@ -2367,6 +2522,7 @@ function bindEvents() {
       const modeByKey = { Digit1: 'plan', Digit2: 'construction', Digit3: 'furniture', Digit4: 'presentation' };
       if (modeByKey[e.code]) { e.preventDefault(); applyWorkMode(modeByKey[e.code]); return; }
       if (e.code === 'KeyK') { e.preventDefault(); const b = $('btn-edges'); if (b) b.click(); return; }
+      if (e.code === 'KeyB') { e.preventDefault(); const b = $('btn-bw'); if (b) b.click(); return; }
       if (e.code === 'KeyC') { e.preventDefault(); const b = $('collision-label'); if (b) b.click(); return; }
       if (e.code === 'KeyG') { e.preventDefault(); const order = ['1', '10', '100', '0']; const cur = String(store.gridSize); const i = order.indexOf(cur); applyGridUI(order[(i + 1) % order.length]); return; }
       if (e.code === 'KeyF') { e.preventDefault(); scene.frameRoom(); return; }
@@ -2537,6 +2693,7 @@ function boot() {
   scene.loadModels(decorations.modelFilenames());
   renderDecorations();
   bindEvents();
+  vr.initVR({});
   $('lang-select').value = i18n.getLang();
   i18n.applyI18n();
   $('room-w').value = store.room.width || '';
@@ -2557,7 +2714,7 @@ function boot() {
   preloadHingeModels().then(() => afterStateChange()).catch(() => {});
   store.setUser(store.token, store.username);
   if (!store.DEMO && store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
-  function loop() { requestAnimationFrame(loop); scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); updateSelToolbar(); statsTick(); scene.renderFrame(); }
+  function loop() { requestAnimationFrame(loop); if (vr.isActive()) return; scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); updateSelToolbar(); statsTick(); scene.renderFrame(); }
   loop();
 }
 

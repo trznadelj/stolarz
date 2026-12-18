@@ -4,6 +4,7 @@ import { t } from './i18n.js';
 import { drawerSystemFor, drawerDims } from './drawer-systems.js';
 import { slidingSystemById } from './sliding-systems.js';
 import { handleById } from './handles.js';
+import { computeDrilling } from './drilling.js';
 
 function furnitureLabel(el) {
   if (!el.groupId) return '—';
@@ -32,8 +33,8 @@ export function computeBOM(scope) {
       if (el.edgeBanding.bottom) edges.push(t('p.edge.bottom'));
       if (el.edgeBanding.left) edges.push(t('p.edge.left'));
       if (el.edgeBanding.right) edges.push(t('p.edge.right'));
-      const grain = (el.grain === 90) ? t('p.grain.v') : t('p.grain.h');
-      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform });
+      const grain = store.materialHasGrain(md) ? ((el.grain === 90) ? t('p.grain.v') : t('p.grain.h')) : '—';
+      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'panel', partIndex: 0, grainDir: store.materialHasGrain(md) ? (el.grain === 90 ? 90 : 0) : null });
       if (el.type === 'door') hardware.hinge += el.hingeCount || 0;
       if (el.type === 'door' && el.doorType === 'sliding') { const ss = slidingSystemById(el.slideSystem); slidingMap.set(ss.id, (slidingMap.get(ss.id) || 0) + 1); }
       if (md) {
@@ -48,8 +49,9 @@ export function computeBOM(scope) {
       if (el.dimsV === 2 && !dsys.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; hardware[ck] = (hardware[ck] || 0) + 12; }
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
-        const pushPart = (kind, suffix, w, h, t, edges) => {
-          rows.push({ nr: 'P' + (++nr), kind, name: el.name + ' — ' + suffix, w: store.round(w, 1), h: store.round(h, 1), t, mat: matName, matId: el.materialId, grain: '', edges, runner: dsys.id, furniture: furn, elType: 'drawer', transform: el.transform });
+        let sideIdx = 0;
+        const pushPart = (kind, suffix, w, h, t, edges, part, partIndex) => {
+          rows.push({ nr: 'P' + (++nr), kind, name: el.name + ' — ' + suffix, w: store.round(w, 1), h: store.round(h, 1), t, mat: matName, matId: el.materialId, grain: '', edges, runner: dsys.id, furniture: furn, elType: 'drawer', transform: el.transform, elId: el.id, part: part || suffix, partIndex: partIndex || 0, grainDir: null });
           if (md) {
             const key = md.id + '|' + t;
             if (!matMap.has(key)) matMap.set(key, { name: md.name, thickness: t, kind: md.kind, count: 0, area: 0 });
@@ -57,15 +59,15 @@ export function computeBOM(scope) {
             m.count++; m.area += (w * h) / 1000000;
           }
         };
-        pushPart(t('n.drawerFront'), 'front', dv.frontW, dv.frontH, dv.frontT, '4 krawędzie');
+        pushPart(t('n.drawerFront'), 'front', dv.frontW, dv.frontH, dv.frontT, '4 krawędzie', 'front', 0);
         if (!dv.metal) {
-          pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód');
-          pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód');
-          if (dv.backH > 0) pushPart(t('n.drawerBack'), 'tył', dv.backW, dv.backH, dv.sideT, 'góra');
+          pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód', 'bok', sideIdx++);
+          pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód', 'bok', sideIdx++);
+          if (dv.backH > 0) pushPart(t('n.drawerBack'), 'tył', dv.backW, dv.backH, dv.sideT, 'góra', 'tył', 0);
         }
-        pushPart(t('n.drawerBottom'), 'dno', dv.bottomW, dv.bottomD, dv.bottomT, '—');
+        pushPart(t('n.drawerBottom'), 'dno', dv.bottomW, dv.bottomD, dv.bottomT, '—', 'dno', 0);
       } else {
-        rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front · ' + dsys.name, runner: dsys.id, furniture: furn, elType: el.type, transform: el.transform });
+        rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front · ' + dsys.name, runner: dsys.id, furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'whole', partIndex: 0, grainDir: null });
       }
     } else if (el.type === 'frame') {
       rows.push({ nr: 'P' + (++nr), kind: t('n.frame'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn, elType: el.type, transform: el.transform });
@@ -80,6 +82,21 @@ export function computeBOM(scope) {
   });
   if (cargoGroups.size) hardware.cargo = (hardware.cargo || 0) + cargoGroups.size;
   if (!scopeSet) store.state.hardware.forEach((h) => { hardware[h.type] = (hardware[h.type] || 0) + h.count; });
+  // mapy wierceń per płyta (te same pozycje co otwory CSG w scenie 3D)
+  let drillMap = {};
+  try { drillMap = computeDrilling(store.state.elements, scopeSet); } catch (e) { console.warn('drilling:', e); }
+  rows.forEach((r) => {
+    r.holes = [];
+    const d = r.elId ? drillMap[r.elId] : null;
+    if (!d) return;
+    if (d.drawer) {
+      if (r.part === 'front') r.holes = d.drawer.front || [];
+      else if (r.part === 'bok') r.holes = (r.partIndex === 1 ? d.drawer.side2 : d.drawer.side1) || [];
+      else if (r.part === 'tył') r.holes = d.drawer.back || [];
+      else if (r.part === 'dno') r.holes = d.drawer.bottom || [];
+      else r.holes = d.whole || [];
+    } else r.holes = d.whole || [];
+  });
   return { rows, hardware, materials: Array.from(matMap.values()), runners: Array.from(runnerMap.entries()), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()) };
 }
 

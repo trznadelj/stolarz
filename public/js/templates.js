@@ -851,6 +851,10 @@ function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap, noTo
   return conns;
 }
 
+// Szablony budowane przez generateAssemblyPanels (obsługują drawersBottom).
+const DRAWERS_BOTTOM_KINDS = ['szafka', 'szafka-pod-zlew', 'szafa', 'regal', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna', 'szafka-wiszaca', 'slupek', 'szafka-kuchenna', 'szuflady-kuchnia'];
+export function supportsDrawersBottom(kind) { return DRAWERS_BOTTOM_KINDS.indexOf(kind) >= 0; }
+
 export function generateAssemblyPanels(kind, p) {
   const matId = p.materialId || store.state.materials[0].id;
   const w = p.width, h = p.height, d = p.depth, t = p.thickness;

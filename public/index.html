@@ -52,12 +52,14 @@
       <button id="btn-cmd" data-i18n="cmd.toggle">Linia komend</button>
       <hr class="file-sep">
       <button id="btn-bom" data-i18n="btn.bom">Lista elementów</button>
+      <button id="btn-shop" data-i18n="shop.btn">🛒 Lista zakupów</button>
       <button id="btn-drc" data-i18n="btn.drc">Kontrola</button>
       <hr class="file-sep">
       <button id="btn-room-presets" data-i18n="room.presetBtn">Przykłady…</button>
       <button id="btn-lang-menu" data-i18n="btn.langMenu">Język…</button>
       <hr class="file-sep">
       <button id="btn-learn-menu" data-i18n="btn.learn">Tryb nauki</button>
+      <button id="btn-vr" data-i18n="vr.enter">VR / Oculus</button>
       <button id="btn-help" data-i18n="btn.help">Pomoc</button>
       <hr class="file-sep">
       <button id="btn-install-pwa" class="hidden" data-i18n="btn.install">Zainstaluj aplikację…</button>
@@ -96,8 +98,6 @@
       <button id="assist-btn" title="Asysty wyświetlania" data-i18n-title="assist.title"><span class="tb-ico">🎚<span class="tb-caret">▾</span></span></button>
       <div id="assist-menu" class="file-menu-items hidden assist-menu">
         <div class="file-menu-label" data-i18n="assist.label">Asysty</div>
-        <button id="btn-xray" data-i18n="btn.xray">👁 X-ray</button>
-        <button id="btn-edges" data-i18n="btn.edges">▦ Krawędzie</button>
         <button id="collision-label" class="tb-toggle on" data-i18n-title="collision.resist" title="Kolizje"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="collision.resist">Kolizje</span></button>
         <button id="snap-label" class="tb-toggle on" data-i18n-title="snap.enabled" title="Przyciąganie do krawędzi"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="snap.short">Przyciąganie</span></button>
         <button id="dims-label" class="tb-toggle" data-i18n-title="dims.hint" title="Wymiary mebli — w widokach izo, góra, przód, bok (tryb Ustawianie)"><span class="tb-ico">☐</span><span class="tb-label" data-i18n="dims.furniture">Wymiary mebli</span></button>
@@ -112,6 +112,10 @@
         <button data-view="top"><span class="menu-main"><span data-i18n="view.top">Góra</span></span><span class="menu-sub" data-i18n="view.desc.top">rzut z góry</span></button>
         <button data-view="front"><span class="menu-main"><span data-i18n="view.front">Przód</span></span><span class="menu-sub" data-i18n="view.desc.front">rzut z przodu</span></button>
         <button data-view="side"><span class="menu-main"><span data-i18n="view.side">Bok</span></span><span class="menu-sub" data-i18n="view.desc.side">rzut z boku</span></button>
+        <hr class="file-sep">
+        <button id="btn-xray" class="view-toggle"><span class="menu-main" data-i18n="btn.xray">👁 X-ray</span><span class="menu-sub" data-i18n="btn.xray.desc">półprzezroczyste płyty</span></button>
+        <button id="btn-edges" class="view-toggle"><span class="menu-main" data-i18n="btn.edges">▦ Krawędzie</span><span class="menu-sub" data-i18n="btn.edges.desc">podświetl krawędzie</span></button>
+        <button id="btn-bw" class="view-toggle"><span class="menu-main" data-i18n="btn.bw">◐ Czarno-biały</span><span class="menu-sub" data-i18n="btn.bw.desc">szkic techniczny — białe materiały, czarne krawędzie</span></button>
       </div>
     </div>
     <div class="tb-menu" id="grid-wrap">
@@ -146,6 +150,8 @@
         <button data-render="ray-smooth-denoise"><span class="menu-main" data-i18n="render.raySmoothDenoise">wygładzony +</span><span class="menu-sub" data-i18n="render.sub.spp3d">3 spp + odszumianie</span></button>
         <button data-render="ray-best"><span class="menu-main" data-i18n="render.rayBest">dokładny</span><span class="menu-sub" data-i18n="render.sub.spp6">6 spp</span></button>
         <button data-render="ray-best-denoise"><span class="menu-main" data-i18n="render.rayBestDenoise">dokładny +</span><span class="menu-sub" data-i18n="render.sub.spp6d">6 spp + odszumianie</span></button>
+        <hr class="file-sep">
+        <button id="btn-denoise-strength"><span class="menu-main" data-i18n="render.denoise">Odszumianie</span><span class="menu-sub" id="denoise-strength-label">Mocne</span></button>
       </div>
     </div>
     <button id="btn-daynight" class="tb-toggle" data-i18n-title="daynight.title" title="Dzień / noc"><span class="tb-ico" id="daynight-icon">☀️</span><span class="tb-label" id="daynight-label">Dzień</span></button>
@@ -297,9 +303,30 @@
         <button id="plan-dims-toggle" class="active" data-i18n="plan.dims">📏 Wymiary</button>
         <button id="btn-plan-png" data-i18n="plan.png">Pobierz PNG</button>
         <button id="btn-plan-svg" data-i18n="plan.svg">Pobierz SVG</button>
+        <button id="btn-plan-dxf" data-i18n="plan.dxf">Pobierz DXF</button>
+        <button id="plan-tool-bg" data-i18n="plan.bg">🖼 Tło</button>
         <button id="plan-wall-undo" data-i18n="plan.undoWall">Cofnij ścianę</button>
         <button id="plan-label-undo" data-i18n="plan.undoLabel">Cofnij nazwę</button>
         <button id="plan-walls-clear" data-i18n="plan.clearWalls">Wyczyść ściany</button>
+      </div>
+      <div id="plan-bg-panel" class="plan-bg-panel hidden">
+        <div class="plan-bg-head"><b data-i18n="plan.bg.title">Tło rysunku</b><button id="plan-bg-close" title="Zamknij">✕</button></div>
+        <div class="plan-bg-row">
+          <button id="plan-bg-choose" data-i18n="plan.bg.choose">Wybierz plik…</button>
+          <input id="plan-bg-file" type="file" accept="image/png,image/jpeg,image/svg+xml" class="hidden">
+          <label class="axis-lock"><input type="checkbox" id="plan-bg-show" checked> <span data-i18n="plan.bg.show">Pokaż</span></label>
+        </div>
+        <div id="plan-bg-name" class="plan-bg-name"></div>
+        <div class="plan-bg-row"><label><span data-i18n="plan.bg.opacity">Przezroczystość</span> <input type="range" id="plan-bg-opacity" min="0" max="100" value="60"></label></div>
+        <div class="plan-bg-row"><label><span data-i18n="plan.bg.rot">Obrót (°)</span> <input type="number" id="plan-bg-rot" min="-180" max="180" step="1" value="0"></label></div>
+        <div class="plan-bg-row"><label><span data-i18n="plan.bg.scale">Skala (mm/px)</span> <input type="number" id="plan-bg-scale" min="0.001" step="0.01"></label></div>
+        <div class="plan-bg-row"><label><span data-i18n="plan.bg.ref">Długość odniesienia (mm)</span> <input type="number" id="plan-bg-refmm" min="1" step="1" value="1000"></label></div>
+        <div class="plan-bg-row">
+          <button id="plan-bg-calib" data-i18n="plan.bg.calib">Skaluj z 2 punktów</button>
+          <button id="plan-bg-del" data-i18n="plan.bg.del" disabled>Usuń tło</button>
+        </div>
+        <div id="plan-bg-msg" class="plan-bg-msg"></div>
+        <div class="plan-bg-hint" data-i18n="plan.bg.hint">Przeciągnij tło w trybie Zaznacz, aby przesunąć. JPG/PNG/SVG, zmniejszane do 1600 px.</div>
       </div>
       <div class="plan-hint" data-i18n="plan.hint">Przeciągnij otwory (drzwi/okna), aby je przesunąć wzdłuż ściany.</div>
     </div>
@@ -349,9 +376,34 @@
         <button id="btn-bom-labels" title="Etykiety części do wycięcia i naklejenia (PDF/druk)">🏷 Etykiety części</button>
         <button id="bom-print" data-i18n="bom.print">🖨 Drukuj</button>
         <button id="bom-offer" data-i18n="bom.offer">🧾 Oferta</button>
+        <button id="btn-shop-bom" data-i18n="shop.btn">🛒 Lista zakupów</button>
         <button id="btn-cut" data-i18n="cut.btn">🪚 Rozkrój</button>
         <button id="btn-assembly" data-i18n="bom.assembly">📘 Instrukcja składania</button>
       </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- Shopping list overlay -->
+<div id="overlay-shop" class="overlay hidden">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <h2 data-i18n="shop.title">Lista zakupów (materiały)</h2>
+      <button class="close" data-close="overlay-shop">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="bom-actions" style="margin:0 0 10px">
+        <label class="axis-lock"><span data-i18n="shop.boardMode">Płyty</span>
+          <select id="shop-board-mode">
+            <option value="sheets" data-i18n="shop.boardSheets">Arkusze 2800×2070</option>
+            <option value="cut" data-i18n="shop.boardCut">Cięte na wymiar (m²)</option>
+          </select>
+        </label>
+        <button id="shop-csv" data-i18n="shop.csv">Pobierz CSV</button>
+        <button id="shop-print" data-i18n="shop.print">🖨 Drukuj / PDF</button>
+      </div>
+      <div id="shop-content"></div>
     </div>
   </div>
 </div>

@@ -95,6 +95,7 @@ export let snapEnabled = true; // przyciąganie do krawędzi sąsiadów
 export let workMode = 'construction'; // 'construction' | 'furniture' | 'presentation'
 export let tool = 'move'; // 'move' | 'resize' — narzędzie aktywne (przesuń / rozciągnij)
 export let edgeHighlight = false;
+export let bwMode = false; // tryb czarno-bialy (szkic techniczny) — pass w scene.js
 export let showFurnitureDims = false; // wymiary mebli w rzutach (izo/góra/przód/bok) w trybie Ustawianie
 export let pickedGroup = true;
 export let room = { width: 3000, height: 2500, depth: 4000 };
@@ -115,6 +116,8 @@ export const hooks = { afterStateChange: () => {}, afterProjectLoad: () => {}, r
 export function getEl(id) { return state && state.elements ? state.elements.find((e) => e.id === id) || null : null; }
 export function getGroup(id) { return state && state.groups ? state.groups.find((g) => g.id === id) || null : null; }
 export function materialDef(id) { return state && state.materials ? state.materials.find((m) => m.id === id) || state.materials[0] : null; }
+// Materiały z rysunkiem drewna mają kierunek słojów; płyty jednolite (plain/glass/mirror) — nie.
+export function materialHasGrain(md) { return !!(md && md.kind === 'wood'); }
 
 export function emptyState(name) {
   return {
@@ -257,6 +260,7 @@ export function setSnapEnabled(v) { snapEnabled = v; }
 export function setWorkMode(v) { workMode = v; }
 export function setTool(v) { tool = v; }
 export function setEdgeHighlight(v) { edgeHighlight = v; }
+export function setBwMode(v) { bwMode = !!v; }
 export function setShowFurnitureDims(v) { showFurnitureDims = v; }
 export function setPickedGroup(v) { pickedGroup = v; }
 export function setRoom(r) { room = r; }
@@ -279,6 +283,10 @@ export let planLabels = [];
 export function addPlanLabel(l) { planLabels.push(l); }
 export function setPlanLabels(list) { planLabels = list || []; }
 export function removeLastPlanLabel() { return planLabels.pop(); }
+// Tło rysunku na rzucie (architekci): { image, w, h, scale (mm/px), cx, cz, rot (deg), opacity, visible, name }.
+export let planBg = null;
+export function setPlanBg(bg) { planBg = bg ? clone(bg) : null; }
+export function patchPlanBg(patch) { if (!planBg) return null; planBg = Object.assign({}, planBg, patch || {}); return planBg; }
 export function setSlope(v) { slope = v; }
 export function setSlopeAngle(v) { slopeAngle = v; }
 export function setSun(s) { sun = s; }
@@ -305,6 +313,7 @@ export function serializeProject() {
   data.planWalls = clone(planWalls);
   data.planStairs = clone(planStairs);
   data.planLabels = clone(planLabels);
+  data.planBg = planBg ? clone(planBg) : null;
   data.layers = clone(layers);
   return data;
 }
@@ -323,6 +332,7 @@ export function resetProjectDefaults() {
   planWalls = [];
   planStairs = [];
   planLabels = [];
+  planBg = null;
   setLayers(null);
 }
 export function applyProjectData(data) {
@@ -341,6 +351,14 @@ export function applyProjectData(data) {
   planWalls = Array.isArray(data.planWalls) ? clone(data.planWalls) : [];
   planStairs = Array.isArray(data.planStairs) ? clone(data.planStairs) : [];
   planLabels = Array.isArray(data.planLabels) ? clone(data.planLabels) : [];
+  if ('planBg' in data) {
+    const pb = data.planBg;
+    if (pb && pb.image) planBg = clone(pb);
+    else if (pb && typeof pb === 'object' && planBg) planBg = Object.assign({}, planBg, pb, { image: planBg.image });
+    else planBg = null;
+  } else {
+    planBg = null;
+  }
   setLayers(data.layers);
   setState(data);
 }

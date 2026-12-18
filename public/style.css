@@ -133,6 +133,21 @@ aside h3:first-child { margin-top: 0; }
 #plan-full canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #plan-full .plan-toolbar .plan-thick { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #c8ccd4; }
 .plan-toolbar select { background: #2f323b; color: #e8e9ec; border: 1px solid #3a3d47; border-radius: 5px; padding: 4px 5px; font-size: 12px; }
+.plan-bg-panel { position: absolute; right: 14px; top: 64px; z-index: 3; width: 270px; max-width: calc(100% - 28px); background: rgba(30,31,36,.96); border: 1px solid #3a3d47; border-radius: 8px; padding: 10px 12px; color: #e8e9ec; font-size: 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.plan-bg-panel.hidden { display: none !important; }
+.plan-bg-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.plan-bg-head button { background: transparent; border: none; color: #9aa0aa; cursor: pointer; font-size: 14px; padding: 2px 6px; }
+.plan-bg-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.plan-bg-row label { display: flex; align-items: center; gap: 6px; flex: 1; justify-content: space-between; }
+.plan-bg-row input[type="number"], .plan-bg-row input[type="range"] { background: #2f323b; color: #e8e9ec; border: 1px solid #3a3d47; border-radius: 5px; padding: 3px 5px; font-size: 12px; }
+.plan-bg-row input[type="number"] { width: 86px; text-align: right; }
+.plan-bg-row input[type="range"] { width: 120px; padding: 0; }
+.plan-bg-panel button { padding: 5px 9px; font-size: 12px; }
+.plan-bg-msg { color: #ffd166; font-size: 11px; }
+.plan-bg-msg:empty { display: none; }
+.plan-bg-hint { color: #8b929e; font-size: 11px; line-height: 1.35; }
+.plan-bg-name { color: #aeb4c0; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#plan-bg-calib.active { background: #b45309; border-color: #e0a33b; color: #fff; }
 .plan-toolbar { position: absolute; left: 14px; top: 14px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; max-width: calc(100% - 28px); }
 #plan-full .plan-toolbar button { padding: 6px 10px; font-size: 12px; }
 #plan-full .plan-hint { position: absolute; left: 16px; bottom: 14px; color: var(--muted); font-size: 12px; pointer-events: none; }
@@ -295,12 +310,19 @@ table.bom tr:nth-child(even) td { background: #24262c; }
 .project-row .pdate { color: var(--muted); font-size: 12px; }
 .project-row button { padding: 3px 8px; font-size: 12px; }
 
+.shop-note { background: #3a2f1a; color: #ffd166; border: 1px solid #8a6a2f; border-radius: 6px; padding: 8px 10px; font-size: 13px; margin: 0 0 10px; }
+.shop-sub { color: var(--muted); font-size: 11px; }
+table.shop-table td { vertical-align: top; }
+
 @media print {
   body * { visibility: hidden; }
-  #overlay-bom, #overlay-bom * { visibility: visible; }
-  #overlay-bom { position: absolute; left: 0; top: 0; width: 100%; height: auto; background: #fff; }
-  #overlay-bom .dialog { max-height: none; border: none; }
-  #overlay-bom .dialog-head .close, .bom-actions { display: none; }
+  #overlay-bom, #overlay-bom *, #overlay-shop, #overlay-shop * { visibility: visible; }
+  #overlay-bom, #overlay-shop { position: absolute; left: 0; top: 0; width: 100%; height: auto; background: #fff; }
+  #overlay-bom .dialog, #overlay-shop .dialog { max-height: none; border: none; }
+  #overlay-bom .dialog-head .close, .bom-actions, #overlay-shop .dialog-head .close { display: none; }
+  #overlay-shop .shop-note { color: #7a4b00; background: #fff7e0; border-color: #c9a227; }
+  #overlay-shop .dialog-body, #overlay-shop table.bom { color: #111; }
+  #overlay-shop table.bom th, #overlay-shop table.bom td { border-color: #999; background: #fff !important; color: #111; }
 }
 
 aside input[type="text"], aside input[type="number"], aside select {
@@ -606,6 +628,8 @@ body.cinema #btn-cinema-exit { display: inline-flex; align-items: center; gap: 6
   .dialog-body { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   #bom-content { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; margin-bottom: 8px; }
   #bom-content table.bom { min-width: 560px; }
+  #shop-content { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  #shop-content table.bom { min-width: 560px; }
   .dialog-head .close { width: 44px; height: 44px; }
   .dialog-body button, .dialog-body select, .dialog-body input[type="text"], .dialog-body input[type="number"], .dialog-body input[type="search"] { min-height: 44px; font-size: 15px; }
   .tpl-card { min-height: 44px; }
@@ -625,6 +649,7 @@ body.cinema #btn-cinema-exit { display: inline-flex; align-items: center; gap: 6
   .plan-toolbar::-webkit-scrollbar { display: none; }
   .plan-toolbar button, .plan-toolbar select { min-height: 40px; font-size: 13px; white-space: nowrap; flex: none; }
   .plan-toolbar .plan-thick { flex: none; min-height: 40px; font-size: 13px; }
+  .plan-bg-panel { left: 8px; right: 8px; top: 58px; width: auto; max-width: none; }
   #plan-full .plan-hint { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); font-size: 12px; }
   /* pasek komend / menu kontekstowe / tryb kinowy / statystyki */
   #cmd-input { font-size: 16px; min-height: 44px; }

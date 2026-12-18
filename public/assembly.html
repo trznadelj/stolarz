@@ -27,6 +27,17 @@
   td.r, th.r { text-align:right; }
   .muted { color:#9aa0ad; font-size:12px; }
   .toolbar { margin-left:auto; display:flex; gap:8px; }
+  .drill-plate h3 { font-size:14px; margin:0; color:#e8e9ec; }
+  .drill-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:4px; }
+  .plate-nr { display:inline-block; background:#e0a33b; color:#1c1d20; font-weight:800; border-radius:4px; padding:1px 7px; font-size:12px; margin-right:4px; }
+  .drill-meta { margin-left:auto; }
+  .drill-head .drill-dxf-one { flex:0 0 auto; padding:3px 10px; font-size:12px; }
+  .drill-map { display:block; width:100%; max-width:640px; height:auto; margin:8px auto 10px; background:#1b1c21; border:1px solid #2f323b; border-radius:8px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .drill-table { font-size:12.5px; }
+  .drill-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .drill-tools .muted { flex:1 1 240px; }
+  .drill-legend .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:middle; border:1px solid rgba(0,0,0,.35); }
+  #drill-section { border-color:#4a4130; }
   @media print {
     body { background:#fff; color:#111; padding:0; font-size:12px; }
     header h1 { color:#111; }
@@ -37,6 +48,12 @@
     .step-no { background:#8a5a00; color:#fff; }
     .card p { color:#222; }
     .step-diagram { background:#f7f7f7; border-color:#ccc; }
+    .drill-map { background:#1b1c21; border-color:#999; }
+    .drill-plate { break-inside:avoid; page-break-inside:avoid; }
+    .drill-dxf-one, #dxf-all { display:none; }
+    .drill-head h3 { color:#111; }
+    .plate-nr { background:#8a5a00; color:#fff; }
+    .drill-legend .chip { background:#f2f2f2; color:#222; }
     .chip { background:#f2f2f2; border-color:#ccc; color:#222; }
     th, td { border-bottom:1px solid #ddd; }
     th, .muted { color:#555; }
@@ -52,6 +69,6 @@
 </header>
 <div id="meta"></div>
 <div id="content"></div>
-<script src="js/assembly-standalone.js"></script>
+<script type="module" src="js/assembly-standalone.js"></script>
 </body>
 </html>

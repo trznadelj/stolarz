@@ -5,9 +5,11 @@
 //   buildHinge(el, hingeSign, hy) -> { door, fixed }
 //   door  — część przymocowana do drzwi (obraca się z drzwiami)
 //   fixed — część przymocowana do korpusu (płytka montażowa / skrzydło szafki)
-// Typy: 'cup' (puszkowy nakładany), 'cup-inset' (puszkowy wpuszczany), 'butt' (beczkowy).
+// Typy: 'cup' (puszkowy nakładany), 'cup-half' (półnakładany), 'cup-inset' (wpuszczany),
+// 'cup-corner' (kątowy 165°), 'cup-push' (push-to-open), 'glass' (zacisk na szkło), 'butt' (beczkowy).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildHingeShape } from './hinge-shapes.js';
 
 const STEEL = 0xb8bcc4;
 const DARK = 0x54585f;
@@ -29,10 +31,15 @@ function box(w, h, d, mat) {
 }
 
 export const HINGE_TYPES = [
-  { id: 'cup', label: 'Zawias puszkowy (nakładany)' },
-  { id: 'cup-inset', label: 'Zawias puszkowy (wpuszczany)' },
-  { id: 'butt', label: 'Zawias beczkowy (nakładany)' }
+  { id: 'cup', labelKey: 'hinge.cup', label: 'Zawias puszkowy (nakładany)' },
+  { id: 'cup-half', labelKey: 'hinge.cupHalf', label: 'Zawias puszkowy (półnakładany)' },
+  { id: 'cup-inset', labelKey: 'hinge.cupInset', label: 'Zawias puszkowy (wpuszczany)' },
+  { id: 'cup-corner', labelKey: 'hinge.cupCorner', label: 'Zawias kątowy 165° (szafki narożne)' },
+  { id: 'cup-push', labelKey: 'hinge.cupPush', label: 'Zawias puszkowy push-to-open' },
+  { id: 'glass', labelKey: 'hinge.glass', label: 'Zawias do drzwi szklanych (zacisk)' },
+  { id: 'butt', labelKey: 'hinge.butt', label: 'Zawias beczkowy (nakładany)' }
 ];
+export const HINGE_MODEL_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass', 'butt'];
 
 const modelCache = new Map(); // 'type:part' -> THREE.Group (szablon)
 let modelsLoaded = false;
@@ -42,7 +49,7 @@ export function hingeModelsReady() { return modelsLoaded; }
 // Wczytuje szablony GLB. Wywołaj raz przy starcie; po zakończeniu przebuduj scenę.
 export async function preloadHingeModels() {
   const loader = new GLTFLoader();
-  const types = ['cup', 'cup-inset', 'butt'];
+  const types = HINGE_MODEL_TYPES;
   const parts = ['door', 'fixed'];
   const jobs = [];
   for (const type of types) {
@@ -78,7 +85,15 @@ export function buildHinge(el, hingeSign, hy) {
     fixed.add(place(fixedTpl));
   } else {
     if (type === 'butt') buildButt(el, hingeSign, hy, door, fixed);
-    else buildCup(el, hingeSign, hy, door, fixed, type === 'cup-inset');
+    else {
+      // fallback proceduralny (ten sam kształt co GLB): budowa w układzie drzwi + odbicie dla lewych zawiasów
+      const shape = buildHingeShape(THREE, type, { width: el.width, thickness: el.thickness || 18 });
+      shape.door.position.y = hy;
+      shape.fixed.position.y = hy;
+      if (hingeSign < 0) { shape.door.scale.x = -1; shape.fixed.scale.x = -1; }
+      door.add(shape.door);
+      fixed.add(shape.fixed);
+    }
   }
   return { door, fixed };
 }

@@ -8,6 +8,16 @@ let wallThick = 120;      // grubość nowych ścian (mm)
 let onChangeCb = null;
 let activeCanvas = null;
 let wallKeysReady = false;
+let bgImg = null, bgImgSrc = null;
+let bgCalib = null; // kalibracja skali tła: { pts: [[x,z], ...] }
+let bgChangeCb = null;
+let bgCalibMm = () => 1000;
+export function setPlanBgChangeCb(cb) { bgChangeCb = cb; }
+export function setPlanBgCalibMm(fn) { bgCalibMm = fn; }
+export function startBgCalib() { bgCalib = { pts: [] }; redrawAll(); }
+export function stopBgCalib() { if (bgCalib) { bgCalib = null; redrawAll(); } }
+export function isBgCalib() { return !!bgCalib; }
+export function redrawPlans() { redrawAll(); }
 const redrawAll = () => planCanvases.forEach((cv) => drawPlan(cv));
 export function setPlanDims(v) { planDims = !!v; redrawAll(); }
 export function getPlanDims() { return planDims; }
@@ -320,12 +330,62 @@ function drawWallPreview(ctx, v) {
   ctx.restore();
 }
 
+function getBgImage(bg) {
+  if (!bg || !bg.image) return null;
+  if (bgImgSrc !== bg.image) {
+    bgImgSrc = bg.image;
+    bgImg = new Image();
+    bgImg.onload = () => { redrawAll(); };
+    bgImg.src = bg.image;
+  }
+  return (bgImg && bgImg.complete && bgImg.naturalWidth) ? bgImg : null;
+}
+
+function drawPlanBackground(ctx, v) {
+  const bg = store.planBg;
+  if (!bg || !bg.image || bg.visible === false) return;
+  const img = getBgImage(bg);
+  if (!img) return;
+  const sc = Number(bg.scale) || 1;
+  const wpx = (Number(bg.w) || img.naturalWidth) * sc * v.s;
+  const hpx = (Number(bg.h) || img.naturalHeight) * sc * v.s;
+  if (!(wpx > 0) || !(hpx > 0)) return;
+  const cx = v.px(Number(bg.cx) || 0), cy = v.pz(Number(bg.cz) || 0);
+  ctx.save();
+  ctx.globalAlpha = bg.opacity != null ? Math.max(0, Math.min(1, Number(bg.opacity))) : 0.6;
+  ctx.translate(cx, cy);
+  ctx.rotate((Number(bg.rot) || 0) * Math.PI / 180);
+  ctx.drawImage(img, -wpx / 2, -hpx / 2, wpx, hpx);
+  ctx.restore();
+}
+
+function drawBgCalib(ctx, v) {
+  if (!bgCalib) return;
+  ctx.save();
+  ctx.fillStyle = '#ffb020'; ctx.strokeStyle = '#1b1c21'; ctx.lineWidth = 2;
+  bgCalib.pts.forEach((p) => {
+    const x = v.px(p[0]), y = v.pz(p[1]);
+    ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  });
+  if (bgCalib.pts.length === 1) {
+    const p = bgCalib.pts[0];
+    const x = v.px(p[0]), y = v.pz(p[1]);
+    ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const msg = 'Kliknij 2. punkt / Click 2nd point';
+    ctx.fillStyle = 'rgba(30,31,36,0.9)'; ctx.fillRect(x + 12, y - 24, ctx.measureText(msg).width + 12, 20);
+    ctx.fillStyle = '#ffd166'; ctx.fillText(msg, x + 18, y - 13);
+  }
+  ctx.restore();
+}
+
 export function drawPlan(canvas) {
   const ctx = canvas.getContext('2d');
   const v = view(canvas);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#f2efe8';
   ctx.fillRect(v.ox, v.oy, v.w * v.s, v.d * v.s);
+  // tło rysunku (import JPG/PNG/SVG) pod siatką i ścianami
+  drawPlanBackground(ctx, v);
   // siatka 1 m × 1 m
   drawGrid(ctx, v);
   // ściany pomieszczenia (prostokąt)
@@ -415,6 +475,8 @@ export function drawPlan(canvas) {
   drawWallDims(ctx, v);
   // wymiary pomieszczenia
   drawDimensions(ctx, v);
+  // znaczniki kalibracji skali tła
+  drawBgCalib(ctx, v);
 }
 
 export function initPlan(canvas, onChange) {
@@ -425,6 +487,12 @@ export function initPlan(canvas, onChange) {
     const rect = canvas.getBoundingClientRect();
     return [(e.clientX - rect.left) * (canvas.width / rect.width), (e.clientY - rect.top) * (canvas.height / rect.height)];
   };
+  const rawWorld = (e) => {
+    const [mx, my] = toCanvas(e);
+    const v = view(canvas);
+    return [(mx - v.ox) / v.s - v.w / 2, (my - v.oy) / v.s - v.d / 2];
+  };
+  let bgDrag = null;
   const toWorld = (e) => {
     const [mx, my] = toCanvas(e);
     const v = view(canvas);
@@ -490,6 +558,30 @@ export function initPlan(canvas, onChange) {
   };
   canvas.addEventListener('mousedown', (e) => {
     activeCanvas = canvas;
+    if (bgCalib && e.button === 0) {
+      const p = rawWorld(e);
+      bgCalib.pts.push(p);
+      if (bgCalib.pts.length >= 2) {
+        const p1 = bgCalib.pts[0], p2 = bgCalib.pts[1];
+        const bg = store.planBg;
+        const distW = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+        const target = Number(bgCalibMm ? bgCalibMm() : 0) || 0;
+        if (bg && distW > 0 && target > 0) {
+          const oldScale = Number(bg.scale) || 1;
+          const distPx = distW / oldScale;
+          if (distPx > 0) {
+            const newScale = target / distPx;
+            const k = newScale / oldScale;
+            const cx = Number(bg.cx) || 0, cz = Number(bg.cz) || 0;
+            store.patchPlanBg({ scale: Math.round(newScale * 10000) / 10000, cx: p1[0] + (cx - p1[0]) * k, cz: p1[1] + (cz - p1[1]) * k });
+          }
+        }
+        bgCalib = null;
+        if (bgChangeCb) bgChangeCb('calib');
+      }
+      redrawAll();
+      return;
+    }
     if (planTool === 'label' && e.button === 0) {
       const p = toWorld(e);
       const nm = window.prompt('Nazwa pomieszczenia:', '');
@@ -537,6 +629,18 @@ export function initPlan(canvas, onChange) {
       redrawAll();
       return;
     }
+    if (e.button === 0 && planTool === 'select') {
+      const bg = store.planBg;
+      if (bg && bg.image && bg.visible !== false) {
+        const [mx, my] = toCanvas(e);
+        const op = hit(mx, my);
+        if (op) { drag = op; return; }
+        const p = rawWorld(e);
+        bgDrag = { sx: p[0], sz: p[1], cx: Number(bg.cx) || 0, cz: Number(bg.cz) || 0, moved: false };
+        e.preventDefault();
+        return;
+      }
+    }
     const [mx, my] = toCanvas(e);
     drag = hit(mx, my);
   });
@@ -561,6 +665,18 @@ export function initPlan(canvas, onChange) {
       planCanvases.forEach((cv) => drawPlan(cv));
       return;
     }
+    if (bgDrag) {
+      const [mx, my] = toCanvas(e);
+      const v = view(canvas);
+      const wx = (mx - v.ox) / v.s - v.w / 2;
+      const wz = (my - v.oy) / v.s - v.d / 2;
+      const dx = wx - bgDrag.sx, dz = wz - bgDrag.sz;
+      if (Math.abs(dx) > 0.01 || Math.abs(dz) > 0.01) bgDrag.moved = true;
+      store.patchPlanBg({ cx: bgDrag.cx + dx, cz: bgDrag.cz + dz });
+      redrawAll();
+      if (bgChangeCb) bgChangeCb('move');
+      return;
+    }
     if (!drag) return;
     const [mx, my] = toCanvas(e);
     const v = view(canvas);
@@ -571,5 +687,5 @@ export function initPlan(canvas, onChange) {
     drawPlan(canvas);
     if (onChange) onChange();
   });
-  window.addEventListener('mouseup', (e) => { if (e.button === 1) pan = null; drag = null; });
+  window.addEventListener('mouseup', (e) => { if (e.button === 1) pan = null; drag = null; bgDrag = null; });
 }
