@@ -25,7 +25,18 @@ function kronoUrl(code) {
   return 'https://kronospan.com/public/files/decors/kronodesign/' + folder + '/' + code + '.jpg';
 }
 
+// Wyłączenie zdjęć Kronospan (hotlink) — np. ?krono=0 w URL albo localStorage.setItem('stolarz_krono','0');
+// Wtedy używane są wyłącznie proceduralne tekstury drewna (fallback).
+function kronoDisabled() {
+  try {
+    if (typeof location !== 'undefined' && /[?&]krono=0(&|$)/.test(location.search)) return true;
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_krono') === '0') return true;
+  } catch (e) {}
+  return false;
+}
+
 export function preloadKrono() {
+  if (kronoDisabled()) return;
   for (const id in KRONO_DECORS) {
     const code = KRONO_DECORS[id].code;
     if (!kronoCache.has(code)) {
@@ -41,6 +52,7 @@ export function preloadKrono() {
 }
 
 function kronoMap(code) {
+  if (kronoDisabled()) return null;
   const t = kronoCache.get(code);
   return (t && t.image && t.image.complete) ? t : null;
 }

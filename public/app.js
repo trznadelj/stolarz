@@ -14,8 +14,12 @@ import * as i18n from './js/i18n.js';
 import { preloadHingeModels } from './js/hinge.js';
 import * as THREE from 'three';
 import * as hints from './js/hints.js';
+import { SLIDING_SYSTEMS } from './js/sliding-systems.js';
+import * as nlp from './js/nlp.js';
+import { initWardrobeWizard } from './js/wardrobe-wizard.js';
 
 const $ = store.$;
+const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
 
 // Data (miesiąc + dzień) <-> dzień roku (1..365) dla panelu Słońce.
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -62,232 +66,7 @@ function ceilingYAt(x) {
   return hh - (slopeDrop * (x - (w / 2 - slopeRun))) / slopeRun;
 }
 
-const ROOM_PRESETS = [
-  { name: 'Salon', w: 5000, h: 2500, d: 4000 },
-  { name: 'Sypialnia', w: 3500, h: 2500, d: 4000 },
-  { name: 'Biuro', w: 3000, h: 2500, d: 3000 },
-  { name: 'Przedpokój', w: 2000, h: 2500, d: 4000 },
-  { name: 'Garaż', w: 5000, h: 2600, d: 6000 },
-  { name: 'Poddasze', w: 4000, h: 2600, d: 3500, slope: 900 },
-  { name: 'Kuchnia', w: 4000, h: 2500, d: 3500 }
-];
-
-// Umeblowanie przykładowych pomieszczeń (kind, x, z, obrót Y w stopniach).
-const ROOM_FURNISH = {
-  'Salon': [
-    { kind: 'rtv', x: 0, z: -1780, ry: 0, material: 'm-walnut18' },
-    { kind: 'regal', x: -2080, z: -1830, ry: 0, material: 'm-walnut18' },
-    { kind: 'witryna', x: 2080, z: -1780, ry: 0, material: 'm-walnut18' },
-    { kind: 'komoda', x: 0, z: 1770, ry: 180, material: 'm-walnut18' },
-    { kind: 'stol', x: 1700, z: 800, ry: 0, material: 'm-walnut18' },
-    { kind: 'krzeslo', x: 600, z: 800, ry: -90, material: 'm-walnut18' },
-    { kind: 'krzeslo', x: 1700, z: 1600, ry: 180, material: 'm-walnut18' },
-    { kind: 'krzeslo', x: 1700, z: 0, ry: 0, material: 'm-walnut18' },
-    { dec: 'telewizor', x: 0, z: -1780, y: 450 },
-    { dec: 'dywan', x: 0, z: -300 },
-    { dec: 'wazon-kwiaty', x: 0, z: 1770, y: 800 },
-    { dec: 'lampka', x: -300, z: 1770, y: 800 },
-    { dec: 'lampa-sufitowa', x: 0, z: -400 }
-  ],
-  'Sypialnia': [
-    { kind: 'lozko', x: 0, z: -980, ry: 0, material: 'm-oak-natural18' },
-    { kind: 'szafa-przesuwna', x: 1420, z: 0, ry: 90, material: 'm-whitegloss18' },
-    { kind: 'komoda', x: -1520, z: 0, ry: -90, material: 'm-sonoma18' },
-    { kind: 'nocna', x: -1025, z: -1500, ry: 0, material: 'm-oak-natural18' },
-    { kind: 'nocna', x: 1025, z: -1500, ry: 0, material: 'm-oak-natural18' },
-    { dec: 'dywan', x: 0, z: -980 },
-    { dec: 'poduszki', x: 0, z: -980, y: 280 },
-    { dec: 'lampka', x: -1025, z: -1500, y: 500 }
-  ],
-  'Biuro': [
-    { kind: 'biurko', x: 0, z: -1180, ry: 0, material: 'm-oak-rustic18' },
-    { kind: 'regal', x: -1080, z: -1330, ry: 0, material: 'm-sonoma18' },
-    { kind: 'biurko-sz', x: 0, z: 1180, ry: 180, material: 'm-white18' },
-    { dec: 'laptop', x: 0, z: -1180, y: 750 },
-    { dec: 'lampka', x: 350, z: -1180, y: 750 },
-    { dec: 'ksiazki', x: -1080, z: -1330, y: 900 },
-    { dec: 'fotel-biurowy', x: 0, z: -500, ry: 180 }
-  ],
-  'Przedpokój': [
-    { kind: 'szafka-przedpokoj', x: 0, z: -1680, ry: 0, material: 'm-cream18' },
-    { kind: 'regal', x: -820, z: 0, ry: -90, material: 'm-walnut18' },
-    { dec: 'dywan', x: 0, z: -800 }
-  ],
-  'Garaż': [
-    { kind: 'regal', x: -2000, z: -2830, ry: 0, material: 'm-grey18' },
-    { kind: 'regal', x: 0, z: -2830, ry: 0, material: 'm-grey18' },
-    { kind: 'regal', x: 2000, z: -2830, ry: 0, material: 'm-grey18' },
-    { kind: 'szafka-wiszaca', x: -2340, z: -2200, ry: -90, material: 'm-anthracite18', y: 1700 },
-    { dec: 'ksiazki', x: -2000, z: -2830, y: 900 }
-  ],
-  'Poddasze': [
-    { kind: 'szafa', x: -1700, z: 1100, ry: -90, material: 'm-white18' },
-    { kind: 'lozko', x: 200, z: -750, ry: 0, material: 'm-oak-natural18' },
-    { kind: 'nocna', x: -1050, z: -1400, ry: 0, material: 'm-oak-natural18' },
-    { dec: 'dywan', x: 200, z: -750 },
-    { dec: 'poduszki', x: 200, z: -1250, y: 280 },
-    { dec: 'lampka', x: -1050, z: -1400, y: 500 },
-    { dec: 'lampa-sufitowa', x: -300, z: -300 }
-  ],
-  'Kuchnia': [
-    { kind: 'szafka-kuchenna', x: -1050, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szuflady-kuchnia', x: -450, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szafka-kuchenna', x: 150, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szuflady-kuchnia', x: 750, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szafka-cargo', x: 1200, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'blat', x: 0, z: -1420, ry: 0, material: 'm-sonoma18', overrides: { width: 2700 } },
-    { kind: 'szafka-wiszaca', x: -450, z: -1420, ry: 0, material: 'm-white18', y: 1400, overrides: { height: 1100 } },
-    { kind: 'szafka-wiszaca', x: 750, z: -1420, ry: 0, material: 'm-white18', y: 1400, overrides: { height: 1100 } },
-    { kind: 'slupek', x: 1750, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'stol', x: -600, z: 200, ry: 0, material: 'm-oak-natural18' },
-    { kind: 'krzeslo', x: -600, z: -400, ry: 0, material: 'm-oak-natural18' },
-    { kind: 'krzeslo', x: -600, z: 800, ry: 180, material: 'm-oak-natural18' },
-    { kind: 'krzeslo', x: -1200, z: 200, ry: -90, material: 'm-oak-natural18' },
-    { kind: 'krzeslo', x: 0, z: 200, ry: 90, material: 'm-oak-natural18' },
-    { dec: 'mikrofalowka', x: -450, z: -1420, y: 759 },
-    { dec: 'wazon-kwiaty', x: 750, z: -1420, y: 759 },
-    { dec: 'obraz', x: 1750, z: -1680, y: 1600 },
-    { dec: 'kuchenka-indukcyjna', x: 150, z: -1420, y: 759 },
-    { dec: 'okap', x: 150, z: -1420, y: 1400 },
-    { dec: 'zlew', x: -1050, z: -1420, y: 759 },
-    { dec: 'lodowka', x: -1700, z: -1390, ry: 0 }
-  ]
-};
-
-// Parter domu wg rzutu (cm → mm): bryła główna 11450 × 8950, wys. 2700; z garażem (45°) całość 20780.
-// Ściany działowe definiowane odcinkami; doors = przerwy [od, do] w mm liczone wzdłuż odcinka.
-const PARTER_WALL_DEFS = [
-  // lewa kolumna (pokój / łazienka) | rdzeń: pion x=-1750
-  // drzwi: pokój (jedne, D1 90), łazienka; na dole otwarte przejście wiatrołapu
-  { x1: -1750, z1: -4475, x2: -1750, z2: 4475, doors: [[3025, 3925], [4575, 5375], [7375, 8950]] },
-  // pokój (góra) | łazienka (dół)
-  { x1: -5725, z1: -495, x2: -1750, z2: -495, doors: [] },
-  // łazienka: dolna ściana przy kotłowni (na prawo od x=-3655)
-  { x1: -3655, z1: 1005, x2: -1750, z2: 1005, doors: [] },
-  // łazienka większa: prosta ściana Pom. gosp. cofnięta do z=1625 (od lewej ściany do x=-3655)
-  { x1: -5725, z1: 1625, x2: -3655, z2: 1625, doors: [] },
-  // podział 1/8 (Pom. gosp. 156) | 1/9 (Kotłownia 172) — pion x=-3655, do z=3025
-  { x1: -3655, z1: 1005, x2: -3655, z2: 3025, doors: [] },
-  // dolna ściana 1/8 i 1/9 — nad wiatrołapem (1/1, kształt L: pas przy oknach + część w rdzeniu)
-  { x1: -5275, z1: 3025, x2: -1750, z2: 3025, doors: [[0, 1575], [2575, 3575]] },
-  // rdzeń | salon/kuchnia: pion x=+400 — odcinek przy schodach (góra) i przy wiatrołapie (dół); między holem a salonem brak ściany
-  { x1: 400, z1: -4475, x2: 400, z2: -1035, doors: [] },
-  { x1: 400, z1: 1525, x2: 400, z2: 4475, doors: [] },
-  // salon (głębokość 555 cm) | kuchnia (1/4) — otwór 220 cm (bliżej środka, dłuższa ścianka po prawej)
-  { x1: -1750, z1: 1525, x2: 5275, z2: 1525, doors: [[150, 1050], [3225, 5425]] },
-  // garaż (obrócony 45°) + łącznik do bryły głównej
-  ...(() => {
-    const C = { x: -10764, z: 5800 };
-    const u = { x: Math.SQRT1_2, z: -Math.SQRT1_2 };
-    const v = { x: Math.SQRT1_2, z: Math.SQRT1_2 };
-    const hu = 3250, hv = 2820;
-    const p = (su, sv) => ({ x: C.x + u.x * su * hu + v.x * sv * hv, z: C.z + u.z * su * hu + v.z * sv * hv });
-    const a = p(1, -1), b = p(1, 1), c = p(-1, 1), d = p(-1, -1);
-    const farLen = 2 * hv;
-    return [
-      { x1: a.x, z1: a.z, x2: b.x, z2: b.z, doors: [[3371, 4870]] },
-      { x1: b.x, z1: b.z, x2: c.x, z2: c.z, doors: [] },
-      { x1: c.x, z1: c.z, x2: d.x, z2: d.z, doors: [[(farLen - 2500) / 2, (farLen + 2500) / 2]] },
-      { x1: d.x, z1: d.z, x2: a.x, z2: a.z, doors: [] },
-      { x1: -5725, z1: 1540, x2: -8077, z2: 3892, doors: [] },
-      { x1: -5725, z1: 3660, x2: -7016, z2: 4951, doors: [] }
-    ];
-  })()
-];
-const PARTER_DOORS = [
-  { x: -1750, z: -1000, w: 900, ry: Math.PI / 2 }, // pokój (jedyne drzwi, D1 90)
-  { x: -1750, z: 500, w: 800, ry: Math.PI / 2 },   // łazienka
-  { x: -2200, z: 3025, w: 900, ry: 0 },            // 1/9 Kotłownia (z wiatrołapu)
-  { x: -1150, z: 1525, w: 900, ry: 0 },            // hol → wiatrołap (druga strona tej samej ściany)
-  { x: -1100, z: 4450, w: 1000, ry: 0 },           // drzwi wejściowe (DW 100) — jedne
-  { x: 1040, z: -4466, w: 880, ry: 0, mat: 'm-glass4', th: 8 }, // taras 1. skrzydło (szkło)
-  { x: 1950, z: -4466, w: 880, ry: 0, mat: 'm-glass4', th: 8 }, // taras 2. skrzydło (szkło)
-  { x: 2860, z: -4466, w: 880, ry: 0, mat: 'm-glass4', th: 8 }, // taras 3. skrzydło (szkło)
-  { x: -5690, z: 2600, w: 1000, ry: Math.PI / 2 }  // dom → łącznik / garaż
-];
-// Klatka schodowa (U-kształtna, niesymetryczna) w rzucie.
-const PARTER_STAIRS = [{ x1: -1600, x2: 250, z1: -4000, z2: -1150 }];
-// Otwory (okna/drzwi) na ścianach zewnętrznych parteru wg rzutu.
-const PARTER_OPENINGS = [
-  { type: 'window', wall: 'back', pos: 0.15 },          // pokój — okno od ogrodu (jedyne)
-  { type: 'window', wall: 'left', pos: 0.53 },          // łazienka
-  { type: 'window', wall: 'right', pos: 0.366 },        // salon — okno w prawej ścianie
-  { type: 'door', wall: 'back', pos: 0.670, w: 2700 },   // szklane drzwi tarasowe 3-skrzydłowe (salon, przesunięte)
-  { type: 'window', wall: 'front', pos: 0.15, w: 700 }, // wiatrołap — wąskie okno 1
-  { type: 'window', wall: 'front', pos: 0.33, w: 700 }, // wiatrołap — wąskie okno 2
-  { type: 'door', wall: 'front', pos: 0.404, w: 1000 }, // drzwi wejściowe (jedne)
-  { type: 'window', wall: 'front', pos: 0.762 }         // kuchnia — okno
-];
-// Nazwy pomieszczeń na przykładowym rzucie parteru.
-const PARTER_LABELS = [
-  { x: -3500, z: -2300, name: 'Pokój' },
-  { x: -3500, z: 350, name: 'Łazienka' },
-  { x: -4450, z: 2300, name: 'Pom. gosp.' },
-  { x: -2750, z: 2000, name: 'Kotłownia' },
-  { x: -700, z: -2500, name: 'Schody' },
-  { x: -700, z: 200, name: 'Hol' },
-  { x: -700, z: 3400, name: 'Wiatrołap' },
-  { x: -3500, z: 3500, name: 'Wiatrołap' },
-  { x: 2700, z: -1200, name: 'Salon' },
-  { x: 2900, z: 2700, name: 'Kuchnia' },
-  { x: -10800, z: 5800, name: 'Garaż' }
-];
-// Łamie odcinek ściany na segmenty z przerwami na drzwi.
-function parterWallSegments() {
-  const out = [];
-  PARTER_WALL_DEFS.forEach((def) => {
-    const dx = def.x2 - def.x1, dz = def.z2 - def.z1;
-    const L = Math.hypot(dx, dz);
-    if (L < 1) return;
-    const ux = dx / L, uz = dz / L;
-    const gaps = (def.doors || []).map(([a, b]) => [Math.max(0, Math.min(L, a)), Math.max(0, Math.min(L, b))]).sort((p, q) => p[0] - q[0]);
-    let cur = 0;
-    const make = (a, b, extra) => ({ x1: def.x1 + ux * a, z1: def.z1 + uz * a, x2: def.x1 + ux * b, z2: def.z1 + uz * b, ...(extra || {}) });
-    const push = (a, b) => { if (b - a > 1) out.push(make(a, b)); };
-    gaps.forEach(([a, b]) => {
-      push(cur, a);
-      // nad drzwiami (otwory do ~105 cm) — nadproże / ściana nad drzwiami
-      if (b - a > 1 && b - a <= 1050) out.push(make(a, b, { lintel: true, y0: 2050 }));
-      cur = Math.max(cur, b);
-    });
-    push(cur, L);
-  });
-  return out;
-}
-
-// Otwory (drzwi/okna) dla przykładowych pomieszczeń.
-const ROOM_OPENINGS = {
-  'Salon': [
-    { type: 'door', wall: 'front', pos: 0.15 },
-    { type: 'window', wall: 'left', pos: 0.3 },
-    { type: 'window', wall: 'right', pos: 0.7 }
-  ],
-  'Sypialnia': [
-    { type: 'door', wall: 'front', pos: 0.25 },
-    { type: 'window', wall: 'left', pos: 0.5 }
-  ],
-  'Biuro': [
-    { type: 'door', wall: 'left', pos: 0.6 },
-    { type: 'window', wall: 'back', pos: 0.5 }
-  ],
-  'Przedpokój': [
-    { type: 'door', wall: 'front', pos: 0.2 },
-    { type: 'door', wall: 'right', pos: 0.5 }
-  ],
-  'Garaż': [
-    { type: 'garage', wall: 'front', pos: 0.5 },
-    { type: 'window', wall: 'back', pos: 0.3 }
-  ],
-  'Poddasze': [
-    { type: 'door', wall: 'front', pos: 0.5 },
-    { type: 'window', wall: 'left', pos: 0.3 },
-    { type: 'roof', wall: 'roof', pos: 0.5 }
-  ],
-  'Kuchnia': [
-    { type: 'door', wall: 'front', pos: 0.25 },
-    { type: 'window', wall: 'back', pos: 0.225, w: 700 }
-  ]
-};
+import { ROOM_PRESETS, ROOM_FURNISH, PARTER_WALL_DEFS, PARTER_DOORS, PARTER_STAIRS, PARTER_OPENINGS, PARTER_LABELS, ROOM_OPENINGS, parterWallSegments, MIESZKANIE, MIESZKANIE_WALL_DEFS, MIESZKANIE_OPENINGS, MIESZKANIE_DOORS, MIESZKANIE_LABELS, MIESZKANIE_FURNISH, mieszkanieWallSegments } from './js/rooms-data.js';
 
 function placeFurniture(kind, x, z, ry, material, y, overrides) {
   const tpl = templates.getTemplate(kind);
@@ -314,10 +93,11 @@ function placeFurniture(kind, x, z, ry, material, y, overrides) {
   store.state.groups.push({ id: gid, name: tpl.label(), memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x, y: y || 0, z }, rotation: ry || 0 } });
 }
 
-function placeDecoration(decId, x, z, ry, y) {
+function placeDecoration(decId, x, z, ry, y, over) {
   const dec = decorations.decorationById(decId);
   if (!dec) return;
   const el = decorationElement(dec, x, z, ry, y);
+  if (over) { if (over.w) el.width = over.w; if (over.h) el.height = over.h; if (over.d) el.depth = over.d; }
   store.state.elements.push(el);
 }
 
@@ -351,7 +131,7 @@ function furnishRoom(name) {
   store.setPlanLabels([{ x: 0, z: 0, name: name }]);
   (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
   furn.forEach((f) => {
-    if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0);
+    if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0, f);
     else placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material, f.y, f.overrides);
   });
   store.setSelectedId(null);
@@ -365,7 +145,12 @@ function furnishRoom(name) {
 
 let draftTimer = null;
 function refreshDraftButton() {
-  try { const rb = $('btn-restore-draft'); if (rb) rb.classList.toggle('hidden', !localStorage.getItem('stolarz_draft')); } catch (e) {}
+  try {
+    const rb = $('btn-restore-draft');
+    if (rb) rb.classList.toggle('hidden', !localStorage.getItem('stolarz_draft'));
+    const hb = $('btn-draft-history');
+    if (hb) { let hist = []; try { hist = JSON.parse(localStorage.getItem('stolarz_draft_hist') || '[]') || []; } catch (e) {} hb.classList.toggle('hidden', !(Array.isArray(hist) && hist.length)); }
+  } catch (e) {}
 }
 function saveDraftSoon() {
   clearTimeout(draftTimer);
@@ -373,16 +158,67 @@ function saveDraftSoon() {
     try {
       const s = store.state || {};
       const hasContent = !!((s.elements && s.elements.length) || (store.planWalls && store.planWalls.length) || (store.openings && store.openings.length));
-      if (hasContent) localStorage.setItem('stolarz_draft', JSON.stringify(store.serializeProject()));
+      if (hasContent) {
+        const data = JSON.stringify(store.serializeProject());
+        localStorage.setItem('stolarz_draft', data);
+        // Historia szkiców: do 5 wersji, nowa wersja najwyżej co 15 s (żeby nie zapychać localStorage)
+        try {
+          let hist = [];
+          try { hist = JSON.parse(localStorage.getItem('stolarz_draft_hist') || '[]') || []; } catch (e3) { hist = []; }
+          if (!Array.isArray(hist)) hist = [];
+          const last = hist[hist.length - 1];
+          if ((!last || last.data !== data) && (!last || (Date.now() - (last.t || 0)) > 15000)) {
+            hist.push({ t: Date.now(), name: s.name || '', data });
+            while (hist.length > 5) hist.shift();
+            try { localStorage.setItem('stolarz_draft_hist', JSON.stringify(hist)); }
+            catch (e4) { hist = hist.slice(-2); try { localStorage.setItem('stolarz_draft_hist', JSON.stringify(hist)); } catch (e5) {} }
+          }
+        } catch (e2) {}
+      }
       // pusty projekt nie kasuje zapisanego szkicu — można go przywrócić z menu Plik
     } catch (e) {}
     refreshDraftButton();
   }, 500);
 }
+function renderDraftHistory() {
+  const list = $('draft-history-list');
+  if (!list) return;
+  let hist = [];
+  try { hist = JSON.parse(localStorage.getItem('stolarz_draft_hist') || '[]') || []; } catch (e) { hist = []; }
+  if (!Array.isArray(hist) || !hist.length) { list.innerHTML = '<div class="hint">' + i18n.t('draftHist.empty') + '</div>'; return; }
+  list.innerHTML = '';
+  hist.slice().reverse().forEach((h) => {
+    const row = document.createElement('div');
+    row.className = 'draft-hist-row';
+    const when = new Date(h.t || Date.now());
+    const ds = when.toLocaleDateString('pl-PL') + ' ' + when.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+    let info = '';
+    try { const d = JSON.parse(h.data); if (d && d.elements) info = ' · ' + d.elements.length + ' elem.'; } catch (e) {}
+    const lab = document.createElement('span');
+    lab.textContent = ds + info + (h.name ? ' — ' + h.name : '');
+    const btn = document.createElement('button');
+    btn.textContent = i18n.t('draftHist.restore');
+    btn.onclick = () => {
+      try {
+        const d = JSON.parse(h.data);
+        store.applyProjectData(d);
+        store.setSelectedId(null);
+        store.clearHistory();
+        store.hooks.afterStateChange();
+        if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
+        $('overlay-draft-history').classList.add('hidden');
+        $('file-menu').classList.add('hidden');
+      } catch (e) { alert('Nie udało się przywrócić wersji: ' + e.message); }
+    };
+    row.appendChild(lab); row.appendChild(btn);
+    list.appendChild(row);
+  });
+}
 function afterStateChange() {
   saveDraftSoon();
   $('project-name').value = store.state.name;
   scene.buildScene();
+  if (scene.updateNightLights) scene.updateNightLights();
   scene.applyHighlight();
   scene.updateDimensions();
   scene.updateHandles();
@@ -395,7 +231,7 @@ function afterStateChange() {
 function applyDecoration(id) {
   const dec = decorations.decorationById(id);
   if (!dec) return;
-  store.pushUndo();
+  store.pushUndo('Dodanie dekoracji');
   const sx = decorations.spawnX();
   const el = decorationElement(dec, sx, 0, 0, 0);
   store.state.elements.push(el);
@@ -429,7 +265,7 @@ function renderDecorations() {
 
 function addElement(type) {
   if (type === 'frame') { templates.addFrameGroup(); return; }
-  store.pushUndo();
+  store.pushUndo('Dodanie elementu');
   let el;
   if (type === 'confirmat' || type === 'eccentric') {
     const sel = store.getEl(store.selectedId);
@@ -647,7 +483,7 @@ function copySelection() { clipboard = captureSelection(); }
 
 function pasteSelectionAction() {
   if (!clipboard) return;
-  store.pushUndo();
+  store.pushUndo('Wklejenie');
   const newEls = pasteSelection(250);
   if (newEls && newEls.length) {
     store.setPickedGroup(!!clipboard.isGroup);
@@ -660,7 +496,7 @@ function pasteSelectionAction() {
 function duplicateSelected() {
   if (!store.selectedId) return;
   clipboard = captureSelection();
-  store.pushUndo();
+  store.pushUndo('Duplikowanie');
   const newEls = pasteSelection(250);
   if (newEls && newEls.length) {
     store.setPickedGroup(!!(clipboard && clipboard.isGroup));
@@ -712,7 +548,7 @@ async function exportFBX() {
 
 function deleteSelected() {
   if (!store.selectedId) return;
-  store.pushUndo();
+  store.pushUndo('Usunięcie');
   const el = store.getEl(store.selectedId);
   const gid = el && el.groupId;
   const removedId = store.selectedId;
@@ -760,6 +596,21 @@ function deleteAssembly(groupId) {
   afterStateChange();
 }
 
+// Usuwa cały mebel (wszystkie elementy zestawu) — z potwierdzeniem.
+function deleteGroupAll(groupId) {
+  const grp = store.getGroup(groupId);
+  if (!grp) return;
+  if (!confirm('Usunąć cały mebel "' + grp.name + '"?')) return;
+  store.pushUndo();
+  const removedIds = store.state.elements.filter((e) => e.groupId === groupId).map((e) => e.id);
+  store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
+  removeConnectionsFor(removedIds);
+  store.state.groups = store.state.groups.filter((g) => g.id !== groupId);
+  store.setSelectedId(null);
+  store.setMultiSelect([]);
+  afterStateChange();
+}
+
 // Rozgrupowuje wygenerowany zestaw: przestaje być generowany, elementy stają się ręczne (niezależne).
 function detachAssembly(groupId) {
   const grp = store.getGroup(groupId);
@@ -785,6 +636,8 @@ function showHelp() {
   $('help-content').innerHTML =
     hints.animationsHTML() +
     '<p><b>Tryby pracy (zakładki u góry):</b> Konstrukcja / Ustawianie / Prezentacja / Rzut — Rzut to pełnoekranowy plan 2D (ściany, drzwi, schody, nazwy pomieszczeń; kółko = zoom, środkowy przycisk = przesuń).</p>' +
+    '<p><b>Skróty klawiszowe:</b> <code>1</code> Rzut · <code>2</code> Konstrukcja · <code>3</code> Ustawianie · <code>4</code> Prezentacja · <code>K</code> krawędzie · <code>C</code> kolizje · <code>G</code> siatka (cykl) · <code>F</code> kadruj · <code>H</code> tryb kinowy (prezentacja) · <code>R</code> obrót · <code>Ctrl+K</code> linia komend · <code>Ctrl+Z/Y</code> cofnij/ponów · <code>Ctrl+S</code> zapisz · <code>Esc</code> zamknij okno / wyjdź z trybu kinowego · <code>Del</code> usuń · spacja podskok kamery, W/A/S/D/Q/E sterowanie kamerą.</p>' +
+    '<p><b>Pasek kontekstowy:</b> po zaznaczeniu elementu nad nim pojawia się mały pasek: duplikuj, obróć 90°, na podłogę, usuń. W DRC kliknięcie błędu wybiera i pokazuje element; w Ustawianiu najechanie na mebel delikatnie podświetla całą grupę.</p>' +
     '<p><b>Plik → Lista elementów (BOM):</b> marża % i VAT %, przycisk Oferta (gotowa do druku wycena), Rozkrój płyt, CSV; w menu Plik „Przywróć szkic” odzyskuje ostatnią autozapisaną wersję.</p>' +
     '<p><b>Commands (English):</b></p>' +
     '<div class="help-row"><code>panel</code> <code>door</code> <code>drawer</code> <code>frame</code> — add element</div>' +
@@ -800,6 +653,7 @@ function showHelp() {
     '<div class="help-row"><code>name &lt;text&gt;</code> — rename selected</div>' +
     '<div class="help-row"><code>select [next|prev|&lt;typ&gt; [n]|&lt;nazwa&gt;]</code>, <code>none</code> — select element</div>' +
     '<div class="help-row"><code>info</code> — selected properties; <code>ls [typ]</code> — element list</div>' +
+    '<div class="help-row"><code>find &lt;tekst&gt;</code> / <code>find type &lt;typ&gt;</code> — select all matching elements/groups (multi-select)</div>' +
     '<div class="help-row"><code>array &lt;n&gt; &lt;x|y|z&gt; &lt;step&gt;</code> — repeat selection, e.g. <code>array 4 y 180</code></div>' +
     '<div class="help-row"><code>mirror [x|z]</code> — mirror selected/group</div>' +
     '<div class="help-row"><code>copy</code> / <code>paste</code> — clipboard; <code>undo</code> / <code>redo</code></div>' +
@@ -810,7 +664,9 @@ function showHelp() {
     '<div class="help-row"><code>view [persp|iso|top|left|front|side|quad]</code>, <code>render</code> — view / render mode</div>' +
     '<div class="help-row"><code>frame</code> — fit camera to room / scene</div>' +
     '<div class="help-row"><code>bom</code> <code>offer</code> <code>cut</code> <code>drc</code> — BOM / quotation / cut plan / DRC check</div>' +
-    '<div class="help-row"><code>tool [move|resize|pencil]</code> — active tool (pencil = draw panel on a face)</div>' +
+    '<div class="help-row"><code>tool [move|resize|pencil|measure]</code> — active tool (pencil = draw panel on a face, measure = Metr)</div>' +
+    '<div class="help-row"><code>nl &quot;dodaj szafkę 80x220x60&quot;</code>, <code>nl &quot;przesuń o 20 cm w lewo&quot;</code> — natural language (rules; LLM plug-in via nlp.registerProvider)</div>' +
+    '<div class="help-row"><code>llm</code> — status modelu językowego</div>' +
     '<div class="help-row"><code>axis [free|x|y|z|auto]</code> — move direction lock</div>' +
     '<div class="help-row">Resize: type a number + <code>Enter</code> while dragging to set exact size (Esc cancels)</div>' +
     '<div class="help-row"><code>room [w] [h] [d]</code> — room size; <code>sun [hour] [day]</code>, <code>north &lt;deg&gt;</code></div>' +
@@ -859,7 +715,7 @@ function applyAxisLockUI(mode) {
 }
 
 // Widok: przycisk z rozwijanym menu w dół (stała, kwadratowa szerokość przycisku).
-const VIEW_ICONS = { persp: '◈', iso: '◩', quad: '⊞', top: '▣', front: '▤', side: '▥' };
+const VIEW_ICONS = { persp: '👁', iso: '◩', quad: '⊞', top: '▣', front: '▤', side: '▥' };
 function applyViewUI(mode) {
   const map = { left: 'side' };
   const valid = ['persp', 'iso', 'quad', 'top', 'front', 'side'];
@@ -869,11 +725,12 @@ function applyViewUI(mode) {
   const lb = $('view-label');
   if (lb) lb.textContent = i18n.t('view.' + m);
   const ic = $('view-icon');
-  if (ic) ic.textContent = VIEW_ICONS[m] || '◈';
+  if (ic) ic.textContent = VIEW_ICONS[m] || '👁';
   const vb = $('view-btn');
   if (vb) vb.title = i18n.t('view') + ': ' + i18n.t('view.' + m) + ' (kliknij, aby zmienić)';
   const menu = $('view-select-menu');
   if (menu) menu.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === m));
+  if (scene.updateDimensions) scene.updateDimensions(); // wymiary mebli per widok (izo/góra/przód/bok)
   return m;
 }
 
@@ -930,6 +787,16 @@ function runCommand(text) {
   const args = parts.slice(1);
 
   if (cmd === 'help' || cmd === '?') { showHelp(); return i18n.t('cmd.help'); }
+
+  // Język naturalny (parser regułowy; z podłączonym providerem LLM też model)
+  if (cmd === 'nl' || cmd === 'powiedz') {
+    const res = nlp.run(args.join(' '), runCommand);
+    return res || i18n.t('cmd.nlNoMatch');
+  }
+  if (cmd === 'llm') {
+    const names = nlp.providerNames();
+    return names.length ? ('LLM: ' + names.join(', ') + (nlp.getProvider() ? ' (aktywny: ' + nlp.getProvider() + ')' : '')) : i18n.t('cmd.llmNone');
+  }
 
   const elMap = { panel: 'panel', door: 'door', drawer: 'drawer', frame: 'frame', confirmat: 'confirmat', eccentric: 'eccentric' };
   if (elMap[cmd] && args.length === 0) { addElement(elMap[cmd]); return i18n.t('cmd.added') + ': ' + elMap[cmd]; }
@@ -1045,6 +912,31 @@ function runCommand(text) {
     scene.setSelected(el.id);
     return 'wybrano: ' + (el.name || el.type) + ' [' + el.type + ']';
   }
+
+  if (cmd === 'find' || cmd === 'szukaj') {
+    const list = store.state.elements || [];
+    const q = args.join(' ').toLowerCase().trim();
+    if (!q) return 'find <tekst> | find type <typ>';
+    let hits;
+    if (args[0].toLowerCase() === 'type' && args[1]) {
+      const tp = args[1].toLowerCase();
+      hits = list.filter((x) => String(x.type).toLowerCase() === tp);
+    } else {
+      hits = list.filter((x) => {
+        if (String(x.name || '').toLowerCase().indexOf(q) >= 0) return true;
+        if (x.groupId) { const g = store.getGroup(x.groupId); if (g && String(g.name || '').toLowerCase().indexOf(q) >= 0) return true; }
+        return false;
+      });
+    }
+    if (!hits.length) return 'brak dopasowań: ' + q;
+    const ids = hits.map((x) => x.id);
+    store.setMultiSelect(ids);
+    store.setPickedGroup(false);
+    scene.setSelected(ids[0]);
+    return i18n.t('cmd.found') + ' ' + ids.length + ': ' + (hits[0].name || hits[0].type);
+  }
+
+  if (cmd === 'stats') return toggleStats();
 
   if (cmd === 'info') {
     const el = store.getEl(store.selectedId);
@@ -1242,9 +1134,10 @@ function runCommand(text) {
 
   if (cmd === 'tool') {
     const t = (args[0] || '').toLowerCase();
-    if (['move', 'resize', 'pencil'].indexOf(t) < 0) return 'narzędzia: move, resize, pencil';
+    if (['move', 'resize', 'pencil', 'measure'].indexOf(t) < 0) return 'narzędzia: move, resize, pencil, measure';
     store.setTool(t);
-    ['tool-move', 'tool-resize', 'tool-pencil'].forEach((id) => {
+    if (t !== 'measure' && interaction.clearMeasure) interaction.clearMeasure();
+    ['tool-move', 'tool-resize', 'tool-pencil', 'tool-measure'].forEach((id) => {
       const b = $(id);
       if (b) b.classList.toggle('active', id === 'tool-' + t);
     });
@@ -1382,6 +1275,7 @@ function runCommand(text) {
   }
 }
 
+
 function renderTemplates() {
   const grid = $('templates-grid');
   grid.innerHTML = '';
@@ -1477,6 +1371,7 @@ function showCtxMenu(e, elId) {
   if (grp) {
     html += '<div class="ctx-sep"></div>';
     html += grp.assembly ? item('Rozgrupuj (ręczna edycja)', 'detach') : item('Rozgrupuj', 'ungroup');
+    html += item('🗑 Usuń cały mebel', 'delgroup', true);
   }
   html += '<div class="ctx-sep"></div>' + item('Usuń', 'delete', true);
   menu.innerHTML = html;
@@ -1505,18 +1400,24 @@ function initContextMenu() {
   if (!canvas || !menu) return;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 2) return;
+    // Shift+PPN = przesuwanie kamery (nigdy nie blokujemy go meblem i nie pokazujemy menu); izometria: PPM obraca widok
+    if (e.shiftKey || scene.getView() === 'iso') { ctxPending = null; return; }
     const hit = interaction.pick(e);
     if (hit && hit.elId && store.getEl(hit.elId)) {
       ctxPending = { elId: hit.elId, x: e.clientX, y: e.clientY };
-      pauseRightOrbit();
     } else {
       ctxPending = null;
     }
   }, true);
   canvas.addEventListener('contextmenu', (e) => {
+    // długie przytrzymanie na dotyku (oraz menu przeglądarki) nie może przykrywać własnego menu
+    if (e.button !== 2) { e.preventDefault(); ctxPending = null; return; }
+    if (e.shiftKey || scene.getView() === 'iso') { e.preventDefault(); ctxPending = null; return; }
     if (ctxPending) {
       e.preventDefault();
-      showCtxMenu(e, ctxPending.elId);
+      // menu tylko po kliknięciu (bez przeciągania) — przesuwanie kamery PPM nad meblem nie otwiera menu
+      const moved = Math.hypot(e.clientX - ctxPending.x, e.clientY - ctxPending.y);
+      if (moved <= 5) showCtxMenu(e, ctxPending.elId);
       ctxPending = null;
     }
   });
@@ -1530,6 +1431,7 @@ function initContextMenu() {
     if (!elId) return;
     const el = store.getEl(elId);
     if (act === 'delete') { store.setSelectedId(elId); store.hooks.deleteSelected(); }
+    else if (act === 'delgroup') { if (el && el.groupId) deleteGroupAll(el.groupId); }
     else if (act === 'dup') { store.setSelectedId(elId); store.setPickedGroup(!!(el && el.groupId)); duplicateSelected(); }
     else if (act === 'detach') { if (el && el.groupId) store.hooks.detachAssembly(el.groupId); }
     else if (act === 'ungroup') { if (el && el.groupId) store.hooks.ungroup(el.groupId); }
@@ -1540,6 +1442,9 @@ function initContextMenu() {
 }
 
 function bindEvents() {
+  // Hamburger zamiast „Plik” — menu główne na początku paska (jak w Androidzie).
+  const menuBtnWrap = $('btn-file') && $('btn-file').closest('.file-menu');
+  if (menuBtnWrap && $('topbar')) $('topbar').prepend(menuBtnWrap);
   document.querySelectorAll('.elbtn[data-add]').forEach((b) => b.addEventListener('click', () => addElement(b.dataset.add)));
   document.querySelectorAll('.hwbtn').forEach((b) => b.addEventListener('click', () => addHardware(b.dataset.hw)));
   const btnTpl = $('btn-templates');
@@ -1552,6 +1457,7 @@ function bindEvents() {
   };
   const tplSearch = $('templates-search');
   if (tplSearch) tplSearch.oninput = () => renderTemplates();
+  initWardrobeWizard();
   $('btn-decorations').onclick = () => { renderDecorations(); $('overlay-decorations').classList.remove('hidden'); };
   $('btn-group').onclick = groupSelected;
   $('btn-select-all').onclick = selectAll;
@@ -1562,14 +1468,71 @@ function bindEvents() {
   const btnConnectCancel = $('btn-connect-cancel');
   if (btnConnectCancel) btnConnectCancel.onclick = () => $('overlay-connect').classList.add('hidden');
   initContextMenu();
+  const closePanels = () => {
+    ['left', 'right'].forEach((p) => { const e = $(p); if (e) e.classList.remove('open'); });
+    const bd = $('panel-backdrop');
+    if (bd) bd.classList.add('hidden');
+    document.body.classList.remove('panel-open');
+  };
   const togglePanel = (which) => {
     const el = $(which);
     const open = el.classList.contains('open');
     ['left', 'right'].forEach((p) => { const e = $(p); if (e) e.classList.remove('open'); });
-    if (!open) el.classList.add('open');
+    const bd = $('panel-backdrop');
+    if (!open) {
+      el.classList.add('open');
+      if (bd) bd.classList.remove('hidden');
+      document.body.classList.add('panel-open');
+    } else {
+      if (bd) bd.classList.add('hidden');
+      document.body.classList.remove('panel-open');
+    }
   };
   $('btn-panel-left').onclick = () => togglePanel('left');
   $('btn-panel-right').onclick = () => togglePanel('right');
+  if ($('panel-backdrop')) $('panel-backdrop').onclick = closePanels;
+
+  // Zwijanie paneli bocznych (desktop) — stan zapamiętany, widok 3D dostaje więcej miejsca.
+  try {
+    if (localStorage.getItem('stolarz_hide_left') === '1') document.body.classList.add('hide-left');
+    if (localStorage.getItem('stolarz_hide_right') === '1') document.body.classList.add('hide-right');
+  } catch (e) {}
+  const syncSideToggles = () => {
+    const bl = $('btn-toggle-left'), br = $('btn-toggle-right');
+    if (bl) bl.classList.toggle('off', document.body.classList.contains('hide-left'));
+    if (br) br.classList.toggle('off', document.body.classList.contains('hide-right'));
+  };
+  const toggleSide = (side) => {
+    const on = document.body.classList.toggle(side === 'left' ? 'hide-left' : 'hide-right');
+    try { localStorage.setItem('stolarz_hide_' + side, on ? '1' : '0'); } catch (e) {}
+    syncSideToggles();
+    window.dispatchEvent(new Event('resize'));
+    if (store.workMode === 'plan') drawPlanFull();
+  };
+  const isMobileLayout = () => window.matchMedia('(max-width: 820px)').matches;
+  const syncPanelCloseButtons = () => {
+    const m = isMobileLayout();
+    const bl = $('btn-toggle-left'), br = $('btn-toggle-right');
+    if (bl) { bl.textContent = m ? '✕' : '◧'; bl.title = m ? 'Zamknij panel elementów' : 'Zwiń panel boczny'; }
+    if (br) { br.textContent = m ? '✕' : '◨'; br.title = m ? 'Zamknij panel właściwości' : 'Zwiń panel właściwości'; }
+  };
+  syncPanelCloseButtons();
+  window.addEventListener('resize', syncPanelCloseButtons);
+  if ($('btn-toggle-left')) $('btn-toggle-left').onclick = () => { if (isMobileLayout()) closePanels(); else toggleSide('left'); };
+  if ($('btn-toggle-right')) $('btn-toggle-right').onclick = () => { if (isMobileLayout()) closePanels(); else toggleSide('right'); };
+  if ($('btn-float-left')) $('btn-float-left').onclick = () => toggleSide('left');
+  if ($('btn-float-right')) $('btn-float-right').onclick = () => toggleSide('right');
+  syncSideToggles();
+
+  // Zwijane sekcje panelu bocznego: zapamiętaj stan otwarcia.
+  document.querySelectorAll('details.side-sec').forEach((d) => {
+    if (!d.id) return;
+    try {
+      const v = localStorage.getItem('stolarz_sec_' + d.id);
+      if (v === '1') d.open = true; else if (v === '0') d.open = false;
+    } catch (e) {}
+    d.addEventListener('toggle', () => { try { localStorage.setItem('stolarz_sec_' + d.id, d.open ? '1' : '0'); } catch (e) {} });
+  });
 
   $('btn-new').onclick = api.newProject;
   $('btn-save').onclick = api.saveProject;
@@ -1588,20 +1551,50 @@ function bindEvents() {
       $('file-menu').classList.add('hidden');
     } catch (e) { alert('Nie udało się przywrócić szkicu: ' + e.message); }
   };
+  if ($('btn-draft-history')) $('btn-draft-history').onclick = () => { renderDraftHistory(); $('overlay-draft-history').classList.remove('hidden'); };
+  // PWA: instalacja aplikacji (Android/Chrome — beforeinstallprompt)
+  let deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    const b = $('btn-install-pwa');
+    if (b) b.classList.remove('hidden');
+  });
+  if ($('btn-install-pwa')) $('btn-install-pwa').onclick = async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch (e) {}
+    deferredInstall = null;
+    $('btn-install-pwa').classList.add('hidden');
+    $('file-menu').classList.add('hidden');
+  };
+  window.addEventListener('appinstalled', () => { const b = $('btn-install-pwa'); if (b) b.classList.add('hidden'); });
+  // Ujęcia kamery (sloty 1-4, prezentacja)
+  const SHOT_KEY = 'stolarz_shots';
+  const readShots = () => { try { const a = JSON.parse(localStorage.getItem(SHOT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+  document.querySelectorAll('[data-shot-save]').forEach((b) => {
+    b.onclick = () => {
+      const i = Number(b.dataset.shotSave);
+      const arr = readShots();
+      arr[i] = scene.getCamState();
+      try { localStorage.setItem(SHOT_KEY, JSON.stringify(arr)); } catch (e) {}
+      const old = b.textContent;
+      b.textContent = '✓';
+      setTimeout(() => { b.textContent = i18n.t('shot.save'); }, 900);
+    };
+  });
+  document.querySelectorAll('[data-shot-go]').forEach((b) => {
+    b.onclick = () => {
+      const i = Number(b.dataset.shotGo);
+      const st = readShots()[i];
+      if (st) scene.setCamState(st);
+    };
+  });
   $('btn-fbx').onclick = exportFBX;
   $('file-import').onchange = (e) => { if (e.target.files[0]) api.importProject(e.target.files[0]); e.target.value = ''; };
   $('btn-file').onclick = (e) => { e.stopPropagation(); $('file-menu').classList.toggle('hidden'); };
   $('file-menu').addEventListener('click', () => $('file-menu').classList.add('hidden'));
   document.addEventListener('click', () => $('file-menu').classList.add('hidden'));
-  $('btn-view').onclick = (e) => { e.stopPropagation(); $('view-menu').classList.toggle('hidden'); };
-  $('view-menu').addEventListener('click', (e) => {
-    if (e.target.closest('select')) return;
-    $('view-menu').classList.add('hidden');
-  });
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('#view-menu') || e.target.closest('#btn-view')) return;
-    $('view-menu').classList.add('hidden');
-  });
   $('btn-cmd').onclick = () => {
     const c = $('cmd-bar');
     c.classList.toggle('hidden');
@@ -1615,11 +1608,18 @@ function bindEvents() {
     if (co && $('offer-client')) $('offer-client').value = co.client || '';
     if (co && $('offer-contractor')) $('offer-contractor').value = co.contractor || '';
   } catch (e) {}
+  // Zakres eksportu: wszystko albo tylko zaznaczenie (z całymi meblami — groupId)
+  const bomScope = () => ($('bom-selection') && $('bom-selection').checked) ? 'selection' : null;
   const renderBOM = () => {
     const ps = bom.getPricingSettings();
     if ($('price-margin')) $('price-margin').value = ps.marginPct;
     if ($('price-vat')) $('price-vat').value = ps.vatPct;
-    $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked) + bom.pricingHTML();
+    const scope = bomScope();
+    if (scope) {
+      const ids = store.scopeIds(scope);
+      if (!ids || !ids.size) { $('bom-content').innerHTML = '<p class="hint">' + i18n.t('bom.noSel') + '</p>'; return; }
+    }
+    $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked, scope) + bom.pricingHTML(scope);
   };
   $('btn-bom').onclick = () => { renderBOM(); $('overlay-bom').classList.remove('hidden'); };
   $('cmd-input').addEventListener('keydown', (e) => {
@@ -1631,19 +1631,77 @@ function bindEvents() {
     }
   });
   $('btn-drc').onclick = () => { $('drc-content').innerHTML = drc.drcHTML(); $('overlay-drc').classList.remove('hidden'); };
+  if ($('drc-autofix')) $('drc-autofix').onclick = () => {
+    store.pushUndo('Auto-naprawa DRC');
+    const n = drc.autoFix();
+    if (n) afterStateChange();
+    $('drc-content').innerHTML = drc.drcHTML();
+    $('cmd-output').textContent = n ? ('DRC: automatycznie naprawiono ' + n + ' usterek') : 'DRC: brak automatycznych poprawek';
+  };
+  // Klikalne bledy DRC: wybierz element (lub grupe) i podjedz kamera
+  const focusDrcIssue = (elId, gid) => {
+    let id = elId;
+    if (!id && gid) {
+      const m = store.state.elements.find((e) => e.groupId === gid && ['panel', 'door', 'drawer', 'frame'].indexOf(e.type) >= 0) || store.state.elements.find((e) => e.groupId === gid);
+      if (m) id = m.id;
+    }
+    if (!id) return;
+    const el = store.getEl(id);
+    if (!el) return;
+    $('overlay-drc').classList.add('hidden');
+    store.setMultiSelect([]);
+    if (el.groupId) store.setPickedGroup(true);
+    scene.setSelected(id);
+    if (scene.focusElement) scene.focusElement(id);
+  };
+  const drcContentEl = $('drc-content');
+  if (drcContentEl) drcContentEl.addEventListener('click', (e) => {
+    const d = e.target.closest('[data-el],[data-group]');
+    if (!d) return;
+    focusDrcIssue(d.dataset.el, d.dataset.group);
+  });
   $('btn-help').onclick = showHelp;
-  $('lang-select').onchange = (e) => { i18n.setLang(e.target.value); i18n.applyI18n(); renderDecorations(); afterStateChange(); };
+  const syncLangCards = () => {
+    document.querySelectorAll('#overlay-lang .lang-card').forEach((b) => b.classList.toggle('active', b.dataset.lang === i18n.getLang()));
+  };
+  $('lang-select').onchange = (e) => { i18n.setLang(e.target.value); i18n.applyI18n(); renderDecorations(); afterStateChange(); syncLangCards(); };
+  // Język — osobne okno wyboru (big karty PL / EN) zamiast listy w hamburgerze
+  if ($('btn-lang-menu')) $('btn-lang-menu').onclick = () => { syncLangCards(); $('overlay-lang').classList.remove('hidden'); };
+  document.querySelectorAll('#overlay-lang .lang-card').forEach((b) => {
+    b.onclick = () => {
+      const sel = $('lang-select');
+      sel.value = b.dataset.lang;
+      sel.dispatchEvent(new Event('change'));
+      $('overlay-lang').classList.add('hidden');
+    };
+  });
+  syncLangCards();
   $('bom-group').onchange = renderBOM;
-  $('bom-copy').onclick = () => { navigator.clipboard.writeText(bom.bomText($('bom-group').checked)); alert('Skopiowano do schowka.'); };
-  $('bom-csv').onclick = () => store.download('bom.csv', bom.bomCSV($('bom-group').checked), 'text/csv;charset=utf-8');
+  if ($('bom-selection')) $('bom-selection').onchange = renderBOM;
+  $('bom-copy').onclick = () => { navigator.clipboard.writeText(bom.bomText($('bom-group').checked, bomScope())); alert('Skopiowano do schowka.'); };
+  $('bom-csv').onclick = () => store.download('bom.csv', bom.bomCSV($('bom-group').checked, bomScope()), 'text/csv;charset=utf-8');
   $('bom-print').onclick = () => window.print();
+  if ($('btn-bom-labels')) $('btn-bom-labels').onclick = () => {
+    const b = bom.computeBOM(bomScope());
+    const rows = b.rows || [];
+    const cards = rows.map((r) => '<div class="lbl"><div class="nr">' + (r.nr || '') + '</div><div class="nm">' + store.escapeHtml(r.name || r.kind || '') + '</div><div class="dim">' + Math.round(r.w || 0) + ' × ' + Math.round(r.h || 0) + ' × ' + (r.t || '') + ' mm</div><div class="mt">' + store.escapeHtml(r.mat || '') + '</div><div class="ed">' + store.escapeHtml(r.edges || '') + '</div><div class="fu">' + store.escapeHtml(r.furniture || '') + '</div></div>').join('');
+    const html = '<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Etykiety części</title><style>' +
+      '@page{margin:8mm}body{font-family:Arial,sans-serif;margin:0;padding:10px}h2{margin:0 0 10px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}' +
+      '.lbl{border:1px solid #333;border-radius:4px;padding:6px 8px;height:42mm;box-sizing:border-box;page-break-inside:avoid;position:relative}' +
+      '.nr{position:absolute;top:4px;right:8px;font-weight:700;font-size:14px}.nm{font-weight:700;font-size:13px;margin-bottom:3px;padding-right:44px}.dim{font-size:16px;margin:4px 0}.mt,.ed,.fu{font-size:10px;color:#333;line-height:1.35}' +
+      'button{margin:0 0 10px;padding:6px 14px;font-size:13px}@media print{button{display:none}}' +
+      '</style></head><body><button onclick="window.print()">🖨 Drukuj / zapisz PDF</button><h2>Etykiety części — ' + store.escapeHtml((store.state && store.state.name) || '') + '</h2><div class="grid">' + cards + '</div></body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { alert('Zablokowano okno etykiet'); return; }
+    w.document.write(html); w.document.close();
+  };
   const savePricing = () => { try { localStorage.setItem('stolarz_pricing', JSON.stringify(bom.getPricingSettings())); } catch (e) {} };
   if ($('price-margin')) $('price-margin').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); savePricing(); renderBOM(); };
   if ($('price-vat')) $('price-vat').onchange = () => { bom.setPricingSettings($('price-margin').value, $('price-vat').value); savePricing(); renderBOM(); };
   if ($('bom-offer')) $('bom-offer').onclick = () => {
     const party = { client: $('offer-client') ? $('offer-client').value.trim() : '', contractor: $('offer-contractor') ? $('offer-contractor').value.trim() : '' };
     try { localStorage.setItem('stolarz_offer_party', JSON.stringify(party)); } catch (e) {}
-    const html = bom.offerHTML(party);
+    const html = bom.offerHTML({ client: party.client, contractor: party.contractor, scope: bomScope() });
     const w = window.open('', '_blank');
     if (!w) { store.download('oferta.html', html, 'text/html;charset=utf-8'); return; }
     w.document.open(); w.document.write(html); w.document.close();
@@ -1651,13 +1709,13 @@ function bindEvents() {
   };
   $('btn-cut').onclick = () => {
     $('overlay-bom').classList.add('hidden');
-    const panels = cut.collectPanels();
+    const panels = cut.collectPanels(bomScope());
     localStorage.setItem('stolarz_cut_data', JSON.stringify({ panels }));
     window.open('cut.html', '_blank');
   };
   if ($('btn-assembly')) $('btn-assembly').onclick = () => {
     $('overlay-bom').classList.add('hidden');
-    const b = bom.computeBOM();
+    const b = bom.computeBOM(bomScope());
     localStorage.setItem('stolarz_assembly_data', JSON.stringify({ name: store.state.name || '', rows: b.rows, hardware: b.hardware, materials: b.materials || [] }));
     window.open('assembly.html', '_blank');
   };
@@ -1700,6 +1758,11 @@ function bindEvents() {
   wireTbMenu('grid-btn', 'grid-menu', 'data-grid', (v) => applyGridUI(v));
   wireTbMenu('layer-btn', 'layer-menu', 'data-layer', (v) => applyLayerUI(v));
   wireTbMenu('render-btn', 'render-menu', 'data-render', (v) => applyRenderUI(v));
+  if (IS_ANDROID) {
+    document.querySelectorAll('#render-menu button[data-render^="ray"]').forEach((b) => { b.disabled = true; b.style.opacity = '0.45'; b.title = 'Ray tracing niedostępny w wersji Android'; });
+    const rlbl = document.querySelector('#render-menu .file-menu-label');
+    if (rlbl) rlbl.textContent = '--- Ray tracing (niedostępny na Androidzie) ---';
+  }
   applyGridUI('1');
   const syncLayersUI = () => {
     store.LAYER_IDS.forEach((id) => {
@@ -1718,6 +1781,18 @@ function bindEvents() {
   });
   syncLayersUI();
   scene.applyLayerVisibility();
+  // Rozwijane menu „Asysty” (X-ray, krawędzie, kolizje, przyciąganie)
+  const assistBtnEl = $('assist-btn'), assistMenuEl = $('assist-menu');
+  if (assistBtnEl && assistMenuEl) {
+    assistBtnEl.onclick = (e) => { e.stopPropagation(); assistMenuEl.classList.toggle('hidden'); };
+    assistMenuEl.addEventListener('click', (e) => {
+      if (!e.target.closest('button')) return;
+      setTimeout(() => assistMenuEl.classList.add('hidden'), 0);
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (assistMenuEl && !e.target.closest('#assist-menu') && !e.target.closest('#assist-btn')) assistMenuEl.classList.add('hidden');
+  });
   document.addEventListener('click', (e) => {
     [['grid-menu', 'grid-btn'], ['layer-menu', 'layer-btn'], ['render-menu', 'render-btn']].forEach(([mid, bid]) => {
       if (!e.target.closest('#' + mid) && !e.target.closest('#' + bid)) { const m = $(mid); if (m) m.classList.add('hidden'); }
@@ -1763,9 +1838,18 @@ function bindEvents() {
     syncToggleBtn(snapBtn, on);
   };
   syncToggleBtn(snapBtn, store.snapEnabled);
+  const dimsBtn = $('dims-label');
+  if (dimsBtn) dimsBtn.onclick = () => {
+    const on = !store.showFurnitureDims;
+    store.setShowFurnitureDims(on);
+    syncToggleBtn(dimsBtn, on);
+    scene.updateDimensions();
+  };
+  syncToggleBtn(dimsBtn, store.showFurnitureDims);
   const setToolUI = (t) => {
     store.setTool(t);
-    ['tool-move', 'tool-resize', 'tool-pencil'].forEach((id) => {
+    if (t !== 'measure' && interaction.clearMeasure) interaction.clearMeasure();
+    ['tool-move', 'tool-resize', 'tool-pencil', 'tool-measure'].forEach((id) => {
       const b = $(id);
       if (b) b.classList.toggle('active', id === 'tool-' + t);
     });
@@ -1776,19 +1860,20 @@ function bindEvents() {
   $('tool-move').onclick = () => setToolUI('move');
   $('tool-resize').onclick = () => setToolUI('resize');
   if ($('tool-pencil')) $('tool-pencil').onclick = () => setToolUI('pencil');
+  if ($('tool-measure')) $('tool-measure').onclick = () => setToolUI('measure');
 
   // Tryby pracy: prezentacja / ustawianie mebli / konstrukcja mebli.
   const MODE_SECTIONS = {
-    presentation: ['sec-decorations', 'sec-sun'],
+    presentation: ['sec-decorations', 'sec-sun', 'sec-shots'],
     furniture: ['sec-room', 'sec-templates', 'sec-decorations', 'sec-materials', 'sec-controls'],
     construction: ['sec-elements', 'sec-hardware', 'sec-templates', 'sec-materials', 'sec-controls'],
     plan: ['sec-room', 'sec-controls']
   };
   const MODE_TOOLBAR_HIDE = {
-    presentation: ['tool-group', 'collision-label', 'snap-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-edges'],
-    furniture: ['layer-wrap', 'btn-xray', 'tool-resize', 'tool-pencil'],
-    construction: [],
-    plan: ['tool-group', 'collision-label', 'snap-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-edges']
+    presentation: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'undo-group', 'btn-cmd'], // krawędzie (btn-edges) i widok dostępne też w prezentacji
+    furniture: ['layer-wrap', 'render-wrap', 'btn-xray', 'tool-resize', 'tool-pencil', 'btn-daynight', 'btn-cinema', 'btn-shot-png'], // w Pokoju: szablony/dekoracje/pokój/kolizje + widok/siatka
+    construction: ['dims-label', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'layer-wrap', 'render-wrap'], // w Meblu: narzędzia, cofnij, widok, siatka
+    plan: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-edges', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'render-wrap']
   };
   const drawPlanFull = () => {
     const wrap = $('plan-full'), cv = $('plan-full-canvas');
@@ -1809,12 +1894,13 @@ function bindEvents() {
   window.addEventListener('resize', () => { if (store.workMode === 'plan') drawPlanFull(); });
   const applyWorkMode = (mode) => {
     store.setWorkMode(mode);
+    if (mode === 'presentation') { store.setSelectedId(null); store.setMultiSelect([]); scene.setSelected(null); }
     // w trybie prezentacji i ustawiania mebli tylko narzędzie Przesuń (budowa płyt tylko w trybie konstrukcji)
     if (mode !== 'construction') setToolUI('move');
-    const sections = ['sec-elements', 'sec-hardware', 'sec-materials', 'sec-templates', 'sec-decorations', 'sec-room', 'sec-sun', 'sec-controls'];
+    const sections = ['sec-elements', 'sec-hardware', 'sec-materials', 'sec-templates', 'sec-decorations', 'sec-room', 'sec-sun', 'sec-shots', 'sec-controls'];
     const visible = MODE_SECTIONS[mode] || MODE_SECTIONS.construction;
     sections.forEach((id) => { const el = $(id); if (el) el.style.display = visible.indexOf(id) >= 0 ? '' : 'none'; });
-    ['tool-group', 'tool-resize', 'tool-pencil', 'collision-label', 'snap-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-edges'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
+    ['tool-group', 'tool-resize', 'tool-pencil', 'collision-label', 'snap-label', 'dims-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'render-wrap', 'btn-xray', 'btn-edges', 'view-btn', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
     (MODE_TOOLBAR_HIDE[mode] || []).forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
     document.body.classList.toggle('mode-presentation', mode === 'presentation');
     document.body.classList.toggle('mode-plan', mode === 'plan');
@@ -1823,7 +1909,21 @@ function bindEvents() {
       if (mode === 'plan') { pf.classList.remove('hidden'); drawPlanFull(); }
       else { pf.classList.add('hidden'); planSetToolUI('select'); }
     }
+    // po zmianie trybu zmienia się szerokość/wysokość widoku (pasek, panele) — przelicz canvas
+    window.dispatchEvent(new Event('resize'));
+    // w trybie prezentacji linia komend nie ma sensu — ukryta
+    const cmdBar = $('cmd-bar');
+    if (cmdBar) cmdBar.style.display = (mode === 'presentation') ? 'none' : '';
+    const vmenu = $('view-select-menu');
+    if (vmenu && mode === 'presentation') vmenu.classList.add('hidden');
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+    // wyjdź z trybu kinowego przy zmianie trybu; wyczyść podświetlenie hover
+    if (mode !== 'presentation' && document.body.classList.contains('cinema')) { document.body.classList.remove('cinema'); window.dispatchEvent(new Event('resize')); }
+    if (scene.setHoverElement) scene.setHoverElement(null);
+    // odśwież oświetlenie: w prezentacji nocą włączają się lampy + minimalny ambient
+    scene.updateSun();
+    // wymiary mebli zależą od trybu (tylko Ustawianie)
+    scene.updateDimensions();
   };
   document.querySelectorAll('.mode-btn').forEach((b) => { b.onclick = () => applyWorkMode(b.dataset.mode); });
   applyWorkMode(store.workMode || 'construction');
@@ -1840,6 +1940,8 @@ function bindEvents() {
   $('room-d').oninput = applyRoom;
   $('room-show').onchange = (e) => { store.setShowRoom(e.target.checked); scene.updateRoom(); };
   $('wall-color').oninput = (e) => { store.setWallColor(e.target.value); scene.updateRoom(); };
+  if ($('floor-color')) $('floor-color').oninput = (e) => { store.setFloorColor(e.target.value); scene.updateRoom(); };
+  if ($('floor-type')) $('floor-type').onchange = (e) => { store.setFloorType(e.target.value); scene.updateRoom(); };
   const applyBand = () => { store.setWallBand({ enabled: $('band-enabled').checked, height: Number($('band-height').value) || 0, color: $('band-color').value }); scene.updateRoom(); };
   $('band-enabled').onchange = applyBand;
   $('band-height').oninput = applyBand;
@@ -1864,26 +1966,81 @@ function bindEvents() {
     const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
     const hv = $('sun-hour-val');
     if (hv) hv.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+    if (typeof syncDayNight === 'function') syncDayNight();
+  };
+  const syncDayNight = () => {
+    const on = $('sun-enabled') ? $('sun-enabled').checked : true;
+    const ic = $('daynight-icon'), lb = $('daynight-label'), btn = $('btn-daynight');
+    if (ic) ic.textContent = on ? '☀️' : '🌙';
+    if (lb) lb.textContent = i18n.t(on ? 'day.label' : 'night.label');
+    if (btn) btn.classList.toggle('on', !on);
   };
   $('sun-enabled').onchange = applySun;
   $('sun-north').onchange = applySun;
   $('sun-hour').oninput = applySun;
   $('sun-month').onchange = () => { fillSunDays(Number($('sun-month').value), 1); applySun(); };
   $('sun-day').onchange = applySun;
+  syncDayNight();
+  if ($('btn-daynight')) $('btn-daynight').onclick = () => {
+    const cb = $('sun-enabled');
+    if (!cb) return;
+    cb.checked = !cb.checked;
+    cb.dispatchEvent(new Event('change'));
+    syncDayNight();
+  };
+  // Tryb kinowy prezentacji: ukrywa pasek i panele (H / przycisk); Esc lub H wraca
+  const toggleCinema = (force) => {
+    const on = force == null ? !document.body.classList.contains('cinema') : !!force;
+    document.body.classList.toggle('cinema', on);
+    window.dispatchEvent(new Event('resize'));
+    return on;
+  };
+  if ($('btn-cinema')) $('btn-cinema').onclick = () => toggleCinema();
+  if ($('btn-cinema-exit')) $('btn-cinema-exit').onclick = () => toggleCinema(false);
+  window.__toggleCinema = toggleCinema;
+  if ($('btn-shot-png')) $('btn-shot-png').onclick = saveShotPNG;
   let openingPos = 0.25;
   const nextPos = () => { openingPos += 0.25; if (openingPos > 0.75) openingPos = 0.25; return openingPos; };
   $('btn-room-door').onclick = () => { store.addOpening('door', 'front', nextPos()); scene.updateRoom(); renderOpenings(); };
   $('btn-room-window').onclick = () => { store.addOpening('window', 'back', nextPos()); scene.updateRoom(); renderOpenings(); };
   $('btn-room-roof').onclick = () => { store.addOpening('roof', 'roof', nextPos()); scene.updateRoom(); renderOpenings(); };
   $('btn-room-clear').onclick = () => { store.clearOpenings(); scene.updateRoom(); renderOpenings(); };
-  plan.initPlan($('plan-canvas'), () => { scene.updateRoom(); renderOpenings(); saveDraftSoon(); });
+  plan.initPlan($('plan-canvas'), () => { scene.updateRoom(); renderOpenings(); if (store.workMode === 'plan') drawPlanFull(); saveDraftSoon(); });
   plan.initPlan($('plan-full-canvas'), () => { scene.updateRoom(); renderOpenings(); saveDraftSoon(); });
   $('btn-plan').onclick = () => applyWorkMode('plan');
   if ($('plan-tool-select')) $('plan-tool-select').onclick = () => planSetToolUI('select');
   if ($('plan-tool-wall')) $('plan-tool-wall').onclick = () => planSetToolUI('wall');
   if ($('plan-tool-label')) $('plan-tool-label').onclick = () => planSetToolUI('label');
   if ($('plan-wall-thick')) $('plan-wall-thick').onchange = (e) => { plan.setWallThickness(e.target.value); };
+  if ($('btn-plan-svg')) $('btn-plan-svg').onclick = () => {
+    const cv = $('plan-full-canvas');
+    if (!cv || !cv.width || !cv.height) return;
+    const raw = (store.state && store.state.name) || 'rzut';
+    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'rzut';
+    const png = cv.toDataURL('image/png');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + cv.width + '" height="' + cv.height + '" viewBox="0 0 ' + cv.width + ' ' + cv.height + '"><rect width="100%" height="100%" fill="#ffffff"/><image width="' + cv.width + '" height="' + cv.height + '" href="' + png + '"/></svg>';
+    store.download(safe + '_rzut.svg', svg, 'image/svg+xml;charset=utf-8');
+  };
   if ($('plan-dims-toggle')) $('plan-dims-toggle').onclick = () => { const b = $('plan-dims-toggle'); b.classList.toggle('active'); plan.setPlanDims(b.classList.contains('active')); };
+  if ($('btn-plan-png')) $('btn-plan-png').onclick = () => {
+    const cv = $('plan-full-canvas');
+    if (!cv || !cv.width || !cv.height) return;
+    const out = document.createElement('canvas');
+    out.width = cv.width; out.height = cv.height;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(cv, 0, 0);
+    const raw = (store.state && store.state.name) || 'rzut';
+    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'rzut';
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = safe + '_rzut.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }, 'image/png');
+  };
   if ($('plan-walls-clear')) $('plan-walls-clear').onclick = () => {
     store.clearPlanWalls();
     scene.updateRoom();
@@ -1907,6 +2064,8 @@ function bindEvents() {
     $('room-d').value = (store.room && store.room.depth) || '';
     if ($('room-show')) $('room-show').checked = !!store.showRoom;
     if ($('wall-color')) $('wall-color').value = store.wallColor || '#e9e3d6';
+    if ($('floor-color')) $('floor-color').value = store.floorColor || '#b07a45';
+    if ($('floor-type')) $('floor-type').value = store.floorType || 'planks';
     const wb = store.wallBand || {};
     if ($('band-enabled')) $('band-enabled').checked = !!wb.enabled;
     if ($('band-height')) $('band-height').value = wb.height || 1200;
@@ -1930,7 +2089,7 @@ function bindEvents() {
   function renderOpenings() {
     const wrap = $('room-openings');
     const list = store.openings || [];
-    if (!list.length) { wrap.innerHTML = ''; return; }
+    if (!list.length) { wrap.innerHTML = ''; if (store.workMode === 'plan') drawPlanFull(); return; }
     const walls = ['front', 'back', 'left', 'right'];
     const wallLabel = (w) => i18n.t('room.wall.' + w);
     wrap.innerHTML = '<div class="hint" style="margin-top:6px;font-weight:600">' + i18n.t('room.openings') + '</div>' +
@@ -1948,10 +2107,11 @@ function bindEvents() {
     wrap.querySelectorAll('.opening-row').forEach((row) => {
       const i = Number(row.dataset.oi);
       const wallSelEl = row.querySelector('.opening-wall');
-      if (wallSelEl) wallSelEl.onchange = (e) => { store.openings[i].wall = e.target.value; scene.updateRoom(); };
-      row.querySelector('.opening-pos').oninput = (e) => { store.openings[i].pos = Number(e.target.value); scene.updateRoom(); };
+      if (wallSelEl) wallSelEl.onchange = (e) => { store.openings[i].wall = e.target.value; scene.updateRoom(); if (store.workMode === 'plan') drawPlanFull(); };
+      row.querySelector('.opening-pos').oninput = (e) => { store.openings[i].pos = Number(e.target.value); scene.updateRoom(); if (store.workMode === 'plan') drawPlanFull(); };
       row.querySelector('.opening-del').onclick = () => { store.openings.splice(i, 1); renderOpenings(); scene.updateRoom(); };
     });
+    if (store.workMode === 'plan') drawPlanFull();
   }
   const introDismiss = () => { const o = $('overlay-intro'); if (o) o.classList.add('hidden'); try { localStorage.setItem('stolarz-intro-done', '1'); } catch (e) {} };
   const resetBaseboardForSample = () => {
@@ -1960,6 +2120,35 @@ function bindEvents() {
     if (bbe) bbe.checked = true;
     if (bbh) bbh.value = 80;
     if (bbc) bbc.value = '#e8e2d6';
+  };
+  // Styl pomieszczenia: pas płytek na ścianach (łazienka) — dla pozostałych próbek wyłączony.
+  // Styl kolorystyczny pomieszczeń przykładowych: pas płytek, kolor ścian, kolor i typ podłogi.
+  const SAMPLE_STYLE = {
+    'Salon': { wall: '#e8dfcf', floor: '#a9713f', type: 'planks' },
+    'Sypialnia': { wall: '#e4dcd0', floor: '#c49a6c', type: 'planks' },
+    'Biuro': { wall: '#e4e7e2', floor: '#8f6a45', type: 'planks' },
+    'Przedpokój': { wall: '#eae5da', floor: '#9c7a52', type: 'planks' },
+    'Łazienka': { wall: '#eef1f2', floor: '#b9c4c8', type: 'tiles', band: { enabled: true, height: 2100, color: '#d7e2e6' } },
+    'Garaż': { wall: '#dcdcd8', floor: '#9a9c9e', type: 'tiles' },
+    'Poddasze': { wall: '#ebe4d6', floor: '#b98b58', type: 'planks' },
+    'Kuchnia': { wall: '#e9ece9', floor: '#b9ad9c', type: 'tiles' },
+    'Pralnia': { wall: '#eef1f2', floor: '#b9c4c8', type: 'tiles', band: { enabled: true, height: 1400, color: '#d7e2e6' } },
+    'Pokój nastolatka': { wall: '#e6e3ee', floor: '#c49a6c', type: 'planks' },
+    'Salon — wariant 2': { wall: '#e9e6e0', floor: '#b98b58', type: 'planks' }
+  };
+  const setSampleBand = (name) => {
+    const stl = SAMPLE_STYLE[name] || { wall: '#e9e3d6', floor: '#b07a45', type: 'planks' };
+    const bandStyle = stl.band || { enabled: false, height: 1200, color: '#a8c8d8' };
+    store.setWallBand(bandStyle);
+    if ($('band-enabled')) $('band-enabled').checked = bandStyle.enabled;
+    if ($('band-height')) $('band-height').value = bandStyle.height;
+    if ($('band-color')) $('band-color').value = bandStyle.color;
+    store.setWallColor(stl.wall);
+    if ($('wall-color')) $('wall-color').value = stl.wall;
+    store.setFloorColor(stl.floor);
+    if ($('floor-color')) $('floor-color').value = stl.floor;
+    store.setFloorType(stl.type);
+    if ($('floor-type')) $('floor-type').value = stl.type;
   };
   const loadSampleRoom = (name) => {
     const p = ROOM_PRESETS.find((x) => x.name === name);
@@ -1971,12 +2160,17 @@ function bindEvents() {
     $('slope-angle').value = 40;
     store.setSlopeAngle(40);
     resetBaseboardForSample();
+    setSampleBand(name);
     applyRoom();
     furnishRoom(name);
     renderOpenings();
+    applyWorkMode('furniture');
   };
   const be = $('btn-intro-blank'); if (be) be.onclick = introDismiss;
   const bs = $('btn-intro-sample'); if (bs) bs.onclick = () => { introDismiss(); loadSampleRoom('Kuchnia'); };
+  const bm = $('btn-start-mebel'); if (bm) bm.onclick = () => { introDismiss(); applyWorkMode('construction'); const bt = $('btn-templates'); if (bt) bt.click(); };
+  const bp = $('btn-start-pokoj'); if (bp) bp.onclick = () => { introDismiss(); applyWorkMode('furniture'); const ov = $('overlay-rooms'); if (ov) ov.classList.remove('hidden'); };
+  const br = $('btn-start-rzut'); if (br) br.onclick = () => { introDismiss(); applyWorkMode('plan'); };
   const bc = $('btn-intro-close'); if (bc) bc.onclick = introDismiss;
   let introDone = false;
   try { introDone = localStorage.getItem('stolarz-intro-done') === '1'; } catch (e) {}
@@ -1988,6 +2182,7 @@ function bindEvents() {
     $('slope').value = 0; store.setSlope(0);
     $('slope-angle').value = 40; store.setSlopeAngle(40);
     resetBaseboardForSample();
+    setSampleBand('');
     store.setShowRoom(true);
     if ($('room-show')) $('room-show').checked = true;
     store.clearOpenings();
@@ -2020,10 +2215,16 @@ function bindEvents() {
     if (store.workMode === 'plan') drawPlanFull();
     saveDraftSoon();
   };
-  const rp = $('file-room-presets');
-  rp.innerHTML = ROOM_PRESETS.map((p, i) => '<button class="file-item" data-room="' + i + '">' + p.name + ' (' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m)</button>').join('');
+  // Przykładowe pomieszczenia — osobne okno (jak Dekoracje/Szablony).
+  const rp = $('rooms-grid');
+  // Miniatury renderowane w trybie normalnym (bez krawędzi): public/icons/rooms/<slug>.png
+  const ROOM_IMAGES = { 'Salon': 'salon', 'Sypialnia': 'sypialnia', 'Biuro': 'biuro', 'Przedpokój': 'przedpokoj', 'Łazienka': 'lazienka', 'Garaż': 'garaz', 'Poddasze': 'poddasze', 'Kuchnia': 'kuchnia', 'Pralnia': 'pralnia', 'Pokój nastolatka': 'nastolatek', 'Salon — wariant 2': 'salon2' };
+  const roomThumb = (name) => ROOM_IMAGES[name] ? '<img class="room-thumb" src="icons/rooms/' + ROOM_IMAGES[name] + '.png" alt="" loading="lazy">' : '';
+  if ($('btn-room-presets')) $('btn-room-presets').onclick = () => $('overlay-rooms').classList.remove('hidden');
+  rp.innerHTML = ROOM_PRESETS.map((p, i) => '<button class="tpl-card room-card" data-room="' + i + '">' + roomThumb(p.name) + '<b>' + p.name + '</b><span class="tpl-sub">' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m</span></button>').join('');
   rp.querySelectorAll('button').forEach((b) => {
     b.onclick = () => {
+      $('overlay-rooms').classList.add('hidden');
       const p = ROOM_PRESETS[Number(b.dataset.room)];
       $('room-w').value = p.w; $('room-h').value = p.h; $('room-d').value = p.d;
       const slopeVal = p.slope || 0;
@@ -2032,16 +2233,64 @@ function bindEvents() {
       $('slope-angle').value = 40;
       store.setSlopeAngle(40);
       resetBaseboardForSample();
+      setSampleBand(p.name);
       applyRoom();
       furnishRoom(p.name);
       renderOpenings();
+      applyWorkMode('furniture');
     };
   });
   const parterBtn = document.createElement('button');
-  parterBtn.className = 'file-item';
-  parterBtn.textContent = 'Parter — dom (szkic z rzutu)';
-  parterBtn.onclick = loadParterSample;
+  parterBtn.className = 'tpl-card room-card';
+  parterBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/parter.png" alt="" loading="lazy"><b>Parter — dom</b><span class="tpl-sub">szkic z rzutu</span>';
+  parterBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); loadParterSample(); };
   rp.appendChild(parterBtn);
+  // Mieszkanie w bloku (2 pokoje, ~45 m²): ściany z planu + umeblowanie jak w próbkach pomieszczeń
+  const loadMieszkanieSample = () => {
+    introDismiss();
+    $('room-w').value = MIESZKANIE.w; $('room-h').value = MIESZKANIE.h; $('room-d').value = MIESZKANIE.d;
+    $('slope').value = 0; store.setSlope(0);
+    $('slope-angle').value = 40; store.setSlopeAngle(40);
+    resetBaseboardForSample();
+    setSampleBand('');
+    store.setShowRoom(true);
+    if ($('room-show')) $('room-show').checked = true;
+    store.clearOpenings();
+    MIESZKANIE_OPENINGS.forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
+    store.setRoom({ width: MIESZKANIE.w, height: MIESZKANIE.h, depth: MIESZKANIE.d });
+    store.clearPlanWalls();
+    mieszkanieWallSegments().forEach((w) => store.addPlanWall(Object.assign({ t: 120, h: 0 }, w)));
+    store.setPlanStairs([]);
+    store.setPlanLabels(MIESZKANIE_LABELS);
+    store.state.elements = [];
+    store.state.groups = [];
+    store.state.hardware = [];
+    MIESZKANIE_DOORS.forEach((d) => {
+      const door = store.newDoor({ name: 'Drzwi', width: d.w, height: 2050, thickness: 40, hingeCount: 0, materialId: d.mat || 'm-white18', grain: 0, edgeBanding: { top: true, bottom: true, left: true, right: true } });
+      door.transform = { x: d.x, y: 1025, z: d.z, rx: 0, ry: d.ry || 0, rz: 0 };
+      store.state.elements.push(door);
+    });
+    MIESZKANIE_FURNISH.forEach((f) => {
+      if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0, f);
+      else placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material, f.y, f.overrides);
+    });
+    store.setSelectedId(null);
+    store.setMultiSelect([]);
+    scene.updateGrid();
+    scene.updateRoom();
+    scene.buildScene();
+    renderOpenings();
+    applyWorkMode('furniture');
+    applyViewUI('persp');
+    scene.frameRoom();
+    if (store.workMode === 'plan') drawPlanFull();
+    saveDraftSoon();
+  };
+  const mieszkanieBtn = document.createElement('button');
+  mieszkanieBtn.className = 'tpl-card room-card';
+  mieszkanieBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/mieszkanie.png" alt="" loading="lazy"><b>Mieszkanie w bloku</b><span class="tpl-sub">2 pokoje, ~45 m²</span>';
+  mieszkanieBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); loadMieszkanieSample(); };
+  rp.appendChild(mieszkanieBtn);
   $('btn-xray').onclick = () => {
     store.setXray(!store.xray);
     $('btn-xray').classList.toggle('active', store.xray);
@@ -2053,6 +2302,7 @@ function bindEvents() {
     scene.buildScene();
   };
   async function setRenderMode(mode) {
+    if (mode && mode.indexOf('ray') === 0 && IS_ANDROID) { alert('Ray tracing nie jest dostępny w wersji Android — używam trybu Normalny.'); applyRenderUI('normal'); return; }
     if (mode === 'normal') {
       scene.stopRaytrace();
       scene.setPhotoreal(false);
@@ -2078,17 +2328,50 @@ function bindEvents() {
   renderModeApply = setRenderMode;
 
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => $(b.dataset.close).classList.add('hidden')));
-  document.querySelectorAll('.overlay').forEach((o) => o.addEventListener('mousedown', (e) => { if (e.target === o) o.classList.add('hidden'); }));
+  document.querySelectorAll('.overlay').forEach((o) => o.addEventListener('pointerdown', (e) => { if (e.target === o) o.classList.add('hidden'); }));
 
   const canvas = $('canvas');
   canvas.addEventListener('pointerdown', interaction.onPointerDown);
   window.addEventListener('pointermove', interaction.onPointerMove);
   window.addEventListener('pointerup', interaction.onPointerUp);
   canvas.addEventListener('dblclick', interaction.onDoubleClick);
+  canvas.addEventListener('pointerleave', () => { if (scene.setHoverElement) scene.setHoverElement(null); });
+
+  // Pasek kontekstowy zaznaczenia (unosi sie nad wybranym meblem)
+  const selBarEl0 = $('sel-toolbar');
+  if (selBarEl0) selBarEl0.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-selact]');
+    if (!b) return;
+    e.stopPropagation();
+    const act = b.dataset.selact;
+    if (act === 'dup') duplicateSelected();
+    else if (act === 'rot') interaction.rotateSelected('y');
+    else if (act === 'floor') { const r = runCommand('floor'); if (r) $('cmd-output').textContent = r; }
+    else if (act === 'tech') openTechDraw();
+    else if (act === 'del') deleteSelected();
+  });
 
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
+    // Ctrl+K — linia komend
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); const cb = $('cmd-bar'); if (cb) cb.classList.remove('hidden'); const ci = $('cmd-input'); if (ci) ci.focus(); return; }
+    if (e.key === 'Escape') {
+      if (document.body.classList.contains('cinema') && window.__toggleCinema) { window.__toggleCinema(false); return; }
+      if (document.querySelector('#left.open, #right.open')) { closePanels(); return; }
+      const ov = Array.prototype.slice.call(document.querySelectorAll('.overlay')).filter((o) => !o.classList.contains('hidden'));
+      if (ov.length) { ov[ov.length - 1].classList.add('hidden'); return; }
+    }
+    if (inField) return;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      const modeByKey = { Digit1: 'plan', Digit2: 'construction', Digit3: 'furniture', Digit4: 'presentation' };
+      if (modeByKey[e.code]) { e.preventDefault(); applyWorkMode(modeByKey[e.code]); return; }
+      if (e.code === 'KeyK') { e.preventDefault(); const b = $('btn-edges'); if (b) b.click(); return; }
+      if (e.code === 'KeyC') { e.preventDefault(); const b = $('collision-label'); if (b) b.click(); return; }
+      if (e.code === 'KeyG') { e.preventDefault(); const order = ['1', '10', '100', '0']; const cur = String(store.gridSize); const i = order.indexOf(cur); applyGridUI(order[(i + 1) % order.length]); return; }
+      if (e.code === 'KeyF') { e.preventDefault(); scene.frameRoom(); return; }
+      if (e.code === 'KeyH' && store.workMode === 'presentation') { e.preventDefault(); if (window.__toggleCinema) window.__toggleCinema(); return; }
+    }
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, true); }
     if (e.code === 'Space') { e.preventDefault(); scene.jump(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); store.undo(); }
@@ -2108,10 +2391,120 @@ function bindEvents() {
   window.addEventListener('resize', scene.updateSize);
 }
 
+function openTechDraw() {
+  const el = store.getEl(store.selectedId);
+  if (!el) return;
+  const ids = (el.groupId && store.pickedGroup) ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [el.id];
+  const box = new THREE.Box3();
+  let any = false;
+  ids.forEach((id) => {
+    const m = store.getEl(id);
+    if (!m || ['panel', 'door', 'drawer', 'frame'].indexOf(m.type) < 0) return;
+    const g = scene.elementGroups.get(id);
+    if (g) { box.union(new THREE.Box3().setFromObject(g)); any = true; }
+  });
+  if (!any) return;
+  const size = box.getSize(new THREE.Vector3());
+  const W = Math.round(size.x), H = Math.round(size.y), D = Math.round(size.z);
+  const grp = el.groupId ? store.getGroup(el.groupId) : null;
+  const name = (grp && grp.name) || el.name || 'Meble';
+  const sc = Math.min(0.16, 460 / Math.max(W, 1));
+  const fw = Math.max(60, Math.round(W * sc)), fh = Math.max(40, Math.round(H * sc)), sw = Math.max(40, Math.round(D * sc));
+  const x2 = 70 + fw + 70;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + (x2 + sw + 120) + '" height="' + (fh + 190) + '" font-family="Arial,sans-serif" font-size="12">' +
+    '<text x="70" y="28" font-size="15" font-weight="700">' + store.escapeHtml(name) + ' — rysunek techniczny</text>' +
+    '<rect x="70" y="50" width="' + fw + '" height="' + fh + '" fill="#f5f0e7" stroke="#222" stroke-width="1.5"/>' +
+    '<rect x="' + x2 + '" y="50" width="' + sw + '" height="' + fh + '" fill="#efe9df" stroke="#222" stroke-width="1.5"/>' +
+    '<text x="' + (70 + fw / 2) + '" y="' + (50 + fh + 16) + '" text-anchor="middle" fill="#777">widok z przodu</text>' +
+    '<text x="' + (x2 + sw / 2) + '" y="' + (50 + fh + 16) + '" text-anchor="middle" fill="#777">widok z boku</text>' +
+    '<line x1="70" y1="' + (50 + fh + 32) + '" x2="' + (70 + fw) + '" y2="' + (50 + fh + 32) + '" stroke="#c62828"/>' +
+    '<text x="' + (70 + fw / 2) + '" y="' + (50 + fh + 47) + '" text-anchor="middle" fill="#c62828">' + W + ' mm</text>' +
+    '<line x1="' + (x2 + sw + 16) + '" y1="50" x2="' + (x2 + sw + 16) + '" y2="' + (50 + fh) + '" stroke="#c62828"/>' +
+    '<text x="' + (x2 + sw + 0) + '" y="' + (50 + fh + 32) + '" text-anchor="end" fill="#c62828">' + D + ' mm</text>' +
+    '<text x="' + (70 + fw + 8) + '" y="' + (50 + fh / 2) + '" fill="#c62828">' + H + ' mm</text>' +
+    '</svg>';
+  const html = '<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>' + store.escapeHtml(name) + ' — rysunek</title>' +
+    '<style>body{font-family:Arial,sans-serif;padding:16px;color:#111}button{padding:7px 14px;font-size:13px;margin-bottom:10px}p{font-size:12px;color:#444}@media print{button{display:none}}</style></head><body>' +
+    '<button onclick="window.print()">🖨 Drukuj / zapisz PDF</button>' + svg +
+    '<p>Wymiary gabarytowe: ' + W + ' × ' + H + ' × ' + D + ' mm (szer. × wys. × gł.) · Projekt: ' + store.escapeHtml((store.state && store.state.name) || '') + ' · ' + new Date().toLocaleDateString('pl-PL') + '</p></body></html>';
+  const w = window.open('', '_blank');
+  if (!w) { alert('Zablokowano okno rysunku'); return; }
+  w.document.write(html);
+  w.document.close();
+}
+
+function saveShotPNG() {
+  try {
+    scene.renderFrame();
+    const cv = scene.renderer.domElement;
+    const url = cv.toDataURL('image/png');
+    const raw = (store.state && store.state.name) || 'prezentacja';
+    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'prezentacja';
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safe + '_prezentacja.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { alert('Nie udało się zapisać zrzutu: ' + e.message); }
+}
+
+let statsBox = null, statsFrames = 0, statsT0 = 0;
+function toggleStats() {
+  if (statsBox) { statsBox.remove(); statsBox = null; return 'statystyki: wyłączone'; }
+  statsBox = document.createElement('div');
+  statsBox.className = 'stats-box';
+  statsBox.textContent = 'FPS …';
+  document.body.appendChild(statsBox);
+  statsFrames = 0;
+  statsT0 = performance.now();
+  return 'statystyki: włączone';
+}
+function statsTick() {
+  if (!statsBox) return;
+  statsFrames++;
+  const now = performance.now();
+  const dt = now - statsT0;
+  if (dt < 500) return;
+  const fps = Math.round((statsFrames * 1000) / dt);
+  const inf = scene.renderer && scene.renderer.info;
+  statsBox.textContent = 'FPS ' + fps + (inf ? ' · draw ' + inf.render.calls + ' · tri ' + inf.render.triangles + ' · geo ' + inf.memory.geometries : '');
+  statsFrames = 0;
+  statsT0 = now;
+}
+
+function updateSelToolbar() {
+  const bar = $('sel-toolbar');
+  if (!bar) return;
+  const el = store.selectedId ? store.getEl(store.selectedId) : null;
+  const ok = !!el && (store.workMode === 'construction' || store.workMode === 'furniture') && scene.camera && scene.elementGroups;
+  if (!ok) { bar.classList.add('hidden'); return; }
+  const g = scene.elementGroups.get(el.id);
+  if (!g) { bar.classList.add('hidden'); return; }
+  const b = new THREE.Box3().setFromObject(g);
+  if (b.isEmpty()) { bar.classList.add('hidden'); return; }
+  const c = b.getCenter(new THREE.Vector3()); c.y = b.max.y + 30;
+  const v = c.clone().project(scene.camera);
+  if (v.z > 1 || v.z < -1) { bar.classList.add('hidden'); return; }
+  const wrap = $('viewport-wrap');
+  if (!wrap) return;
+  const r = wrap.getBoundingClientRect();
+  let x = r.left + (v.x * 0.5 + 0.5) * r.width;
+  let y = r.top + (-v.y * 0.5 + 0.5) * r.height;
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) { bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  // na wąskim ekranie pasek nie może wyjechać poza krawędzie
+  const hw = (bar.offsetWidth || 0) / 2 + 6;
+  if (hw > 0 && r.width > hw * 2) x = Math.min(Math.max(x, r.left + hw), r.right - hw);
+  const minY = r.top + (bar.offsetHeight || 0) + 8;
+  if (y < minY) y = minY;
+  bar.style.left = Math.round(x) + 'px';
+  bar.style.top = Math.round(Math.max(r.top + 28, y)) + 'px';
+}
+
 function bootIcon(kind) {
   document.body.classList.add('icon-mode');
   store.setState(store.emptyState('icon'));
   scene.setIconMode(true);
+  store.setEdgeHighlight(true);
   scene.initThree();
   scene.setPhotoreal(true);
   scene.hideHelpers();
@@ -2154,6 +2547,7 @@ function boot() {
   $('baseboard-height').value = store.baseboard.height || 80;
   $('baseboard-color').value = store.baseboard.color || '#e8e2d6';
   scene.updateRoom();
+  scene.frameRoom();
   $('sun-enabled').checked = store.sun.enabled !== false;
   $('sun-north').value = store.sun.north || 0;
   $('sun-hour').value = store.sun.hour != null ? store.sun.hour : 12;
@@ -2163,7 +2557,7 @@ function boot() {
   preloadHingeModels().then(() => afterStateChange()).catch(() => {});
   store.setUser(store.token, store.username);
   if (!store.DEMO && store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
-  function loop() { requestAnimationFrame(loop); scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); scene.renderFrame(); }
+  function loop() { requestAnimationFrame(loop); scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); updateSelToolbar(); statsTick(); scene.renderFrame(); }
   loop();
 }
 

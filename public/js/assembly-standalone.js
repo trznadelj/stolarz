@@ -107,13 +107,16 @@
   steps.push({ title: 'Przygotowanie', text: 'Sprawdź kompletność elementów wg listy poniżej, oklej krawędzie zgodnie z kolumną „Okleina” i przygotuj okucia: ' + (hwText || 'brak') + '. Ułóż płyty na miękkim podłożu, aby nie porysować okleiny.', group: null, hl: [] });
 
   groups.forEach(function (g) {
-    var rs = g.rows;
+    var allRows = g.rows;
+    // Szuflady (części skrzyń: front/bok/tył/dno szuflady) mają osobny, pracochłonny etap
+    var drawerRows = allRows.filter(function (r) { return r.elType === 'drawer' || /szuflad|drawer/i.test(r.kind || ''); });
+    var rs = allRows.filter(function (r) { return drawerRows.indexOf(r) < 0; });
     var sides = byName(rs, /^bok|side/i);
     var bottom = byName(rs, /^dno|bottom/i);
     var top = byName(rs, /^wierzch|top/i);
     var shelves = byName(rs, /^półka|shelf/i);
     var backs = byName(rs, /^tył|plecy|back|mdf/i);
-    var fronts = byName(rs, /^drzwi|front|szuflada|door|drawer/i);
+    var fronts = byName(rs, /^drzwi|front|door/i);
     var rails = byName(rs, /^wieniec|rama|belka|rail|frame/i);
     var legs = byName(rs, /noga|leg/i);
     function push(title, text, hlRows) {
@@ -126,6 +129,22 @@
     if (shelves.length) push('Półki — ' + g.name, 'Wsuń i przymocuj półki (kołki / konfirmaty / podpórki) na przewidzianych wysokościach. Elementy: ' + names(shelves) + '.', shelves);
     if (backs.length) push('Tył / plecy — ' + g.name, 'Zamontuj płytę tylną w rowku lub przykręć/przybij do krawędzi korpusu, pilnując prostokątności. Elementy: ' + names(backs) + '.', backs);
     if (fronts.length) push('Drzwi / fronty — ' + g.name, 'Przykręć zawiasy do drzwi, przymocuj fronty do korpusu, wyreguluj szczeliny i równoległość; zamontuj uchwyty. Elementy: ' + names(fronts) + '.', fronts);
+    if (drawerRows.length) {
+      // zbierz szuflady po nazwie („Szuflada 1 — front", „Szuflada 1 — bok"...)
+      var dmap = {}, dorder = [];
+      drawerRows.forEach(function (r) {
+        var nm = String(r.name || '').split(' — ')[0].trim() || 'Szuflada';
+        if (!dmap[nm]) { dmap[nm] = []; dorder.push(nm); }
+        dmap[nm].push(r);
+      });
+      var dlines = dorder.map(function (nm) {
+        var prs = dmap[nm];
+        var kinds = prs.map(function (r) { return (r.kind || r.name || '') + ' ' + r.w + '×' + r.h + '×' + r.t; });
+        return nm + ': ' + kinds.join(', ');
+      });
+      var dtext = 'Szuflady to osobny, pracochłonny etap. Dla każdej szuflady: 1) złóż skrzynię — połącz boki z tyłem i dnem (konfirmaty lub mimośrody w przygotowane otwory: 12 szt. na szufladę wg BOM), wsuń dno w rowek; w systemach metalowych (box) boki i tył są w zestawie — przykręć tylko dno 16 mm; 2) przykręć prowadnice/stelaż do boków skrzyni i korpusu ściśle wg instrukcji systemu (zachowaj światła i długość prowadnicy); 3) przymocuj front do skrzyni od wewnątrz (konfirmaty/mimośrody przez boki skrzyni w płytę frontu) i założ uchwyt; 4) sprawdź wysunięcie, poziomość frontu i szczeliny. Części: ' + dlines.join(' | ') + '.';
+      push('Szuflady — ' + g.name, dtext, drawerRows);
+    }
     if (legs.length) push('Nogi / podstawa — ' + g.name, 'Zamontuj nogi lub cokół na spodzie korpusu. Elementy: ' + names(legs) + '.', legs);
     if (!sides.length && !bottom.length && !fronts.length && !shelves.length) {
       push('Montaż — ' + g.name, 'Połącz elementy w całość zgodnie z rysunkiem/DRC. Elementy: ' + names(rs) + '.', rs);

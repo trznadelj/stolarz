@@ -74,12 +74,31 @@ try {
   await run('view top');
   await new Promise((r) => setTimeout(r, 300));
   const beforePencil = await run('ls');
+  // punkt na największej poziomej płycie (blat w kuchni) — wyznaczony z kamery, nie sztywne piksele
+  const pt = await page.evaluate(async () => {
+    const st = await import('/js/store.js'); const sc = await import('/js/scene.js'); const THREE = await import('three');
+    let best = null, area = 0;
+    st.state.elements.forEach((e) => {
+      if (e.type !== 'panel') return;
+      const rx = Math.abs(e.transform.rx || 0);
+      const flat = Math.abs(rx - Math.PI / 2) < 0.06;
+      const a = (e.width || 0) * (e.height || 0);
+      if (flat && a > area) { area = a; best = e; }
+    });
+    if (!best) return null;
+    const v = new THREE.Vector3(best.transform.x, best.transform.y, best.transform.z).project(sc.camera);
+    const cv = document.getElementById('canvas'); const r = cv.getBoundingClientRect();
+    return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, name: best.name, w: best.width, h: best.height };
+  });
+  check(!!pt, 'ołówek: cel (blat) znaleziony' + (pt ? ' — ' + pt.name + ' ' + Math.round(pt.w) + '×' + Math.round(pt.h) : ''));
   await page.evaluate(() => document.getElementById('tool-pencil').click());
-  await page.mouse.move(480, 450);
-  await page.mouse.down();
-  await page.mouse.move(560, 500, { steps: 4 });
-  await page.mouse.move(650, 560, { steps: 4 });
-  await page.mouse.up();
+  if (pt) {
+    await page.mouse.move(pt.x - 26, pt.y - 10);
+    await page.mouse.down();
+    await page.mouse.move(pt.x, pt.y, { steps: 4 });
+    await page.mouse.move(pt.x + 26, pt.y + 10, { steps: 4 });
+    await page.mouse.up();
+  }
   await new Promise((r) => setTimeout(r, 500));
   const afterPencil = await run('ls');
   check(beforePencil !== afterPencil, 'ołówek: nowa płyta (' + beforePencil + ' -> ' + afterPencil + ')');

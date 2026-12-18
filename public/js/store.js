@@ -8,7 +8,8 @@ export const HW_NAMES = {
   confirmat: 'Konfirmat',
   eccentric: 'Mimośród',
   hinge: 'Zawias',
-  suspension: 'Zawieszenie'
+  suspension: 'Zawieszenie',
+  cargo: 'System cargo'
 };
 
 export const DEFAULT_MATERIALS = [
@@ -37,7 +38,11 @@ export const DEFAULT_MATERIALS = [
   // Szkło
   { id: 'm-glass4', name: 'Szkło', thickness: 4, kind: 'glass', color: '#bcd4de', price: 90 },
   // Lustro
-  { id: 'm-mirror', name: 'Lustro', thickness: 4, kind: 'mirror', color: '#c8ccd4', price: 120 }
+  { id: 'm-mirror', name: 'Lustro', thickness: 4, kind: 'mirror', color: '#c8ccd4', price: 120 },
+  // Tkaniny (tapicerka, materace, pościel)
+  { id: 'm-fabric-grey', name: 'Tkanina szara', thickness: 18, kind: 'plain', color: '#8e939b', price: 70 },
+  { id: 'm-fabric-beige', name: 'Tkanina beżowa', thickness: 18, kind: 'plain', color: '#cfc2ad', price: 70 },
+  { id: 'm-fabric-dark', name: 'Tkanina grafitowa', thickness: 18, kind: 'plain', color: '#4a4e55', price: 75 }
 ];
 
 export const $ = (id) => document.getElementById(id);
@@ -51,6 +56,8 @@ export let state = null;
 export let selectedId = null;
 export let undoStack = [];
 export let redoStack = [];
+let undoLabels = [];
+let redoLabels = [];
 export let multiSelect = [];
 export let xray = false;
 export let gridSize = 1;
@@ -88,10 +95,13 @@ export let snapEnabled = true; // przyciąganie do krawędzi sąsiadów
 export let workMode = 'construction'; // 'construction' | 'furniture' | 'presentation'
 export let tool = 'move'; // 'move' | 'resize' — narzędzie aktywne (przesuń / rozciągnij)
 export let edgeHighlight = false;
+export let showFurnitureDims = false; // wymiary mebli w rzutach (izo/góra/przód/bok) w trybie Ustawianie
 export let pickedGroup = true;
 export let room = { width: 3000, height: 2500, depth: 4000 };
 export let showRoom = true;
 export let wallColor = '#e9e3d6';
+export let floorColor = '#b07a45'; // kolor podłogi (deski lub płytki)
+export let floorType = 'planks'; // 'planks' | 'tiles'
 export let wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
 export let baseboard = { enabled: true, height: 80, color: '#e8e2d6' }; // listwy przypodłogowe (domyślnie włączone)
 export let slope = 0; // skos sufitu (spadek w mm od jednej ściany do drugiej)
@@ -132,7 +142,7 @@ export function newDoor(over) {
     id: newId(), type: 'door', name: 'Drzwi',
     width: 500, height: 700, thickness: 18,
     materialId: DEFAULT_MATERIALS[0].id, grain: 0,
-    hingeCount: 2, hingeSide: 'left', hingeModel: 'blum-clip', hingeType: 'cup',
+    hingeCount: 2, hingeSide: 'left', hingeModel: 'blum-clip', hingeType: 'cup', handle: true, handleModel: 'bar-128-black',
     edgeBanding: { top: false, bottom: false, left: false, right: true },
     transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
   }, over || {});
@@ -140,7 +150,7 @@ export function newDoor(over) {
 export function newDrawer(over) {
   return Object.assign({
     id: newId(), type: 'drawer', name: 'Szuflada',
-    width: 500, height: 150, depth: 400, frontThickness: 18, boardThickness: 18,
+    width: 500, height: 150, depth: 400, frontThickness: 18, boardThickness: 18, bottomThickness: 16, runner: 'lm-rolkowa', connector: 'confirmat', handle: true, handleModel: 'bar-128-black',
     materialId: DEFAULT_MATERIALS[0].id, grain: 0,
     transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
   }, over || {});
@@ -153,33 +163,91 @@ export function newConnection(type, pos) {
   };
 }
 
-export function pushUndo() {
+// Zbiór id elementów dla zakresu eksportu/BOM: null/'all' → null (wszystko), 'selection' → zaznaczone + całe ich meble (groupId).
+export function scopeIds(scope) {
+  if (!scope || scope === 'all') return null;
+  if (scope instanceof Set) return scope;
+  if (Array.isArray(scope)) return new Set(scope);
+  if (scope === 'selection') {
+    const ids = new Set();
+    const sel = [selectedId].concat(multiSelect || []).filter(Boolean);
+    const gids = new Set();
+    sel.forEach((id) => { const e = getEl(id); if (e && e.groupId) gids.add(e.groupId); });
+    state.elements.forEach((e) => { if (sel.indexOf(e.id) >= 0 || (e.groupId && gids.has(e.groupId))) ids.add(e.id); });
+    return ids;
+  }
+  return null;
+}
+
+// Kolizja prostokąta (Box3-podobny {min:{x,y,z},max:{...}}) ze ścianami działowymi (planWalls).
+// Zwraca true, gdy element realnie wchodzi w ścianę (penetracja > eps mm na wszystkich osiach; dotknięcie licem = 0 → brak kolizji).
+export function wallHit(box, eps) {
+  const e = eps == null ? 4 : eps;
+  const walls = planWalls || [];
+  if (!walls.length || !box) return false;
+  const roomH = (state.room && state.room.height) || 2600;
+  const A = { cx: (box.min.x + box.max.x) / 2, cz: (box.min.z + box.max.z) / 2, hx: Math.abs(box.max.x - box.min.x) / 2, hz: Math.abs(box.max.z - box.min.z) / 2 };
+  for (const pw of walls) {
+    const y0 = pw.lintel ? Math.min(pw.y0 || 2050, roomH - 10) : 0;
+    const y1 = pw.h || roomH;
+    if (Math.min(box.max.y, y1) - Math.max(box.min.y, y0) <= e) continue;
+    const dx = pw.x2 - pw.x1, dz = pw.z2 - pw.z1;
+    const L = Math.hypot(dx, dz);
+    if (L < 1) continue;
+    const ux = dx / L, uz = dz / L;
+    const vx = -uz, vz = ux;
+    const wt = (pw.t || 120) / 2;
+    const W = { cx: (pw.x1 + pw.x2) / 2, cz: (pw.z1 + pw.z2) / 2, hx: L / 2, hz: wt };
+    const projA = (ax, az) => { const c = A.cx * ax + A.cz * az; const ex = Math.abs(ax) * A.hx + Math.abs(az) * A.hz; return [c - ex, c + ex]; };
+    const projW = (ax, az) => { const c = W.cx * ax + W.cz * az; const ex = Math.abs(ax * ux + az * uz) * W.hx + Math.abs(ax * vx + az * vz) * W.hz; return [c - ex, c + ex]; };
+    const overlap = (ax, az) => { const a = projA(ax, az), b = projW(ax, az); return Math.min(a[1], b[1]) - Math.max(a[0], b[0]); };
+    if (overlap(1, 0) > e && overlap(0, 1) > e && overlap(ux, uz) > e && overlap(vx, vz) > e) return true;
+  }
+  return false;
+}
+
+export function pushUndo(label) {
   undoStack.push(clone(state));
-  if (undoStack.length > 120) undoStack.shift();
+  undoLabels.push(label || '');
+  if (undoStack.length > 120) { undoStack.shift(); undoLabels.shift(); }
   redoStack = [];
+  redoLabels = [];
   updateUndoButtons();
 }
 export function undo() {
   if (!undoStack.length) return;
   redoStack.push(clone(state));
+  redoLabels.push(undoLabels.length ? undoLabels[undoLabels.length - 1] : '');
   state = undoStack.pop();
+  if (undoLabels.length) undoLabels.pop();
   selectedId = null;
   hooks.afterStateChange();
 }
 export function redo() {
   if (!redoStack.length) return;
   undoStack.push(clone(state));
+  undoLabels.push(redoLabels.length ? redoLabels[redoLabels.length - 1] : '');
   state = redoStack.pop();
+  if (redoLabels.length) redoLabels.pop();
   selectedId = null;
   hooks.afterStateChange();
 }
 export function updateUndoButtons() {
-  $('btn-undo').disabled = !undoStack.length;
-  $('btn-redo').disabled = !redoStack.length;
+  const bu = $('btn-undo'), br = $('btn-redo');
+  if (bu) {
+    bu.disabled = !undoStack.length;
+    const lbl = undoLabels.length ? undoLabels[undoLabels.length - 1] : '';
+    bu.title = lbl ? ('Cofnij: ' + lbl) : 'Cofnij ostatnią zmianę';
+  }
+  if (br) {
+    br.disabled = !redoStack.length;
+    const lbl = redoLabels.length ? redoLabels[redoLabels.length - 1] : '';
+    br.title = lbl ? ('Ponów: ' + lbl) : 'Ponów cofniętą zmianę';
+  }
 }
 export function setState(s) { state = s; }
 export function setSelectedId(id) { selectedId = id; }
-export function clearHistory() { undoStack = []; redoStack = []; }
+export function clearHistory() { undoStack = []; redoStack = []; undoLabels = []; redoLabels = []; }
 export function setMultiSelect(arr) { multiSelect = arr; }
 export function setXray(v) { xray = v; }
 export function setGridSize(v) { gridSize = v; }
@@ -189,10 +257,13 @@ export function setSnapEnabled(v) { snapEnabled = v; }
 export function setWorkMode(v) { workMode = v; }
 export function setTool(v) { tool = v; }
 export function setEdgeHighlight(v) { edgeHighlight = v; }
+export function setShowFurnitureDims(v) { showFurnitureDims = v; }
 export function setPickedGroup(v) { pickedGroup = v; }
 export function setRoom(r) { room = r; }
 export function setShowRoom(v) { showRoom = v; }
 export function setWallColor(v) { wallColor = v; }
+export function setFloorColor(v) { floorColor = v; }
+export function setFloorType(v) { floorType = v === 'tiles' ? 'tiles' : 'planks'; }
 export function setWallBand(v) { wallBand = v; }
 export function setBaseboard(v) { baseboard = v; }
 // Ściany rysowane w rzucie (wielopokojowe mieszkanie): odcinki w mm [x1,z1,x2,z2,grubość, wysokość].
@@ -223,6 +294,8 @@ export function serializeProject() {
   data.room = clone(room);
   data.showRoom = showRoom;
   data.wallColor = wallColor;
+  data.floorColor = floorColor;
+  data.floorType = floorType;
   data.wallBand = clone(wallBand);
   data.baseboard = clone(baseboard);
   data.slope = slope;
@@ -239,6 +312,8 @@ export function resetProjectDefaults() {
   room = { width: 3000, height: 2500, depth: 4000 };
   showRoom = true;
   wallColor = '#e9e3d6';
+  floorColor = '#b07a45';
+  floorType = 'planks';
   wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
   baseboard = { enabled: true, height: 80, color: '#e8e2d6' };
   slope = 0;
@@ -255,6 +330,8 @@ export function applyProjectData(data) {
   if (data.room && typeof data.room === 'object') room = clone(data.room);
   if (typeof data.showRoom === 'boolean') showRoom = data.showRoom;
   if (typeof data.wallColor === 'string') wallColor = data.wallColor;
+  if (typeof data.floorColor === 'string') floorColor = data.floorColor;
+  if (data.floorType === 'tiles' || data.floorType === 'planks') floorType = data.floorType;
   if (data.wallBand && typeof data.wallBand === 'object') wallBand = clone(data.wallBand);
   if (data.baseboard && typeof data.baseboard === 'object') baseboard = clone(data.baseboard);
   if (typeof data.slope === 'number') slope = data.slope;

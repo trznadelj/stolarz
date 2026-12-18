@@ -75,34 +75,7 @@ function closeTour() {
   try { localStorage.setItem('stolarz_tour_done', '1'); } catch (e) {}
 }
 
-// ---- Podpowiedzi "?" ----
-let hintPop = null;
-function showHintPop(btn, text) {
-  if (!hintPop) {
-    hintPop = document.createElement('div');
-    hintPop.className = 'hint-pop hidden';
-    document.body.appendChild(hintPop);
-  }
-  if (!hintPop.classList.contains('hidden') && hintPop.dataset.for === btn.dataset.hid) {
-    hintPop.classList.add('hidden');
-    btn.dataset.hid = '';
-    return;
-  }
-  btn.dataset.hid = 'h' + Math.random().toString(36).slice(2, 8);
-  hintPop.dataset.for = btn.dataset.hid;
-  hintPop.textContent = text;
-  hintPop.classList.remove('hidden');
-  const r = btn.getBoundingClientRect();
-  const pw = Math.min(300, window.innerWidth - 16);
-  hintPop.style.maxWidth = pw + 'px';
-  hintPop.style.left = Math.max(8, Math.min(r.left - 8, window.innerWidth - pw - 8)) + 'px';
-  let ty = r.bottom + 8;
-  const ph = hintPop.offsetHeight || 60;
-  if (ty + ph > window.innerHeight - 8) ty = Math.max(8, r.top - ph - 8);
-  hintPop.style.top = ty + 'px';
-  hintPop.style.width = pw + 'px';
-}
-
+// ---- Podpowiedzi (dymki po najechaniu myszką zamiast ikonek „?") ----
 const HINTS = [
   ['#sec-elements', 'Dodawaj płyty, drzwi, szuflady i ramy. Po zaznaczeniu przeciągaj element lub chwyć niebieskie punkty, aby zmienić rozmiar.', 'Add panels, doors, drawers and frames. Drag a selected element or grab blue handles to resize.'],
   ['#sec-hardware', 'Konfirmaty i mimośrody łączą płyty (DRC sprawdza otwory). Zawiasy i zawieszenia dodajesz jako okucia.', 'Confirmats and cams join panels (DRC checks holes). Hinges and suspensions are added as fittings.'],
@@ -111,24 +84,19 @@ const HINTS = [
   ['#sec-decorations', 'Dekoracje i sprzęty AGD — modele 3D oraz sprzęty proceduralne (płyta, okap, lodówka).', 'Decorations and appliances — 3D models and procedural items (cooktop, hood, fridge).'],
   ['#sec-room', 'Wymiary pokoju, kolor ścian, pas płytek, listwy przypodłogowe, suwak skosu.', 'Room size, wall colour, tile band, baseboards, roof slope.'],
   ['#tool-group', 'Przesuń / Rozciągnij / Ołówek. „Ruch po" ogranicza przesuwanie i rozciąganie do wybranej osi.', 'Move / Resize / Pencil. “Move along” limits dragging to one axis.'],
-  ['#view-btn', 'Zmień widok (perspektywa, izo, 4 widoki) oraz kierunek przyciągania do siatki.', 'Change view (perspective, iso, quad) and snapping grid.']
+  ['#view-btn', 'Zmień widok: perspektywa, izometria, 4 widoki, góra, przód, bok.', 'Change view: perspective, isometric, 4 views, top, front, side.']
 ];
 
 function initHintButtons() {
-  HINTS.forEach(([sel, pl, en], i) => {
+  // Brak przycisków „?” — opis pojawia się w dymku (atrybut title) po najechaniu na przycisk/sekcję.
+  HINTS.forEach(([sel, pl, en]) => {
     const host = document.querySelector(sel + ' > summary') || document.querySelector(sel);
-    if (!host || host.querySelector('.hint-q')) return;
-    const b = document.createElement('span');
-    b.className = 'hint-q';
-    b.textContent = '?';
-    b.title = L('Podpowiedź', 'Hint');
-    b.dataset.hid = 'hint' + i;
-    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showHintPop(b, L(pl, en)); });
-    host.appendChild(b);
+    if (!host) return;
+    const old = host.querySelector('.hint-q'); if (old) old.remove();
+    if (sel === '#tool-group') return; // przyciski narzędzi mają własne opisy (Przesuń, Rozciągnij…)
+    host.title = L(pl, en);
   });
-  document.addEventListener('click', (e) => {
-    if (hintPop && !hintPop.classList.contains('hidden') && !(e.target.closest && e.target.closest('.hint-q'))) hintPop.classList.add('hidden');
-  });
+  document.querySelectorAll('.hint-q').forEach((b) => b.remove());
 }
 
 // ---- Tryb nauki ----

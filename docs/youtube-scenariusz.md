@@ -29,8 +29,17 @@ Lektor (PL): krótkie zdania, bez żargonu; napisy PL + EN.
 5. 1:30–1:45 — DRC: łączenia (mimośród/konfirmat), półki >900, kotwienie; „0 błędów = spokojna głowa".
 6. 1:45–2:00 — CTA.
 
+## Film 4 — „Prezentacja — mieszkanie od strony użytkownika" (60–75 s)
+1. 0:00–0:08 — klik „Prezentacja": gotowe wnętrze (kuchnia z przykładu) oglądane od strony klienta.
+2. 0:08–0:20 — szuflady: podwójne kliknięcie wysuwa fronty (2 szuflady).
+3. 0:20–0:32 — fronty szafek górnych: podwójne kliknięcie otwiera i zamyka skrzydła.
+4. 0:32–0:44 — kamera: obrót prawym przyciskiem, zoom kółkiem, W/S (bliżej/cofnięcie), spacja — podskok.
+5. 0:44–0:54 — sekcja Słońce: zmiana godziny (17:00) zmienia światło i cienie.
+6. 0:54–1:05 — tryb Foto: materiały, odbicia, miękkie światło.
+7. 1:05–1:12 — CTA: wczytaj przykład i obejrzyj swój projekt w trybie Prezentacja.
+
 ## Produkcja
-- Nagrywanie: OBS Studio / ShareX (region okna 1920×1080), mikrofon + cichy podkład (muzyka bez tantiem, np. YouTube Audio Library).
+- Nagrywanie: gotowe filmy MP4 (docs/videos) generuje .video_tools/videos.mjs (wersja robocza 1280×720, lektor Edge neural pl-PL); do publikacji można nagrać ręcznie w OBS Studio / ShareX (1920×1080), mikrofon + cichy podkład (muzyka bez tantiem, np. YouTube Audio Library).
 - Montaż: DaVinci Resolve (darmowy); napisy: auto + korekta; eksport H.264 1080p.
 - Miniatury: zrzut z aplikacji + duży napis („2 MINUTY", „RZUT → MEBLE", „ROZK RÓJ I OFERTA").
 - Opis/tagi: Stolarz, projektowanie mebli, stolarstwo DIY, rozkrój płyt, Fusion/SketchUp alternatywa, meble na wymiar, DRC.

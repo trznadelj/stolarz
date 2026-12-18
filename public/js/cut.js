@@ -1,13 +1,16 @@
 import * as store from './store.js';
+import { drawerDims } from './drawer-systems.js';
 
 export const DEFAULT_BOARD_W = 2800;
 export const DEFAULT_BOARD_H = 2070;
 export const DEFAULT_KERF = 5;
 
-export function collectPanels() {
+export function collectPanels(scope) {
+  const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
   const panels = [];
   let nr = 0;
   store.state.elements.forEach((el) => {
+    if (scopeSet && !scopeSet.has(el.id)) return;
     const md = store.materialDef(el.materialId);
     const matName = md ? md.name : '?';
     const w = Math.round(el.width || 0), h = Math.round(el.height || 0);
@@ -17,8 +20,23 @@ export function collectPanels() {
       nr++;
       panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.thickness || 18, mat: matName, matId: el.materialId, grain: el.grain || 0, rotatable });
     } else if (el.type === 'drawer') {
-      nr++;
-      panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.frontThickness || 18, mat: matName, matId: el.materialId, grain: 0, rotatable });
+      if (el.dimsV === 2) {
+        const dv = drawerDims(el);
+        const push = (suffix, pw, ph, pt) => {
+          nr++;
+          panels.push({ nr: 'P' + nr, name: el.name + ' — ' + suffix, w: Math.round(pw), h: Math.round(ph), t: pt, mat: matName, matId: el.materialId, grain: 0, rotatable: true });
+        };
+        push('front', dv.frontW, dv.frontH, dv.frontT);
+        if (!dv.metal) {
+          push('bok', dv.boxDepth, dv.sideH, dv.sideT);
+          push('bok', dv.boxDepth, dv.sideH, dv.sideT);
+          if (dv.backH > 0) push('tył', dv.backW, dv.backH, dv.sideT);
+        }
+        push('dno', dv.bottomW, dv.bottomD, dv.bottomT);
+      } else {
+        nr++;
+        panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.frontThickness || 18, mat: matName, matId: el.materialId, grain: 0, rotatable });
+      }
     }
   });
   return panels;

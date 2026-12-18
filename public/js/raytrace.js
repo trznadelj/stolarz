@@ -130,6 +130,10 @@ export async function start(scene, camera, renderer, envEquirect) {
   }
 }
 
+export function setEnvIntensity(v) {
+  if (ptMaterial) ptMaterial.environmentIntensity = v;
+}
+
 export function stop() {
   active = false;
   dirty = false;

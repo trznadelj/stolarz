@@ -76,11 +76,12 @@ function openingColor(o) {
   return o.type === 'window' ? '#7db9d8' : '#8a6a48';
 }
 
-let planZoom = 1;
+const PLAN_DEFAULT_ZOOM = 0.86; // start: rzut nieco dalej (z zapasem wokół pomieszczenia)
+let planZoom = PLAN_DEFAULT_ZOOM;
 let planCenter = { x: 0, z: 0 };
 let planPanned = false;
 
-export function resetPlanView() { planZoom = 1; planPanned = false; planCanvases.forEach((cv) => drawPlan(cv)); }
+export function resetPlanView() { planZoom = PLAN_DEFAULT_ZOOM; planPanned = false; planCanvases.forEach((cv) => drawPlan(cv)); }
 function planBounds() {
   const w = store.room.width || 3000, d = store.room.depth || 3000;
   let minX = -w / 2, maxX = w / 2, minZ = -d / 2, maxZ = d / 2;
@@ -327,17 +328,6 @@ export function drawPlan(canvas) {
   ctx.fillRect(v.ox, v.oy, v.w * v.s, v.d * v.s);
   // siatka 1 m × 1 m
   drawGrid(ctx, v);
-  // otwory
-  for (const o of (store.openings || [])) {
-    if (o.type === 'roof') continue;
-    const seg = openingSeg(v, o);
-    ctx.strokeStyle = openingColor(o);
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(seg.x0, seg.y0);
-    ctx.lineTo(seg.x1, seg.y1);
-    ctx.stroke();
-  }
   // ściany pomieszczenia (prostokąt)
   ctx.strokeStyle = '#55606e';
   ctx.lineWidth = 4;
@@ -352,6 +342,33 @@ export function drawPlan(canvas) {
     ctx.lineWidth = th;
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   });
+  // otwory (okna/drzwi) — wyraźne pasy na ścianach
+  ctx.save();
+  (store.openings || []).forEach((o) => {
+    if (o.type === 'roof') return;
+    const seg = openingSeg(v, o);
+    const isWin = o.type === 'window';
+    const len = Math.hypot(seg.x1 - seg.x0, seg.y1 - seg.y0) || 1;
+    const thick = Math.max(8, Math.min(16, 90 * v.s));
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = isWin ? '#1568a8' : '#8a4b12';
+    ctx.lineWidth = thick;
+    ctx.beginPath(); ctx.moveTo(seg.x0, seg.y0); ctx.lineTo(seg.x1, seg.y1); ctx.stroke();
+    if (isWin) {
+      ctx.strokeStyle = '#bfe4ff'; ctx.lineWidth = Math.max(2, thick * 0.42);
+      ctx.beginPath(); ctx.moveTo(seg.x0, seg.y0); ctx.lineTo(seg.x1, seg.y1); ctx.stroke();
+      ctx.strokeStyle = '#0f4f80'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(seg.x0, seg.y0); ctx.lineTo(seg.x1, seg.y1); ctx.stroke();
+    } else {
+      const ux = (seg.x1 - seg.x0) / len, uy = (seg.y1 - seg.y0) / len;
+      ctx.strokeStyle = '#5c2f08'; ctx.lineWidth = Math.max(2, thick * 0.28);
+      ctx.beginPath();
+      ctx.moveTo(seg.x1 - ux * thick * 0.6, seg.y1 - uy * thick * 0.6);
+      ctx.lineTo(seg.x1 - ux * thick * 0.6 - uy * thick * 0.9, seg.y1 - uy * thick * 0.6 + ux * thick * 0.9);
+      ctx.stroke();
+    }
+  });
+  ctx.restore();
   // schody (klatka) — niesymetryczne: wąski krótki bieg od strony pokoju, długi bieg po prawej
   (store.planStairs || []).forEach((st) => {
     const xa = Math.min(st.x1, st.x2) + 40, xb = Math.max(st.x1, st.x2) - 40;
@@ -391,20 +408,6 @@ export function drawPlan(canvas) {
     ctx.font = '700 ' + fs.toFixed(0) + 'px system-ui, sans-serif';
     ctx.fillStyle = '#3b4252';
     ctx.fillText(lb.name, v.px(lb.x), v.pz(lb.z));
-  });
-  // drzwi (elementy typu door) — skrzydła na rzucie
-  (store.state.elements || []).forEach((el) => {
-    if (el.type !== 'door') return;
-    const w = el.width || 800;
-    const ry = (el.transform && el.transform.ry) || 0;
-    const dx = Math.cos(ry) * w / 2, dz = -Math.sin(ry) * w / 2;
-    const cx = el.transform.x || 0, cz = el.transform.z || 0;
-    ctx.strokeStyle = '#b07d2b';
-    ctx.lineWidth = Math.max(2, 45 * v.s);
-    ctx.beginPath();
-    ctx.moveTo(v.px(cx - dx), v.pz(cz - dz));
-    ctx.lineTo(v.px(cx + dx), v.pz(cz + dz));
-    ctx.stroke();
   });
   // podgląd rysowanej ściany (CAD: pas, wymiar roboczy, kąt, wpisywana długość)
   drawWallPreview(ctx, v);

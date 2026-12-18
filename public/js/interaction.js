@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as store from './store.js';
-import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, scene as threeScene } from './scene.js';
+import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, setHoverElement, scene as threeScene } from './scene.js';
 import { rotateAssembly, rotateGroup } from './templates.js';
 
 let axisLock = 'dominant';
@@ -10,6 +10,67 @@ let pencil = null;
 let pencilPreview = null;
 let pencilMark = null;
 let typedHint = null;
+let measure = null;
+let measureVis = null;
+let measureLabelEl = null;
+
+export function clearMeasure() { measure = null; clearMeasureVisual(); }
+function clearMeasureVisual() {
+  if (measureVis) { threeScene.remove(measureVis); measureVis = null; }
+  if (measureLabelEl) { measureLabelEl.remove(); measureLabelEl = null; }
+}
+function snapMeasurePoint(pt, elId) {
+  const g = elementGroups.get(elId);
+  if (!g) return null;
+  g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g);
+  const xs = [box.min.x, box.max.x], ys = [box.min.y, box.max.y], zs = [box.min.z, box.max.z];
+  const segs = [];
+  for (const y of ys) for (const z of zs) segs.push([new THREE.Vector3(xs[0], y, z), new THREE.Vector3(xs[1], y, z)]);
+  for (const x of xs) for (const z of zs) segs.push([new THREE.Vector3(x, ys[0], z), new THREE.Vector3(x, ys[1], z)]);
+  for (const x of xs) for (const y of ys) segs.push([new THREE.Vector3(x, y, zs[0]), new THREE.Vector3(x, y, zs[1])]);
+  let best = null, bd = Infinity;
+  const line = new THREE.Line3();
+  for (const [a, b] of segs) {
+    line.set(a, b);
+    const q = new THREE.Vector3();
+    line.closestPointToPoint(pt, true, q);
+    const d = q.distanceTo(pt);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return bd <= 90 ? best : null;
+}
+function showMeasureVisual(a, b, cam) {
+  clearMeasureVisual();
+  const g = new THREE.Group();
+  const mat = new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false });
+  // Metr mierzy GŁÓWNY wymiar (oś X, Y lub Z), nie przekątną — linia też wyrównana do osi
+  const ddx = b.x - a.x, ddy = b.y - a.y, ddz = b.z - a.z;
+  const adx = Math.abs(ddx), ady = Math.abs(ddy), adz = Math.abs(ddz);
+  let axis, dist, bb;
+  if (adx >= ady && adx >= adz) { axis = 'X'; dist = adx; bb = new THREE.Vector3(b.x, a.y, a.z); }
+  else if (ady >= adx && ady >= adz) { axis = 'Y'; dist = ady; bb = new THREE.Vector3(a.x, b.y, a.z); }
+  else { axis = 'Z'; dist = adz; bb = new THREE.Vector3(a.x, a.y, b.z); }
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a.clone(), bb.clone()]), mat);
+  line.renderOrder = 2000; g.add(line);
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false });
+  for (const p of [a, bb]) { const m = new THREE.Mesh(new THREE.SphereGeometry(12, 12, 12), dotMat); m.position.copy(p); m.renderOrder = 2001; g.add(m); }
+  threeScene.add(g);
+  measureVis = g;
+  const mid = a.clone().add(bb).multiplyScalar(0.5);
+  const c = cam || camera;
+  const v = mid.clone().project(c);
+  const wrap = store.$('viewport-wrap');
+  const r = wrap ? wrap.getBoundingClientRect() : { left: 0, top: 0, width: 1, height: 1 };
+  const lbl = document.createElement('div');
+  lbl.id = 'measure-label';
+  lbl.textContent = Math.round(dist) + ' mm (' + (dist / 10).toFixed(1) + ' cm) · ' + axis;
+  lbl.style.cssText = 'position:absolute;z-index:9999;pointer-events:none;background:rgba(16,17,21,.9);color:#ffd166;border:1px solid rgba(255,209,102,.5);border-radius:6px;padding:4px 8px;font:600 12px system-ui;white-space:nowrap;transform:translate(-50%,-140%)';
+  lbl.style.left = ((v.x * 0.5 + 0.5) * r.width) + 'px';
+  lbl.style.top = ((-v.y * 0.5 + 0.5) * r.height) + 'px';
+  if (wrap) wrap.appendChild(lbl);
+  measureLabelEl = lbl;
+}
 
 // Podpowiedź „wpisz wymiar” podczas rozciągania (type-to-set jak w SketchUpie).
 function showTypedHint(text) {
@@ -73,6 +134,9 @@ if (typeof window !== 'undefined') {
 }
 
 export function setAxisLock(mode) { axisLock = mode || ''; }
+
+function pauseOrbit() { if (controls) controls.enabled = false; }
+function resumeOrbit() { if (controls) controls.enabled = true; }
 
 function selectScope(targetId) {
   const target = store.getEl(targetId);
@@ -292,15 +356,40 @@ function finishPencil() {
 export function onPointerDown(e) {
   if (e.target !== store.$('canvas') || e.button !== 0) return;
   const v = quadView(e);
+  if (store.tool !== 'measure' && measure) clearMeasure();
+  // Narzędzie Metr: pierwszy klik = punkt A, drugi = punkt B, trzeci = nowy pomiar
+  if (store.tool === 'measure') {
+    setPointer(e);
+    raycaster.setFromCamera(pointer, v.cam);
+    const hits = raycaster.intersectObjects(raycasterMeshes, false);
+    let pt = null;
+    if (hits.length) {
+      pt = hits[0].point.clone();
+      const elId = hits[0].object.userData.elId;
+      if (elId) { const sn = snapMeasurePoint(pt, elId); if (sn) pt = sn; }
+    } else {
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const p0 = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(plane, p0)) pt = p0;
+    }
+    if (!pt) return;
+    pt.x = Math.round(pt.x / 5) * 5; pt.y = Math.round(pt.y / 5) * 5; pt.z = Math.round(pt.z / 5) * 5;
+    if (!measure || measure.b) { measure = { a: pt, b: null }; clearMeasureVisual(); }
+    else { measure.b = pt; showMeasureVisual(measure.a, measure.b, v.cam); }
+    return;
+  }
   // Kliknięcie w drzwi/okno pomieszczenia — otwórz/zamknij zamiast zaznaczania mebli.
   setPointer(e);
   raycaster.setFromCamera(pointer, v.cam);
   const opId = pickOpening(raycaster);
   if (opId) { toggleOpening(opId); return; }
+  // Tryb Prezentacja: tylko oglądanie (bez zaznaczania, uchwytów skalowania i przesuwania mebli)
+  if (store.workMode === 'presentation') return;
   const handle = (v.view === 'persp') ? pickHandle(e) : null;
   if (handle && handle.userData.handleEl) {
     const el = store.getEl(handle.userData.handleEl);
     if (el) {
+      pauseOrbit();
       const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(el.transform.y || 0));
       const p = new THREE.Vector3();
       setPointer(e);
@@ -334,6 +423,7 @@ export function onPointerDown(e) {
     const snapped = snapOnPlane(h.point, plane, cands, wpp * 12);
     const start = snapped || h.point.clone();
     pencil = { cam, plane, normal, u: basis.u, v: basis.v, q, start, end: start.clone(), cands, snapped: !!snapped, thickness: 18 };
+    pauseOrbit();
     ensurePencilPreview();
     updatePencilPreview();
     return;
@@ -372,6 +462,7 @@ export function onPointerDown(e) {
         startClientX: e.clientX, startClientY: e.clientY,
         moved: false, pushed: false
       };
+      pauseOrbit();
     }
     return;
   }
@@ -389,6 +480,7 @@ export function onPointerDown(e) {
   const mapped = members.map((m) => ({ id: m.id, origX: m.transform.x, origY: m.transform.y, origZ: m.transform.z }));
   const startColliding = mapped.some((m) => { const mem = store.getEl(m.id); return !!(mem && (mem.colliding || mem.outOfRoom)); });
   drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, cam: v.cam, view: v.view, planeNormal: dp.normal, planeOffset: dp.offset, axes: dp.axes, startA1: p[dp.axes[0]], startA2: p[dp.axes[1]], startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
+  if (target) pauseOrbit();
 }
 
 function localAxisVec(axis, q) {
@@ -434,7 +526,7 @@ function handleStretch(e) {
   if (stretch.typed) return; // trwa wpisywanie wymiaru z klawiatury — mysz nie zmienia rozmiaru
   const screenDist = Math.hypot(e.clientX - stretch.startClientX, e.clientY - stretch.startClientY);
   if (!stretch.moved && screenDist < 5) return;
-  if (!stretch.pushed) { store.pushUndo(); stretch.pushed = true; }
+  if (!stretch.pushed) { store.pushUndo('Rozciągnięcie'); stretch.pushed = true; }
   stretch.moved = true;
   let axis, delta;
   if (stretch.faceAxis) {
@@ -504,6 +596,17 @@ function updateResizeHover(e) {
 }
 
 export function onPointerMove(e) {
+  if (store.workMode === 'presentation') return;
+  // Podswietlenie calego mebla pod kursorem w trybie Ustawianie (delikatny niebieski)
+  if (!drag && !stretch && !pencil && store.workMode === 'furniture') {
+    if (e.target === store.$('canvas')) {
+      const hit = pick(e);
+      const hEl = hit && hit.elId ? store.getEl(hit.elId) : null;
+      setHoverElement(hEl ? hEl.id : null);
+    } else {
+      setHoverElement(null);
+    }
+  }
   if (pencil) {
     setPointer(e);
     raycaster.setFromCamera(pointer, pencil.cam);
@@ -533,7 +636,7 @@ export function onPointerMove(e) {
   const d2 = p[ax2] - drag.startA2;
   const screenDist = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
   if (!drag.moved && screenDist < 5) return;
-  if (!drag.pushed) { store.pushUndo(); drag.pushed = true; }
+  if (!drag.pushed) { store.pushUndo('Przesunięcie'); drag.pushed = true; }
   drag.moved = true;
 
   // ruch w dwóch osiach widoku + blokada osi
@@ -619,7 +722,78 @@ export function onPointerMove(e) {
   store.hooks.refreshProps();
 }
 
+// Inteligentne wstawianie mebli (tryb Ustawianie): po przeciągnięciu mebel dociska się licem do ściany
+// (luka 1..40 mm) albo staje na blacie innego mebla (luka w pionie 1..40 mm).
+function smartSnapDrag(d) {
+  if (!d || !d.moved || store.workMode !== 'furniture') return;
+  const el = store.getEl(d.elId);
+  if (!el || !el.groupId || !d.scope) return;
+  const gid = el.groupId;
+  const members = store.state.elements.filter((x) => x.groupId === gid);
+  const box = new THREE.Box3();
+  let any = false;
+  members.forEach((m) => {
+    if (['panel', 'door', 'drawer', 'frame'].indexOf(m.type) < 0) return;
+    const g = elementGroups.get(m.id);
+    if (!g) return;
+    box.union(new THREE.Box3().setFromObject(g));
+    any = true;
+  });
+  if (!any || box.isEmpty()) return;
+  const room = store.room || {};
+  const hw = (room.width || 0) / 2, hd = (room.depth || 0) / 2;
+  let dx = 0, dz = 0, dy = 0;
+  if (hw > 0 && hd > 0) {
+    const cands = [];
+    const gl = box.min.x + hw; if (gl > 0.5 && gl <= 40) cands.push({ gap: gl, axis: 'x', mv: -gl });
+    const gr = hw - box.max.x; if (gr > 0.5 && gr <= 40) cands.push({ gap: gr, axis: 'x', mv: gr });
+    const gb = box.min.z + hd; if (gb > 0.5 && gb <= 40) cands.push({ gap: gb, axis: 'z', mv: -gb });
+    const gf = hd - box.max.z; if (gf > 0.5 && gf <= 40) cands.push({ gap: gf, axis: 'z', mv: gf });
+    if (cands.length) {
+      cands.sort((a, b) => a.gap - b.gap);
+      if (cands[0].axis === 'x') dx = cands[0].mv; else dz = cands[0].mv;
+    }
+  }
+  if (!dx && !dz) {
+    // stanie na innym meblu (np. szafka na blacie)
+    const ogids = new Set();
+    store.state.elements.forEach((m) => { if (m.groupId && m.groupId !== gid) ogids.add(m.groupId); });
+    let best = null;
+    ogids.forEach((og) => {
+      const ob = new THREE.Box3();
+      let oany = false;
+      store.state.elements.forEach((m) => {
+        if (m.groupId !== og) return;
+        if (['panel', 'door', 'drawer', 'frame'].indexOf(m.type) < 0) return;
+        const g = elementGroups.get(m.id);
+        if (!g) return;
+        ob.union(new THREE.Box3().setFromObject(g));
+        oany = true;
+      });
+      if (!oany || ob.isEmpty()) return;
+      const gapY = box.min.y - ob.max.y;
+      if (gapY > 0.5 && gapY <= 40) {
+        const ox = Math.min(box.max.x, ob.max.x) - Math.max(box.min.x, ob.min.x);
+        const oz = Math.min(box.max.z, ob.max.z) - Math.max(box.min.z, ob.min.z);
+        if (ox > 80 && oz > 80 && (!best || gapY < best.gapY)) best = { gapY };
+      }
+    });
+    if (best) dy = -best.gapY;
+  }
+  if (!dx && !dz && !dy) return;
+  members.forEach((m) => {
+    m.transform.x = (m.transform.x || 0) + dx;
+    m.transform.y = (m.transform.y || 0) + dy;
+    m.transform.z = (m.transform.z || 0) + dz;
+  });
+  buildScene();
+  applyHighlight();
+  updateDimensions();
+  if (store.hooks && store.hooks.refreshProps) store.hooks.refreshProps();
+}
+
 export function onPointerUp() {
+  resumeOrbit();
   if (pencil) { finishPencil(); return; }
   hideDragArrow();
   hideFaceHighlight();
@@ -658,6 +832,7 @@ export function onPointerUp() {
     store.setPickedGroup(false);
     setSelected(null);
   }
+  if (d.moved) smartSnapDrag(d);
   updateDimensions();
 }
 
@@ -666,7 +841,17 @@ export function onDoubleClick(e) {
   const hit = pick(e);
   if (!hit || !hit.elId) return;
   const el = store.getEl(hit.elId);
-  if (!el || (el.type !== 'door' && el.type !== 'drawer')) return;
+  if (!el) return;
+  // Łóżko ze stelażem podnoszonym: podwójny klik podnosi/opuszcza stelaż z materacem
+  if (el.liftPart) {
+    const gid = el.groupId;
+    const parts = store.state.elements.filter((x) => x.liftPart && (gid ? x.groupId === gid : x.id === el.id));
+    const target = parts.some((x) => x.open) ? 0 : 1;
+    parts.forEach((x) => { x.open = target; });
+    store.hooks.refreshProps();
+    return;
+  }
+  if (el.type !== 'door' && el.type !== 'drawer') return;
   el.open = el.open ? 0 : 1;
   store.hooks.refreshProps();
 }
@@ -720,9 +905,13 @@ export function rotateSelected(axis) {
       return;
     }
   }
-  store.pushUndo();
+  store.pushUndo('Obrót');
   const key = axis === 'x' ? 'rx' : (axis === 'y' ? 'ry' : 'rz');
   el.transform[key] = ((el.transform[key] || 0) + Math.PI / 2) % (Math.PI * 2);
   if (el.transform[key] < 0) el.transform[key] += Math.PI * 2;
   store.hooks.afterStateChange();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointercancel', () => { resumeOrbit(); }, true);
 }

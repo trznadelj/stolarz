@@ -2,77 +2,84 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Stolarz</title>
+<meta name="description" content="Stolarz — projektowanie mebli na wymiar 3D i 2D: szablony, pomieszczenia, DRC, BOM, rozkrój, oferta.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1e1f24">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stolarz">
+<link rel="apple-touch-icon" href="icons/app-192.png">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-    "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js",
-    "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.20/build/index.module.js",
-    "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js"
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/",
+    "three/examples/jsm/": "./vendor/three/addons/",
+    "three-mesh-bvh": "./vendor/three-mesh-bvh/index.js",
+    "three-gpu-pathtracer": "./vendor/three-gpu-pathtracer/index.module.js",
+    "three-bvh-csg": "./vendor/three-bvh-csg/index.js"
   }
 }
 </script>
 </head>
 <body>
 <header id="topbar">
-  <button id="btn-panel-left" class="mobile-only" title="Elementy">☰</button>
+  <button id="btn-panel-left" class="mobile-only" title="Elementy" aria-label="Elementy">◧</button>
   <div class="brand">🪚 <b>Stolarz</b></div>
   <input id="project-name" type="text" value="Nowy projekt" title="Nazwa projektu">
   <div class="tb-group" id="mode-group">
+    <button class="mode-btn" data-mode="plan" data-i18n="mode.plan">Rzut</button>
     <button class="mode-btn active" data-mode="construction" data-i18n="mode.construction">🛠 Konstrukcja</button>
     <button class="mode-btn" data-mode="furniture" data-i18n="mode.furniture">📦 Ustawianie</button>
     <button class="mode-btn" data-mode="presentation" data-i18n="mode.presentation">✨ Prezentacja</button>
-    <button class="mode-btn" data-mode="plan" data-i18n="mode.plan">Rzut</button>
   </div>
   <div class="file-menu">
-    <button id="btn-file" data-i18n="btn.file">📁 Plik</button>
+    <button id="btn-file" class="hamburger" data-i18n-title="btn.menu" title="Menu" aria-label="Menu">☰</button>
     <div id="file-menu" class="file-menu-items hidden">
       <button id="btn-new" data-i18n="btn.new">Nowy</button>
       <button id="btn-open" data-i18n="btn.open">Otwórz</button>
       <button id="btn-save" data-i18n="btn.save">Zapisz</button>
       <button id="btn-restore-draft" class="hidden" data-i18n="btn.restoreDraft">Przywróć szkic</button>
+      <button id="btn-draft-history" class="hidden" data-i18n="btn.draftHistory">Historia szkiców…</button>
       <button id="btn-download" data-i18n="btn.download">Pobierz</button>
       <button id="btn-fbx" data-i18n="btn.fbx">Eksport FBX</button>
       <label class="file-item"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
-      <button id="btn-bom" data-i18n="btn.bom">📋 Lista elementów</button>
-      <button id="btn-drc" data-i18n="btn.drc">🔍 Kontrola</button>
+      <button id="btn-cmd" data-i18n="cmd.toggle">Linia komend</button>
       <hr class="file-sep">
-      <div class="file-submenu">
-        <div class="file-submenu-label" data-i18n="room.presetTitle">Przykładowe pomieszczenia</div>
-        <div class="file-submenu-items">
-          <div id="file-room-presets"></div>
+      <button id="btn-bom" data-i18n="btn.bom">Lista elementów</button>
+      <button id="btn-drc" data-i18n="btn.drc">Kontrola</button>
+      <hr class="file-sep">
+      <button id="btn-room-presets" data-i18n="room.presetBtn">Przykłady…</button>
+      <button id="btn-lang-menu" data-i18n="btn.langMenu">Język…</button>
+      <hr class="file-sep">
+      <button id="btn-learn-menu" data-i18n="btn.learn">Tryb nauki</button>
+      <button id="btn-help" data-i18n="btn.help">Pomoc</button>
+      <hr class="file-sep">
+      <button id="btn-install-pwa" class="hidden" data-i18n="btn.install">Zainstaluj aplikację…</button>
+      <div class="file-user-row">
+        <div id="user-box">
+          <span id="user-name" data-i18n="user.loggedOut">niezalogowany</span>
+          <button id="btn-login" data-i18n="btn.login">Zaloguj</button>
+          <button id="btn-register" data-i18n="btn.register">Rejestracja</button>
+          <button id="btn-logout" class="hidden" data-i18n="btn.logout">Wyloguj</button>
         </div>
       </div>
-      <hr class="file-sep">
-      <button id="btn-learn-menu" data-i18n="btn.learn">🎓 Tryb nauki</button>
-      <button id="btn-help" data-i18n="btn.help">❓ Pomoc</button>
     </div>
   </div>
-  <div class="file-menu">
-    <button id="btn-view" data-i18n="btn.view">🖥️ Widok</button>
-    <div id="view-menu" class="file-menu-items hidden">
-      <button id="btn-xray" data-i18n="btn.xray">👁 X-ray</button>
-      <button id="btn-edges" data-i18n="btn.edges">▦ Krawędzie</button>
-      <button id="btn-cmd" data-i18n="cmd.toggle">⌨️ Linia komend</button>
-    </div>
-  </div>
-  <div class="tb-group">
-    <button id="btn-undo" data-i18n="btn.undo">↶ Cofnij</button>
-    <button id="btn-redo" data-i18n="btn.redo">↷ Ponów</button>
+  <div class="tb-group" id="undo-group">
+    <button id="btn-undo" title="Cofnij ostatnią zmianę"><span class="tb-ico">↶</span><span class="tb-label" data-i18n="btn.undoText">Cofnij</span></button>
+    <button id="btn-redo" title="Ponów cofniętą zmianę"><span class="tb-ico">↷</span><span class="tb-label" data-i18n="btn.redoText">Ponów</span></button>
   </div>
   <div class="tb-group" id="tool-group">
     <button id="tool-move" class="active tb-tool" data-i18n-title="tool.move" title="Przesuń"><span class="tb-ico">✥</span><span class="tb-label" data-i18n="tool.move">Przesuń</span></button>
     <button id="tool-resize" class="tb-tool" data-i18n-title="tool.resize" title="Rozciągnij"><span class="tb-ico">⇔</span><span class="tb-label" data-i18n="tool.resize">Rozciągnij</span></button>
     <button id="tool-pencil" class="tb-tool" data-i18n-title="tool.pencil" title="Ołówek — narysuj płytę na powierzchni"><span class="tb-ico">✏️</span><span class="tb-label" data-i18n="tool.pencil">Ołówek</span></button>
+    <button id="tool-measure" class="tb-tool" data-i18n-title="tool.measure" title="Metr — zmierz odległość (kliknij dwa punkty, łapie krawędzie)"><span class="tb-ico">📏</span><span class="tb-label" data-i18n="tool.measure">Metr</span></button>
     <div class="tb-menu">
       <button id="axis-lock" class="axis-btn" data-axis="free" title="Ruch po"><span class="tb-ico"><span id="axis-icon">✥</span><span class="tb-caret">▾</span></span><span id="axis-label" data-i18n="axis.free">Swobodnie</span></button>
       <div id="axis-menu" class="file-menu-items hidden">
@@ -85,10 +92,19 @@
     </div>
   </div>
   <div class="tb-group">
-    <button id="collision-label" class="tb-toggle on" data-i18n-title="collision.resist" title="Kolizje"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="collision.resist">Kolizje</span></button>
-    <button id="snap-label" class="tb-toggle on" data-i18n-title="snap.enabled" title="Przyciąganie do krawędzi"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="snap.short">Krawędzie</span></button>
+    <div class="tb-menu" id="assist-wrap">
+      <button id="assist-btn" title="Asysty wyświetlania" data-i18n-title="assist.title"><span class="tb-ico">🎚<span class="tb-caret">▾</span></span></button>
+      <div id="assist-menu" class="file-menu-items hidden assist-menu">
+        <div class="file-menu-label" data-i18n="assist.label">Asysty</div>
+        <button id="btn-xray" data-i18n="btn.xray">👁 X-ray</button>
+        <button id="btn-edges" data-i18n="btn.edges">▦ Krawędzie</button>
+        <button id="collision-label" class="tb-toggle on" data-i18n-title="collision.resist" title="Kolizje"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="collision.resist">Kolizje</span></button>
+        <button id="snap-label" class="tb-toggle on" data-i18n-title="snap.enabled" title="Przyciąganie do krawędzi"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="snap.short">Przyciąganie</span></button>
+        <button id="dims-label" class="tb-toggle" data-i18n-title="dims.hint" title="Wymiary mebli — w widokach izo, góra, przód, bok (tryb Ustawianie)"><span class="tb-ico">☐</span><span class="tb-label" data-i18n="dims.furniture">Wymiary mebli</span></button>
+      </div>
+    </div>
     <div class="tb-menu">
-      <button id="view-btn" title="Widok"><span class="tb-ico"><span id="view-icon">◈</span><span class="tb-caret">▾</span></span><span id="view-label" data-i18n="view.persp">Persp</span></button>
+      <button id="view-btn" title="Widok"><span class="tb-ico"><span id="view-icon">👁</span><span class="tb-caret">▾</span></span><span id="view-label" data-i18n="view.persp">Persp</span></button>
       <div id="view-select-menu" class="file-menu-items hidden">
         <button data-view="persp"><span class="menu-main"><span data-i18n="view.persp">Persp</span></span><span class="menu-sub" data-i18n="view.desc.persp">widok perspektywiczny</span></button>
         <button data-view="iso"><span class="menu-main"><span data-i18n="view.iso">Izo</span></span><span class="menu-sub" data-i18n="view.desc.iso">rzut izometryczny</span></button>
@@ -99,7 +115,7 @@
       </div>
     </div>
     <div class="tb-menu" id="grid-wrap">
-      <button id="grid-btn" title="Siatka"><span class="tb-ico"><span id="grid-icon">▦</span><span class="tb-caret">▾</span></span><span id="grid-label">1 mm</span></button>
+      <button id="grid-btn" title="Siatka — skok przyciągania i rysowania (kliknij, aby zmienić)"><span class="tb-ico"><span id="grid-icon">▦</span><span class="tb-caret">▾</span></span><span id="grid-label">1 mm</span></button>
       <div id="grid-menu" class="file-menu-items hidden">
         <button data-grid="0"><span class="menu-main" data-i18n="grid.off">Wył</span><span class="menu-sub" data-i18n="grid.sub.off">bez siatki</span></button>
         <button data-grid="0.1"><span class="menu-main">0.1 mm</span><span class="menu-sub" data-i18n="grid.sub.01">bardzo drobna</span></button>
@@ -119,7 +135,7 @@
       </div>
     </div>
     <div class="tb-menu" id="render-wrap">
-      <button id="render-btn" title="Tryb renderowania"><span class="tb-ico"><span id="render-icon">◐</span><span class="tb-caret">▾</span></span><span id="render-label" data-i18n="render.normal">Normalny</span></button>
+      <button id="render-btn" title="Tryb renderowania: Normalny, Foto, Ray tracing"><span class="tb-ico"><span id="render-icon">◐</span><span class="tb-caret">▾</span></span><span id="render-label" data-i18n="render.normal">Normalny</span></button>
       <div id="render-menu" class="file-menu-items hidden">
         <button data-render="normal"><span class="menu-main" data-i18n="render.normal">Normalny</span><span class="menu-sub" data-i18n="render.desc.normal">szybki podgląd</span></button>
         <button data-render="photo"><span class="menu-main" data-i18n="render.photo">Foto</span><span class="menu-sub" data-i18n="render.desc.photo">PBR, SSAO, HDRI</span></button>
@@ -132,23 +148,19 @@
         <button data-render="ray-best-denoise"><span class="menu-main" data-i18n="render.rayBestDenoise">dokładny +</span><span class="menu-sub" data-i18n="render.sub.spp6d">6 spp + odszumianie</span></button>
       </div>
     </div>
+    <button id="btn-daynight" class="tb-toggle" data-i18n-title="daynight.title" title="Dzień / noc"><span class="tb-ico" id="daynight-icon">☀️</span><span class="tb-label" id="daynight-label">Dzień</span></button>
+    <button id="btn-cinema" class="tb-toggle" data-i18n-title="cinema.title" title="Tryb kinowy — ukryj interfejs (H)"><span class="tb-ico">⛶</span></button>
+    <button id="btn-shot-png" class="tb-toggle" title="Zapisz zrzut prezentacji (PNG)"><span class="tb-ico">📷</span></button>
   </div>
   <div class="spacer"></div>
   <button id="btn-panel-right" class="mobile-only" title="Właściwości">⚙️</button>
-  <select id="lang-select" title="Język / Language">
-    <option value="pl">PL</option>
-    <option value="en">EN</option>
-  </select>
-  <div id="user-box">
-    <span id="user-name" data-i18n="user.loggedOut">niezalogowany</span>
-    <button id="btn-login" data-i18n="btn.login">Zaloguj</button>
-    <button id="btn-register" data-i18n="btn.register">Rejestracja</button>
-    <button id="btn-logout" class="hidden" data-i18n="btn.logout">Wyloguj</button>
-  </div>
 </header>
+
+<div id="panel-backdrop" class="hidden"></div>
 
 <div id="layout">
   <aside id="left">
+    <button id="btn-toggle-left" class="panel-collapse" title="Zwiń panel boczny">◧</button>
     <details class="side-sec" id="sec-elements" open>
       <summary data-i18n="sec.elements">Elementy</summary>
       <div class="grid2">
@@ -157,6 +169,7 @@
         <button class="elbtn" data-add="drawer" data-i18n="el.drawer">Szuflada</button>
         <button class="elbtn" data-add="frame" data-i18n="el.frame">Rama</button>
       </div>
+      <p class="hint" style="margin:6px 0 0" data-i18n="el.hint">Pojedyncze elementy. Meble szybciej buduje się z Szablonów (zestawy parametryczne z łącznikami).</p>
       <button id="btn-group" class="wide" style="margin-top:6px" data-i18n="btn.group">Grupuj zaznaczone</button>
       <button id="btn-connect" class="wide" style="margin-top:6px" data-i18n="btn.connect">Połącz</button>
       <button id="btn-select-all" class="wide" style="margin-top:6px" data-i18n="btn.selectAll">Zaznacz wszystko</button>
@@ -169,7 +182,9 @@
         <button class="elbtn" data-add="eccentric" data-i18n="hw.eccentric">Mimośród</button>
         <button class="hwbtn" data-hw="hinge" data-i18n="hw.hinge">Zawias</button>
         <button class="hwbtn" data-hw="suspension" data-i18n="hw.suspension">Zawieszenie</button>
+        <button class="hwbtn" data-hw="cargo" data-i18n="hw.cargo">System cargo</button>
       </div>
+      <p class="hint" style="margin:6px 0 0" data-i18n="hw.listHint">Okucia liczone w BOM: konfirmaty, mimośrody, zawiasy, zawieszenia, systemy cargo. Prowadnice szuflad i drzwi przesuwne liczone są per element zestawu.</p>
       <div id="hardware-list"></div>
     </details>
 
@@ -198,6 +213,8 @@
       </div>
       <label class="axis-lock"><input type="checkbox" id="room-show"> <span data-i18n="room.show">Pokaż</span></label>
       <label class="axis-lock"><span data-i18n="room.wallColor">Kolor ścian</span> <input type="color" id="wall-color" value="#e9e3d6"></label>
+      <label class="axis-lock"><span data-i18n="room.floorColor">Kolor podłogi</span> <input type="color" id="floor-color" value="#b07a45"></label>
+      <label class="axis-lock"><span data-i18n="room.floorType">Podłoga</span> <select id="floor-type"><option value="planks" data-i18n="room.floorPlanks">Deski</option><option value="tiles" data-i18n="room.floorTiles">Płytki</option></select></label>
       <label class="axis-lock"><input type="checkbox" id="band-enabled"> <span data-i18n="room.band">Płytki (pas na dole)</span></label>
       <label class="axis-lock"><span data-i18n="room.bandHeight">Wysokość pasa</span> <input type="number" id="band-height" value="1200" style="width:64px"> mm</label>
       <label class="axis-lock"><span data-i18n="room.bandColor">Kolor pasa</span> <input type="color" id="band-color" value="#a8c8d8"></label>
@@ -243,6 +260,17 @@
       </div>
     </details>
 
+    <details class="side-sec" id="sec-shots">
+      <summary data-i18n="sec.shots">Ujęcia (prezentacja)</summary>
+      <p class="hint" style="margin:0 0 8px" data-i18n="shot.hint">Zapisz kamerę w slocie (1–4) i wracaj do niej jednym kliknięciem w prezentacji.</p>
+      <div class="shot-rows">
+        <div class="shot-row"><b>1</b><button data-shot-save="0" data-i18n="shot.save">Zapisz</button><button data-shot-go="0" data-i18n="shot.go">Idź</button></div>
+        <div class="shot-row"><b>2</b><button data-shot-save="1" data-i18n="shot.save">Zapisz</button><button data-shot-go="1" data-i18n="shot.go">Idź</button></div>
+        <div class="shot-row"><b>3</b><button data-shot-save="2" data-i18n="shot.save">Zapisz</button><button data-shot-go="2" data-i18n="shot.go">Idź</button></div>
+        <div class="shot-row"><b>4</b><button data-shot-save="3" data-i18n="shot.save">Zapisz</button><button data-shot-go="3" data-i18n="shot.go">Idź</button></div>
+      </div>
+    </details>
+
     <details class="side-sec" id="sec-controls">
       <summary data-i18n="sec.controls">Sterowanie</summary>
       <div class="hint">
@@ -267,6 +295,8 @@
           <select id="plan-wall-thick"><option value="120">12 cm</option><option value="180">18 cm</option><option value="250">25 cm</option></select>
         </label>
         <button id="plan-dims-toggle" class="active" data-i18n="plan.dims">📏 Wymiary</button>
+        <button id="btn-plan-png" data-i18n="plan.png">Pobierz PNG</button>
+        <button id="btn-plan-svg" data-i18n="plan.svg">Pobierz SVG</button>
         <button id="plan-wall-undo" data-i18n="plan.undoWall">Cofnij ścianę</button>
         <button id="plan-label-undo" data-i18n="plan.undoLabel">Cofnij nazwę</button>
         <button id="plan-walls-clear" data-i18n="plan.clearWalls">Wyczyść ściany</button>
@@ -276,10 +306,21 @@
   </main>
 
   <aside id="right">
+    <button id="btn-toggle-right" class="panel-collapse" title="Zwiń panel właściwości">◨</button>
     <div id="props-empty" class="props-placeholder" data-i18n="props.empty">Zaznacz element, aby edytować jego wymiary i właściwości.</div>
     <div id="props" class="hidden"></div>
   </aside>
 </div>
+<button id="btn-float-left" class="side-float left" title="Pokaż panel boczny">◧</button>
+<button id="btn-float-right" class="side-float right" title="Pokaż panel właściwości">◨</button>
+<div id="sel-toolbar" class="sel-toolbar hidden">
+  <button data-selact="dup" data-i18n-title="sel.dup" title="Duplikuj">⧉</button>
+  <button data-selact="rot" data-i18n-title="sel.rot" title="Obróć o 90°">⟳</button>
+  <button data-selact="floor" data-i18n-title="sel.floor" title="Na podłogę">⤓</button>
+  <button data-selact="tech" title="Rysunek techniczny (front + bok z wymiarami)">📐</button>
+  <button data-selact="del" data-i18n-title="sel.del" title="Usuń">🗑</button>
+</div>
+<button id="btn-cinema-exit" title="Wyjdź z trybu kinowego (Esc)" data-i18n-title="cinema.exit">⛶ Wyjdź</button>
 
 <div id="cmd-bar" class="hidden">
   <span class="cmd-prompt">»</span>
@@ -298,12 +339,14 @@
       <div id="bom-content"></div>
       <div class="bom-actions">
         <label class="axis-lock"><input type="checkbox" id="bom-group"> <span data-i18n="bom.group">Grupuj identyczne (ilość)</span></label>
+        <label class="axis-lock"><input type="checkbox" id="bom-selection"> <span data-i18n="bom.selection">Tylko zaznaczenie (całe meble)</span></label>
         <label class="axis-lock"><span data-i18n="offer.client">Klient</span> <input type="text" id="offer-client" style="width:130px"></label>
         <label class="axis-lock"><span data-i18n="offer.contractor">Wykonawca</span> <input type="text" id="offer-contractor" style="width:130px"></label>
         <label class="axis-lock"><span data-i18n="price.margin">Marża</span> <input type="number" id="price-margin" min="0" max="300" step="1" style="width:56px"> %</label>
         <label class="axis-lock"><span data-i18n="price.vat">VAT</span> <input type="number" id="price-vat" min="0" max="100" step="1" style="width:52px"> %</label>
         <button id="bom-copy" data-i18n="bom.copy">Kopiuj tekst</button>
         <button id="bom-csv" data-i18n="bom.csv">Pobierz CSV</button>
+        <button id="btn-bom-labels" title="Etykiety części do wycięcia i naklejenia (PDF/druk)">🏷 Etykiety części</button>
         <button id="bom-print" data-i18n="bom.print">🖨 Drukuj</button>
         <button id="bom-offer" data-i18n="bom.offer">🧾 Oferta</button>
         <button id="btn-cut" data-i18n="cut.btn">🪚 Rozkrój</button>
@@ -322,6 +365,7 @@
     </div>
     <div class="dialog-body">
       <div id="drc-content"></div>
+      <div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button id="drc-autofix" title="Dodaj brakujące zawiasy i konfirmaty pleców">Napraw automatycznie</button></div>
     </div>
   </div>
 </div>
@@ -352,10 +396,10 @@
     </div>
     <div class="dialog-body">
       <p data-i18n="intro.subtitle">Projektuj meble i aranżuj pomieszczenia w 3D.</p>
-      <div class="intro-grid">
-        <div class="intro-item"><b>🛠 Konstrukcja</b> — płyty, okucia, wymiary, DRC</div>
-        <div class="intro-item"><b>📦 Ustawianie</b> — szablony, dekoracje, pokój</div>
-        <div class="intro-item"><b>✨ Prezentacja</b> — słońce, render, widok</div>
+      <div class="start-grid">
+        <button class="start-card" id="btn-start-mebel"><span class="start-ico">🛠</span><b data-i18n="start.mebel">Zaprojektuj mebel</b><span data-i18n="start.mebelDesc">Szablony, płyty, okucia, DRC</span></button>
+        <button class="start-card" id="btn-start-pokoj"><span class="start-ico">📦</span><b data-i18n="start.pokoj">Urządź pokój</b><span data-i18n="start.pokojDesc">Przykłady i meble w 3D</span></button>
+        <button class="start-card" id="btn-start-rzut"><span class="start-ico">📐</span><b data-i18n="start.rzut">Rysuj rzut</b><span data-i18n="start.rzutDesc">Ściany, drzwi, okna, schody</span></button>
       </div>
       <p class="hint" data-i18n-html="intro.controls"><b>Sterowanie:</b> LPM przeciągnij = przesuń, PPM = obrót, kółko = zoom, WASD + spacja = kamera. Linia komend: <code>panel</code>, <code>szafka</code>, <code>up</code>, <code>help</code>.</p>
       <div class="bom-actions">
@@ -412,6 +456,54 @@
   </div>
 </div>
 
+<!-- Language overlay -->
+<div id="overlay-lang" class="overlay hidden">
+  <div class="dialog small">
+    <div class="dialog-head">
+      <h2 data-i18n="lang.title">Język</h2>
+      <button class="close" data-close="overlay-lang">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="lang-grid">
+        <button class="lang-card" data-lang="pl"><span class="lang-flag">🇵🇱</span><b>Polski</b></button>
+        <button class="lang-card" data-lang="en"><span class="lang-flag">🇬🇧</span><b>English</b></button>
+      </div>
+      <select id="lang-select" class="hidden" title="Język / Language">
+        <option value="pl">PL</option>
+        <option value="en">EN</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<!-- Draft history overlay -->
+<div id="overlay-draft-history" class="overlay hidden">
+  <div class="dialog">
+    <div class="dialog-head">
+      <h2 data-i18n="draftHist.title">Historia szkiców</h2>
+      <button class="close" data-close="overlay-draft-history">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint" style="margin:0 0 10px" data-i18n="draftHist.hint">Autozapisane wersje szkicu — najnowsze na górze.</p>
+      <div id="draft-history-list" class="draft-hist-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Rooms (sample rooms) overlay -->
+<div id="overlay-rooms" class="overlay hidden">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <h2 data-i18n="room.presetTitle">Przykładowe pomieszczenia</h2>
+      <button class="close" data-close="overlay-rooms">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint" style="margin:0 0 12px" data-i18n="room.presetHint">Wybierz przykładowe pomieszczenie lub rzut, aby wczytać je z umeblowaniem.</p>
+      <div id="rooms-grid" class="templates-grid"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Templates overlay -->
 <div id="overlay-templates" class="overlay hidden">
   <div class="dialog wide">
@@ -421,8 +513,43 @@
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="tpl.hint">Wybierz szablon, aby dodać go do projektu.</p>
+      <button id="btn-wardrobe-wizard" class="wide" style="margin:0 0 12px" data-i18n="wiz.open">🧭 Kreator szafy przesuwnej — wnętrze i skos</button>
       <input type="search" id="templates-search" data-i18n-ph="tpl.search" placeholder="Szukaj szablonu…" autocomplete="off">
       <div id="templates-grid" class="templates-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Sliding wardrobe wizard -->
+<div id="overlay-wizard" class="overlay hidden">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <h2 data-i18n="wiz.title">Kreator szafy przesuwnej</h2>
+      <button class="close" data-close="overlay-wizard">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="p.width">Szer. mm</label><input type="number" id="wiz-w" value="2400" min="600" step="50"></div>
+        <div class="props-field"><label data-i18n="p.height">Wys. mm</label><input type="number" id="wiz-h" value="2200" min="800" step="50"></div>
+        <div class="props-field"><label data-i18n="p.depth">Głęb. mm</label><input type="number" id="wiz-d" value="600" min="350" step="10"></div>
+      </div>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="wiz.doors">Liczba drzwi</label><select id="wiz-doors"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+        <div class="props-field"><label data-i18n="wiz.sections">Sekcje wnętrza</label><select id="wiz-sections"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></div>
+        <div class="props-field"><label data-i18n="wiz.system">System prowadnic</label><select id="wiz-system"></select></div>
+      </div>
+      <div id="wiz-sections-box" class="props-row"></div>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="wiz.skos">Szafa pod skosem</label><input type="checkbox" id="wiz-skos"></div>
+        <div class="props-field"><label data-i18n="wiz.skosLow">Wys. niska (mm)</label><input type="number" id="wiz-skos-low" value="1500" min="600" step="50"></div>
+        <div class="props-field"><label data-i18n="wiz.skosHigh">Wys. wysoka (mm)</label><input type="number" id="wiz-skos-high" value="2200" min="800" step="50"></div>
+        <div class="props-field"><label data-i18n="wiz.skosSide">Niska strona</label><select id="wiz-skos-side"><option value="left" data-i18n="wiz.left">lewa</option><option value="right" data-i18n="wiz.right">prawa</option></select></div>
+      </div>
+      <p class="hint" style="margin:8px 0 12px" data-i18n="wiz.hint">Wnętrze: każda sekcja to wieszaki, półki, szuflady albo wieszaki + szuflady. Zaznacz „Szafa pod skosem”, aby boki i blat szafy miały różną wysokość (poddasze).</p>
+      <div class="bom-actions">
+        <button id="wiz-create" class="primary" data-i18n="wiz.create">Dodaj szafę</button>
+        <button id="wiz-cancel" data-i18n="connect.cancel">Anuluj</button>
+      </div>
     </div>
   </div>
 </div>

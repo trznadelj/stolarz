@@ -1,6 +1,9 @@
 import * as store from './store.js';
 import * as pricing from './pricing.js';
 import { t } from './i18n.js';
+import { drawerSystemFor, drawerDims } from './drawer-systems.js';
+import { slidingSystemById } from './sliding-systems.js';
+import { handleById } from './handles.js';
 
 function furnitureLabel(el) {
   if (!el.groupId) return '—';
@@ -8,12 +11,18 @@ function furnitureLabel(el) {
   return g ? g.name : '—';
 }
 
-export function computeBOM() {
+export function computeBOM(scope) {
+  const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
   const rows = [];
   const hardware = { confirmat: 0, eccentric: 0, hinge: 0, suspension: 0 };
   const matMap = new Map();
+  const runnerMap = new Map();
+  const slidingMap = new Map();
+  const cargoGroups = new Set();
+  const handleMap = new Map();
   let nr = 0;
   store.state.elements.forEach((el) => {
+    if (scopeSet && !scopeSet.has(el.id)) return;
     const md = store.materialDef(el.materialId);
     const matName = md ? md.name : '?';
     const furn = furnitureLabel(el);
@@ -26,6 +35,7 @@ export function computeBOM() {
       const grain = (el.grain === 90) ? t('p.grain.v') : t('p.grain.h');
       rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform });
       if (el.type === 'door') hardware.hinge += el.hingeCount || 0;
+      if (el.type === 'door' && el.doorType === 'sliding') { const ss = slidingSystemById(el.slideSystem); slidingMap.set(ss.id, (slidingMap.get(ss.id) || 0) + 1); }
       if (md) {
         if (!matMap.has(md.id)) matMap.set(md.id, { name: md.name, thickness: md.thickness, kind: md.kind, count: 0, area: 0 });
         const m = matMap.get(md.id);
@@ -33,15 +43,44 @@ export function computeBOM() {
         m.area += (el.width * el.height) / 1000000;
       }
     } else if (el.type === 'drawer') {
-      rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front', furniture: furn, elType: el.type, transform: el.transform });
+      const dsys = drawerSystemFor(el);
+      runnerMap.set(dsys.id, (runnerMap.get(dsys.id) || 0) + 1);
+      if (el.dimsV === 2 && !dsys.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; hardware[ck] = (hardware[ck] || 0) + 12; }
+      if (el.dimsV === 2) {
+        const dv = drawerDims(el);
+        const pushPart = (kind, suffix, w, h, t, edges) => {
+          rows.push({ nr: 'P' + (++nr), kind, name: el.name + ' — ' + suffix, w: store.round(w, 1), h: store.round(h, 1), t, mat: matName, matId: el.materialId, grain: '', edges, runner: dsys.id, furniture: furn, elType: 'drawer', transform: el.transform });
+          if (md) {
+            const key = md.id + '|' + t;
+            if (!matMap.has(key)) matMap.set(key, { name: md.name, thickness: t, kind: md.kind, count: 0, area: 0 });
+            const m = matMap.get(key);
+            m.count++; m.area += (w * h) / 1000000;
+          }
+        };
+        pushPart(t('n.drawerFront'), 'front', dv.frontW, dv.frontH, dv.frontT, '4 krawędzie');
+        if (!dv.metal) {
+          pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód');
+          pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód');
+          if (dv.backH > 0) pushPart(t('n.drawerBack'), 'tył', dv.backW, dv.backH, dv.sideT, 'góra');
+        }
+        pushPart(t('n.drawerBottom'), 'dno', dv.bottomW, dv.bottomD, dv.bottomT, '—');
+      } else {
+        rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front · ' + dsys.name, runner: dsys.id, furniture: furn, elType: el.type, transform: el.transform });
+      }
     } else if (el.type === 'frame') {
       rows.push({ nr: 'P' + (++nr), kind: t('n.frame'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn, elType: el.type, transform: el.transform });
     } else if (el.type === 'confirmat' || el.type === 'eccentric') {
       hardware[el.type] += 1;
     }
+    if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) cargoGroups.add(el.groupId);
+    if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) {
+      const hs = handleById(el.handleModel);
+      if (hs.type !== 'none') handleMap.set(hs.id, (handleMap.get(hs.id) || 0) + 1);
+    }
   });
-  store.state.hardware.forEach((h) => { hardware[h.type] = (hardware[h.type] || 0) + h.count; });
-  return { rows, hardware, materials: Array.from(matMap.values()) };
+  if (cargoGroups.size) hardware.cargo = (hardware.cargo || 0) + cargoGroups.size;
+  if (!scopeSet) store.state.hardware.forEach((h) => { hardware[h.type] = (hardware[h.type] || 0) + h.count; });
+  return { rows, hardware, materials: Array.from(matMap.values()), runners: Array.from(runnerMap.entries()), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()) };
 }
 
 export function groupRows(rows) {
@@ -54,8 +93,8 @@ export function groupRows(rows) {
   return Array.from(map.values());
 }
 
-export function bomHTML(grouped) {
-  const r = computeBOM();
+export function bomHTML(grouped, scope) {
+  const r = computeBOM(scope);
   const rows = grouped ? groupRows(r.rows) : r.rows;
   if (!rows.length) return '<p>' + t('bom.empty') + '</p>';
   let html = '<table class="bom"><thead><tr><th>Nr</th>';
@@ -70,6 +109,9 @@ export function bomHTML(grouped) {
 
   const hw = [];
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) hw.push(t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces')); });
+  if (r.runners && r.runners.length) hw.push(t('bom.runners') + ': ' + r.runners.map(([id, cnt]) => cnt + ' ' + t('bom.pairs') + ' ' + store.escapeHtml(drawerSystemFor({ runner: id }).name)).join(', '));
+  if (r.sliding && r.sliding.length) hw.push(t('bom.sliding') + ': ' + r.sliding.map(([id, cnt]) => cnt + ' ' + t('bom.leaves') + ' ' + store.escapeHtml(slidingSystemById(id).name)).join(', '));
+  if (r.handles && r.handles.length) hw.push(t('bom.handles') + ': ' + r.handles.map(([id, cnt]) => cnt + ' ' + t('bom.pieces') + ' ' + store.escapeHtml(handleById(id).name)).join(', '));
   html += '<h3 style="margin-top:16px">' + t('bom.fittings') + '</h3><p>' + (hw.length ? hw.join(' &nbsp;•&nbsp; ') : t('bom.none')) + '</p>';
 
   if (r.materials.length) {
@@ -82,8 +124,8 @@ export function bomHTML(grouped) {
   return html;
 }
 
-export function bomText(grouped) {
-  const r = computeBOM();
+export function bomText(grouped, scope) {
+  const r = computeBOM(scope);
   const rows = grouped ? groupRows(r.rows) : r.rows;
   const L = [t('bom.titleText') + store.state.name, ''];
   rows.forEach((x) => {
@@ -93,6 +135,9 @@ export function bomText(grouped) {
   L.push('');
   L.push(t('bom.fittings') + ':');
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push('  ' + t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces')); });
+  (r.runners || []).forEach(([id, cnt]) => L.push('  ' + t('bom.runners') + ': ' + cnt + ' ' + t('bom.pairs') + ' ' + drawerSystemFor({ runner: id }).name));
+  (r.sliding || []).forEach(([id, cnt]) => L.push('  ' + t('bom.sliding') + ': ' + cnt + ' ' + t('bom.leaves') + ' ' + slidingSystemById(id).name));
+  (r.handles || []).forEach(([id, cnt]) => L.push('  ' + t('bom.handles') + ': ' + cnt + ' ' + t('bom.pieces') + ' ' + handleById(id).name));
   if (r.materials.length) {
     L.push('');
     L.push(t('bom.materials') + ':');
@@ -101,37 +146,63 @@ export function bomText(grouped) {
   return L.join('\n');
 }
 
-export function bomCSV(grouped) {
-  const r = computeBOM();
+export function bomCSV(grouped, scope) {
+  const r = computeBOM(scope);
   const rows = grouped ? groupRows(r.rows) : r.rows;
   const L = ['Ilosc;Element;Nazwa;Mebel;Szerokosc;Wysokosc;Grubosc;Material;Uslojenie;Okleina'];
   rows.forEach((x) => { L.push([grouped ? (x.qty || 1) : 1, x.kind, x.name, x.furniture, x.w, x.h, x.t, x.mat, x.grain, x.edges].join(';')); });
   L.push('');
   L.push('Okucia;Ilosc');
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push(store.HW_NAMES[k] + ';' + r.hardware[k]); });
+  (r.runners || []).forEach(([id, cnt]) => L.push(drawerSystemFor({ runner: id }).name + ';' + cnt));
+  (r.sliding || []).forEach(([id, cnt]) => L.push(slidingSystemById(id).name + ';' + cnt));
+  (r.handles || []).forEach(([id, cnt]) => L.push(handleById(id).name + ';' + cnt));
   return L.join('\n');
 }
 
-export function pricingTotals() {
+export function pricingTotals(scope) {
+  const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
   let matCost = 0;
   let hingeCost = 0;
+  let runnerCost = 0;
+  let slidingCost = 0;
+  let handleCost = 0;
   const hw = { confirmat: 0, eccentric: 0, suspension: 0 };
+  const cargoGroupsP = new Set();
   let panelCount = 0;
   store.state.elements.forEach((el) => {
+    if (scopeSet && !scopeSet.has(el.id)) return;
     const md = store.materialDef(el.materialId);
     if (md && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0 && !el.light) {
       matCost += ((el.width || 0) * (el.height || 0) / 1e6) * (md.price || 0);
       panelCount++;
     }
+    if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) cargoGroupsP.add(el.groupId);
+    if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) handleCost += handleById(el.handleModel).price || 0;
     if (el.type === 'confirmat') hw.confirmat++;
     else if (el.type === 'eccentric') hw.eccentric++;
+    else if (el.type === 'drawer') {
+      const dsysP = drawerSystemFor(el);
+      runnerCost += dsysP.price || 0;
+      if (el.dimsV === 2 && !dsysP.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; hw[ck] = (hw[ck] || 0) + 12; }
+      if (el.dimsV === 2) {
+        const dv = drawerDims(el);
+        let extraArea = 0, extraCount = 0;
+        if (!dv.metal) { extraArea += 2 * dv.boxDepth * dv.sideH + dv.backW * dv.backH; extraCount += 3; }
+        extraArea += dv.bottomW * dv.bottomD; extraCount += 1;
+        if (md) matCost += (extraArea / 1e6) * (md.price || 0);
+        panelCount += extraCount;
+      }
+    }
     else if (el.type === 'door') {
       const model = pricing.hingeModel(el.hingeModel);
       hingeCost += (el.hingeCount || 0) * (model.price || 0);
+      if (el.doorType === 'sliding') slidingCost += slidingSystemById(el.slideSystem).price || 0;
     }
   });
-  store.state.hardware.forEach((h) => { hw[h.type] = (hw[h.type] || 0) + h.count; });
-  let fittingCost = hingeCost;
+  if (!scopeSet) store.state.hardware.forEach((h) => { hw[h.type] = (hw[h.type] || 0) + h.count; });
+  if (cargoGroupsP.size) hw.cargo = (hw.cargo || 0) + cargoGroupsP.size;
+  let fittingCost = hingeCost + runnerCost + slidingCost + handleCost;
   Object.keys(hw).forEach((k) => { fittingCost += hw[k] * ((pricing.PRICES.hardware[k]) || 0); });
   const hours = Math.max(0.5, Math.round(panelCount * pricing.PRICES.laborPerPanel * 10) / 10);
   const laborCost = hours * pricing.PRICES.laborRate;
@@ -149,8 +220,8 @@ export function setPricingSettings(marginPct, vatPct) {
   pricing.PRICES.marginPct = Math.max(0, Math.min(300, Number(marginPct) || 0));
   pricing.PRICES.vatPct = Math.max(0, Math.min(100, Number(vatPct) || 0));
 }
-export function pricingHTML() {
-  const p = pricingTotals();
+export function pricingHTML(scope) {
+  const p = pricingTotals(scope);
   const zl = (n) => Math.round(n).toLocaleString('pl-PL') + ' zł';
   return '<h3 style="margin-top:16px">' + t('price.title') + '</h3><table class="bom"><tbody>' +
     '<tr><td>' + t('price.materials') + '</td><td style="text-align:right">' + zl(p.matCost) + '</td></tr>' +
@@ -165,8 +236,9 @@ export function pricingHTML() {
 }
 export function offerHTML(opts) {
   const o = opts || {};
-  const p = pricingTotals();
-  const r = computeBOM();
+  const scope = o.scope || null;
+  const p = pricingTotals(scope);
+  const r = computeBOM(scope);
   const furn = [];
   const seen = new Set();
   r.rows.forEach((x) => { if (x.furniture && x.furniture !== '-' && !seen.has(x.furniture)) { seen.add(x.furniture); furn.push(x.furniture); } });

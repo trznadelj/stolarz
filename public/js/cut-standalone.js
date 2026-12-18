@@ -183,6 +183,11 @@
   });
   window.addEventListener('mousemove', function (e) {
     if (!drag) return;
+    // autoprzewijanie przy krawędzi okna — można przeciągnąć wykrój na płytę poza ekranem
+    if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 24);
+    else if (e.clientY < 60) window.scrollBy(0, -24);
+    if (e.clientX > window.innerWidth - 60) window.scrollBy(24, 0);
+    else if (e.clientX < 60) window.scrollBy(-24, 0);
     var pos = evPos(e);
     var target = findBoard(pos.x, pos.y);
     if (!target) return;

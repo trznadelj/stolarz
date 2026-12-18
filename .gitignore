@@ -5,3 +5,15 @@ data/
 .DS_Store
 .video_tools/
 docs/videos/*.mp4
+status.txt
+.abuild/
+_dist/
+*.keystore
+_*.err
+# modele językowe (LLM) — poza gitem; ładuj z CDN lub trzymaj lokalnie w public/models-llm/
+public/models-llm/
+*.gguf
+*.onnx
+*.onnx.data
+*.safetensors
+*.wasm

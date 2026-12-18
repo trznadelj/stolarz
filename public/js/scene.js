@@ -10,6 +10,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as store from './store.js';
 import { materialFor, preloadKrono } from './materials.js';
 import { buildHinge } from './hinge.js';
+import { drawerDims } from './drawer-systems.js';
+import { handleSpecFor } from './handles.js';
 import * as raytrace from './raytrace.js';
 import { sunInfo } from './sun.js';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
@@ -109,8 +111,9 @@ export function initThree() {
   controls.minDistance = 200;
   controls.maxDistance = 80000;
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  // dotyk: 1 palec = zaznacz/przeciągnij element, 2 palce = obrót + zoom
-  controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  // dotyk: 1 palec = obrót kamery (na elemencie przeciąganie — interaction wyłącza OrbitControls),
+  // 2 palce = zoom + przesuwanie (pan)
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
@@ -297,6 +300,7 @@ export async function startRaytrace() {
   const status = store.$('raytrace-status');
   if (status) status.classList.remove('hidden');
   const r = await raytrace.start(scene, camera, renderer, equirectTexture);
+  if (r && r.ok && raytrace.setEnvIntensity) raytrace.setEnvIntensity(isNightNow() ? 0.8 : 6.0);
   if (status) status.classList.add('hidden');
   return r;
 }
@@ -386,10 +390,13 @@ export function setView(mode) {
   }
   camera = orthoCam;
   controls.object = camera;
-  controls.enableRotate = false;
+  // Rzut izometryczny: można obracać widok (PPM), żeby obejrzeć bryłę z każdej strony
+  const isoView = activeView === 'iso';
+  controls.enableRotate = isoView;
   controls.enableZoom = false; // zoom w widoku płaskim obsługuje własny handler (podąża za kursorem)
-  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-  controls.maxPolarAngle = Math.PI;
+  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: isoView ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN };
+  controls.minPolarAngle = 0;
+  controls.maxPolarAngle = isoView ? Math.PI * 0.52 : Math.PI;
   controls.target.set(0, midY, 0);
   fitOrtho();
   controls.update();
@@ -494,6 +501,18 @@ function setupQuadCameras() {
   fit(quadOrthos.front, room.width / 2 + m, hh / 2 + m, new THREE.Vector3(0, midY, room.depth / 2 + 5000), new THREE.Vector3(0, 1, 0));
 }
 
+export function getCamState() {
+  const cam = controls && controls.object ? controls.object : camera;
+  return { pos: cam.position.toArray(), target: controls.target.toArray() };
+}
+export function setCamState(st) {
+  if (!st || !Array.isArray(st.pos)) return;
+  const cam = controls && controls.object ? controls.object : camera;
+  cam.position.fromArray(st.pos);
+  if (Array.isArray(st.target)) controls.target.fromArray(st.target);
+  controls.update();
+}
+
 export function hideHelpers() {
   if (axesGroup) axesGroup.visible = false;
   if (roomGroup) roomGroup.visible = false;
@@ -562,7 +581,7 @@ export function setIconMode(v) {
   iconMode = !!v;
   if (iconMode) {
     hdrTried = true; // bez HDRI w trybie ikon
-    if (scene) scene.background = new THREE.Color(0xffffff);
+    if (scene) scene.background = new THREE.Color(0x5b6778);
   }
 }
 
@@ -620,32 +639,42 @@ export function setPhotoreal(v) {
       // Ikony: jednolite, czyste tło studyjne bez HDRI (bez „ulicy” za meblem)
       scene.environment = envTexture;
       scene.environmentIntensity = 0.85;
-      scene.background = new THREE.Color(0xffffff);
+      scene.background = new THREE.Color(0x5b6778);
     } else {
-      scene.environment = hdrTexture || envTexture;
-      scene.environmentIntensity = hdrTexture ? 0.75 : 0.65;
-      if (!hdrTexture) loadStudioHDR();
-      scene.background = equirectTexture || new THREE.Color(0xb8bdc2);
+      const night = isNightNow();
+      if (night) {
+        // Noc: bez HDRI/studia — wnętrze oświetlają tylko lampy
+        scene.environment = null;
+        scene.environmentIntensity = 0.02;
+        scene.background = new THREE.Color(0x070b12);
+      } else {
+        scene.environment = hdrTexture || envTexture;
+        scene.environmentIntensity = hdrTexture ? 0.44 : 0.38;
+        if (!hdrTexture) loadStudioHDR();
+        scene.background = equirectTexture || new THREE.Color(0xb8bdc2);
+      }
+      scene.fog = null;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = night ? 1.05 : 0.74;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio * 1.5, 3));
+      if (hemiLight) hemiLight.intensity = night ? 0.008 : 0.1;
+      if (dirLight) dirLight.intensity = night ? 0.02 : 1.45;
+      if (ssaoPass) ssaoPass.enabled = true;
     }
-    scene.fog = null;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio * 1.5, 3));
-    if (hemiLight) hemiLight.intensity = 0.15;
-    if (dirLight) dirLight.intensity = 2.2;
-    if (ssaoPass) ssaoPass.enabled = true;
   } else {
     scene.environment = null;
     scene.environmentIntensity = 1.0;
-    scene.background = new THREE.Color(0x17181c);
-    scene.fog = new THREE.Fog(0x17181c, 4000, 12000);
+    const night = isNightNow();
+    scene.background = night ? new THREE.Color(0x070b12) : new THREE.Color(0x17181c);
+    scene.fog = night ? null : new THREE.Fog(0x17181c, 4000, 12000);
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    if (hemiLight) hemiLight.intensity = 0.9;
-    if (dirLight) dirLight.intensity = 1.6;
+    if (hemiLight) hemiLight.intensity = night ? 0.008 : 0.9;
+    if (dirLight) dirLight.intensity = night ? 0.02 : 1.6;
     if (ssaoPass) ssaoPass.enabled = false;
   }
+  if (!iconMode) updateNightLights();
   updateGridVisibility();
   updateSize();
 }
@@ -668,68 +697,94 @@ function lightMaterial() {
   return new THREE.MeshStandardMaterial({ color: 0xfff6e0, roughness: 0.35, metalness: 0.0, emissive: 0xffe6a8, emissiveIntensity: 3.5 });
 }
 
+// Klamka (lever) do drzwi pomieszczeń — róża + szyjka + pozioma rączka (zamiast walca)
+let doorLeverMatCache = null;
+function doorLeverMaterial() {
+  if (!doorLeverMatCache) doorLeverMatCache = new THREE.MeshStandardMaterial({ color: 0xb4b8be, metalness: 0.85, roughness: 0.28 });
+  return doorLeverMatCache;
+}
+function makeKlamkaGroup() {
+  const m = doorLeverMaterial();
+  const g = new THREE.Group();
+  const rose = new THREE.Mesh(new THREE.CylinderGeometry(26, 26, 8, 24), m);
+  rose.rotation.x = Math.PI / 2;
+  g.add(rose);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 38, 14), m);
+  neck.rotation.x = Math.PI / 2;
+  neck.position.z = 23;
+  g.add(neck);
+  const lever = new THREE.Mesh(new THREE.CapsuleGeometry(10, 88, 5, 14), m);
+  lever.rotation.z = Math.PI / 2;
+  lever.position.set(-54, 0, 43);
+  g.add(lever);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+  return g;
+}
+// alongX: skrzydło w płaszczyźnie XY (grubość w Z); inaczej: płaszczyzna ZY (grubość w X)
+function addKlamka(parent, alongX, fsign, uPos, yPos, faceOff) {
+  const k = makeKlamkaGroup();
+  const off = faceOff == null ? 10 : faceOff;
+  let m = 1;
+  if (alongX) {
+    k.rotation.y = fsign > 0 ? 0 : Math.PI;
+    m = fsign > 0 ? 1 : -1;
+    if (uPos < 0) m = -m;
+    k.position.set(uPos, yPos, fsign * off);
+  } else {
+    k.rotation.y = fsign > 0 ? Math.PI / 2 : -Math.PI / 2;
+    m = fsign > 0 ? -1 : 1;
+    k.position.set(fsign * off, yPos, uPos);
+  }
+  if (m < 0) k.scale.x = -1;
+  parent.add(k);
+}
+
+let iconOutlineMat = null;
+function iconOutlineMaterial() {
+  if (!iconOutlineMat) iconOutlineMat = new THREE.MeshBasicMaterial({ color: 0x1b1713, side: THREE.BackSide });
+  return iconOutlineMat;
+}
 function handleMaterial() {
   return new THREE.MeshStandardMaterial({ color: 0x2f343b, metalness: 0.85, roughness: 0.25 });
 }
-
-// Sprzęt AGD (dekoracje proceduralne): płyta indukcyjna, zlew, lodówka.
-function applianceGroup(el, g) {
-  const mk = (bw, bh, bd, mat, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true; m.receiveShadow = true;
-    return m;
-  };
-  const cyl = (r, h, mat, x, y, z, axis) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), mat);
-    m.position.set(x, y, z);
-    if (axis === 'x') m.rotation.z = Math.PI / 2;
-    else if (axis === 'z') m.rotation.x = Math.PI / 2;
-    m.castShadow = true; m.receiveShadow = true;
-    return m;
-  };
-  const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.35 });
-  const darkSteel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.8, roughness: 0.4 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x101114, metalness: 0.3, roughness: 0.12 });
-  const burner = new THREE.MeshStandardMaterial({ color: 0x1a1c20, metalness: 0.2, roughness: 0.4 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xe9ebee, metalness: 0.1, roughness: 0.5 });
-  const w = el.width, d = el.depth, h = el.height;
-  if (el.appliance === 'cooktop') {
-    // cienka płyta szklano-ceramiczna + 4 pola indukcyjne
-    g.add(mk(w, 8, d, glass, 0, 4, 0));
-    const rr = Math.min(w, d) * 0.16;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      g.add(cyl(rr, 2, burner, sx * w * 0.25, 9, sz * d * 0.25, 'y'));
-    }
-  } else if (el.appliance === 'sink') {
-    // zlew nablatowy (drop-in): komora + krawędź + bateria
-    g.add(mk(w, 150, d, steel, 0, 75, 0));
-    g.add(mk(w - 40, 6, d - 40, darkSteel, 0, 153, 0)); // wnętrze komory
-    g.add(mk(w, 12, d, steel, 0, 156, 0)); // krawędź
-    // bateria przy tylnej krawędzi
-    g.add(cyl(12, 200, steel, 0, 156 + 100, -d * 0.3, 'y'));
-    g.add(cyl(10, d * 0.35, steel, 0, 156 + 190, -d * 0.3 + d * 0.175, 'z'));
-  } else if (el.appliance === 'fridge') {
-    // lodówka wolnostojąca: korpus + linia mroźnik/chłodziarka + uchwyty
-    g.add(mk(w, h, d, white, 0, h / 2, 0));
-    g.add(mk(w - 2, 4, 6, darkSteel, 0, h * 0.38, d / 2)); // podział
-    for (const sy of [h * 0.62, h * 0.2]) {
-      g.add(cyl(8, h * 0.18, darkSteel, -w / 2 + 50, sy, d / 2 + 10, 'y'));
-    }
-  } else if (el.appliance === 'hood') {
-    // okap (wyciąg) nad kuchnią: komin do sufitu + korpus + panel filtrów
-    const canopyH = Math.min(140, h * 0.2);
-    const chimH = Math.max(0, h - canopyH);
-    // komin (wąski kanał od korpusu do sufitu)
-    if (chimH > 0) g.add(mk(w * 0.55, chimH, d * 0.55, steel, 0, canopyH + chimH / 2, 0));
-    // korpus okapu (zwęża się ku górze)
-    g.add(mk(w, canopyH, d, steel, 0, canopyH / 2, 0));
-    g.add(mk(w * 0.72, canopyH * 0.4, d * 0.72, darkSteel, 0, canopyH + canopyH * 0.2, 0));
-    // panel sterowania + filtry na dole korpusu
-    g.add(mk(w * 0.85, 14, d * 0.85, darkSteel, 0, 10, 0));
-    g.add(mk(w * 0.3, 6, 6, glass, w * 0.25, 24, 0)); // przycisk
-  }
+let runnerMatCache = null;
+function runnerMaterial() {
+  if (!runnerMatCache) runnerMatCache = new THREE.MeshStandardMaterial({ color: 0x636b73, metalness: 0.85, roughness: 0.32 });
+  return runnerMatCache;
 }
+
+// Uchwyt wg katalogu (handles.js): gałka / uchwyt łukowy / profil. Lokalnie: płaszczyzna frontu w z=0, uchwyt na +z.
+function makeHandleGroup(el, horizontal, spanLimit) {
+  const spec = handleSpecFor(el);
+  const g = new THREE.Group();
+  if (spec.type === 'none') return g;
+  const wood = (spec.id || '').indexOf('wood') >= 0 || (spec.id || '').indexOf('oak') >= 0;
+  const mat = new THREE.MeshStandardMaterial({ color: spec.finish, metalness: wood ? 0.1 : 0.85, roughness: 0.35 });
+  if (spec.type === 'knob') {
+    const rad = (spec.size || 30) / 2;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 14, 12), mat); stem.rotation.x = Math.PI / 2; stem.position.z = 7;
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 0.82, 14, 20), mat); knob.rotation.x = Math.PI / 2; knob.position.z = 19;
+    g.add(stem, knob);
+  } else if (spec.type === 'bar') {
+    const len = Math.min(spanLimit || 192, spec.len || 128);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, len, 12), mat); bar.rotation.z = Math.PI / 2; bar.position.z = 26; g.add(bar);
+    const p1 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 24, 10), mat); p1.rotation.x = Math.PI / 2; p1.position.set(-len * 0.34, 0, 13);
+    const p2 = p1.clone(); p2.position.x = len * 0.34; g.add(p1, p2);
+  } else {
+    const len = Math.min(spanLimit || 220, 260);
+    const prof = new THREE.Mesh(new THREE.BoxGeometry(len, 22, 14), mat); prof.position.z = 7; g.add(prof);
+  }
+  if (!horizontal) g.rotation.z = Math.PI / 2;
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.userData.isHardware = true; } });
+  return g;
+}
+function addHandleTo(parent, el, horizontal, spanLimit, x, y, zFace) {
+  const g = makeHandleGroup(el, horizontal, spanLimit);
+  g.position.set(x || 0, y || 0, zFace || 0);
+  parent.add(g);
+}
+
+import { applianceGroup } from './appliances.js';
 
 const csgEvaluator = new Evaluator();
 const csgMat = new THREE.MeshBasicMaterial();
@@ -737,6 +792,28 @@ const holeGeomCache = new Map();
 
 // Prawdziwe otwory w płycie pod łączniki (CSG): przewiercone na wylot w płycie z twarzą
 // prostopadłą do osi śruby oraz ślepe (34 mm) w płycie wierconej z krawędzi.
+// Płyta z ukośnym cięciem górnej krawędzi (el.cut = { left, right } — spadek w mm przy lewej/prawej stronie).
+function cutPanelGeometry(el) {
+  const w = el.width, h = el.height, t = el.thickness || 18;
+  const cl = Math.max(0, Math.min(h - 1, Number(el.cut.left) || 0));
+  const cr = Math.max(0, Math.min(h - 1, Number(el.cut.right) || 0));
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2, -h / 2);
+  s.lineTo(w / 2, -h / 2);
+  s.lineTo(w / 2, h / 2 - cr);
+  s.lineTo(-w / 2, h / 2 - cl);
+  s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false });
+  geo.translate(0, 0, -t / 2);
+  // UV 0..1 jak na płycie prostokątnej (tekstury oklein)
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  if (pos && uv) {
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
+    uv.needsUpdate = true;
+  }
+  return geo;
+}
+
 export function panelHolesGeometry(el, geom) {
   const w = el.width || 0, h = el.height || 0, t = el.thickness || 18;
   if (!w || !h) return geom;
@@ -834,7 +911,7 @@ function addEdgeBands(mesh, el) {
   const md = store.materialDef(el.materialId);
   const faceColor = md ? md.color : '#e9e7e2';
   const bandMat = new THREE.MeshStandardMaterial({ color: faceColor, roughness: 0.6, metalness: 0.0 });
-  const rawMat = iconMode ? bandMat : new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
+  const rawMat = (iconMode || window.__stolarzCleanRender) ? bandMat : new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
   const w = el.width, h = el.height, t = el.thickness || el.depth || 18;
   const edges = [
     ['top', w, 1.2, t + 0.8, 0, h / 2, 0],
@@ -924,8 +1001,20 @@ export function elementGroup(el) {
     dowel2.position.set(0, -13, 2);
     g.add(dowel1, dowel2);
   } else {
-    const mat = (el.colliding || el.outOfRoom) ? collisionMaterial() : materialFor(el);
-    if (el.type === 'door' && el.doorType === 'sliding') {
+    const mat = (!iconMode && !window.__stolarzCleanRender && (el.colliding || el.outOfRoom)) ? collisionMaterial() : materialFor(el); // ikony/miniatury: właściwy materiał bez czerwonych oznaczeń kolizji
+    if (el.type === 'door' && el.doorType === 'pullout') {
+      // Front cargo: płaska płyta wysuwana w Z razem z koszami (bez zawiasów).
+      const pivot = new THREE.Group();
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
+      panel.castShadow = true; panel.receiveShadow = true;
+      addEdgeBands(panel, el);
+      pivot.add(panel);
+      if (el.handle !== false) {
+        addHandleTo(panel, el, true, Math.min(260, el.width * 0.5), 0, el.height * 0.05, el.thickness / 2);
+      }
+      g.add(pivot);
+      doorPivots.set(el.id, pivot);
+    } else if (el.type === 'door' && el.doorType === 'sliding') {
       // Drzwi przesuwne: płaska płyta, suwa się w X (bez zawiasów).
       const pivot = new THREE.Group();
       const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
@@ -951,67 +1040,128 @@ export function elementGroup(el) {
           g.add(hg.fixed);
         }
       }
-      if (el.handle) {
-        // uchwyt pionowy (listwa) przy krawędzi otwierania — wyraźnie widoczny
-        const barH = Math.min(240, el.height * 0.55);
-        const handle = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, barH, 12), handleMaterial());
-        handle.position.set(-hingeSign * (el.width / 2 - 24), -el.height * 0.05, el.thickness / 2 + 12);
-        panel.add(handle);
+      if (el.handle !== false) {
+        if (el.hingeCount > 0) {
+          addHandleTo(panel, el, false, Math.min(240, el.height * 0.55), -hingeSign * (el.width / 2 - 30), -el.height * 0.05, el.thickness / 2);
+        } else {
+          // drzwi pomieszczenia: klamka (lever) z dwóch stron
+          const ux = -hingeSign * (el.width / 2 - 70);
+          const hy = -el.height * 0.03;
+          addKlamka(panel, true, 1, ux, hy, el.thickness / 2 + 4);
+          addKlamka(panel, true, -1, ux, hy, el.thickness / 2 + 4);
+        }
       }
       pivot.position.set(hingeSign * (el.width / 2), 0, 0);
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'panel') {
       const pmat = el.light ? lightMaterial() : mat;
-      const pgeom = panelHolesGeometry(el, new THREE.BoxGeometry(el.width, el.height, el.thickness));
+      const pbase = el.cut ? cutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness);
+      const pgeom = panelHolesGeometry(el, pbase);
       const panel = new THREE.Mesh(pgeom, pmat);
       panel.castShadow = true; panel.receiveShadow = true;
       if (!el.light) addEdgeBands(panel, el);
       g.add(panel);
       if (el.light) {
-        // listwa LED: światło wypuszczone przed front szafy (za drzwiami przesuwnymi było całkiem zasłonięte,
-        // więc w raytrace włączenie oświetlenia nie zmieniało renderu)
-        const pl = new THREE.PointLight(0xffe6a8, 900, 2600, 1.0);
-        pl.position.set(0, -80, 190);
-        g.add(pl);
+        // listwa LED: światło LINIOWE — rząd punktów świetlnych wzdłuż szerokości listwy (zamiast jednego punktu)
+        const lw = Math.max(200, el.width || 1000);
+        const n = Math.max(3, Math.min(9, Math.round(lw / 280) + 1));
+        const total = 1300;
+        for (let li = 0; li < n; li++) {
+          const fx = n === 1 ? 0 : (-0.5 + li / (n - 1)) * (lw - 120);
+          const pl = new THREE.PointLight(0xffe6a8, total / n, 2600, 1.0);
+          pl.position.set(fx, -80, 190);
+          g.add(pl);
+        }
       }
     } else if (el.type === 'drawer') {
       const pivot = new THREE.Group();
-      const bt = el.boardThickness || el.thickness || 18;
-      const ft = el.frontThickness || bt;
-      const w = el.width, h = el.height, d = el.depth;
-      const innerW = Math.max(1, w - 2 * bt);
-      const innerD = Math.max(1, d - 2 * bt);
-      const frontMat = materialFor(el);
       const mk = (bw, bh, bd, x, y, z, mm) => {
         const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mm);
         m.position.set(x, y, z);
         m.castShadow = true; m.receiveShadow = true;
         return m;
       };
-      // front (full face)
-      pivot.add(mk(w, h, ft, 0, 0, d / 2 + ft / 2, frontMat));
-      // sides
-      pivot.add(mk(bt, h, d, -(w / 2 - bt / 2), 0, 0, mat));
-      pivot.add(mk(bt, h, d, (w / 2 - bt / 2), 0, 0, mat));
-      // back
-      pivot.add(mk(innerW, h, bt, 0, 0, -d / 2 + bt / 2, mat));
-      // bottom
-      pivot.add(mk(innerW, bt, innerD, 0, -h / 2 + bt / 2, 0, mat));
-      // uchwyt szuflady (pozioma listwa)
-      const drawH = Math.min(160, w * 0.5);
-      const dh = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, drawH, 12), handleMaterial());
-      dh.rotation.z = Math.PI / 2;
-      dh.position.set(0, 0, d / 2 + ft / 2 + 12);
-      pivot.add(dh);
-      g.add(pivot);
-      doorPivots.set(el.id, pivot);
+      const frontMat = materialFor(el);
+      if (el.dimsV === 2) {
+        // Realistyczna szuflada: front zewnętrzny + skrzynia wg stelaża (światła, grubości, wysokości).
+        // Lokalnie: płaszczyzna frontu korpusu w z = 0, front na +z, skrzynia za frontem (−z).
+        const dv = drawerDims(el);
+        const metalMat = () => {
+          if (!scene.userData.metalBoxMat) scene.userData.metalBoxMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.65, roughness: 0.35 });
+          return scene.userData.metalBoxMat;
+        };
+        // front (pełny, nakładany) — nakładka nie wchodzi do kolizji z bokami korpusu (jak drzwi)
+        const frontMesh = mk(dv.frontW, dv.frontH, dv.frontT, 0, 0, dv.frontT / 2, frontMat);
+        frontMesh.userData.noCollide = true;
+        pivot.add(frontMesh);
+        const yB = -dv.frontH / 2 + 22; // dół skrzyni 22 mm nad dolną krawędzią frontu (nad dnem korpusu)
+        if (dv.metal) {
+          const mm = metalMat();
+          const sideY = yB + dv.sideH / 2;
+          const zc = -dv.boxDepth / 2;
+          pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, -(dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mm));
+          pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, (dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mm));
+          // tył metalowy (niższy) + dno 16 mm do wycięcia
+          pivot.add(mk(dv.boxInnerW, Math.max(20, dv.sideH - 18), 8, 0, yB + dv.sideH - Math.max(20, dv.sideH - 18) / 2, -dv.boxDepth + 4, mm));
+          pivot.add(mk(dv.bottomW, dv.bottomT, dv.bottomD, 0, yB + dv.bottomT / 2, -dv.boxDepth / 2, mat));
+        } else {
+          const sideY = yB + dv.sideH / 2;
+          const zc = -dv.boxDepth / 2;
+          // boki skrzyni (płyta) — od frontu do tyłu
+          pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, -(dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mat));
+          pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, (dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mat));
+          // tył (między bokami, na dnie)
+          pivot.add(mk(dv.backW, dv.backH, dv.sideT, 0, yB + dv.bottomT + dv.backH / 2, -dv.boxDepth + dv.sideT / 2, mat));
+          // dno (między bokami)
+          pivot.add(mk(dv.bottomW, dv.bottomT, dv.bottomD, 0, yB + dv.bottomT / 2, -dv.boxDepth / 2, mat));
+        }
+        // Prowadnice (stelaż) — widoczne metalowe szyny po bokach / pod dnem skrzyni
+        const railBar = (bw, bh, bd, x, y, z) => { const m = mk(bw, bh, bd, x, y, z, runnerMaterial()); m.userData.isHardware = true; return m; };
+        if (dv.metal) {
+          // system metalowy: szyny nośne przy bokach skrzynki
+          for (const sx of [-1, 1]) pivot.add(railBar(14, 34, dv.boxDepth * 0.86, sx * (dv.boxOuterW / 2 + 8), yB + 46, -dv.boxDepth * 0.5));
+        } else if (dv.sys.kind === 'undermount') {
+          // prowadnica ukryta pod dnem (Blum TANDEM / MOVENTO)
+          for (const sx of [-1, 1]) pivot.add(railBar(30, 22, dv.boxDepth * 0.94, sx * (dv.boxOuterW / 2 - dv.sideT - 20), yB - 12, -dv.boxDepth * 0.5));
+        } else {
+          // prowadnica boczna rolkowa / kulkowa (Leroy Merlin, Häfele): szyna + wózek
+          for (const sx of [-1, 1]) {
+            pivot.add(railBar(12, 38, dv.boxDepth * 0.92, sx * (dv.boxOuterW / 2 + 6), yB + 36, -dv.boxDepth * 0.5));
+            pivot.add(railBar(22, 12, dv.boxDepth * 0.55, sx * (dv.boxOuterW / 2 + 12), yB + 22, -dv.boxDepth * 0.32));
+          }
+        }
+        // uchwyt szuflady wg katalogu (front na z=0..frontT)
+        if (el.handle !== false) { const hgh = makeHandleGroup(el, true, Math.min(220, dv.frontW * 0.5)); hgh.position.set(0, 0, dv.frontT); hgh.traverse((o) => { o.userData.noCollide = true; }); pivot.add(hgh); }
+        g.add(pivot);
+        doorPivots.set(el.id, pivot);
+      } else {
+        // Zapisane starsze projekty / szuflady wewnętrzne (stary model: jedna bryła + front).
+        const bt = el.boardThickness || el.thickness || 18;
+        const ft = el.frontThickness || bt;
+        const w = el.width, h = el.height, d = el.depth;
+        const innerW = Math.max(1, w - 2 * bt);
+        const innerD = Math.max(1, d - 2 * bt);
+        pivot.add(mk(w, h, ft, 0, 0, d / 2 + ft / 2, frontMat));
+        pivot.add(mk(bt, h, d, -(w / 2 - bt / 2), 0, 0, mat));
+        pivot.add(mk(bt, h, d, (w / 2 - bt / 2), 0, 0, mat));
+        pivot.add(mk(innerW, h, bt, 0, 0, -d / 2 + bt / 2, mat));
+        pivot.add(mk(innerW, bt, innerD, 0, -h / 2 + bt / 2, 0, mat));
+        // stara szuflada (wewnętrzna / zapisane projekty): widoczne szyny prowadnic po bokach
+        for (const sx of [-1, 1]) { const rm = mk(10, 32, d * 0.9, sx * (w / 2 + 5), 0, 0, runnerMaterial()); rm.userData.isHardware = true; pivot.add(rm); }
+        if (el.handle !== false) addHandleTo(pivot, el, true, Math.min(220, w * 0.5), 0, 0, d / 2 + ft);
+        g.add(pivot);
+        doorPivots.set(el.id, pivot);
+      }
     } else if (el.type === 'frame') {
       const box = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.depth || 18), mat);
       box.castShadow = true; box.receiveShadow = true;
       g.add(box);
     } else if (el.type === 'appliance') {
-      applianceGroup(el, g);
+      const pivot = new THREE.Group();
+      applianceGroup(el, pivot);
+      g.add(pivot);
+      if (el.appliance === 'cargo-basket') doorPivots.set(el.id, pivot);
     } else if (el.type === 'model') {
       const modelSrc = modelCache.get(el.model);
       if (modelSrc) {
@@ -1059,16 +1209,21 @@ export function elementGroup(el) {
   }
 
   if (store.edgeHighlight && el.type !== 'confirmat' && el.type !== 'eccentric') {
-    g.traverse((o) => {
-      if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry') {
-        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0x111111 })));
-      }
-    });
-  }
-  if (iconMode) {
-    g.traverse((o) => {
-      if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry') {
-        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0x7a5a38, transparent: true, opacity: 0.45 })));
+    const boxes = [];
+    g.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry' && !o.userData.iconHull) boxes.push(o); });
+    boxes.forEach((o) => {
+      if (iconMode) {
+        // Ikony: kontur (inverted hull) — ciągłe, wyraźne krawędzie (cienkie linie w headless się rwą)
+        const hull = new THREE.Mesh(o.geometry, iconOutlineMaterial());
+        hull.scale.set(1.03, 1.03, 1.03);
+        hull.userData.iconHull = true;
+        o.add(hull);
+      } else {
+        // polygonOffset na ściankach — linie krawędzi nie walczą z powierzchnią o głębokość
+        if (o.material && o.material.isMeshStandardMaterial) { o.material.polygonOffset = true; o.material.polygonOffsetFactor = 1; o.material.polygonOffsetUnits = 1; }
+        const lines = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0x111111 }));
+        lines.renderOrder = 2;
+        o.add(lines);
       }
     });
   }
@@ -1120,6 +1275,7 @@ export function hideFaceHighlight() {
 export function updateHandles() {
   if (handlesGroup) { scene.remove(handlesGroup); handlesGroup = null; }
   handleMeshes.length = 0;
+  if (store.workMode === 'presentation') return; // prezentacja bez uchwytów skalowania
   const el = store.getEl(store.selectedId);
   if (!el || store.pickedGroup) return;
   if (['panel', 'door', 'drawer', 'frame'].indexOf(el.type) < 0) return;
@@ -1253,7 +1409,7 @@ function bodyBox(group) {
   const box = new THREE.Box3();
   const tmp = new THREE.Box3();
   group.traverse((o) => {
-    if (!o.isMesh || o.userData.isHardware) return;
+    if (!o.isMesh || o.userData.isHardware || o.userData.noCollide) return;
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
     tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
     box.union(tmp);
@@ -1264,7 +1420,7 @@ function bodyBox(group) {
 function detectCollisions() {
   let changed = false;
   const solidTypes = ['panel', 'door', 'drawer', 'frame', 'model'];
-  const solids = store.state.elements.filter((e) => solidTypes.indexOf(e.type) >= 0 && !(e.type === 'model' && e.flat));
+  const solids = store.state.elements.filter((e) => solidTypes.indexOf(e.type) >= 0 && !(e.type === 'model' && e.flat) && !e.noCollide);
   const eps = 1;
   const colliding = new Set();
   const outOfRoom = new Set();
@@ -1290,6 +1446,8 @@ function detectCollisions() {
       }
     });
   }
+  // kolizje ze ścianami działowymi z planu (planWalls) — elementy wchodzące w ścianę oznaczamy jak kolizję
+  if ((store.planWalls || []).length) boxes.forEach((b) => { if (store.wallHit(b.box, 10)) colliding.add(b.id); });
   solids.forEach((e) => {
     const v = colliding.has(e.id);
     if (e.colliding !== v) { e.colliding = v; changed = true; }
@@ -1307,9 +1465,16 @@ export function updateAnimations() {
     if (el._open === undefined) el._open = el.open || 0;
     el._open += ((el.open || 0) - el._open) * 0.15;
     if (Math.abs((el.open || 0) - el._open) > 0.01) moving = true;
-    if (el.type === 'door' && el.doorType === 'sliding') {
+    if (el.type === 'door' && el.doorType === 'pullout') {
+      pivot.position.z = el._open * (el.cargoTravel || 420);
+    } else if (el.type === 'door' && el.doorType === 'sliding') {
       const dir = el.slideDir || 1;
       pivot.position.x = el._open * dir * (el.width * 0.75);
+    } else if (el.type === 'appliance' && el.appliance === 'cargo-basket') {
+      const front = store.state.elements.find((x) => x.groupId === el.groupId && x.doorType === 'pullout');
+      const target = front ? (front._open || 0) * (front.cargoTravel || 420) : 0;
+      if (Math.abs(pivot.position.z - target) > 0.5) moving = true;
+      pivot.position.z = target;
     } else if (el.type === 'door') {
       const hingeSign = el.hingeSide === 'right' ? 1 : -1;
       pivot.rotation.y = hingeSign * el._open * (Math.PI * 110 / 180);
@@ -1317,15 +1482,66 @@ export function updateAnimations() {
       pivot.position.z = el._open * ((el.depth || 300) * 0.7);
     }
   });
+  // Łóżko ze stelażem podnoszonym (lift-up): obrót wokół zawiasu przy zagłówku
+  store.state.elements.forEach((el) => {
+    if (!el.liftPart) return;
+    const g = elementGroups.get(el.id);
+    if (!g) return;
+    if (el._liftOpen === undefined) el._liftOpen = 0;
+    const target = el.open ? 1 : 0;
+    if (Math.abs(target - el._liftOpen) > 0.004) { el._liftOpen += (target - el._liftOpen) * 0.12; moving = true; }
+    else el._liftOpen = target;
+    const hinge = el.liftHinge || { y: 0, z: 0 };
+    const ang = -el._liftOpen * (Math.PI * 52 / 180); // stelaż unosi się w górę (przeciwnie do +z)
+    const base = el._liftBase || (el._liftBase = { x: el.transform.x, y: el.transform.y, z: el.transform.z, rx: el.transform.rx || 0, ry: el.transform.ry || 0, rz: el.transform.rz || 0 });
+    const dy = base.y - hinge.y, dz = base.z - hinge.z;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    g.position.set(base.x, hinge.y + dy * ca - dz * sa, hinge.z + dy * sa + dz * ca);
+    g.rotation.set(base.rx + ang, base.ry, base.rz);
+  });
   // Otwieranie drzwi/okien pomieszczenia (pivoty z updateRoom).
   openingPivots.forEach((op, id) => {
     const o = (store.openings || []).find((x) => x.id === id);
     if (!o) return;
     if (o._open === undefined) o._open = o.open || 0;
-    o._open += ((o.open || 0) - o._open) * 0.15;
+    // brama garażowa otwiera się wolniej niż drzwi/okna (~2,5 s)
+    const openSpeed = (op.type === 'garage-section' || op.type === 'garage') ? 0.014 : 0.15;
+    o._open += ((o.open || 0) - o._open) * openSpeed;
     if (Math.abs((o.open || 0) - o._open) > 0.01) moving = true;
-    const ang = op.type === 'window' ? (Math.PI * 45 / 180) : (Math.PI * 100 / 180);
-    op.pivot.rotation.y = op.sign * o._open * ang;
+    if (op.type === 'garage-section') {
+      // Brama segmentowa: panele odrywają się kolejno (od dolnego), każdy jedzie w górę,
+      // obraca się o 90° w łuku i kładzie poziomo pod sufitem w głąb pomieszczenia.
+      const tOpen = o._open;
+      const N = op.N, ph = op.ph, H = op.doorH, inZ = op.inZ;
+      const yTop = H + 170;                 // pozioma prowadnica pod sufitem
+      const R = Math.min(360, ph * 0.8);    // promień łuku (zakrętu) paneli
+      const cornerY = yTop - R;
+      const arcLen = R * Math.PI / 2;
+      const k = N;                          // panele ruszają kolejno, z zakładem ~1/(2N) cyklu (każdy jedzie ~połowę czasu otwierania)
+      for (let j = 0; j < N; j++) {
+        const pm = op.panels[j];
+        const p = Math.max(0, Math.min(1, (tOpen * (N + k) - j) / k));
+        const edge0 = j * ph;               // dolna krawędź panelu (wysokość startowa)
+        const vLen = Math.max(10, cornerY - edge0);
+        const hLen = (N - 1 - j) * ph;      // odjazd w głąb po złożeniu
+        const s = p * (vLen + arcLen + hLen);
+        let ey, ez, th;
+        if (s <= vLen) { ey = edge0 + s; ez = 0; th = 0; }
+        else if (s <= vLen + arcLen) { th = (s - vLen) / R; ey = cornerY + R * Math.sin(th); ez = inZ * R * (1 - Math.cos(th)); }
+        else { th = Math.PI / 2; ey = yTop; ez = inZ * (R + (s - vLen - arcLen)); }
+        // środek panelu = krawędź prowadząca + obrócona połówka wysokości
+        pm.position.set((op.doorW || 0) / 2, ey + (ph / 2) * Math.cos(th), ez + inZ * (ph / 2) * Math.sin(th));
+        pm.rotation.x = inZ * th;
+      }
+    } else if (op.type === 'garage') {
+      // brama garażowa (ściany boczne): podnosi się do góry (panel wjeżdża w nadproże)
+      const baseY = op.baseY != null ? op.baseY : (op.baseY = op.pivot.position.y);
+      op.pivot.position.y = baseY + o._open * (op.lift || 1800);
+    } else {
+      const ang = op.type === 'window' ? (Math.PI * 45 / 180) : (op.type === 'roof' ? (Math.PI * 34 / 180) : (Math.PI * 100 / 180));
+      if (op.axis === 'z') op.pivot.rotation.z = op.sign * o._open * ang;
+      else op.pivot.rotation.y = op.sign * o._open * ang;
+    }
   });
   if (moving) raytrace.markDirty();
 }
@@ -1364,6 +1580,8 @@ let axesGroup = null;
 
 let gridHelper = null;
 let groundPlane = null;
+let roomSketch = null;   // tryb konstrukcji: szkic pomieszczenia (obrys + siatka 10 cm / 1 m)
+let sketchKey = '';
 
 function initAxes() {
   axesGroup = new THREE.Group();
@@ -1414,8 +1632,33 @@ function floorMaterial(w, d) {
   cv.width = 1024; cv.height = 1024;
   const ctx = cv.getContext('2d');
   const rnd = (a, b) => a + Math.random() * (b - a);
-  ctx.fillStyle = '#b07a45';
+  // kolor i typ podłogi z ustawień pomieszczenia (store.floorColor / store.floorType)
+  const hex = String(store.floorColor || '#b07a45').replace('#', '');
+  const BR = parseInt(hex.slice(0, 2), 16) || 176, BG = parseInt(hex.slice(2, 4), 16) || 126, BB = parseInt(hex.slice(4, 6), 16) || 78;
+  ctx.fillStyle = 'rgb(' + BR + ',' + BG + ',' + BB + ')';
   ctx.fillRect(0, 0, cv.width, cv.height);
+  if (store.floorType === 'tiles') {
+    // płytki: siatka 4×4 z fugą i delikatnymi smugami
+    const tn = 4, ts = cv.width / tn;
+    for (let ty = 0; ty < tn; ty++) for (let tx = 0; tx < tn; tx++) {
+      const tone = rnd(0.95, 1.05);
+      const cr = Math.min(255, Math.round(BR * tone + rnd(-4, 4))), cg = Math.min(255, Math.round(BG * tone + rnd(-4, 4))), cb = Math.min(255, Math.round(BB * tone + rnd(-4, 4)));
+      ctx.fillStyle = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
+      ctx.fillRect(tx * ts, ty * ts, ts, ts);
+      for (let k = 0; k < 12; k++) {
+        ctx.strokeStyle = 'rgba(255,255,255,' + rnd(0.03, 0.08).toFixed(3) + ')';
+        ctx.lineWidth = rnd(1, 3);
+        ctx.beginPath();
+        const sx = tx * ts + rnd(0, ts), sy = ty * ts + rnd(0, ts);
+        ctx.moveTo(sx, sy);
+        ctx.bezierCurveTo(sx + rnd(-60, 60), sy + rnd(-40, 40), sx + rnd(-80, 80), sy + rnd(-60, 60), sx + rnd(-60, 60), sy + rnd(-60, 60));
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = 'rgba(70,70,72,0.5)'; // fugi
+    for (let k = 0; k <= tn; k++) { ctx.fillRect(k * ts - 2, 0, 4, cv.height); ctx.fillRect(0, k * ts - 2, cv.width, 4); }
+  } else {
+    // deski: rzędy z przesunięciem i usłojeniem
   const rows = 8, rowH = cv.height / rows;
   for (let r = 0; r < rows; r++) {
     const y0 = r * rowH;
@@ -1423,9 +1666,9 @@ function floorMaterial(w, d) {
     while (x < cv.width) {
       const pw = rnd(360, 640);
       const tone = rnd(0.9, 1.1);
-      const cr = Math.min(255, Math.round(176 * tone + rnd(-8, 8)));
-      const cg = Math.min(255, Math.round(126 * tone + rnd(-6, 6)));
-      const cb = Math.min(255, Math.round(78 * tone + rnd(-5, 5)));
+      const cr = Math.min(255, Math.round(BR * tone + rnd(-8, 8)));
+      const cg = Math.min(255, Math.round(BG * tone + rnd(-6, 6)));
+      const cb = Math.min(255, Math.round(BB * tone + rnd(-5, 5)));
       const x1 = Math.max(0, x), x2 = Math.min(cv.width, x + pw);
       if (x2 > x1) {
         const g = ctx.createLinearGradient(0, y0, 0, y0 + rowH);
@@ -1475,6 +1718,8 @@ function floorMaterial(w, d) {
     ctx.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '0,0,0' : '255,255,255') + ',' + (0.02 + Math.random() * 0.05).toFixed(3) + ')';
     ctx.fillRect(Math.random() * cv.width, Math.random() * cv.height, 2, 2);
   }
+
+  }
   const tex = new THREE.CanvasTexture(cv);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(Math.max(1, w / 1600), Math.max(1, d / 1600));
@@ -1486,6 +1731,12 @@ function floorMaterial(w, d) {
 function wallMaterial() {
   // DoubleSide: ściany/sufit widoczne od środka pomieszczenia (sufit znika przy patrzeniu z góry dzięki updateRoomVisibility).
   return new THREE.MeshStandardMaterial({ color: store.wallColor || 0xe9e3d6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
+}
+
+// Noc: po zachodzie słońca albo gdy słońce wyłączone przełącznikiem Dzień/Noc
+function isNightNow() {
+  const s = store.sun || {};
+  return s.enabled === false || sunInfo(s).dayFactor < 0.28;
 }
 
 // Aktualizuje słońce (kierunek geogr. + data + godzina) i przełącza na sztuczne światło nocą.
@@ -1506,12 +1757,84 @@ export function updateSun() {
     sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span;
     sc.updateProjectionMatrix();
   }
-  // niebo za oknem: jasne w dzień, ciemne w nocy
-  if (scene.background && scene.background.isColor) scene.background.setHSL(0.58, 0.45, 0.25 + info.dayFactor * 0.4);
-  // nocą: słońce gaśnie, sztuczne światło (ambient + hemisphere) przejmuje rolę
-  if (hemiLight) hemiLight.intensity = info.dayFactor > 0.1 ? 0.9 : 0.7;
-  if (ambientLight) ambientLight.intensity = info.dayFactor > 0.1 ? 0.3 : 0.5;
+  // Noc: po zachodzie słońca albo gdy słońce jest wyłączone przełącznikiem (Dzień/Noc)
+  const night = isNightNow();
+  // niebo za oknem: jasne w dzień, ciemne w nocy (we wszystkich trybach)
+  if (scene.background && scene.background.isColor) {
+    if (night) scene.background.setHSL(0.62, 0.5, 0.05);
+    else scene.background.setHSL(0.58, 0.45, 0.25 + info.dayFactor * 0.4);
+  }
+  if (night) {
+    // Noc w każdym trybie: prawie zero ambientu; źródłem światła są lampy (PointLight w miejscach lamp)
+    if (hemiLight) hemiLight.intensity = 0.008;
+    if (ambientLight) ambientLight.intensity = 0.002;
+    if (dirLight) dirLight.intensity = 0.02;
+  } else {
+    if (hemiLight) hemiLight.intensity = info.dayFactor > 0.1 ? 0.9 : 0.7;
+    if (ambientLight) ambientLight.intensity = info.dayFactor > 0.1 ? 0.3 : 0.5;
+  }
+  // Tryb foto/raytrace: nocą niebo/HDRI nie doświetla wnętrza — światło tylko z lamp
+  if (photoreal && !iconMode) {
+    if (night) {
+      scene.environment = null;
+      scene.environmentIntensity = 0.02;
+      scene.background = new THREE.Color(0x070b12);
+      if (dirLight) dirLight.intensity = 0.02;
+      renderer.toneMappingExposure = 1.05;
+    } else {
+      scene.environment = hdrTexture || envTexture;
+      scene.environmentIntensity = hdrTexture ? 0.44 : 0.38;
+      if (equirectTexture) scene.background = equirectTexture;
+      if (dirLight) dirLight.intensity = 1.45;
+      renderer.toneMappingExposure = 0.74;
+    }
+  }
+  if (raytrace && raytrace.setEnvIntensity) raytrace.setEnvIntensity(night ? 0.8 : 6.0);
+  updateNightLights();
   raytrace.markDirty();
+}
+
+// Nocą (w każdym trybie): punktowe światła w miejscach lamp (lampka, lampa-sufitowa) — ciepłe, o ograniczonym zasięgu.
+let nightLightsGroup = null;
+export function updateNightLights() {
+  if (nightLightsGroup) { scene.remove(nightLightsGroup); nightLightsGroup = null; }
+  const s = store.sun || {};
+  const info = sunInfo(s);
+  const night = s.enabled === false || info.dayFactor < 0.28;
+  if (!night) return;
+  const g = new THREE.Group();
+  const LAMP_DY = { 'lampka.glb': 280, 'lampa-sufitowa.glb': -160 };
+  store.state.elements.forEach((el) => {
+    if (el.type !== 'model' || !el.model) return;
+    const dy = LAMP_DY[el.model];
+    if (dy == null) return;
+    const isPhoto = photoreal && !iconMode;
+    // Świat jest w milimetrach — natężenie światła punktowego skaluje się z d² (1,5 m = 1500 jedn.)
+    const pl = new THREE.PointLight(0xffc98f, isPhoto ? 3200000 : 2600000, 4200, 2);
+    pl.position.set(el.transform.x || 0, (el.transform.y || 0) + dy, el.transform.z || 0);
+    // lampy rzucają cienie (PointLight → 6 ścian mapy cienia)
+    pl.castShadow = true;
+    pl.shadow.mapSize.set(512, 512);
+    pl.shadow.camera.near = 180; // klipsuje własną geometrię lampy (klosz), żeby nie zasłaniała światła
+    pl.shadow.camera.far = 4200;
+    pl.shadow.bias = -0.004;
+    g.add(pl);
+  });
+  if (!g.children.length) {
+    // brak lamp — jedno łagodne światło pod sufitem, żeby dało się ocenić wnętrze nocą
+    const r = store.room || {};
+    const isPhoto = photoreal && !iconMode;
+    const pl = new THREE.PointLight(0xffc98f, isPhoto ? 4500000 : 4000000, 5000, 2);
+    pl.position.set(0, Math.max(1800, (r.height || 2500) * 0.82), 0);
+    pl.castShadow = true;
+    pl.shadow.mapSize.set(512, 512);
+    pl.shadow.camera.near = 120;
+    pl.shadow.camera.far = 5000;
+    pl.shadow.bias = -0.004;
+    g.add(pl);
+  }
+  nightLightsGroup = g;
+  scene.add(g);
 }
 
 export function updateRoom() {
@@ -1696,6 +2019,24 @@ export function updateRoom() {
       gaps.forEach((g) => { mkBoard(wd, cur, g.c0); cur = g.c1; });
       mkBoard(wd, cur, half);
     }
+    // listwy przypodłogowe przy ścianach działowych z planu (planWalls) — po obu stronach, bez nadproży
+    (store.planWalls || []).forEach((pw) => {
+      if (pw.lintel) return;
+      const dx = pw.x2 - pw.x1, dz = pw.z2 - pw.z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 1) return;
+      const ang = Math.atan2(dz, dx);
+      const wt = pw.t || 120;
+      const bh2 = Math.min(bbH, pw.h || hh);
+      for (const side of [-1, 1]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(len, bh2, bbT), bbMat);
+        const nx = -Math.sin(ang) * side, nz = Math.cos(ang) * side;
+        m.position.set((pw.x1 + pw.x2) / 2 + nx * (wt / 2 + bbT / 2 + 1), bh2 / 2, (pw.z1 + pw.z2) / 2 + nz * (wt / 2 + bbT / 2 + 1));
+        m.rotation.y = -ang;
+        m.receiveShadow = true;
+        roomGroup.add(m);
+      }
+    });
   }
 
   // Ściany z planu (wielopokojowe mieszkanie): odcinki z store.planWalls → bryły w 3D.
@@ -1755,6 +2096,7 @@ export function updateRoom() {
       ceil.rotation.z = -angle;
       ceil.receiveShadow = true;
       ceil.userData.wallNormal = { x: 0, y: 1, z: 0 };
+      ceil.userData.isSlope = true;
       wallMeshes.push(ceil);
       roomGroup.add(ceil);
       return;
@@ -1763,16 +2105,20 @@ export function updateRoom() {
     g.position.set(cx, cy, 0);
     g.rotation.z = -angle;
     roomGroup.add(g);
-    const roofWinH = Math.max(200, Math.min(1000, L - 100)); // wzdłuż skosu
-    const roofWinW = Math.max(300, Math.min(d - 200, 1100)); // w poprzek (głębokość)
+    const roofWinH = Math.max(240, Math.min(1000, L - 200)); // wzdłuż skosu (odpowiednik okna dachowego ~100 cm)
+    const roofWinW = Math.max(400, Math.min(780, d - 300)); // w poprzek (typowa szerokość okna dachowego 78 cm)
     const frameT = 70, frameTh = th + 12;
-    const addSeg = (s0, s1) => {
+    // segment skosu w lokalnym układzie: s0..s1 wzdłuż skosu, z0..z1 w poprzek (domyślnie cała głębokość)
+    const addSeg = (s0, s1, z0, z1) => {
       const len = s1 - s0;
-      if (len < 0.5) return;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(len, th, d), wallMat);
-      m.position.set((s0 + s1) / 2, 0, 0);
+      const za = z0 == null ? -d / 2 : z0, zb = z1 == null ? d / 2 : z1;
+      const zdLen = zb - za;
+      if (len < 0.5 || zdLen < 0.5) return;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(len, th, zdLen), wallMat);
+      m.position.set((s0 + s1) / 2, 0, (za + zb) / 2);
       m.receiveShadow = true;
       m.userData.wallNormal = { x: 0, y: 1, z: 0 };
+      m.userData.isSlope = true; // połać skosu zawsze widoczna (także z góry — inaczej wygląda jak ucięta)
       wallMeshes.push(m);
       g.add(m);
     };
@@ -1780,17 +2126,41 @@ export function updateRoom() {
     let cur = -L / 2;
     const sorted = roofs.slice().sort((a, b) => ((a.pos || 0.5) - (b.pos || 0.5)));
     for (const o of sorted) {
-      const c = (o.pos || 0.5) * (L - roofWinH); // środek okna wzdłuż skosu
-      const s0 = c, s1 = c + roofWinH;
+      const c = (o.pos || 0.5) * (L - roofWinH); // przesunięcie okna wzdłuż skosu (0 = góra, L - okno = dół)
+      const s0 = -L / 2 + c, s1 = s0 + roofWinH; // lokalnie skos jest od -L/2 do +L/2
       addSeg(cur, s0);
+      // połać po obu stronach okna w pasie s0..s1 (wcześniej był tam otwór na całą głębokość — dziura obok okna)
+      addSeg(s0, s1, -d / 2, -roofWinW / 2);
+      addSeg(s0, s1, roofWinW / 2, d / 2);
       const mid = (s0 + s1) / 2;
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(roofWinH, th + 4, roofWinW), roofGlassMat);
-      glass.position.set(mid, 0, 0);
-      g.add(glass);
-      bar(roofWinH, frameTh, frameT, mid, -roofWinW / 2);
-      bar(roofWinH, frameTh, frameT, mid, roofWinW / 2);
+      // rama zewnętrzna (stała)
       bar(frameT, frameTh, roofWinW, s0, 0);
       bar(frameT, frameTh, roofWinW, s1, 0);
+      bar(roofWinH, frameTh, frameT, mid, -roofWinW / 2);
+      bar(roofWinH, frameTh, frameT, mid, roofWinW / 2);
+      // okno obrotowe (jak Fakro/Velux): obrót wokół poziomej osi przez ŚRODEK skrzydła
+      // (górna połowa chowa się do wnętrza, dolna wychodzi na zewnątrz)
+      const sMid = (s0 + s1) / 2;
+      const sash = new THREE.Group();
+      sash.position.set(sMid, th * 0.32, 0);
+      const sashInner = new THREE.Group();
+      sashInner.position.set(-roofWinH / 2, 0, 0);
+      sash.add(sashInner);
+      const sw = Math.max(100, roofWinH - frameT), sd = Math.max(100, roofWinW - frameT), barT = 46;
+      const sashBar = (bw, bh, bd, bx, bz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), roofFrameMat); m.position.set(bx, 0, bz); m.castShadow = true; sashInner.add(m); };
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(sw, 8, sd), roofGlassMat);
+      glass.position.set(frameT / 2 + sw / 2, 0, 0);
+      glass.userData.openingId = o.id;
+      sashInner.add(glass);
+      openingMeshes.push(glass);
+      sashBar(sw, 30, barT, frameT / 2 + sw / 2, -roofWinW / 2 + frameT / 2 + barT / 2);
+      sashBar(sw, 30, barT, frameT / 2 + sw / 2, roofWinW / 2 - frameT / 2 - barT / 2);
+      sashBar(barT, 30, sd, frameT / 2 + barT / 2, 0);
+      sashBar(barT, 30, sd, frameT + sw - barT / 2, 0);
+      const rHandle = new THREE.Mesh(new THREE.BoxGeometry(70, 26, 20), new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.8, roughness: 0.3 }));
+      rHandle.position.set(frameT + sw - 100, 0, 0); sashInner.add(rHandle);
+      g.add(sash);
+      openingPivots.set(o.id, { pivot: sash, type: 'roof', sign: 1, axis: 'z' });
       cur = s1;
     }
     addSeg(cur, L / 2);
@@ -1805,6 +2175,7 @@ export function updateRoom() {
       // skos łamany: płaski sufit + skos od ścianki kolankowej
       const flatW = w - slopeRun;
       mkWall(flatW, th, d, -slopeRun / 2, hh, 0, 0, 1, 0); // płaski sufit
+      if (wallMeshes.length) wallMeshes[wallMeshes.length - 1].userData.isSlope = true; // skos łamany: płaski sufit zawsze widoczny (inaczej dach wygląda niepełnie)
       const L = Math.sqrt(slopeRun * slopeRun + slopeDrop * slopeDrop);
       const angle = Math.atan2(slopeDrop, slopeRun);
       mkSlopedCeiling(L, angle, w / 2 - slopeRun / 2, hh - slopeDrop / 2);
@@ -1832,41 +2203,104 @@ export function updateRoom() {
       const pivot = new THREE.Group();
       if (alongX) pivot.position.set(cx - doorW / 2, 0, cz + iz * 17);
       else pivot.position.set(cx + ix * 17, 0, cz - doorW / 2);
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(alongX ? doorW : 12, doorH, alongX ? 12 : doorW), doorMat);
-      if (alongX) leaf.position.set(doorW / 2, doorH / 2, 0);
-      else leaf.position.set(0, doorH / 2, doorW / 2);
-      leaf.userData.openingId = o.id;
-      pivot.add(leaf);
-      if (!isGarage) {
-        // klamka po stronie przeciwnej do zawiasu (duża, widoczna)
-        const handle = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 40, 16), handleMaterial());
-        if (alongX) { handle.rotation.x = Math.PI / 2; handle.position.set(doorW - 32, doorH * 0.62, iz * 11); }
-        else { handle.rotation.z = Math.PI / 2; handle.position.set(ix * 11, doorH * 0.62, doorW - 32); }
-        pivot.add(handle);
+      if (isGarage && alongX) {
+        // Brama segmentowa: 5 paneli na zawiasach — przy otwieraniu jadą do góry i układają się poziomo pod sufitem
+        const gapM = new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 0.7 });
+        const N = 5, ph = doorH / N;
+        const panels = [];
+        for (let j = 0; j < N; j++) {
+          const pm = new THREE.Mesh(new THREE.BoxGeometry(doorW - 8, ph - 6, 46), doorMat);
+          pm.position.set(doorW / 2, (j + 0.5) * ph, 0);
+          pm.castShadow = true; pm.receiveShadow = true;
+          pm.userData.openingId = o.id;
+          const gr = new THREE.Mesh(new THREE.BoxGeometry(doorW - 8, 10, 50), gapM);
+          gr.position.set(0, -ph / 2 + 12, 0);
+          pm.add(gr);
+          pivot.add(pm);
+          openingMeshes.push(pm);
+          panels.push(pm);
+        }
+        roomGroup.add(pivot);
+        openingPivots.set(o.id, { pivot, type: 'garage-section', panels, N, ph, doorH, inZ: iz, doorW });
+      } else {
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(alongX ? doorW : 12, doorH, alongX ? 12 : doorW), doorMat);
+        if (alongX) leaf.position.set(doorW / 2, doorH / 2, 0);
+        else leaf.position.set(0, doorH / 2, doorW / 2);
+        leaf.userData.openingId = o.id;
+        pivot.add(leaf);
+        if (!isGarage) {
+          // klamka (lever) z dwóch stron skrzydła, przy krawędzi przeciwnej do zawiasu
+          const hy = doorH * 0.5;
+          if (alongX) { addKlamka(pivot, true, iz, doorW - 70, hy, 10); addKlamka(pivot, true, -iz, doorW - 70, hy, 10); }
+          else { addKlamka(pivot, false, ix, doorW - 70, hy, 10); addKlamka(pivot, false, -ix, doorW - 70, hy, 10); }
+        }
+        if (isGarage) {
+          const grooveMat = new THREE.MeshStandardMaterial({ color: 0x6d5238, roughness: 0.7, metalness: 0.05 });
+          for (let gi = 1; gi <= 4; gi++) {
+            const gy = -doorH / 2 + (gi * doorH) / 5;
+            const gr = new THREE.Mesh(new THREE.BoxGeometry(alongX ? doorW - 24 : 16, 14, alongX ? 16 : doorW - 24), grooveMat);
+            gr.position.set(0, gy, 0);
+            leaf.add(gr);
+          }
+        }
+        roomGroup.add(pivot);
+        if (isGarage) {
+          openingPivots.set(o.id, { pivot, type: 'garage', sign: 1, lift: doorH * 0.86 });
+        } else {
+          openingPivots.set(o.id, { pivot, type: 'door', sign: alongX ? -iz : ix });
+          // łuk otwarcia (ćwiartka koła na podłodze)
+          const arc = new THREE.Mesh(new THREE.RingGeometry(0.02, doorW, 40, 1, 0, Math.PI / 2), arcMat);
+          arc.rotation.x = -Math.PI / 2;
+          // środek łuku przy zawiasie (końcu drzwi), nie w środku skrzydła
+          arc.position.set(alongX ? (cx - doorW / 2 + ix * 17) : (cx + ix * 17), 0.7, alongX ? (cz + iz * 17) : (cz - doorW / 2 + iz * 17));
+          roomGroup.add(arc);
+        }
+        openingMeshes.push(leaf);
       }
-      roomGroup.add(pivot);
-      openingPivots.set(o.id, { pivot, type: 'door', sign: alongX ? -iz : ix });
-      openingMeshes.push(leaf);
-      // łuk otwarcia (ćwiartka koła na podłodze)
-      const arc = new THREE.Mesh(new THREE.RingGeometry(0.02, doorW, 40, 1, 0, Math.PI / 2), arcMat);
-      arc.rotation.x = -Math.PI / 2;
-      // środek łuku przy zawiasie (końcu drzwi), nie w środku skrzydła
-      arc.position.set(alongX ? (cx - doorW / 2 + ix * 17) : (cx + ix * 17), 0.7, alongX ? (cz + iz * 17) : (cz - doorW / 2 + iz * 17));
-      roomGroup.add(arc);
     } else {
-      const winW = 1200, winH = 1200, sillY = 1000;
-      // szyba na zawiasie (pivot przy boku), otwierana jak okno uchylne
+      const winW = o.w || 1200, winH = o.h || 1200, sillY = 1000;
+      // Okno: rama zewnętrzna (białe PVC), skrzydło uchylne na zawiasie + skrzydło stałe (przy szer. >= ~640)
+      const winFrameMat = new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.45, metalness: 0.05 });
+      const wg = new THREE.Group(); // lokalny układ okna: X wzdłuż ściany, Y w górę, +Z do wnętrza
+      if (alongX) { wg.position.set(cx, sillY, cz + iz * 15); wg.rotation.y = iz > 0 ? 0 : Math.PI; }
+      else { wg.position.set(cx + ix * 15, sillY, cz); wg.rotation.y = ix > 0 ? Math.PI / 2 : -Math.PI / 2; }
+      roomGroup.add(wg);
+      const frameT = 60, frameD = 70;
+      const fb = (bw, bh, bx, by) => { const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, frameD), winFrameMat); m.position.set(bx, by, 0); m.castShadow = true; m.receiveShadow = true; wg.add(m); return m; };
+      fb(winW, frameT, 0, winH - frameT / 2);
+      fb(winW, frameT, 0, frameT / 2);
+      fb(frameT, Math.max(10, winH - 2 * frameT), -winW / 2 + frameT / 2, winH / 2);
+      fb(frameT, Math.max(10, winH - 2 * frameT), winW / 2 - frameT / 2, winH / 2);
+      const innerW = Math.max(40, winW - 2 * frameT), innerH = Math.max(40, winH - 2 * frameT);
+      const two = innerW >= 520;
+      const leafW = two ? (innerW - 8) / 2 : innerW;
+      const sashT = 46;
+      // skrzydło: rama + szyba; origin przy lewej krawędzi skrzydła, rysowane od x=0..w0
+      const mkSash = (w0) => {
+        const sg = new THREE.Group();
+        const bars = [[w0, sashT, w0 / 2, sashT / 2], [w0, sashT, w0 / 2, innerH - sashT / 2], [sashT, Math.max(10, innerH - 2 * sashT), sashT / 2, innerH / 2], [sashT, Math.max(10, innerH - 2 * sashT), w0 - sashT / 2, innerH / 2]];
+        bars.forEach(([bw, bh, bx, by]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, frameD + 8), winFrameMat); m.position.set(bx, by, 0); m.castShadow = true; m.receiveShadow = true; sg.add(m); });
+        const gl = new THREE.Mesh(new THREE.BoxGeometry(Math.max(10, w0 - 2 * sashT + 10), Math.max(10, innerH - 2 * sashT + 10), 8), glassMat);
+        gl.position.set(w0 / 2, innerH / 2, 0);
+        gl.userData.openingId = o.id;
+        sg.add(gl);
+        openingMeshes.push(gl);
+        return sg;
+      };
+      // skrzydło uchylne (lewe): zawias przy lewej krawędzi, otwiera się do wnętrza
       const pivot = new THREE.Group();
-      if (alongX) pivot.position.set(cx - winW / 2, sillY, cz + iz * 15);
-      else pivot.position.set(cx + ix * 15, sillY, cz - winW / 2);
-      const win = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW : 8, winH, alongX ? 8 : winW), glassMat);
-      if (alongX) win.position.set(winW / 2, winH / 2, 0);
-      else win.position.set(0, winH / 2, winW / 2);
-      win.userData.openingId = o.id;
-      pivot.add(win);
-      roomGroup.add(pivot);
-      openingPivots.set(o.id, { pivot, type: 'window', sign: alongX ? -iz : ix });
-      openingMeshes.push(win);
+      pivot.position.set(-innerW / 2, frameT, 0);
+      pivot.add(mkSash(leafW));
+      const hnd = new THREE.Mesh(new THREE.BoxGeometry(16, 90, 26), new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.8, roughness: 0.3 }));
+      hnd.position.set(leafW - sashT / 2, innerH * 0.5, frameD / 2 + 10);
+      pivot.add(hnd);
+      wg.add(pivot);
+      openingPivots.set(o.id, { pivot, type: 'window', sign: -1 });
+      if (two) {
+        const rgt = mkSash(leafW);
+        rgt.position.set(innerW / 2 - leafW + 2, frameT, 0);
+        wg.add(rgt);
+      }
       // parapet (dolna półka wystająca do wewnątrz)
       const sillDepth = 170, sillT = 28;
       const sill = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW + 40 : sillDepth, sillT, alongX ? sillDepth : winW + 40), wallMat);
@@ -1886,12 +2320,85 @@ export function updateRoom() {
   updateGridVisibility();
 }
 
+function rebuildRoomSketch() {
+  if (roomSketch) { scene.remove(roomSketch); roomSketch = null; }
+  const r = store.room || {};
+  const w = r.width || 0, hh0 = r.height || 0, d = r.depth || 0;
+  if (w <= 0 || d <= 0) return;
+  const h = hh0 > 0 ? hh0 : 2400;
+  const g = new THREE.Group();
+  // obrys bryły pomieszczenia (szkic — cienkie linie)
+  const box = new THREE.BoxGeometry(w, h, d);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x77828f, transparent: true, opacity: 0.7 }));
+  edges.position.y = h / 2;
+  g.add(edges);
+  // siatka podłogi: 10 cm (minor) i 1 m (major)
+  const minorPos = [], majorPos = [];
+  const push = (arr, x1, z1, x2, z2) => arr.push(x1, 2, z1, x2, 2, z2);
+  for (let x = -w / 2; x <= w / 2 + 0.5; x += 100) {
+    const major = Math.abs((((x % 1000) + 1000) % 1000)) < 0.5;
+    push(major ? majorPos : minorPos, x, -d / 2, x, d / 2);
+  }
+  for (let z = -d / 2; z <= d / 2 + 0.5; z += 100) {
+    const major = Math.abs((((z % 1000) + 1000) % 1000)) < 0.5;
+    push(major ? majorPos : minorPos, -w / 2, z, w / 2, z);
+  }
+  const mkLines = (arr, color, opacity) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+  };
+  g.add(mkLines(minorPos, 0x8a94a2, 0.22));
+  g.add(mkLines(majorPos, 0xbac3cd, 0.6));
+  // ściany działowe z planu (Parter / mieszkanie) — widoczne w szkicu trybu Konstrukcja
+  const sketchWallMat = new THREE.MeshBasicMaterial({ color: 0xc6cdd6, transparent: true, opacity: 0.42, depthWrite: false });
+  (store.planWalls || []).forEach((pw) => {
+    const dx = pw.x2 - pw.x1, dz = pw.z2 - pw.z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) return;
+    const wallT = pw.t || 120;
+    const wallHh = pw.h || h;
+    const lintelY0 = pw.lintel ? Math.min(pw.y0 || 2050, wallHh - 10) : 0;
+    const segH = Math.max(10, wallHh - lintelY0);
+    const wm = new THREE.Mesh(new THREE.BoxGeometry(len, segH, wallT), sketchWallMat);
+    wm.position.set((pw.x1 + pw.x2) / 2, lintelY0 + segH / 2, (pw.z1 + pw.z2) / 2);
+    wm.rotation.y = -Math.atan2(dz, dx);
+    g.add(wm);
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(wm.geometry), new THREE.LineBasicMaterial({ color: 0x7c8794, transparent: true, opacity: 0.85 }));
+    edge.position.copy(wm.position); edge.rotation.copy(wm.rotation);
+    g.add(edge);
+  });
+  // otwory (okna/drzwi) — kolorowe znaczniki na krawędzi podłogi
+  (store.openings || []).forEach((o) => {
+    if (o.type === 'roof') return;
+    const len = o.w || (o.type === 'garage' ? 2600 : (o.type === 'window' ? 1200 : 900));
+    const c = ((o.pos || 0.5) - 0.5);
+    const alongX = (o.wall === 'front' || o.wall === 'back');
+    const col = o.type === 'window' ? 0x3f8fd0 : 0xb37333;
+    const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85 });
+    const mesh = alongX ? new THREE.Mesh(new THREE.BoxGeometry(len, 24, 8), mat) : new THREE.Mesh(new THREE.BoxGeometry(8, 24, len), mat);
+    if (alongX) mesh.position.set(c * w, 12, o.wall === 'front' ? d / 2 : -d / 2);
+    else mesh.position.set(o.wall === 'left' ? -w / 2 : w / 2, 12, c * d);
+    g.add(mesh);
+  });
+  roomSketch = g;
+  scene.add(g);
+}
+
 export function updateRoomVisibility(camPos) {
   const room = store.room;
-  if (!room || !room.width) return;
+  if (!room || !room.width) { if (roomSketch) roomSketch.visible = false; if (roomGroup) roomGroup.visible = false; return; }
+  // Tryb konstrukcji: zamiast pełnego renderu pomieszczenia — szkic (obrys + siatka 10 cm / 1 m)
+  const key = room.width + '|' + (room.height || 0) + '|' + room.depth + '|' + (store.openings || []).map((o) => o.type + ':' + o.wall + ':' + o.pos + ':' + (o.w || '')).join(',');
+  if (key !== sketchKey) { sketchKey = key; rebuildRoomSketch(); }
+  const sketch = store.workMode === 'construction' && !photoreal && !iconMode && !!store.showRoom;
+  if (roomSketch) roomSketch.visible = sketch;
+  if (roomGroup) roomGroup.visible = !sketch;
+  if (sketch) return;
   const hw = room.width / 2, hd = room.depth / 2, hh = room.height || 2400;
   const cam = camPos || camera.position;
   wallMeshes.forEach((m) => {
+    if (m.userData.isSlope) { m.visible = true; return; } // połać skosu nie jest ukrywana jak ściana
     const n = m.userData.wallNormal;
     if (!n) { m.visible = true; return; }
     let outside = false;
@@ -1904,52 +2411,97 @@ export function updateRoomVisibility(camPos) {
   });
 }
 
-export function updateDimensions() {
-  if (dimensionGroup) { scene.remove(dimensionGroup); dimensionGroup = null; }
-  if (!store.selectedId) return;
-  const el = store.getEl(store.selectedId);
-  if (!el) return;
-  const ids = (el.groupId && store.pickedGroup) ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [store.selectedId];
+function solidBox(ids) {
+  // Obrys bryły mebla z podanych elementów (bez okuć): tylko płyty/drzwi/szuflady/ramy.
   let box = null;
-  ids.forEach((id) => {
+  (ids || []).forEach((id) => {
     const mel = store.getEl(id);
     if (!mel) return;
-    if (['panel', 'door', 'drawer', 'frame'].indexOf(mel.type) < 0) return; // wymiar liczy tylko bryły mebla (bez okuć)
+    if (['panel', 'door', 'drawer', 'frame'].indexOf(mel.type) < 0) return;
     const g = elementGroups.get(id);
     if (!g) return;
     let b;
-    if (mel && mel.type === 'door') {
+    if (mel.type === 'door') {
       b = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(mel.transform.x, mel.transform.y, mel.transform.z), new THREE.Vector3(mel.width, mel.height, mel.thickness));
     } else {
       b = new THREE.Box3().setFromObject(g);
     }
     box = box ? box.union(b) : b;
   });
-  if (!box) return;
-  dimensionGroup = buildDimensionGroup(box);
+  return box;
+}
+
+// Wymiary mebli widoczne tylko w trybie Ustawianie i w rzutach (izo/góra/przód/bok) — nie w perspektywie.
+function furnitureDimsVisible() {
+  if (!store.showFurnitureDims || store.workMode !== 'furniture') return false;
+  return ['iso', 'top', 'front', 'side'].indexOf(activeView) >= 0;
+}
+
+export function updateDimensions() {
+  if (dimensionGroup) { scene.remove(dimensionGroup); dimensionGroup = null; }
+  const root = new THREE.Group();
+  let any = false;
+  if (store.selectedId) {
+    const el = store.getEl(store.selectedId);
+    if (el) {
+      const ids = (el.groupId && store.pickedGroup) ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [store.selectedId];
+      const box = solidBox(ids);
+      if (box) { root.add(buildDimensionGroup(box)); any = true; }
+    }
+  }
+  // Opcja „Wymiary mebli" (Ustawianie): obrys + wymiary każdego mebla w rzutach
+  if (furnitureDimsVisible()) {
+    const rdim = buildRoomDims(activeView);
+    if (rdim) { root.add(rdim); any = true; }
+    const seen = new Set();
+    (store.state.groups || []).forEach((gi) => {
+      const ids = (gi.memberIds && gi.memberIds.length) ? gi.memberIds : store.state.elements.filter((x) => x.groupId === gi.id).map((x) => x.id);
+      if (!ids || !ids.length) return;
+      const box = solidBox(ids);
+      if (!box) return;
+      // pomiń grupy pokrywające się z aktualnie zaznaczoną bryłą (żeby nie dublować czerwonych wymiarów)
+      const key = [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z].map((v) => Math.round(v)).join(',');
+      if (seen.has(key)) return;
+      seen.add(key);
+      root.add(buildFurnitureDims(box, activeView));
+      any = true;
+    });
+  }
+  if (!any) return;
+  dimensionGroup = root;
   scene.add(dimensionGroup);
 }
 
-function makeTextSprite(text, color) {
+function makeTextSprite(text, color, k) {
+  // Czytelny wymiar: wysokiej rozdzielczości tekst; wysokość w mm zależna od wielkości obiektu (k = 0.4..1).
+  const str = String(text == null ? '' : text);
+  const fontPx = 96, padX = 30, padY = 18;
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = 'bold ' + fontPx + 'px Arial, sans-serif';
+  const tw = Math.ceil(probe.measureText(str).width) || 120;
   const canvas = document.createElement('canvas');
-  canvas.width = 256; canvas.height = 64;
+  canvas.width = Math.max(64, tw + padX * 2);
+  canvas.height = fontPx + padY * 2;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = (typeof color === 'number') ? ('#' + color.toString(16).padStart(6, '0')) : color;
-  ctx.font = 'bold 40px Arial';
+  ctx.font = 'bold ' + fontPx + 'px Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 32);
+  ctx.fillText(str, canvas.width / 2, canvas.height / 2 + 4);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true }));
-  sprite.scale.set(180, 45, 1);
+  const hMm = 78 * (k == null ? 1 : k); // wysokość napisu w mm (mniejsza dla drobnych elementów, max 78 mm)
+  sprite.scale.set(hMm * (canvas.width / canvas.height), hMm, 1);
   sprite.renderOrder = 1001;
   return sprite;
 }
 
-function dimensionLine(p1, p2, label, labelPos) {
+function dimensionLine(p1, p2, label, labelPos, k, colorOverride) {
   const g = new THREE.Group();
-  const color = 0xff4444;
+  const color = colorOverride == null ? 0xff4444 : colorOverride;
   const dir = new THREE.Vector3().subVectors(p2, p1).normalize();
   const len = p1.distanceTo(p2);
   const head = Math.min(40, len * 0.4);
@@ -1968,7 +2520,7 @@ function dimensionLine(p1, p2, label, labelPos) {
   };
   g.add(noDepth(new THREE.ArrowHelper(dir.clone().negate(), p1.clone().addScaledVector(dir, head), head, color, head, head * 0.5)));
   g.add(noDepth(new THREE.ArrowHelper(dir, p2.clone().addScaledVector(dir, -head), head, color, head, head * 0.5)));
-  const sprite = makeTextSprite(label, color);
+  const sprite = makeTextSprite(label, color, k);
   sprite.position.copy(labelPos);
   g.add(sprite);
   return g;
@@ -1979,19 +2531,124 @@ function buildDimensionGroup(box) {
   const min = box.min, max = box.max;
   const cx = (min.x + max.x) / 2, cy = (min.y + max.y) / 2, cz = (min.z + max.z) / 2;
   const off = 70;
-  g.add(dimensionLine(new THREE.Vector3(min.x, min.y - off, cz), new THREE.Vector3(max.x, min.y - off, cz), Math.round(max.x - min.x) + ' mm', new THREE.Vector3(cx, min.y - off - 45, cz)));
-  g.add(dimensionLine(new THREE.Vector3(max.x + off, min.y, cz), new THREE.Vector3(max.x + off, max.y, cz), Math.round(max.y - min.y) + ' mm', new THREE.Vector3(max.x + off + 55, cy, cz)));
-  g.add(dimensionLine(new THREE.Vector3(min.x - off, cy, min.z), new THREE.Vector3(min.x - off, cy, max.z), Math.round(max.z - min.z) + ' mm', new THREE.Vector3(min.x - off - 55, cy, cz)));
+  // skala napisów: czytelne w skali pokoju (78 mm × k, k = 1.0..2.2)
+  const maxD = Math.max(max.x - min.x, max.y - min.y, max.z - min.z, 1);
+  const k = Math.max(1.0, Math.min(2.2, maxD / 800));
+  g.add(dimensionLine(new THREE.Vector3(min.x, min.y - off, cz), new THREE.Vector3(max.x, min.y - off, cz), Math.round(max.x - min.x) + ' mm', new THREE.Vector3(cx, min.y - off - 45, cz), k));
+  g.add(dimensionLine(new THREE.Vector3(max.x + off, min.y, cz), new THREE.Vector3(max.x + off, max.y, cz), Math.round(max.y - min.y) + ' mm', new THREE.Vector3(max.x + off + 55, cy, cz), k));
+  g.add(dimensionLine(new THREE.Vector3(min.x - off, cy, min.z), new THREE.Vector3(min.x - off, cy, max.z), Math.round(max.z - min.z) + ' mm', new THREE.Vector3(min.x - off - 55, cy, cz), k));
   // zawsze rysowane przed obiektem (od strony kamery), niezależnie od głębokości
   g.traverse((o) => { o.renderOrder = 1000; o.frustumCulled = false; });
   g.renderOrder = 1000;
   return g;
 }
 
+// Wymiary wszystkich mebli w rzucie — dobór osi zależny od widoku (góra: X+Z, przód: X+Y, bok: Z+Y, izo: X+Y+Z).
+function buildRoomDims(view) {
+  const r = store.room || {};
+  const w = r.width || 0, d = r.depth || 0, h = r.height || 2500;
+  if (w <= 0 || d <= 0) return null;
+  const g = new THREE.Group();
+  const COL = 0x0d47a1;
+  const k = 2.0;
+  const y0 = 5;
+  const t = (v) => String(Math.round(v));
+  if (view === 'top' || view === 'iso') {
+    g.add(dimensionLine(new THREE.Vector3(-w / 2, y0, -d / 2 - 220), new THREE.Vector3(w / 2, y0, -d / 2 - 220), t(w), new THREE.Vector3(0, y0, -d / 2 - 270), k, COL));
+    g.add(dimensionLine(new THREE.Vector3(-w / 2 - 220, y0, -d / 2), new THREE.Vector3(-w / 2 - 220, y0, d / 2), t(d), new THREE.Vector3(-w / 2 - 270, y0, 0), k, COL));
+  }
+  if (view === 'front' || view === 'iso') {
+    g.add(dimensionLine(new THREE.Vector3(-w / 2, y0, d / 2 + 220), new THREE.Vector3(w / 2, y0, d / 2 + 220), t(w), new THREE.Vector3(0, y0, d / 2 + 270), k, COL));
+  }
+  if (view === 'side' || view === 'iso') {
+    g.add(dimensionLine(new THREE.Vector3(w / 2 + 260, y0, d / 2), new THREE.Vector3(w / 2 + 260, y0, -d / 2), t(d), new THREE.Vector3(w / 2 + 310, y0, 0), k, COL));
+  }
+  if (view !== 'top') {
+    g.add(dimensionLine(new THREE.Vector3(-w / 2 - 260, 0, d / 2 + 220), new THREE.Vector3(-w / 2 - 260, h, d / 2 + 220), t(h), new THREE.Vector3(-w / 2 - 310, h / 2, d / 2 + 220), k, COL));
+  }
+  g.traverse((o) => { o.renderOrder = 1000; o.frustumCulled = false; });
+  g.renderOrder = 1000;
+  return g;
+}
+
+function buildFurnitureDims(box, view) {
+  const g = new THREE.Group();
+  const min = box.min, max = box.max;
+  const cx = (min.x + max.x) / 2, cy = (min.y + max.y) / 2, cz = (min.z + max.z) / 2;
+  const w = max.x - min.x, h = max.y - min.y, d = max.z - min.z;
+  const off = 55;
+  const maxD = Math.max(w, h, d, 1);
+  const k = Math.max(1.0, Math.min(2.0, maxD / 700)); // czytelne napisy w skali pomieszczenia
+  const t = (v) => String(Math.round(v));
+  const COL = 0x1558b0;
+  const add = (p1, p2, label, lp) => g.add(dimensionLine(p1, p2, label, lp, k, COL));
+  if (view === 'iso') {
+    add(new THREE.Vector3(min.x, min.y - off, cz), new THREE.Vector3(max.x, min.y - off, cz), t(w), new THREE.Vector3(cx, min.y - off - 40, cz));
+    add(new THREE.Vector3(max.x + off, min.y, cz), new THREE.Vector3(max.x + off, max.y, cz), t(h), new THREE.Vector3(max.x + off + 50, cy, cz));
+    add(new THREE.Vector3(min.x - off, cy, min.z), new THREE.Vector3(min.x - off, cy, max.z), t(d), new THREE.Vector3(min.x - off - 50, cy, cz));
+  } else if (view === 'top') {
+    // widok z góry: szerokość (X) i głębokość (Z)
+    add(new THREE.Vector3(min.x, max.y, max.z + off), new THREE.Vector3(max.x, max.y, max.z + off), t(w), new THREE.Vector3(cx, max.y, max.z + off + 45));
+    add(new THREE.Vector3(max.x + off, max.y, min.z), new THREE.Vector3(max.x + off, max.y, max.z), t(d), new THREE.Vector3(max.x + off + 50, max.y, cz));
+  } else if (view === 'front') {
+    // widok z przodu: szerokość (X) i wysokość (Y)
+    add(new THREE.Vector3(min.x, min.y - off, max.z + off), new THREE.Vector3(max.x, min.y - off, max.z + off), t(w), new THREE.Vector3(cx, min.y - off - 40, max.z + off));
+    add(new THREE.Vector3(max.x + off, min.y, max.z + off), new THREE.Vector3(max.x + off, max.y, max.z + off), t(h), new THREE.Vector3(max.x + off + 50, cy, max.z + off));
+  } else {
+    // widok z boku: głębokość (Z) i wysokość (Y)
+    add(new THREE.Vector3(max.x + off, min.y - off, min.z), new THREE.Vector3(max.x + off, min.y - off, max.z), t(d), new THREE.Vector3(max.x + off, min.y - off - 40, cz));
+    add(new THREE.Vector3(max.x + off, min.y, max.z + off), new THREE.Vector3(max.x + off, max.y, max.z + off), t(h), new THREE.Vector3(max.x + off + 50, cy, max.z + off));
+  }
+  g.traverse((o) => { o.renderOrder = 1000; o.frustumCulled = false; });
+  g.renderOrder = 1000;
+  return g;
+}
+
+let hoveredElId = null;
+// Kamera blizej wskazanego elementu (klik w blad DRC itp.)
+export function focusElement(id) {
+  const g = elementGroups.get(id);
+  if (!g) return;
+  const box = new THREE.Box3().setFromObject(g);
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 200);
+  if (activeView === 'persp' && perspCam) {
+    const dir = new THREE.Vector3().subVectors(perspCam.position, controls.target);
+    if (dir.lengthSq() < 1) dir.set(1200, 900, 1500);
+    dir.normalize();
+    controls.target.copy(center);
+    perspCam.position.copy(center).addScaledVector(dir, Math.max(600, maxDim * 2.2));
+    controls.update();
+  } else {
+    controls.target.copy(center);
+    controls.update();
+  }
+}
+
+export function setHoverElement(id) {
+  if (hoveredElId === id) return;
+  hoveredElId = id || null;
+  applyHighlight();
+}
+
 export function applyHighlight() {
   elementGroups.forEach((g) => {
     g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) o.material.emissive.setHex(0x000000); });
   });
+  if (store.workMode === 'presentation') return; // prezentacja bez podświetlania na niebiesko
+  // delikatne podświetlenie calego mebla pod kursorem (tryb Ustawianie)
+  if (hoveredElId && store.workMode === 'furniture') {
+    const hel = store.getEl(hoveredElId);
+    if (hel) {
+      const hids = (hel.groupId && store.pickedGroup) ? store.state.elements.filter((x) => x.groupId === hel.groupId).map((x) => x.id) : [hoveredElId];
+      hids.forEach((hid) => {
+        const hg = elementGroups.get(hid);
+        if (hg) hg.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) o.material.emissive.setHex(0x1f4f86); });
+      });
+    }
+  }
   const ids = new Set(store.multiSelect || []);
   if (store.selectedId) ids.add(store.selectedId);
   ids.forEach((mid) => {
