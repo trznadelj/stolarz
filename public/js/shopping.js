@@ -9,6 +9,7 @@ import { drawerSystemFor, drawerDims } from './drawer-systems.js';
 import { slidingSystemById } from './sliding-systems.js';
 import { handleById } from './handles.js';
 import { eccentricVariant, throughVariant } from './connectors.js';
+import { confirmatSku, eccentricSku, throughSku, hingeSku, runnerSku, handleSku, slidingSku, hardwareSku } from './fitting-skus.js';
 
 function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function zl(n) { return r2(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł'; }
@@ -144,17 +145,17 @@ export function computeShopping(scope, opts) {
   const hw = b.hardware || {};
   if (hw.confirmat > 0) {
     const up = r2(pricing.PRICES.hardware.confirmat);
-    fitItems.push({ group: 'fittings', name: t('shop.item.confirmat'), qty: hw.confirmat, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.confirmat * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: confirmatSku(), name: t('shop.item.confirmat'), qty: hw.confirmat, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.confirmat * up), note: '' });
   }
   if (b.eccentricVariants && b.eccentricVariants.length) {
     b.eccentricVariants.forEach(([id, cnt]) => {
       const v = eccentricVariant(id);
       const up = r2(pricing.eccentricPrice(v.id));
-      fitItems.push({ group: 'fittings', name: t('shop.item.eccentric') + ' Ø' + v.camDia + ' × ' + v.boltLen + ' mm', qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
+      fitItems.push({ group: 'fittings', sku: eccentricSku(id), name: t('shop.item.eccentric') + ' Ø' + v.camDia + ' × ' + v.boltLen + ' mm', qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
     });
   } else if (hw.eccentric > 0) {
     const up = r2(pricing.PRICES.hardware.eccentric);
-    fitItems.push({ group: 'fittings', name: t('shop.item.eccentric'), qty: hw.eccentric, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.eccentric * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: eccentricSku(null), name: t('shop.item.eccentric'), qty: hw.eccentric, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.eccentric * up), note: '' });
   }
   const throughList = (b.throughVariants || []);
   let throughInVariants = 0;
@@ -162,12 +163,12 @@ export function computeShopping(scope, opts) {
     const v = throughVariant(id);
     const up = r2(pricing.throughPrice(v.id));
     throughInVariants += cnt;
-    fitItems.push({ group: 'fittings', name: t('shop.item.through') + ' M' + v.boltDia + ' × ' + v.length + ' mm', qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: throughSku(id), name: t('shop.item.through') + ' M' + v.boltDia + ' × ' + v.length + ' mm', qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   const legacyThrough = Math.max(0, (Number(hw.through) || 0) - throughInVariants);
   if (legacyThrough > 0) {
     const up = r2((pricing.PRICES.hardware && pricing.PRICES.hardware.through) || 0.8);
-    fitItems.push({ group: 'fittings', name: t('shop.item.through'), qty: legacyThrough, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(legacyThrough * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: throughSku(null), name: t('shop.item.through'), qty: legacyThrough, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(legacyThrough * up), note: '' });
   }
   // zawiasy wg typów/modeli
   const hingeMap = new Map();
@@ -181,7 +182,7 @@ export function computeShopping(scope, opts) {
   hingeMap.forEach((cnt, id) => {
     const model = pricing.hingeModel(id);
     const up = r2(pricing.hingePrice(model) || 0);
-    fitItems.push({ group: 'fittings', name: t('shop.item.hinge') + ': ' + model.name, qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: hingeSku(model), name: t('shop.item.hinge') + ': ' + model.name, qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   // prowadnice szuflad wg systemu i długości (tylko standardowe długości z katalogu)
   (b.runners || []).forEach((x) => {
@@ -190,39 +191,39 @@ export function computeShopping(scope, opts) {
     const cnt = x.count != null ? x.count : x[2];
     const sys = drawerSystemFor({ runner: id });
     const up = r2(pricing.runnerPrice(sys, length) || 0);
-    fitItems.push({ group: 'fittings', name: t('shop.item.runner') + ': ' + sys.name + ' ' + length + ' mm', qty: cnt, unit: t('shop.unit.set'), unitPrice: up, total: r2(cnt * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: runnerSku(sys, length), name: t('shop.item.runner') + ': ' + sys.name + ' ' + length + ' mm', qty: cnt, unit: t('shop.unit.set'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   // systemy drzwi przesuwnych
   (b.sliding || []).forEach(([id, cnt]) => {
     const sys = slidingSystemById(id);
     const up = r2(pricing.slidingPrice(sys) || 0);
-    fitItems.push({ group: 'fittings', name: t('shop.item.sliding') + ': ' + sys.name, qty: cnt, unit: t('shop.unit.set'), unitPrice: up, total: r2(cnt * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: slidingSku(sys), name: t('shop.item.sliding') + ': ' + sys.name, qty: cnt, unit: t('shop.unit.set'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   // uchwyty
   (b.handles || []).forEach(([id, cnt]) => {
     const hs = handleById(id);
     const up = r2(pricing.handlePrice(hs) || 0);
-    fitItems.push({ group: 'fittings', name: t('shop.item.handle') + ': ' + hs.name, qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: handleSku(id), name: t('shop.item.handle') + ': ' + hs.name, qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   if (hw.suspension > 0) {
     const up = r2(pricing.PRICES.hardware.suspension);
-    fitItems.push({ group: 'fittings', name: t('shop.item.suspension'), qty: hw.suspension, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.suspension * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: hardwareSku('suspension'), name: t('shop.item.suspension'), qty: hw.suspension, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.suspension * up), note: '' });
   }
   if (hw.cargo > 0) {
     const up = r2(pricing.PRICES.hardware.cargo);
-    fitItems.push({ group: 'fittings', name: t('shop.item.cargo'), qty: hw.cargo, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.cargo * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: hardwareSku('cargo'), name: t('shop.item.cargo'), qty: hw.cargo, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.cargo * up), note: '' });
   }
   if (hw.waste > 0) {
     const up = r2(pricing.PRICES.hardware.waste || shopPrice('waste', 240));
-    fitItems.push({ group: 'fittings', name: t('shop.item.waste'), qty: hw.waste, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.waste * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: hardwareSku('waste'), name: t('shop.item.waste'), qty: hw.waste, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.waste * up), note: '' });
   }
   if (hw.gasLift > 0) {
     const up = r2(pricing.PRICES.hardware.gasLift || 35);
-    fitItems.push({ group: 'fittings', name: t('shop.item.gasLift'), qty: hw.gasLift, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.gasLift * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: hardwareSku('gasLift'), name: t('shop.item.gasLift'), qty: hw.gasLift, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.gasLift * up), note: '' });
   }
   if (hw.legs > 0) {
     const up = r2(pricing.PRICES.hardware.legs || shopPrice('leg', 13));
-    fitItems.push({ group: 'fittings', name: t('shop.item.adjustableLeg'), qty: hw.legs, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.legs * up), note: '' });
+    fitItems.push({ group: 'fittings', sku: hardwareSku('legs'), name: t('shop.item.adjustableLeg'), qty: hw.legs, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.legs * up), note: '' });
   }
   // nóżki (elementy nazwane jak nóżki w szablonach)
   const legRx = /(nóżk|nozk|nóżka|nozka|\bleg\b|bed leg)/i;
@@ -301,14 +302,16 @@ export function shopHTML(scope, opts) {
   const esc = store.escapeHtml;
   if (!data.groups.length) return '<p>' + esc(t('shop.empty')) + '</p>';
   let html = '<p class="shop-note">' + esc(t('shop.note')) + '</p>';
+  html += '<p class="hint shop-sku-note">' + esc(t('shop.skuNote')) + '</p>';
   html += '<table class="bom shop-table"><thead><tr>' +
     '<th>' + esc(t('shop.col.group')) + '</th><th>' + esc(t('shop.col.item')) + '</th><th>' + esc(t('shop.col.qty')) + '</th><th>' + esc(t('shop.col.unit')) + '</th><th>' + esc(t('shop.col.price')) + '</th><th>' + esc(t('shop.col.total')) + '</th></tr></thead><tbody>';
   data.groups.forEach((g) => {
     g.items.forEach((it, idx) => {
       const note = it.note ? ' <span class="shop-sub">(' + esc(it.note) + ')</span>' : '';
+      const skuHtml = it.sku ? ' <span class="shop-sku">[' + esc(t('shop.sku')) + ': ' + esc(it.sku) + ']</span>' : '';
       html += '<tr data-group="' + g.id + '">' +
         '<td>' + (idx === 0 ? '<b>' + esc(g.label) + '</b>' : '') + '</td>' +
-        '<td>' + esc(it.name) + note + '</td>' +
+        '<td>' + esc(it.name) + note + skuHtml + '</td>' +
         '<td style="text-align:right">' + esc(qtyFmt(it.qty)) + '</td>' +
         '<td>' + esc(it.unit) + '</td>' +
         '<td style="text-align:right">' + esc(zl(it.unitPrice)) + '</td>' +
@@ -326,10 +329,10 @@ export function shopHTML(scope, opts) {
 
 export function shopCSV(scope, opts) {
   const data = computeShopping(scope, opts);
-  const L = ['Grupa;Pozycja;Ilosc;Jednostka;Cena jedn. netto;Suma netto'];
+  const L = ['Grupa;Pozycja;SKU;Ilosc;Jednostka;Cena jedn. netto;Suma netto'];
   data.groups.forEach((g) => {
     g.items.forEach((it) => {
-      L.push([g.label, it.name, String(r2(it.qty)).replace('.', ','), it.unit, String(r2(it.unitPrice)).replace('.', ','), String(r2(it.total)).replace('.', ',')].join(';'));
+      L.push([g.label, it.name, it.sku || '', String(r2(it.qty)).replace('.', ','), it.unit, String(r2(it.unitPrice)).replace('.', ','), String(r2(it.total)).replace('.', ',')].join(';'));
     });
   });
   L.push('');

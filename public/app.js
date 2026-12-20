@@ -4,6 +4,7 @@ import * as interaction from './js/interaction.js';
 import * as props from './js/props.js';
 import * as templates from './js/templates.js';
 import * as moduleLibrary from './js/module-library.js';
+import * as userLibrary from './js/user-library.js';
 import * as decorations from './js/decorations.js';
 import * as windowTypes from './js/window-types.js';
 import * as planUI from './js/plan-ui.js';
@@ -12,17 +13,23 @@ import * as pricing from './js/pricing.js';
 import * as cut from './js/cut.js';
 import * as shopping from './js/shopping.js';
 import * as quote from './js/quote.js';
+import * as quoteVariants from './js/quote-variants.js';
 import * as production from './js/production.js';
 import * as api from './js/api.js';
 import * as ui from './js/ui.js';
 import * as materialPicker from './js/material-picker.js';
 import * as drc from './js/drc.js';
 import * as i18n from './js/i18n.js';
+import * as analytics from './js/analytics.js';
 import { preloadHingeModels } from './js/hinge.js';
 import * as THREE from 'three';
 import * as hints from './js/hints.js';
 import { SLIDING_SYSTEMS } from './js/sliding-systems.js';
 import * as nlp from './js/nlp.js';
+import * as nlpGeometry from './js/nlp-geometry.js';
+import * as llmBrowser from './js/llm-browser.js';
+import * as photoQuote from './js/photo-quote.js';
+import * as photoQuoteUI from './js/photo-quote-ui.js';
 import { initWardrobeWizard } from './js/wardrobe-wizard.js';
 import * as vr from './js/vr.js';
 import * as profiles from './js/profiles.js';
@@ -33,6 +40,7 @@ import * as elevations from './js/plan-elevations.js';
 import * as selectionDelete from './js/selection-delete.js';
 
 const $ = store.$;
+const aiChat = { messages: [], lastTarget: null, lastMoveDir: null };
 const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
 
 // S14: menu hamburgera — drill-down (root -> podmenu), max 8 pozycji widocznych naraz.
@@ -662,6 +670,18 @@ async function exportGLB() {
   }
 }
 
+async function exportOBJ() {
+  try {
+    const mod = await import('./js/obj-export.js');
+    const root = collectSceneClone();
+    store.download('projekt.obj', mod.exportSceneOBJ(root, { mtl: 'projekt.mtl' }), 'text/plain;charset=utf-8');
+    setTimeout(() => store.download('projekt.mtl', mod.exportSceneMTL(root), 'text/plain;charset=utf-8'), 300);
+  } catch (e) {
+    alert(i18n.t('export.objErr') + (e && e.message));
+  }
+}
+
+
 // Zamienia Uint8Array na base64 (chunkami — bez przepełnienia stosu przy dużych scenach).
 function bytesToBase64(bytes) {
   let binary = '';
@@ -805,7 +825,7 @@ async function renderBlender() {
   startBtn.disabled = true;
   const glb = bytesToBase64(bytes);
   try {
-    const res = await api.api('/api/render', { method: 'POST', body: { glb, width: 1600, height: 900, samples: 128, post: collectRenderPost() } });
+    const res = await api.api('/api/render', { method: 'POST', body: { glb, width: 1600, height: 900, samples: 128, post: collectRenderPost(), timeoutMs: 900000 } });
     if (res && res.ok && res.png) {
       lastRenderPng = res.png;
       statusEl.textContent = i18n.t('render.blender.done');
@@ -956,8 +976,9 @@ function showHelp() {
     '<div class="help-row"><code>frame</code> — fit camera to room / scene</div>' +
     '<div class="help-row"><code>bom</code> <code>offer</code> <code>cut</code> <code>drc</code> — BOM / quotation / cut plan / DRC check</div>' +
     '<div class="help-row"><code>tool [move|resize|pencil|measure]</code> — active tool (pencil = draw panel on a face, measure = Metr)</div>' +
-    '<div class="help-row"><code>nl &quot;dodaj szafkę 80x220x60&quot;</code>, <code>nl &quot;przesuń o 20 cm w lewo&quot;</code> — natural language (rules; LLM plug-in via nlp.registerProvider)</div>' +
-    '<div class="help-row"><code>llm</code> — status modelu językowego</div>' +
+    '<div class="help-row"><code>nl &quot;przestaw szafkę pod okno&quot;</code>, <code>nl &quot;dodaj szafkę 80x220x60&quot;</code> — natural language (rules + AI assistant from menu)</div>' +
+    '<div class="help-row"><code>turn [x|y|z] [deg]</code> — rotate selection/group by deg; <code>focus</code> — zoom to selected; <code>select &lt;mebel&gt;</code> — select furniture/group</div>' +
+    '<div class="help-row"><code>llm</code> — status modelu językowego / asystenta AI</div>' +
     '<div class="help-row"><code>axis [free|x|y|z|auto]</code> — move direction lock</div>' +
     '<div class="help-row">Resize: type a number + <code>Enter</code> while dragging to set exact size (Esc cancels)</div>' +
     '<div class="help-row"><code>room [w] [h] [d]</code> — room size; <code>sun [hour] [day]</code>, <code>north &lt;deg&gt;</code></div>' +
@@ -1070,6 +1091,684 @@ function applyLayerUI(val) {
   return m;
 }
 
+function tf(key, vars) {
+  let s = i18n.t(key);
+  Object.keys(vars || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
+  return s;
+}
+
+function stripQuotesLocal(s) {
+  return String(s || '').trim().replace(/^["'„“”\s]+|["'„“”\s]+$/g, '');
+}
+
+// --- pomocnicze dla komend / asystenta AI ---
+function selectionMoveIds() {
+  const el = store.getEl(store.selectedId);
+  if (!el) return [];
+  if (el.groupId && store.pickedGroup) return store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id);
+  return [el.id];
+}
+
+function translateSelection(dx, dy, dz) {
+  const el = store.getEl(store.selectedId);
+  if (!el) return 0;
+  const ids = selectionMoveIds();
+  ids.forEach((id) => {
+    const e = store.getEl(id);
+    if (!e) return;
+    e.transform.x = store.round((e.transform.x || 0) + dx, 1);
+    e.transform.y = store.round((e.transform.y || 0) + dy, 1);
+    e.transform.z = store.round((e.transform.z || 0) + dz, 1);
+  });
+  if (el.groupId && store.pickedGroup) {
+    const g = store.getGroup(el.groupId);
+    if (g && g.assembly && g.assembly.origin) {
+      g.assembly.origin.x = store.round((g.assembly.origin.x || 0) + dx, 1);
+      g.assembly.origin.y = store.round((g.assembly.origin.y || 0) + dy, 1);
+      g.assembly.origin.z = store.round((g.assembly.origin.z || 0) + dz, 1);
+    }
+  }
+  store.hooks.afterStateChange();
+  return ids.length;
+}
+
+function rotateSelectionBy(axis, deg) {
+  const el = store.getEl(store.selectedId);
+  if (!el || !isFinite(deg) || !deg) return false;
+  const gid = (el.groupId && store.pickedGroup) ? el.groupId : null;
+  const grp = gid ? store.getGroup(gid) : null;
+  const ax = ['x', 'y', 'z'].indexOf(String(axis || 'y').toLowerCase()) >= 0 ? String(axis || 'y').toLowerCase() : 'y';
+  // Parametryczny zestaw: obrót wokół Y przez assembly.rotation (konwencja rotateElements jest odwrotna do transform.ry).
+  if (grp && grp.assembly && ax === 'y') {
+    grp.assembly.rotation = nlpGeometry.normalizeDeg((Number(grp.assembly.rotation) || 0) - deg);
+    templates.updateAssemblyParams(gid, {});
+    return true;
+  }
+  const ids = gid ? store.state.elements.filter((x) => x.groupId === gid).map((x) => x.id) : [el.id];
+  const members = ids.map((id) => store.getEl(id)).filter(Boolean);
+  if (!members.length) return false;
+  store.pushUndo('Obrót');
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  if (members.length === 1) {
+    const t = members[0].transform;
+    if (ax === 'x') t.rx = (t.rx || 0) + rad;
+    else if (ax === 'z') t.rz = (t.rz || 0) + rad;
+    else t.ry = (t.ry || 0) + rad;
+  } else {
+    let cx = 0, cy = 0, cz = 0;
+    members.forEach((m) => { cx += m.transform.x || 0; cy += m.transform.y || 0; cz += m.transform.z || 0; });
+    cx /= members.length; cy /= members.length; cz /= members.length;
+    members.forEach((m) => {
+      const t = m.transform;
+      if (ax === 'x') {
+        const dy = (t.y || 0) - cy, dz = (t.z || 0) - cz;
+        t.y = cy + dy * cos - dz * sin;
+        t.z = cz + dy * sin + dz * cos;
+        t.rx = (t.rx || 0) + rad;
+      } else if (ax === 'z') {
+        const dx = (t.x || 0) - cx, dy = (t.y || 0) - cy;
+        t.x = cx + dx * cos - dy * sin;
+        t.y = cy + dx * sin + dy * cos;
+        t.rz = (t.rz || 0) + rad;
+      } else {
+        const dx = (t.x || 0) - cx, dz = (t.z || 0) - cz;
+        t.x = cx + dx * cos + dz * sin;
+        t.z = cz - dx * sin + dz * cos;
+        t.ry = (t.ry || 0) + rad;
+      }
+    });
+  }
+  store.hooks.afterStateChange();
+  return true;
+}
+
+function elementBoxFor(el) {
+  if (!el || !scene.elementGroups) return null;
+  const g = scene.elementGroups.get(el.id);
+  if (!g) return null;
+  g.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(g);
+  if (b.isEmpty()) return null;
+  return { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } };
+}
+
+function boxForIds(ids) {
+  let out = null;
+  (ids || []).forEach((id) => {
+    const el = store.getEl(id);
+    if (!el) return;
+    if (['confirmat', 'eccentric', 'through'].indexOf(el.type) >= 0) return;
+    const b = elementBoxFor(el);
+    if (!b) return;
+    if (!out) out = { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } };
+    else {
+      out.min.x = Math.min(out.min.x, b.min.x); out.min.y = Math.min(out.min.y, b.min.y); out.min.z = Math.min(out.min.z, b.min.z);
+      out.max.x = Math.max(out.max.x, b.max.x); out.max.y = Math.max(out.max.y, b.max.y); out.max.z = Math.max(out.max.z, b.max.z);
+    }
+  });
+  return out;
+}
+
+function collectSceneBoxes(excludeIds) {
+  const exclude = new Set(excludeIds || []);
+  const out = [];
+  const seenGroup = new Set();
+  (store.state.groups || []).forEach((g) => {
+    const members = store.state.elements.filter((e) => e.groupId === g.id && ['confirmat', 'eccentric', 'through'].indexOf(e.type) < 0);
+    if (!members.length) return;
+    seenGroup.add(g.id);
+    if (members.some((e) => exclude.has(e.id))) return;
+    const box = boxForIds(members.map((e) => e.id));
+    if (box) out.push({ id: g.id, groupId: g.id, min: box.min, max: box.max });
+  });
+  store.state.elements.forEach((e) => {
+    if (e.groupId) return;
+    if (exclude.has(e.id)) return;
+    if (['confirmat', 'eccentric', 'through'].indexOf(e.type) >= 0) return;
+    const box = elementBoxFor(e);
+    if (box) out.push({ id: e.id, groupId: null, min: box.min, max: box.max });
+  });
+  return out;
+}
+
+function currentVisualFacingDeg(el) {
+  if (!el) return 0;
+  if (el.groupId && store.pickedGroup) {
+    const g = store.getGroup(el.groupId);
+    if (g && g.assembly && g.assembly.rotation != null) return nlpGeometry.normalizeDeg(-(Number(g.assembly.rotation) || 0));
+    const members = store.state.elements.filter((x) => x.groupId === el.groupId && ['confirmat', 'eccentric', 'through'].indexOf(x.type) < 0);
+    const m = members[0] || el;
+    return nlpGeometry.normalizeDeg((((m.transform && m.transform.ry) || 0) * 180) / Math.PI);
+  }
+  return nlpGeometry.normalizeDeg((((el.transform && el.transform.ry) || 0) * 180) / Math.PI);
+}
+
+function selectTargetByQuery(query) {
+  const res = nlpGeometry.resolveTarget({
+    elements: store.state.elements,
+    groups: store.state.groups,
+    query,
+    selectedId: store.selectedId
+  });
+  if (!res || !res.ok) return res || { ok: false, error: 'not_found' };
+  store.setMultiSelect([]);
+  store.setPickedGroup(!!res.groupId);
+  scene.setSelected(res.elementId);
+  return res;
+}
+
+function selectTargetByCommand(query) {
+  const out = String(runCommand('select ' + String(query || '').trim()) || '');
+  if (!/^wybrano/i.test(out)) return { ok: false };
+  const el = store.getEl(store.selectedId);
+  if (!el) return { ok: false };
+  let name = el.name || el.type;
+  const gid = (el.groupId && store.pickedGroup) ? el.groupId : null;
+  if (gid) { const g = store.getGroup(gid); if (g && g.name) name = g.name; }
+  return { ok: true, name, groupId: gid };
+}
+
+function runSetShelves(intent) {
+  if (!store.selectedId) return i18n.t('ai.shelvesNone');
+  const el = store.getEl(store.selectedId);
+  if (!el) return i18n.t('ai.shelvesNone');
+  const gid = el.groupId;
+  const grp = gid ? store.getGroup(gid) : null;
+  if (!grp || !grp.assembly) return i18n.t('ai.shelvesNone');
+  const params = grp.assembly.params || {};
+  const hasParam = Object.prototype.hasOwnProperty.call(params, 'shelfCount');
+  if (!hasParam) {
+    if (intent.delta > 0) {
+      let count = 0;
+      for (let i = 0; i < intent.delta; i++) {
+        if (!templates.arrangementAdd(gid, 'shelf')) break;
+        count++;
+      }
+      return count > 0 ? tf('ai.shelvesAdded', { count }) : i18n.t('ai.shelvesNone');
+    }
+    return i18n.t('ai.shelvesNone');
+  }
+  const cur = Number(params.shelfCount) || 0;
+  let next = intent.count != null ? intent.count : cur + (intent.delta || 0);
+  next = Math.max(0, Math.min(20, Math.round(next)));
+  if (next === cur) return tf('ai.shelvesSet', { count: next });
+  templates.updateAssemblyParams(gid, { shelfCount: next });
+  return tf('ai.shelvesSet', { count: next });
+}
+
+function runOpenClose(action, target, opening) {
+  const act = ['open', 'close', 'toggle'].indexOf(String(action || '').toLowerCase()) >= 0 ? String(action || '').toLowerCase() : 'toggle';
+  const isOpenable = (el) => !!(el && (el.type === 'door' || el.type === 'drawer' || el.liftPart || (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds'))));
+  let candidates = [];
+  let label = '';
+  if (target) {
+    const res = nlpGeometry.resolveTarget({ elements: store.state.elements, groups: store.state.groups, query: target, selectedId: store.selectedId });
+    if (!res.ok) return tf('ai.targetNotFound', { q: target });
+    res.ids.forEach((id) => { const el = store.getEl(id); if (el) candidates.push(el); });
+    label = res.name || target;
+  } else {
+    const el = store.getEl(store.selectedId);
+    if (el) {
+      const ids = (el.groupId && store.pickedGroup) ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [el.id];
+      ids.forEach((id) => { const x = store.getEl(id); if (x) candidates.push(x); });
+      if (el.groupId && store.pickedGroup) { const g = store.getGroup(el.groupId); if (g && g.name) label = g.name; }
+      else label = el.name || el.type;
+    }
+    if (!opening && !candidates.some(isOpenable) && aiChat.lastTarget) {
+      const res = nlpGeometry.resolveTarget({ elements: store.state.elements, groups: store.state.groups, query: aiChat.lastTarget, selectedId: store.selectedId });
+      if (res.ok) {
+        res.ids.forEach((id) => { const x = store.getEl(id); if (x) candidates.push(x); });
+        if (!label) label = res.name || aiChat.lastTarget;
+      }
+    }
+  }
+  const targets = candidates.filter(isOpenable);
+  if (targets.length) {
+    const anyOpen = targets.some((el) => !!el.open);
+    const desired = act === 'open' ? 1 : (act === 'close' ? 0 : (anyOpen ? 0 : 1));
+    targets.forEach((el) => { el.open = desired; });
+    if (store.hooks && typeof store.hooks.refreshProps === 'function') store.hooks.refreshProps();
+    return tf(desired ? 'ai.open.opened' : 'ai.open.closed', { name: label || i18n.t('ai.open.elements'), count: targets.length });
+  }
+  if (target) return i18n.t('ai.open.none');
+  const wantType = opening === 'window' ? 'window' : (opening === 'door' ? 'door' : null);
+  const ops = (store.openings || []).filter((o) => (wantType ? o.type === wantType : (o.type === 'door' || o.type === 'window')));
+  if (ops.length) {
+    const anyOpen = ops.some((o) => !!o.open);
+    const desired = act === 'open' ? 1 : (act === 'close' ? 0 : (anyOpen ? 0 : 1));
+    ops.forEach((o) => { if ((!!o.open) !== (!!desired)) { if (typeof scene.toggleOpening === 'function') scene.toggleOpening(o.id); else o.open = desired; } });
+    return tf(desired ? 'ai.open.openedOpening' : 'ai.open.closedOpening', { count: ops.length });
+  }
+  return i18n.t('ai.open.none');
+}
+
+function executeMoveTo(intent, debug) {
+  let label = '';
+  if (intent.target) {
+    if (debug) debug.commands.push('select ' + intent.target);
+    const sel = selectTargetByCommand(intent.target);
+    if (!sel.ok) return tf('ai.targetNotFound', { q: intent.target });
+    label = sel.name || intent.target;
+  }
+  const el = store.getEl(store.selectedId);
+  if (!el) return i18n.t('cmd.nothing');
+  if (!label) {
+    if (el.groupId && store.pickedGroup) { const g = store.getGroup(el.groupId); label = (g && g.name) || el.name || el.type; }
+    else label = el.name || el.type;
+  }
+  const curIds = () => selectionMoveIds();
+  const box = boxForIds(curIds());
+  if (!box) return i18n.t('ai.err.noGeometry');
+  let anchorBox = null;
+  if (intent.landmark === 'przy') {
+    const ar = nlpGeometry.resolveTarget({ elements: store.state.elements, groups: store.state.groups, query: intent.anchor, selectedId: store.selectedId });
+    if (!ar.ok) return tf('ai.anchorNotFound', { q: intent.anchor || '' });
+    anchorBox = boxForIds(ar.ids);
+    if (!anchorBox) return tf('ai.anchorNotFound', { q: intent.anchor || '' });
+  }
+  const curFace = currentVisualFacingDeg(store.getEl(store.selectedId));
+  const boxesNow = collectSceneBoxes(curIds());
+  const doResolve = (cornerOverride) => nlpGeometry.resolveMoveTo({
+    intent: Object.assign({}, intent, cornerOverride ? { corner: cornerOverride, nextCorner: false } : {}),
+    room: store.room,
+    openings: store.openings,
+    box,
+    currentRotationDeg: curFace,
+    boxes: boxesNow,
+    anchorBox
+  });
+  let res;
+  if (intent.landmark === 'rog' && intent.nextCorner) {
+    const bcx = (box.min.x + box.max.x) / 2;
+    const bcz = (box.min.z + box.max.z) / 2;
+    const curCorner = (bcx >= 0 ? 'prawy' : 'lewy') + '_' + (bcz >= 0 ? 'przod' : 'tyl');
+    const order = ['lewy_przod', 'prawy_przod', 'prawy_tyl', 'lewy_tyl'];
+    const start = Math.max(0, order.indexOf(curCorner));
+    res = null;
+    for (let k = 1; k <= 3; k++) {
+      const cand = order[(start + k) % 4];
+      const r = doResolve(cand);
+      if (r.ok) { res = r; break; }
+    }
+    if (!res) return i18n.t('ai.err.noSpace');
+  } else {
+    res = doResolve(null);
+  }
+  if (!res.ok) {
+    const keyMap = {
+      no_window: 'ai.err.noWindow', no_space: 'ai.err.noSpace', too_wide: 'ai.err.tooWide',
+      no_room: 'ai.err.noRoom', invalid_landmark: 'ai.err.invalidLandmark',
+      no_box: 'ai.err.noGeometry', anchor_not_found: 'ai.err.anchorNotFound'
+    };
+    return i18n.t(keyMap[res.error] || 'ai.err.generic');
+  }
+  if (debug) {
+    debug.placement = { landmark: intent.landmark, wall: res.wall, corner: res.corner || null, x: Math.round(res.cx), z: Math.round(res.cz), ryDeg: res.ryDeg };
+    (res.warnings || []).forEach((w) => {
+      const msg = w === 'blocks_window' ? i18n.t('ai.warn.blocksWindow')
+        : (w === 'avoided_collision' ? i18n.t('ai.warn.avoidedCollision')
+          : (w === 'avoided_opening' ? i18n.t('ai.warn.avoidedOpening') : String(w)));
+      debug.warnings.push({ code: w, message: msg });
+    });
+  }
+  let delta = nlpGeometry.normalizeDeg(res.ryDeg - curFace);
+  if (delta > 180) delta -= 360;
+  if (Math.abs(delta) > 0.5) {
+    const turnCmd = 'turn y ' + Math.round(delta);
+    if (debug) debug.commands.push(turnCmd);
+    runCommand(turnCmd);
+  }
+  const box2 = boxForIds(curIds());
+  if (!box2) return i18n.t('ai.err.noGeometry');
+  const cx = (box2.min.x + box2.max.x) / 2;
+  const cy = (box2.min.y + box2.max.y) / 2;
+  const cz = (box2.min.z + box2.max.z) / 2;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const dx = r1(res.cx - cx), dz = r1(res.cz - cz), dy = r1(res.h / 2 - cy);
+  const moveCmd = 'move ' + dx + ' ' + dy + ' ' + dz;
+  if (debug) debug.commands.push(moveCmd);
+  runCommand(moveCmd);
+  const where = i18n.t('ai.where.' + intent.landmark);
+  let out = tf('ai.moved', { name: label, where, x: Math.round(res.cx), z: Math.round(res.cz) });
+  if (res.warnings && res.warnings.indexOf('blocks_window') >= 0) out += ' ' + i18n.t('ai.warn.blocksWindow');
+  return out;
+}
+
+function appendAiMessage(role, text, opts) {
+  const entry = { role: role === 'assistant' ? 'assistant' : 'user', text: String(text == null ? '' : text), pending: !!(opts && opts.pending) };
+  const wrap = $('ai-messages');
+  if (wrap) {
+    const empty = $('ai-empty');
+    if (empty) empty.classList.add('hidden');
+    const row = document.createElement('div');
+    row.className = 'ai-msg ' + (entry.role === 'assistant' ? 'ai-msg-assistant' : 'ai-msg-user') + (entry.pending ? ' ai-msg-pending' : '');
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-bubble';
+    bubble.textContent = entry.text;
+    row.appendChild(bubble);
+    wrap.appendChild(row);
+    entry.el = row;
+    entry.bubble = bubble;
+    wrap.scrollTop = wrap.scrollHeight;
+  }
+  aiChat.messages.push(entry);
+  return entry;
+}
+
+function buildAiDebugEl(trace, entry) {
+  const box = document.createElement('div');
+  box.className = 'ai-debug';
+  const addRow = (label, value, pre) => {
+    const row = document.createElement('div');
+    row.className = 'ai-debug-row';
+    const lab = document.createElement('span');
+    lab.className = 'ai-debug-label';
+    lab.textContent = label;
+    const val = document.createElement(pre ? 'pre' : 'div');
+    val.className = pre ? 'ai-debug-pre' : 'ai-debug-val';
+    val.textContent = value;
+    row.appendChild(lab);
+    row.appendChild(val);
+    box.appendChild(row);
+  };
+  let sourceLabel = i18n.t('ai.debug.sourceNone');
+  if (trace.source === 'rules') sourceLabel = i18n.t('ai.debug.sourceRules');
+  else if (trace.reason === 'model_not_ready') sourceLabel = i18n.t('ai.debug.sourceNotReady');
+  else if (trace.source && String(trace.source).indexOf('llm:') === 0) sourceLabel = tf('ai.debug.sourceModel', { name: trace.provider || String(trace.source).slice(4) });
+  addRow(i18n.t('ai.debug.source'), sourceLabel);
+  if (trace.model && trace.model.family) {
+    const bits = [trace.model.family];
+    if (trace.model.device) bits.push(trace.model.device);
+    if (trace.model.dtype) bits.push(trace.model.dtype);
+    addRow(i18n.t('ai.debug.model'), bits.join(' · '));
+  }
+  addRow(i18n.t('ai.debug.ms'), String(trace.ms != null ? trace.ms : 0) + ' ms');
+  const rawText = trace.rawOutput != null && String(trace.rawOutput).trim() !== '' ? String(trace.rawOutput) : (trace.rawOutput != null ? i18n.t('ai.debug.emptyOutput') : '—');
+  addRow(i18n.t('ai.debug.raw'), rawText, true);
+  if (trace.error) {
+    const errKey = trace.error === 'empty_output' ? 'ai.debug.err.emptyOutput'
+      : (trace.error === 'parse_error' ? 'ai.debug.err.parseError'
+        : (trace.error === 'invalid_intent' ? 'ai.debug.err.invalidIntent' : null));
+    addRow(i18n.t('ai.debug.error'), errKey ? (i18n.t(errKey) + ' (' + trace.error + ')') : String(trace.error));
+  }
+  addRow(i18n.t('ai.debug.intent'), trace.intent ? JSON.stringify(trace.intent, null, 2) : '—', true);
+  const cmds = Array.isArray(trace.commands) && trace.commands.length ? trace.commands.join('\n') : '—';
+  addRow(i18n.t('ai.debug.commands'), cmds, true);
+  const warns = Array.isArray(trace.warnings) && trace.warnings.length
+    ? trace.warnings.map((w) => (w && w.code ? (w.code + (w.message ? ': ' + w.message : '')) : String(w))).join('\n')
+    : '—';
+  addRow(i18n.t('ai.debug.warnings'), warns, true);
+  if (trace.placement) addRow(i18n.t('ai.debug.placement'), JSON.stringify(trace.placement), true);
+  const actions = document.createElement('div');
+  actions.className = 'ai-debug-actions';
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'ai-debug-btn';
+  saveBtn.textContent = i18n.t('ai.debug.saveEval');
+  saveBtn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const key = 'stolarz_ai_eval_failures';
+    let arr = [];
+    try { arr = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (err) { arr = []; }
+    arr.push({
+      text: (entry && entry.userText) || '',
+      context: (entry && entry.context) || undefined,
+      expect: null,
+      got: trace && trace.intent ? trace.intent : { error: trace && trace.error, reason: trace && trace.reason },
+      source: trace && trace.source || null,
+      error: trace && trace.error || null,
+      ts: new Date().toISOString()
+    });
+    try { localStorage.setItem(key, JSON.stringify(arr)); } catch (err) {}
+    saveBtn.textContent = tf('ai.debug.savedEval', { count: arr.length });
+  };
+  const dlBtn = document.createElement('button');
+  dlBtn.type = 'button';
+  dlBtn.className = 'ai-debug-btn';
+  dlBtn.textContent = i18n.t('ai.debug.downloadEval');
+  dlBtn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const key = 'stolarz_ai_eval_failures';
+    let arr = [];
+    try { arr = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (err) { arr = []; }
+    const body = arr.map((r) => JSON.stringify(r)).join('\n') + (arr.length ? '\n' : '');
+    const blob = new Blob([body], { type: 'application/x-ndjson;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'eval-failures.jsonl';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (err) {} }, 1000);
+  };
+  actions.appendChild(saveBtn);
+  actions.appendChild(dlBtn);
+  box.appendChild(actions);
+  return box;
+}
+
+function renderAiDebug(entry) {
+  if (!entry || !entry.el || entry.role !== 'assistant') return;
+  const old = entry.el.querySelector('.ai-debug');
+  if (old) old.remove();
+  if (!entry.debug) return;
+  entry.el.appendChild(buildAiDebugEl(entry.debug, entry));
+}
+
+function updateAiMessage(entry, text, opts) {
+  if (!entry) return;
+  entry.text = String(text == null ? '' : text);
+  entry.pending = !!(opts && opts.pending);
+  if (opts && opts.debug !== undefined) entry.debug = opts.debug;
+  if (entry.bubble) entry.bubble.textContent = entry.text;
+  if (entry.el) entry.el.classList.toggle('ai-msg-pending', entry.pending);
+  renderAiDebug(entry);
+  const wrap = $('ai-messages');
+  if (wrap) wrap.scrollTop = wrap.scrollHeight;
+  const res = $('ai-result');
+  if (res) res.textContent = entry.pending ? '' : entry.text;
+}
+
+function aiHistoryForPrompt() {
+  return aiChat.messages
+    .filter((m) => !m.pending && m.text)
+    .slice(-8)
+    .map((m) => ({ role: m.role, content: m.text }));
+}
+
+function currentSelectionTargetQuery() {
+  const el = store.getEl(store.selectedId);
+  if (!el) return null;
+  if (el.groupId && store.pickedGroup) {
+    const g = store.getGroup(el.groupId);
+    if (g && g.assembly && g.assembly.kind) return g.assembly.kind;
+    if (g && g.name) return g.name;
+  }
+  return el.appliance || el.name || el.type || null;
+}
+
+function updateAiContextAfterIntent(intent) {
+  if (!intent) return;
+  if (intent.dir) aiChat.lastMoveDir = String(intent.dir);
+  if (intent.intent === 'move') {
+    const dx = Number(intent.dx) || 0, dy = Number(intent.dy) || 0, dz = Number(intent.dz) || 0;
+    if (dx || dy || dz) {
+      if (Math.abs(dx) >= Math.abs(dz) && Math.abs(dx) >= Math.abs(dy) && dx) aiChat.lastMoveDir = dx < 0 ? 'lewo' : 'prawo';
+      else if (Math.abs(dy) >= Math.abs(dz) && dy) aiChat.lastMoveDir = dy < 0 ? 'dol' : 'gore';
+      else if (dz) aiChat.lastMoveDir = dz < 0 ? 'tyl' : 'przod';
+    }
+  }
+  if (intent.target) { aiChat.lastTarget = String(intent.target); return; }
+  const cur = currentSelectionTargetQuery();
+  if (cur) aiChat.lastTarget = cur;
+  else if (intent.intent === 'delete') aiChat.lastTarget = null;
+}
+
+async function executeIntent(intent, debug) {
+  if (!intent || !intent.intent) return '';
+  const dbg = debug || null;
+  if (dbg) {
+    if (!Array.isArray(dbg.commands)) dbg.commands = [];
+    if (!Array.isArray(dbg.warnings)) dbg.warnings = [];
+    if (!dbg.intent) dbg.intent = Object.assign({}, intent);
+  }
+  if (intent.intent === 'answer') {
+    if (intent.faq) return i18n.t('ai.faq.' + intent.faq);
+    return String(intent.text || '').trim() || i18n.t('ai.unknown');
+  }
+  if (intent.intent === 'unknown') return i18n.t('ai.unknown');
+  if (intent.intent === 'greeting') return i18n.t(intent.kind === 'thanks' ? 'ai.greet.thanks' : 'ai.greet.hello');
+  if (intent.intent === 'toggle_open') {
+    if (dbg) { const cmd = nlp.toCommands(intent)[0]; if (cmd) dbg.commands.push(cmd); }
+    return runOpenClose(intent.action, intent.target, intent.opening);
+  }
+  if (intent.intent === 'set_shelves') {
+    if (intent.target) {
+      if (dbg) dbg.commands.push('select ' + intent.target);
+      const r = selectTargetByCommand(intent.target);
+      if (!r.ok) return tf('ai.targetNotFound', { q: intent.target });
+    } else if (!store.selectedId && aiChat.lastTarget) {
+      if (dbg) dbg.commands.push('select ' + aiChat.lastTarget);
+      selectTargetByCommand(aiChat.lastTarget);
+    }
+    const noTarget = Object.assign({}, intent);
+    delete noTarget.target;
+    const cmds = nlp.toCommands(noTarget);
+    if (dbg) cmds.forEach((c) => dbg.commands.push(c));
+    return cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n') || i18n.t('ai.shelvesNone');
+  }
+  if (intent.intent === 'add_template') {
+    const cmds = nlp.toCommands(intent);
+    if (dbg) cmds.forEach((c) => dbg.commands.push(c));
+    let outp = cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n');
+    if (intent.place) {
+      const moveIntent = Object.assign({ intent: 'move_to', target: intent.kind }, intent.place);
+      const moved = executeMoveTo(moveIntent, dbg);
+      outp = outp ? outp + '\n' + moved : moved;
+    }
+    return outp || i18n.t('cmd.nothing');
+  }
+  if (intent.intent === 'query') return intent.answer || i18n.t('ai.clarify');
+  if (intent.intent === 'move_to') return executeMoveTo(intent, dbg);
+  if (intent.intent === 'select') {
+    if (!intent.target) return i18n.t('cmd.nothing');
+    if (dbg) dbg.commands.push('select ' + intent.target);
+    const r = selectTargetByCommand(intent.target);
+    return r.ok ? tf('ai.selected', { name: r.name || intent.target }) : tf('ai.targetNotFound', { q: intent.target });
+  }
+  if (intent.intent === 'focus') {
+    if (intent.target) {
+      if (dbg) dbg.commands.push('select ' + intent.target);
+      const r = selectTargetByCommand(intent.target);
+      if (!r.ok) return tf('ai.targetNotFound', { q: intent.target });
+    }
+    if (dbg) dbg.commands.push('focus');
+    return runCommand('focus');
+  }
+  if (intent.intent === 'rotate' || intent.intent === 'delete' || intent.intent === 'move') {
+    if (intent.target) {
+      if (dbg) dbg.commands.push('select ' + intent.target);
+      const r = selectTargetByCommand(intent.target);
+      if (!r.ok) return tf('ai.targetNotFound', { q: intent.target });
+    } else if (intent.intent === 'delete' && !store.selectedId) {
+      const q = aiChat.lastTarget || currentSelectionTargetQuery();
+      if (q) {
+        if (dbg) dbg.commands.push('select ' + q);
+        const r = selectTargetByCommand(q);
+        if (!r.ok) return i18n.t('ai.nothingToDelete');
+      } else {
+        return i18n.t('ai.nothingToDelete');
+      }
+    }
+    if (intent.intent === 'delete' && !store.selectedId) return i18n.t('ai.nothingToDelete');
+    const noTarget = Object.assign({}, intent);
+    delete noTarget.target;
+    const cmds = nlp.toCommands(noTarget);
+    if (dbg) cmds.forEach((c) => dbg.commands.push(c));
+    let outp = cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n');
+    if (intent.intent === 'move') {
+      const box = boxForIds(selectionMoveIds());
+      if (box && !nlpGeometry.insideRoom(box, store.room, 15)) {
+        const warn = i18n.t('ai.warn.outOfRoom');
+        outp = outp ? outp + '\n' + warn : warn;
+        if (dbg) dbg.warnings.push({ code: 'out_of_room', message: warn });
+      }
+    }
+    return outp || i18n.t('cmd.nothing');
+  }
+  const cmds = nlp.toCommands(intent);
+  if (!cmds.length) return i18n.t('ai.noCommands');
+  if (dbg) cmds.forEach((c) => dbg.commands.push(c));
+  return cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n');
+}
+
+async function runNlCommand(text, opts) {
+  const raw = stripQuotesLocal(text);
+  if (!raw) return i18n.t('cmd.nlNoMatch');
+  const started = Date.now();
+  const history = aiHistoryForPrompt();
+  const lastTarget = currentSelectionTargetQuery() || aiChat.lastTarget;
+  appendAiMessage('user', raw);
+  const pending = appendAiMessage('assistant', i18n.t('ai.thinking'), { pending: true });
+  pending.userText = raw;
+  pending.context = { lastTarget, lastMoveDir: aiChat.lastMoveDir || null };
+  let out = '';
+  const st = llmBrowser.getState();
+  const mInfo = llmBrowser.MODELS[st.modelKey] || llmBrowser.MODEL;
+  const providerInfo = {
+    family: mInfo.family,
+    id: mInfo.id,
+    device: st.device || st.preferredDevice || null,
+    dtype: st.dtype || st.preferredDtype || null
+  };
+  const trace = {
+    source: 'none', provider: null, model: providerInfo, rawOutput: null, attempts: [],
+    intent: null, commands: [], warnings: [], placement: null, error: null, reason: null, ms: 0
+  };
+  try {
+    const detail = await nlp.interpretDetailed(raw, { context: { lastTarget, lastMoveDir: aiChat.lastMoveDir }, history, providerInfo });
+    if (detail.debug) Object.assign(trace, detail.debug);
+    if (!Array.isArray(trace.commands)) trace.commands = [];
+    if (!Array.isArray(trace.warnings)) trace.warnings = [];
+    if (!Array.isArray(trace.attempts)) trace.attempts = [];
+    if (detail.ok) {
+      trace.intent = detail.debug && detail.debug.intent ? detail.debug.intent : detail.intent;
+      out = await executeIntent(detail.intent, trace);
+      if (!out) out = i18n.t('cmd.nlNoMatch');
+      updateAiContextAfterIntent(detail.intent);
+    } else {
+      trace.reason = detail.reason || null;
+      trace.error = detail.error || detail.reason || null;
+      if (detail.reason === 'no_provider') out = i18n.t('ai.needEnable');
+      else if (detail.reason === 'model_not_ready') out = i18n.t('ai.notReady');
+      else if (detail.reason === 'invalid_response') out = i18n.t('ai.invalidResponse');
+      else if (detail.reason === 'provider_error') out = tf('ai.providerError', { msg: detail.error || '' });
+      else out = i18n.t('cmd.nlNoMatch');
+    }
+  } catch (err) {
+    trace.error = (err && err.message) || String(err);
+    out = tf('ai.providerError', { msg: trace.error });
+  }
+  trace.ms = Date.now() - started;
+  updateAiMessage(pending, out || i18n.t('cmd.nlNoMatch'), { debug: trace });
+  if (opts && opts.source === 'cmd') { try { console.log('[AI] ' + raw, trace); } catch (e) {} }
+  return out;
+}
+
+async function runCommandAsync(text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  const parts = t.split(/\s+/);
+  const cmd = parts[0].toLowerCase();
+  const args = parts.slice(1);
+  if (cmd === 'nl' || cmd === 'powiedz') return await runNlCommand(args.join(' '), { source: 'cmd' });
+  return runCommand(t);
+}
+
 function runCommand(text) {
   const t = String(text).trim();
   if (!t) return '';
@@ -1081,12 +1780,18 @@ function runCommand(text) {
 
   // Język naturalny (parser regułowy; z podłączonym providerem LLM też model)
   if (cmd === 'nl' || cmd === 'powiedz') {
-    const res = nlp.run(args.join(' '), runCommand);
+    const res = nlp.run(stripQuotesLocal(args.join(' ')), runCommand);
     return res || i18n.t('cmd.nlNoMatch');
   }
   if (cmd === 'llm') {
     const names = nlp.providerNames();
-    return names.length ? ('LLM: ' + names.join(', ') + (nlp.getProvider() ? ' (aktywny: ' + nlp.getProvider() + ')' : '')) : i18n.t('cmd.llmNone');
+    const st = llmBrowser.getState();
+    let ai;
+    if (st.ready) ai = i18n.t('ai.status.shortReady') + ' (' + st.device + ')';
+    else if (st.loading) ai = i18n.t('ai.status.loading') + ' ' + (st.progress || 0) + '%';
+    else ai = i18n.t('ai.status.notReady');
+    const base = names.length ? ('LLM: ' + names.join(', ') + (nlp.getProvider() ? ' (aktywny: ' + nlp.getProvider() + ')' : '')) : i18n.t('cmd.llmNone');
+    return base + ' | AI: ' + ai;
   }
 
   const elMap = { panel: 'panel', door: 'door', drawer: 'drawer', frame: 'frame', confirmat: 'confirmat', eccentric: 'eccentric', through: 'through' };
@@ -1107,10 +1812,8 @@ function runCommand(text) {
     const dx = parseFloat(args[0]) || 0;
     const dy = args.length > 1 ? (parseFloat(args[1]) || 0) : 0;
     const dz = args.length > 2 ? (parseFloat(args[2]) || 0) : 0;
-    el.transform.x = store.round(el.transform.x + dx, 1);
-    el.transform.y = store.round(el.transform.y + dy, 1);
-    el.transform.z = store.round(el.transform.z + dz, 1);
-    store.hooks.afterStateChange();
+    store.pushUndo('Przesunięcie');
+    translateSelection(dx, dy, dz);
     return i18n.t('cmd.moved') + ' ' + dx + ', ' + dy + ', ' + dz;
   }
 
@@ -1139,6 +1842,15 @@ function runCommand(text) {
     }
     interaction.rotateSelected(axis);
     return i18n.t('cmd.rotated') + ' ' + axis;
+  }
+
+  if (cmd === 'turn') {
+    if (!store.selectedId) return i18n.t('cmd.nothing');
+    const axis = ['x', 'y', 'z'].indexOf((args[0] || 'y').toLowerCase()) >= 0 ? (args[0] || 'y').toLowerCase() : 'y';
+    const deg = args.length > 1 ? parseFloat(args[1]) : 90;
+    if (!isFinite(deg)) return 'turn <x|y|z> <stopnie>';
+    const ok = rotateSelectionBy(axis, deg);
+    return ok ? ('obrót ' + axis + ' o ' + deg + '°') : i18n.t('cmd.nothing');
   }
 
   if (cmd === 'group') { groupSelected(); return i18n.t('cmd.grouped'); }
@@ -1197,7 +1909,14 @@ function runCommand(text) {
     } else {
       el = list[0];
     }
-    if (!el) return 'nie znaleziono: ' + args.join(' ');
+    if (!el) {
+      const q = args.join(' ').trim();
+      if (q) {
+        const res = selectTargetByQuery(q);
+        if (res && res.ok) return 'wybrano: ' + (res.name || res.elementId) + (res.groupId ? ' [grupa]' : '');
+      }
+      return 'nie znaleziono: ' + args.join(' ');
+    }
     store.setMultiSelect([]);
     store.setPickedGroup(false);
     scene.setSelected(el.id);
@@ -1259,11 +1978,11 @@ function runCommand(text) {
     const el = store.getEl(store.selectedId);
     if (!el) return i18n.t('cmd.nothing');
     const x = parseFloat(args[0]), y = parseFloat(args[1]), z = parseFloat(args[2]);
-    store.pushUndo();
-    if (!isNaN(x)) el.transform.x = store.round(x, 1);
-    if (!isNaN(y)) el.transform.y = store.round(y, 1);
-    if (!isNaN(z)) el.transform.z = store.round(z, 1);
-    store.hooks.afterStateChange();
+    store.pushUndo('Pozycja');
+    const dx = !isNaN(x) ? x - (el.transform.x || 0) : 0;
+    const dy = !isNaN(y) ? y - (el.transform.y || 0) : 0;
+    const dz = !isNaN(z) ? z - (el.transform.z || 0) : 0;
+    translateSelection(dx, dy, dz);
     return 'pozycja: ' + el.transform.x + ', ' + el.transform.y + ', ' + el.transform.z;
   }
 
@@ -1399,7 +2118,15 @@ function runCommand(text) {
     const kind = map[a0] || (templates.getTemplate(a0) ? a0 : null);
     if (!kind) return 'znane szablony: ' + templates.TEMPLATES.map((x) => x.kind).join(', ');
     const kv = parseKV(args.slice(1));
-    templates.applyTemplate(kind, kv);
+    const res = templates.applyTemplate(kind, kv);
+    if (res && res.gid) {
+      const first = store.state.elements.find((e) => e.groupId === res.gid);
+      if (first) {
+        store.setMultiSelect([]);
+        store.setPickedGroup(true);
+        scene.setSelected(first.id);
+      }
+    }
     return 'szablon: ' + kind + (Object.keys(kv).length ? ' ' + JSON.stringify(kv) : '');
   }
 
@@ -1459,6 +2186,12 @@ function runCommand(text) {
     scene.frameRoom();
     return 'kadr: pomieszczenie w widoku';
   }
+  if (cmd === 'focus') {
+    if (!store.selectedId) { applyViewUI('persp'); scene.frameRoom(); return 'kadr: pomieszczenie w widoku'; }
+    if (scene.focusElement) scene.focusElement(store.selectedId);
+    const el = store.getEl(store.selectedId);
+    return 'kadr: ' + ((el && (el.name || el.type)) || 'element');
+  }
   if (cmd === 'bom') { const b = document.getElementById('btn-bom'); if (b) b.click(); return 'lista elementów (BOM)'; }
   if (cmd === 'offer') { const b = document.getElementById('bom-offer'); if (b) b.click(); return 'oferta do druku'; }
   if (cmd === 'quote' || cmd === 'wycena') { const b = document.getElementById('btn-quote'); if (b) b.click(); return 'wycena projektu'; }
@@ -1471,6 +2204,48 @@ function runCommand(text) {
     if (RENDER_MODES.indexOf(mode) < 0) return 'tryby: ' + RENDER_MODES.join(', ');
     applyRenderUI(mode);
     return 'render: ' + mode;
+  }
+
+  if (cmd === 'shelves') {
+    const kv = parseKV(args);
+    if (kv.target) {
+      const r = selectTargetByCommand(String(kv.target));
+      if (!r.ok) return tf('ai.targetNotFound', { q: kv.target });
+    }
+    return runSetShelves({ count: kv.count != null ? Number(kv.count) : undefined, delta: kv.delta != null ? Number(kv.delta) : undefined });
+  }
+
+  if (cmd === 'doors' || cmd === 'drzwi') {
+    const action = (args[0] || 'toggle').toLowerCase();
+    const kv = parseKV(args.slice(1));
+    return runOpenClose(action, kv.target || null, kv.opening || null);
+  }
+
+  if (cmd === 'opening') {
+    const kind = (args[0] || 'window').toLowerCase();
+    if (['window', 'door', 'garage', 'roof'].indexOf(kind) < 0) return 'opening <window|door|garage|roof> [wall=front|back|left|right] [pos=0.5] [w=mm] [winType=...]';
+    const kv = parseKV(args.slice(1));
+    let wall = kind === 'roof' ? 'roof' : (kv.wall ? String(kv.wall).toLowerCase() : (kind === 'window' ? 'back' : 'front'));
+    if (kind !== 'roof' && ['front', 'back', 'left', 'right'].indexOf(wall) < 0) return 'ściana: front, back, left, right';
+    const openings = store.openings || [];
+    let pos = kv.pos != null ? Number(kv.pos) : NaN;
+    if (!isFinite(pos)) {
+      const same = openings.filter((o) => o.wall === wall);
+      const cands = [0.5, 0.25, 0.75, 0.35, 0.65, 0.15, 0.85];
+      pos = cands.find((c) => !same.some((o) => Math.abs((o.pos || 0.5) - c) < 0.12));
+      if (pos == null) pos = 0.5;
+    } else if (pos > 1 && pos <= 100) pos = pos / 100;
+    pos = Math.max(0.02, Math.min(0.98, pos));
+    let w = kv.w != null ? Number(kv.w) : 0;
+    if (!isFinite(w) || w < 0) w = 0;
+    const opts = {};
+    if (kind === 'window') opts.winType = kv.winType || windowTypes.DEFAULT_WINDOW_TYPE;
+    store.addOpening(kind, wall, pos, w, opts);
+    if (store.hooks && typeof store.hooks.afterOpeningChange === 'function') store.hooks.afterOpeningChange();
+    else scene.updateRoom();
+    const kindKey = kind === 'window' ? 'room.window' : (kind === 'door' ? 'room.door' : (kind === 'garage' ? 'room.garage' : 'room.roofWindow'));
+    const wallLabel = wall === 'roof' ? i18n.t('room.roof') : i18n.t('room.wall.' + wall);
+    return tf('ai.openingAdded', { kind: i18n.t(kindKey), wall: wallLabel, pos: Math.round(pos * 100) });
   }
 
   if (cmd === 'room') {
@@ -1607,7 +2382,49 @@ function renderTemplates() {
     const rank = (k) => { const i = tplOrder.indexOf(k); return i < 0 ? 999 : i; };
     groups.sort((a, b) => rank(a.key) - rank(b.key));
   }
-  if (!groups.length) {
+  const userItems = userLibrary.listUserTemplates().filter((it) => !q || norm(it.name).indexOf(q) >= 0 || norm(i18n.t('tpl.cat.user')).indexOf(q) >= 0);
+  if (userItems.length) {
+    const sec = document.createElement('div');
+    sec.className = 'tpl-cat tpl-cat-user';
+    sec.dataset.cat = 'user';
+    const h = document.createElement('div');
+    h.className = 'tpl-cat-title';
+    h.textContent = i18n.t('tpl.cat.user');
+    const inner = document.createElement('div');
+    inner.className = 'templates-grid';
+    userItems.forEach((item) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'tpl-user-item';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tpl-card';
+      b.dataset.userTemplate = item.id;
+      const icon = document.createElement('span'); icon.className = 'tpl-icon'; icon.textContent = item.icon || '🪑';
+      const label = document.createElement('span'); label.textContent = item.name;
+      const dims = document.createElement('span'); dims.className = 'lib-dims'; dims.textContent = item.dims.w + ' × ' + item.dims.h + ' × ' + item.dims.d + ' mm';
+      const spec = document.createElement('span'); spec.className = 'lib-spec'; spec.textContent = i18n.t('userlib.spec');
+      b.appendChild(icon); b.appendChild(label); b.appendChild(dims); b.appendChild(spec);
+      b.onclick = () => {
+        userLibrary.insertUserTemplate(item.id);
+        $('overlay-templates').classList.add('hidden');
+      };
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'tpl-user-del';
+      del.textContent = '✕';
+      del.title = i18n.t('userlib.delete');
+      del.dataset.userDel = item.id;
+      del.onclick = (ev) => {
+        ev.stopPropagation();
+        userLibrary.removeUserTemplate(item.id);
+        if ($('userlib-status')) $('userlib-status').textContent = '';
+        renderTemplates();
+      };
+      wrap.appendChild(b); wrap.appendChild(del); inner.appendChild(wrap);
+    });
+    sec.appendChild(h); sec.appendChild(inner); grid.appendChild(sec);
+  }
+  if (!groups.length && !userItems.length) {
     const empty = document.createElement('div');
     empty.className = 'hint tpl-empty';
     empty.textContent = i18n.t('tpl.noResults');
@@ -1824,6 +2641,31 @@ function bindEvents() {
   };
   const tplSearch = $('templates-search');
   if (tplSearch) tplSearch.oninput = () => renderTemplates();
+  const setUserLibStatus = (msg) => { if ($('userlib-status')) $('userlib-status').textContent = msg || ''; };
+  if ($('userlib-save-btn')) $('userlib-save-btn').onclick = () => {
+    const saved = userLibrary.saveSelection();
+    if (saved) {
+      setUserLibStatus(i18n.t('userlib.saved') + ' ' + saved.name);
+      renderTemplates();
+    } else {
+      setUserLibStatus(i18n.t('userlib.noSel'));
+    }
+  };
+  if ($('userlib-export-btn')) $('userlib-export-btn').onclick = () => store.download('biblioteka-uzytkownika.json', userLibrary.exportUserLibrary(), 'application/json;charset=utf-8');
+  if ($('userlib-import-input')) $('userlib-import-input').onchange = (ev) => {
+    const input = ev.target;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const finish = (txt) => {
+      const res = userLibrary.importUserLibrary(txt);
+      if (res && res.ok) { setUserLibStatus(i18n.t('userlib.imported') + ' ' + res.imported); renderTemplates(); }
+      else setUserLibStatus(i18n.t('userlib.importErr'));
+      input.value = '';
+    };
+    const fail = () => { setUserLibStatus(i18n.t('userlib.importErr')); input.value = ''; };
+    if (typeof file.text === 'function') file.text().then(finish).catch(fail);
+    else { const fr = new FileReader(); fr.onload = () => finish(String(fr.result || '')); fr.onerror = fail; fr.readAsText(file); }
+  };
   initWardrobeWizard();
   $('btn-decorations').onclick = () => { renderDecorations(); $('overlay-decorations').classList.remove('hidden'); };
   $('btn-group').onclick = groupSelected;
@@ -2008,6 +2850,7 @@ function bindEvents() {
   });
   $('btn-fbx').onclick = exportFBX;
   if ($('btn-gltf')) $('btn-gltf').onclick = exportGLB;
+  if ($('btn-obj')) $('btn-obj').onclick = exportOBJ;
   if ($('btn-render')) $('btn-render').onclick = renderBlender;
   if ($('render-start')) $('render-start').onclick = renderBlender;
   initRenderPost();
@@ -2072,12 +2915,18 @@ function bindEvents() {
   };
   $('btn-bom').onclick = () => { renderBOM(); $('overlay-bom').classList.remove('hidden'); };
   $('cmd-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      const out = runCommand($('cmd-input').value);
-      $('cmd-output').textContent = out || '';
-      $('cmd-input').value = '';
-      e.preventDefault();
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const inp = $('cmd-input');
+    const val = inp.value;
+    inp.value = '';
+    if (/^(nl|powiedz)(\s|$)/i.test(String(val).trim())) {
+      const outEl = $('cmd-output');
+      (async () => { const out = await runCommandAsync(val); if (outEl) outEl.textContent = out || ''; })();
+      return;
     }
+    const out = runCommand(val);
+    $('cmd-output').textContent = out || '';
   });
   $('btn-drc').onclick = () => { $('drc-content').innerHTML = drc.drcHTML(); $('overlay-drc').classList.remove('hidden'); };
   if ($('drc-autofix')) $('drc-autofix').onclick = () => {
@@ -2445,6 +3294,30 @@ function bindEvents() {
   if ($('btn-price-list-menu')) $('btn-price-list-menu').onclick = openPriceList;
   // Wycena projektu (materiały + okucia + robocizna, marża / rabat / VAT)
   let quoteBarObserver = null;
+  const bindVariantEvents = () => {
+    const box = $('quote-variants');
+    if (!box) return;
+    box.querySelectorAll('.variant-select').forEach((sel) => {
+      sel.onchange = () => {
+        const a = box.querySelector('.variant-a-select');
+        const b = box.querySelector('.variant-b-select');
+        renderVariants(a ? a.value : null, b ? b.value : null);
+      };
+    });
+    box.querySelectorAll('.variant-del').forEach((btn) => {
+      btn.onclick = () => {
+        quoteVariants.removeVariant(btn.dataset.id);
+        renderVariants();
+        if ($('quote-variant-status')) $('quote-variant-status').textContent = '';
+      };
+    });
+  };
+  const renderVariants = (aId, bId) => {
+    const box = $('quote-variants');
+    if (!box) return;
+    box.innerHTML = quoteVariants.variantsHTML(aId, bId);
+    bindVariantEvents();
+  };
   const renderQuote = () => {
     const ps = bom.getPricingSettings();
     if ($('quote-margin')) $('quote-margin').value = ps.marginPct;
@@ -2471,6 +3344,8 @@ function bindEvents() {
   const openQuote = () => {
     if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
     if ($('file-menu')) closeFileMenu();
+    if ($('quote-variants')) $('quote-variants').classList.add('hidden');
+    if ($('quote-variant-status')) $('quote-variant-status').textContent = '';
     renderQuote();
     $('overlay-quote').classList.remove('hidden');
   };
@@ -2482,6 +3357,24 @@ function bindEvents() {
   ['quote-margin', 'quote-discount', 'quote-vat'].forEach((id) => { if ($(id)) $(id).onchange = applyQuotePricing; });
   if ($('quote-csv')) $('quote-csv').onclick = () => store.download('wycena.csv', quote.quoteCSV(bomScope()), 'text/csv;charset=utf-8');
   if ($('quote-print')) $('quote-print').onclick = () => window.print();
+  if ($('quote-save-variant')) $('quote-save-variant').onclick = () => {
+    const scope = bomScope();
+    if (scope) {
+      const ids = store.scopeIds(scope);
+      if (!ids || !ids.size) { if ($('quote-variant-status')) $('quote-variant-status').textContent = i18n.t('bom.noSel'); return; }
+    }
+    const v = quoteVariants.saveVariant(null, scope);
+    const saved = quoteVariants.listVariants().some((x) => x.id === v.id);
+    if ($('quote-variant-status')) $('quote-variant-status').textContent = saved ? (i18n.t('variants.saved') + ' ' + v.name) : i18n.t('variants.savedErr');
+    if ($('quote-variants')) { $('quote-variants').classList.remove('hidden'); renderVariants(); }
+  };
+  if ($('quote-compare')) $('quote-compare').onclick = () => {
+    if ($('quote-variants')) {
+      $('quote-variants').classList.remove('hidden');
+      renderVariants();
+      if ($('quote-variants').scrollIntoView) $('quote-variants').scrollIntoView({ block: 'nearest' });
+    }
+  };
   if ($('btn-quote')) $('btn-quote').onclick = openQuote;
   if ($('btn-quote-menu')) $('btn-quote-menu').onclick = openQuote;
   const openAssemblyPage = () => {
@@ -2780,7 +3673,7 @@ function bindEvents() {
   document.querySelectorAll('.mode-btn').forEach((b) => { b.onclick = () => requestWorkMode(b.dataset.mode); });
   if ($('mode-select-mobile')) $('mode-select-mobile').onchange = (e) => { requestWorkMode(e.target.value); syncModeSelect(); };
   applyWorkMode(store.workMode || 'construction');
-  const PROFILE_MENU_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'file-import-label', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-vr', 'btn-help'];
+  const PROFILE_MENU_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'file-import-label', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-photo-quote', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-vr', 'btn-help'];
   // S14: grupy root widoczne tylko gdy maja choc jedna widoczna pozycje (profil / logowanie / PWA / szkic).
   let fmObserver = null;
   const syncRootGroups = () => {
@@ -2965,6 +3858,12 @@ function bindEvents() {
     syncLayersUI();
     scene.applyLayerVisibility();
     planUI.refreshPlanAfterLoad();
+  };
+  store.hooks.afterOpeningChange = () => {
+    scene.updateRoom();
+    renderOpenings();
+    if (store.workMode === 'plan') { try { planUI.refreshPlanAfterLoad(); } catch (e) {} }
+    saveDraftSoon();
   };
   function populateWindowTypeOptions(sel, current) {
     if (!sel) return;
@@ -3413,6 +4312,336 @@ function bindEvents() {
 
   $('project-name').oninput = (e) => { store.state.name = e.target.value; };
   window.addEventListener('resize', scene.updateSize);
+  initAiAssistant();
+  initPhotoQuote();
+  window.__runCommandAsync = runCommandAsync;
+}
+
+let photoQuoteBound = false;
+function initPhotoQuote() {
+  if (photoQuoteBound) return;
+  photoQuoteBound = true;
+  photoQuoteUI.init({
+    getMaterials: () => (store.state && store.state.materials) || [],
+    onInsertProject: (modules, opts) => {
+      const o = opts || {};
+      const mats = (store.state && store.state.materials) || [];
+      const bodyId = mats.some((m) => m.id === o.materialId)
+        ? o.materialId
+        : ((mats.find((m) => m.id === 'm-white18') || mats[0] || {}).id || null);
+      const oldRun = store.state && store.state.kitchenRun;
+      const topId = oldRun && oldRun.topMaterial && mats.some((m) => m.id === oldRun.topMaterial)
+        ? oldRun.topMaterial
+        : ((mats.find((m) => m.id === 'm-sonoma18') || mats.find((m) => m.kind === 'wood') || mats[0] || {}).id || null);
+      const built = photoQuote.modulesToKitchenRun(modules, {
+        wallWidthMm: o.wallWidthMm,
+        ceilingHeight: (store.room && store.room.height) || 2500,
+        bodyMaterial: bodyId,
+        topMaterial: topId
+      });
+      const res = kitchen.insertKitchenIntoProject({ run: built.run });
+      if (afterStateChange) afterStateChange();
+      if (scene.frameRoom) scene.frameRoom();
+      return { groups: res.groups, elements: res.elements, skipped: built.skipped };
+    }
+  });
+  if ($('btn-photo-quote')) $('btn-photo-quote').onclick = () => { closeFileMenu(); photoQuoteUI.open(); };
+}
+
+let aiPanelBound = false;
+function initAiAssistant() {
+  if (aiPanelBound) return;
+  aiPanelBound = true;
+  const toggleBtn = $('btn-ai-toggle');
+  const overlay = $('overlay-ai');
+  const form = $('ai-form');
+  const input = $('ai-input');
+  const statusEl = $('ai-status');
+  const resultEl = $('ai-result');
+  const progWrap = $('ai-progress-wrap');
+  const progBar = $('ai-progress-bar');
+  const dlBtn = $('ai-download');
+  const sendBtn = $('ai-send');
+  const messagesEl = $('ai-messages');
+  const head = $('ai-head') || (overlay && overlay.querySelector('.ai-head'));
+  const minBtn = $('ai-min');
+  const debugBtn = $('ai-debug-toggle');
+  const modelSel = $('ai-model');
+  const AI_POS_KEY = 'stolarz_ai_pos';
+  const AI_DEBUG_KEY = 'stolarz_ai_debug';
+  let submitting = false;
+  let drag = null;
+  let minimized = false;
+  let showDebug = false;
+
+  const applyDebug = (on, save) => {
+    showDebug = !!on;
+    if (overlay) overlay.classList.toggle('show-debug', showDebug);
+    if (debugBtn) {
+      debugBtn.classList.toggle('active', showDebug);
+      debugBtn.setAttribute('aria-pressed', showDebug ? 'true' : 'false');
+    }
+    if (save) { try { if (typeof localStorage !== 'undefined') localStorage.setItem(AI_DEBUG_KEY, showDebug ? '1' : '0'); } catch (e) {} }
+  };
+  if (debugBtn) {
+    debugBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      applyDebug(!showDebug, true);
+    };
+  }
+  try { applyDebug(typeof localStorage !== 'undefined' && localStorage.getItem(AI_DEBUG_KEY) === '1', false); } catch (e) { applyDebug(false, false); }
+
+  const clampPos = (left, top) => {
+    const margin = 8;
+    const w = (overlay && overlay.offsetWidth) || 360;
+    const h = (overlay && overlay.offsetHeight) || 520;
+    const maxLeft = Math.max(margin, (window.innerWidth || 1024) - w - margin);
+    const maxTop = Math.max(margin, (window.innerHeight || 768) - h - margin);
+    return { left: Math.round(Math.max(margin, Math.min(left, maxLeft))), top: Math.round(Math.max(margin, Math.min(top, maxTop))) };
+  };
+  const savePos = (left, top) => {
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(AI_POS_KEY, JSON.stringify({ left: Math.round(left), top: Math.round(top) })); } catch (e) {}
+  };
+  const applyPos = (left, top, save) => {
+    if (!overlay) return null;
+    const p = clampPos(left, top);
+    overlay.style.left = p.left + 'px';
+    overlay.style.top = p.top + 'px';
+    overlay.style.right = 'auto';
+    overlay.style.bottom = 'auto';
+    if (save) savePos(p.left, p.top);
+    return p;
+  };
+  const defaultPos = () => {
+    const w = (overlay && overlay.offsetWidth) || 380;
+    const h = (overlay && overlay.offsetHeight) || 520;
+    return { left: (window.innerWidth || 1024) - w - 16, top: (window.innerHeight || 768) - h - 16 };
+  };
+  const ensurePanelVisible = () => {
+    if (!overlay || overlay.classList.contains('hidden')) return;
+    const posAttr = overlay.dataset.positioned;
+    if (!posAttr) {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(AI_POS_KEY) || 'null'); } catch (e) {}
+      if (saved && isFinite(saved.left) && isFinite(saved.top)) applyPos(Number(saved.left), Number(saved.top), false);
+      else { const d = defaultPos(); applyPos(d.left, d.top, false); }
+      overlay.dataset.positioned = '1';
+    } else {
+      const left = parseFloat(overlay.style.left);
+      const top = parseFloat(overlay.style.top);
+      if (isFinite(left) && isFinite(top)) applyPos(left, top, false);
+      else { const d = defaultPos(); applyPos(d.left, d.top, false); }
+    }
+  };
+  const setMinimized = (v) => {
+    minimized = !!v;
+    if (!overlay) return;
+    overlay.classList.toggle('minimized', minimized);
+    if (minBtn) {
+      minBtn.textContent = minimized ? '▢' : '–';
+      minBtn.title = i18n.t(minimized ? 'ai.restore' : 'ai.minimize');
+      minBtn.setAttribute('aria-label', minBtn.title);
+      minBtn.setAttribute('aria-expanded', minimized ? 'false' : 'true');
+    }
+    if (!overlay.classList.contains('hidden')) {
+      const left = parseFloat(overlay.style.left);
+      const top = parseFloat(overlay.style.top);
+      applyPos(isFinite(left) ? left : overlay.offsetLeft, isFinite(top) ? top : overlay.offsetTop, true);
+    }
+  };
+  const onDragMove = (e) => {
+    if (!drag || !overlay || (e.pointerId !== undefined && e.pointerId !== drag.id)) return;
+    const p = clampPos(drag.left + (e.clientX - drag.x), drag.top + (e.clientY - drag.y));
+    overlay.style.left = p.left + 'px';
+    overlay.style.top = p.top + 'px';
+    overlay.style.right = 'auto';
+    overlay.style.bottom = 'auto';
+  };
+  const onDragEnd = (e) => {
+    if (!drag) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== drag.id) return;
+    drag = null;
+    if (overlay) {
+      overlay.classList.remove('dragging');
+      savePos(overlay.offsetLeft, overlay.offsetTop);
+    }
+  };
+  if (head) {
+    head.addEventListener('pointerdown', (e) => {
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      if (e.button != null && e.button !== 0) return;
+      if (!overlay) return;
+      const r = overlay.getBoundingClientRect();
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top };
+      overlay.classList.add('dragging');
+      try { head.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    window.addEventListener('pointermove', onDragMove);
+    window.addEventListener('pointerup', onDragEnd);
+    window.addEventListener('pointercancel', onDragEnd);
+  }
+  if (minBtn) {
+    minBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); setMinimized(!minimized); };
+  }
+  window.addEventListener('resize', () => {
+    if (overlay && !overlay.classList.contains('hidden')) {
+      const left = parseFloat(overlay.style.left), top = parseFloat(overlay.style.top);
+      if (isFinite(left) && isFinite(top)) applyPos(left, top, false);
+    }
+  });
+
+  const populateModelSelect = () => {
+    if (!modelSel) return;
+    const models = llmBrowser.getModels();
+    modelSel.innerHTML = '';
+    models.forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = m.key;
+      opt.textContent = i18n.t(m.labelKey);
+      modelSel.appendChild(opt);
+    });
+  };
+  const syncModelSelect = (st) => {
+    if (!modelSel) return;
+    const models = llmBrowser.getModels();
+    if (modelSel.options.length !== models.length) populateModelSelect();
+    const noWebgpu = st.preferredDevice === 'wasm';
+    models.forEach((m) => {
+      const opt = modelSel.querySelector('option[value="' + m.key + '"]');
+      if (!opt) return;
+      opt.disabled = noWebgpu && !m.allowWasm;
+      opt.textContent = i18n.t(m.labelKey) + (opt.disabled ? ' — ' + i18n.t('ai.model.requiresWebGPU') : '');
+    });
+    if (st.modelKey && modelSel.value !== st.modelKey) modelSel.value = st.modelKey;
+  };
+  if (modelSel) {
+    modelSel.onchange = () => {
+      const resolved = llmBrowser.setModel(modelSel.value);
+      if (resolved) { modelSel.value = resolved; renderState(); }
+    };
+  }
+
+  const renderState = (st) => {
+    st = st || llmBrowser.getState();
+    syncModelSelect(st);
+    const mi = llmBrowser.modelInfo(st.modelKey, { device: st.device || st.preferredDevice, dtype: st.dtype || st.preferredDtype });
+    const modelName = mi.family;
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-checked', st.enabled ? 'true' : 'false');
+      toggleBtn.classList.toggle('active', !!st.enabled);
+    }
+    if (statusEl) {
+      let line = '';
+      if (st.ready) {
+        line = tf(st.device === 'webgpu' ? 'ai.status.ready' : 'ai.status.readyWasm', {
+          model: modelName, device: st.device || mi.device || '?', dtype: st.dtype || mi.dtype || '?'
+        });
+      } else if (st.loading) {
+        const pct = Math.max(0, Math.min(100, Number(st.progress) || 0));
+        const mb = Math.round((st.loadedBytes || 0) / 1048576);
+        const total = Math.round((st.totalBytes || 0) / 1048576);
+        line = total > 0
+          ? tf('ai.status.loadingPct', { model: modelName, pct, mb, total })
+          : tf('ai.status.loadingSimple', { model: modelName, pct });
+      } else if (st.error) {
+        line = tf('ai.status.error', { model: modelName, msg: st.error });
+      } else if (st.switched) {
+        line = tf('ai.status.switched', { model: modelName, sizeMb: mi.sizeMb });
+      } else {
+        const pref = st.preferredDevice === 'wasm' ? (' ' + i18n.t('ai.status.noWebGPU')) : '';
+        line = tf('ai.status.notReady', { model: modelName, sizeMb: mi.sizeMb }) + pref;
+      }
+      if (st.hasCache === false) line += (line ? ' ' : '') + i18n.t('ai.status.noCache');
+      statusEl.textContent = line;
+    }
+    if (progWrap) progWrap.classList.toggle('hidden', !st.loading);
+    if (progBar) progBar.style.width = Math.max(2, Math.min(100, Number(st.progress) || 0)) + '%';
+    if (dlBtn) {
+      dlBtn.classList.toggle('hidden', !!st.ready || !!st.loading);
+      dlBtn.disabled = !!st.loading || !st.enabled;
+    }
+    if (sendBtn) sendBtn.disabled = !!st.busy || submitting;
+  };
+
+  const setAiEnabled = (on) => {
+    const st = llmBrowser.setEnabled(on);
+    nlp.setProvider(on ? 'browser' : null);
+    renderState(st);
+    if (on) {
+      if (overlay) {
+        overlay.classList.remove('hidden');
+        if (minimized) setMinimized(false);
+        ensurePanelVisible();
+      }
+      llmBrowser.probe().then(() => renderState()).catch(() => {});
+      if (input) setTimeout(() => { try { input.focus(); } catch (e) {} }, 30);
+    } else {
+      if (overlay) overlay.classList.add('hidden');
+    }
+  };
+
+  const startOn = llmBrowser.restoreEnabled();
+  nlp.setProvider(startOn ? 'browser' : null);
+  if (toggleBtn) {
+    toggleBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!llmBrowser.isEnabled()) {
+        setAiEnabled(true);
+      } else if (overlay && (overlay.classList.contains('hidden') || overlay.classList.contains('minimized'))) {
+        if (overlay.classList.contains('minimized')) setMinimized(false);
+        overlay.classList.remove('hidden');
+        ensurePanelVisible();
+        renderState();
+        if (input) setTimeout(() => { try { input.focus(); } catch (err) {} }, 30);
+      } else {
+        setAiEnabled(false);
+      }
+      if (typeof closeFileMenu === 'function') closeFileMenu();
+    };
+  }
+
+  const downloadModel = async () => {
+    if (llmBrowser.isReady() || llmBrowser.getState().loading) return;
+    if (resultEl) resultEl.textContent = '';
+    try { await llmBrowser.load(); } catch (e) {}
+    renderState();
+  };
+  if (dlBtn) dlBtn.onclick = downloadModel;
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (submitting) return;
+      const text = input ? input.value.trim() : '';
+      if (!text) return;
+      if (!llmBrowser.isEnabled()) setAiEnabled(true);
+      submitting = true;
+      if (sendBtn) sendBtn.disabled = true;
+      if (resultEl) resultEl.textContent = '';
+      try {
+        const ruleIntent = nlp.parse(stripQuotesLocal(text));
+        if (!ruleIntent && !llmBrowser.isReady()) {
+          try { await llmBrowser.load(); } catch (err) {}
+        }
+        if (input) input.value = '';
+        let out = '';
+        try { out = await runNlCommand(text, { source: 'panel' }); }
+        catch (err) { out = tf('ai.providerError', { msg: (err && err.message) || String(err) }); }
+        if (resultEl) resultEl.textContent = out || '';
+      } finally {
+        submitting = false;
+        renderState();
+        if (input) { try { input.focus(); } catch (err) {} }
+      }
+    });
+  }
+
+  llmBrowser.subscribe((st) => renderState(st));
+  renderState();
+  if (startOn) llmBrowser.probe().then(() => renderState()).catch(() => {});
 }
 
 function openTechDraw() {
@@ -3632,6 +4861,7 @@ function boot() {
   vr.initVR({});
   $('lang-select').value = i18n.getLang();
   i18n.applyI18n();
+  analytics.initAnalytics();
   $('room-w').value = store.room.width || '';
   $('room-h').value = store.room.height || '';
   $('room-d').value = store.room.depth || '';

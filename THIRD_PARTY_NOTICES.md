@@ -1,30 +1,57 @@
 # Third-party notices / Licencje i atrybucje
 
-Projekt **Stolarz** jest udostępniany na licencji MIT (plik `LICENSE`).
+Projekt **Stolarz** jest udostępniany na licencji MIT (plik [`LICENSE`](LICENSE)).
 Poniżej zestawienie zależności, zasobów i znaków towarowych użytych w projekcie.
 Dokument ma charakter informacyjny — nie jest poradą prawną; przed publikacją
 komercyjną zweryfikuj pozycje oznaczone **UWAGA**.
 
-## 1. Biblioteki JavaScript (ładowane z CDN, nie są w repo)
+## 1. Biblioteki JavaScript (vendored lokalnie w `public/vendor/`)
 
-| Biblioteka | Wersja | Licencja | Źródło |
+Aplikacja wystartuje bez CDN — biblioteki są skopiowane do `public/vendor/`
+i ładowane przez import map w `public/index.html`. Modele LLM i pliki `*.gguf` /
+`*.onnx` nie należą do repozytorium (`.gitignore`).
+
+| Biblioteka | Wersja | Licencja | Lokalizacja / źródło |
 |---|---|---|---|
-| three.js (+ addons: OrbitControls, RoomEnvironment, EffectComposer, GLTFLoader, BufferGeometryUtils…) | 0.160.0 | MIT | cdn.jsdelivr.net / threejs.org |
-| three-mesh-bvh | 0.7.3 | MIT | cdn.jsdelivr.net |
-| three-gpu-pathtracer | 0.0.20 | MIT | cdn.jsdelivr.net |
-| three-bvh-csg | 0.0.16 | MIT | cdn.jsdelivr.net |
+| three.js (+ addons: OrbitControls, RoomEnvironment, EffectComposer, GLTFLoader, BufferGeometryUtils…) | 0.160.0 | MIT | `public/vendor/three/` (nagłówek SPDX w `three.module.js`) |
+| three-mesh-bvh | 0.7.3 | MIT | `public/vendor/three-mesh-bvh/` |
+| three-gpu-pathtracer | 0.0.20 | MIT | `public/vendor/three-gpu-pathtracer/` |
+| three-bvh-csg | 0.0.16 | MIT | `public/vendor/three-bvh-csg/` |
+| @huggingface/transformers (+ onnxruntime-web WASM) | 3.8.1 | Apache-2.0 | `public/vendor/transformers/` — pełny tekst licencji w `public/vendor/transformers/LICENSE`; modele poza repo |
 
-MIT wymaga dołączenia noty o prawach autorskich przy redystrybucji kodu.
-Biblioteki ładowane są w przeglądarce z publicznego CDN (nie kopiujemy ich do repo);
-ich nagłówki licencyjne pozostają w plikach źródłowych. Jeśli w przyszłości
-zostaną zbundlowane (npm/vendor), należy skopiować ich pliki LICENSE do repo.
-
-Autorzy (wg. plików pakietów): three.js — © 2010-2023 three.js authors;
+Copyright (wg plików źródłowych): three.js — © 2010-2023 three.js authors;
 three-mesh-bvh / three-gpu-pathtracer / three-bvh-csg — © Garrett Johnson (gkjohnson).
+
+Tekst licencji MIT dla bibliotek vendored (three.js, three-mesh-bvh, three-gpu-pathtracer, three-bvh-csg):
+
+```
+MIT License
+
+Copyright (c) 2010-2023 Three.js Authors
+Copyright (c) Garrett Johnson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 **Dev dependency**: `puppeteer-core` 26.x — Apache-2.0 (tylko narzędzia testowe/ikony; nie trafia do aplikacji).
 
-**Przykłady w dokumentacji (`docs/llm.md`, nie są częścią aplikacji)**:
+**Przykłady w dokumentacji** (`docs/llm.md`, nie są częścią aplikacji):
 `@mlc-ai/web-llm` (Apache-2.0) i `@huggingface/transformers` (Apache-2.0) —
 ładowane przez użytkownika opcjonalnie; modele LLM poza repo (`.gitignore`).
 
@@ -32,12 +59,12 @@ three-mesh-bvh / three-gpu-pathtracer / three-bvh-csg — © Garrett Johnson (gk
 
 | Zasób | Źródło | Licencja / status |
 |---|---|---|
-| HDR **środowisko renderu** (venice_sunset_1k, kloppenheim_02_1k, kiara_1_dawn_1k, forest_slope_1k) | polyhaven.com (hotlink z dl.polyhaven.org) | **CC0 1.0** — bez wymaganej atrybucji (uprzejmościowo wymieniamy Poly Haven) |
-| Modele GLB dekoracji (`public/models/*.glb`, 23 pliki: donica, dywan, fotel-biurowy, krzeslo-model, ksiazka/ksiazki, kwiatek, lampa-sufitowa, lampka, laptop, mikrofalowka, obraz, poduszki, telewizor, wazon, wazon-kwiaty, zlew) | Poly Pizza (poly.pizza) oraz renderahouse (wg. notatek projektu) | **UWAGA — do potwierdzenia**: Poly Pizza zawiera modele CC0 i CC-BY (wymagana atrybucja); część autorów/modeli może wymagać podania autora. Brak metadanych licencyjnych w plikach GLB. Zalecane: spisać autora i licencję każdego modelu, dodać atrybucje poniżej (sekcja 4) lub podmienić na CC0. |
-| Modele zawiasów `hinge-*.glb` (5 plików) | wygenerowane w projekcie (THREE.GLTFExporter) | licencja projektu (MIT) |
-| Ikony (`public/icons/*.png`), `favicon.svg`, `manifest.json` | wyrenderowane z własnych modeli/geometrii projektu (scripts/render-icons.mjs) | licencja projektu (MIT); glify emoji pochodzą z fontów systemowych (nie są redystrybuowane) |
-| **Tekstury Kronospan** (dekor: m-sonoma18 itd. — `KRONO_DECORS` w `public/js/materials.js`) | hotlink z `kronospan.com/public/files/decors/kronodesign/...jpg` | **UWAGA — wysokie ryzyko**: zdjęcia dekorów są materiałem firmy Kronospan (Kronodesign). Brak licencji na wykorzystanie tych obrazów w zewnętrznej aplikacji. W kodzie istnieje proceduralny fallback (tekstury drewna generowane na canvas) — można wyłączyć ładowanie zdjęć Kronospan jednym przełącznikiem. Zalecane: uzyskać zgodę Kronospan albo wyłączyć hotlink / użyć własnych tekstur na publicznym demo. |
-| **Filmy instruktażowe** (poza repo: `docs/videos/*.mp4`) — lektor Edge neural TTS (`pl-PL-ZofiaNeural`, opcjonalnie `pl-PL-MarekNeural`, msedge-tts) | synteza Microsoft Edge/Azure | **UWAGA**: warunki korzystania z głosów neuralnych Edge/Azure ograniczają użycie/redystrybucję syntezowanej mowy; przed publikacją filmów (YouTube itp.) sprawdź ToS lub użyj własnego nagrania / licencjonowanego TTS. Filmy są wyłączone z repo (`.gitignore`). |
+| HDR **środowisko renderu** (`venice_sunset_1k`, `kloppenheim_02_1k`, `kiara_1_dawn_1k`, `forest_slope_1k`) | polyhaven.com (hotlink z `dl.polyhaven.org`, `public/js/scene.js`) | **CC0 1.0** — bez wymaganej atrybucji (uprzejmościowo wymieniamy Poly Haven) |
+| Modele GLB dekoracji (`public/models/*.glb`, 17 plików: `donica`, `dywan`, `fotel-biurowy`, `krzeslo-model`, `ksiazka`, `ksiazki`, `kwiatek`, `lampa-sufitowa`, `lampka`, `laptop`, `mikrofalowka`, `obraz`, `poduszki`, `telewizor`, `wazon`, `wazon-kwiaty`, `zlew`) | Poly Pizza (poly.pizza) oraz renderahouse (wg notatek projektu) | **UWAGA — do potwierdzenia**: Poly Pizza zawiera modele CC0 i CC-BY (wymagana atrybucja); część autorów/modeli może wymagać podania autora. Brak metadanych licencyjnych w plikach GLB. Zalecane: spisać autora i licencję każdego modelu, dodać atrybucje poniżej (sekcja 4) lub podmienić na CC0. |
+| Modele zawiasów `hinge-*.glb` (`public/models/`, 16 plików) | wygenerowane w projekcie (THREE.GLTFExporter) | licencja projektu (MIT) |
+| Ikony (`public/icons/*.png`), `favicon.svg`, `manifest.json` | wyrenderowane z własnych modeli/geometrii projektu (`scripts/render-icons.mjs`) | licencja projektu (MIT); glify emoji pochodzą z fontów systemowych (nie są redystrybuowane) |
+| **Tekstury Kronospan** (dekory `KRONO_DECORS` w `public/js/materials.js`) | hotlink z `kronospan.com/public/files/decors/kronodesign/…jpg` | **UWAGA — wysokie ryzyko**: zdjęcia dekorów są materiałem firmy Kronospan (Kronodesign). Brak licencji na wykorzystanie tych obrazów w zewnętrznej aplikacji. W kodzie działa proceduralny fallback (tekstury drewna generowane na canvas). Wyłączenie bez zmian w kodzie: parametr `?krono=0` w adresie albo `localStorage.setItem('stolarz_krono','0')` — aplikacja przechodzi wtedy na proceduralne tekstury drewna. Zalecane: uzyskać zgodę Kronospan albo wyłączyć hotlink / użyć własnych tekstur na publicznym demo. |
+| **Filmy instruktażowe** (poza repo: `docs/videos/*.mp4`, opis w [docs/videos/README.md](docs/videos/README.md)) — lektor Edge neural TTS (`pl-PL-ZofiaNeural`, `pl-PL-MarekNeural`, msedge-tts) | synteza Microsoft Edge/Azure | **UWAGA**: warunki korzystania z głosów neuralnych Edge/Azure ograniczają użycie/redystrybucję syntezowanej mowy; przed publikacją filmów (YouTube itp.) sprawdź ToS lub użyj własnego nagrania / licencjonowanego TTS. Filmy są wyłączone z repo (`.gitignore`). |
 
 ## 3. Nazwy handlowe i znaki towarowe (użycie nominatywne)
 
@@ -56,6 +83,10 @@ Wypełnij po weryfikacji stron źródłowych (Poly Pizza / renderahouse):
 
 - `kwiatek.glb`, `donica.glb`, `telewizor.glb`, `mikrofalowka.glb`, `obraz.glb`, `wazon.glb`,
   `wazon-kwiaty.glb`, `poduszki.glb`, `dywan.glb`, `laptop.glb`, `ksiazka.glb`, `ksiazki.glb`,
-  `lampka.glb`, `lampka-sufitowa.glb`, `krzeslo-model.glb`, `fotel-biurowy.glb`, `zlew.glb`:
+  `lampka.glb`, `lampa-sufitowa.glb`, `krzeslo-model.glb`, `fotel-biurowy.glb`, `zlew.glb`:
   autor: ______, licencja: ______ (CC0 / CC-BY 4.0), link: ______
 - `renderahouse`: model(e): ______, licencja: ______
+
+## 5. Analityka (opcjonalny licznik odwiedzin)
+
+- **counter.dev** — skrypt zewnętrzny `https://cdn.counter.dev/script.js`, ładowany dynamicznie z CDN tylko po skonfigurowaniu `window.STOLARZ_ANALYTICS` w `public/index.html` i tylko poza `localhost`/offline. Domyślnie wyłączony (pusty `id`); nie trafia do repozytorium ani do precache service workera. Po włączeniu przeglądarka wysyła zapytania bezpośrednio do counter.dev (widoczne są m.in. ID witryny, przesunięcie strefy czasowej i standardowe dane HTTP). Właściciela wyklucza przełącznik w menu ☰ → Pomoc (zapis `localStorage`: `stolarz_analytics_optout`) lub parametr `?no_stats=1` — wtedy skrypt w ogóle nie jest ładowany. Kod integracji: `public/js/analytics.js`; w komentarzu opisano, jak podłączyć GoatCounter lub Plausible. Przed włączeniem sprawdź regulamin i politykę prywatności counter.dev.

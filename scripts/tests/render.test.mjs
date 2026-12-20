@@ -92,3 +92,20 @@ test('render: normalizePost — domyslne, klampowanie i focusDistance', () => {
   assert.ok(s.includes('cam_data.dof.focus_distance = 3'));
   assert.ok(!s.includes('cam_data.dof.focus_object = look_at'));
 });
+
+test('render: światła — słońce świeci z góry przez okno, wypełnienie w pokoju', () => {
+  const s = render.buildBlenderScript({ input: 'a.glb', output: 'o.png' });
+  const m = s.match(/sun\.rotation_euler = \(([^)]+)\)/);
+  assert.ok(m, 'jest rotacja słońca');
+  const [ex, , ez] = m[1].split(',').map(Number);
+  // lampa SUN świeci wzdłuż lokalnego -Z po obrocie Eulera XYZ
+  const dir = [-Math.sin(ex) * Math.sin(ez), Math.sin(ex) * Math.cos(ez), -Math.cos(ex)];
+  assert.ok(dir[2] < -0.5, 'słońce świeci w dół: z=' + dir[2]);
+  assert.ok(dir[1] < -0.3, 'słońce wpada od okna (+Y) do wnętrza: y=' + dir[1]);
+  assert.ok(s.includes('sun.location = (1.5, 3.0, 2.8)'));
+  assert.ok(s.includes('area.location = (0.0, 0.6, 2.4)'));
+  assert.ok(s.includes('area.rotation_euler = (0.0, 0.0, 0.0)'));
+  assert.ok(!s.includes('area.location = (0, 2.0, 1.8)'));
+  const e = render.lightEulerForDirection(0, 0, -1);
+  assert.ok(Math.abs(e[0]) < 1e-9);
+});

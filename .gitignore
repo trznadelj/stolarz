@@ -17,3 +17,8 @@ public/models-llm/
 *.onnx.data
 *.safetensors
 *.wasm
+!public/vendor/transformers/*.wasm
+.certs/
+scripts/eval/failures.jsonl
+BACKLOG.md
+.openclaw/

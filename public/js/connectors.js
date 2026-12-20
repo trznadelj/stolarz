@@ -15,12 +15,12 @@ export function normalizeConnType(type) { return (type === 'eccentric' || type =
 // Trzpień jest wkręcony w krawędź płyty B na głębokość boltLen, a jego łeb wchodzi w otwór Ø8
 // i współpracuje z tarczą w kieszeni (oś tarczy równoległa do osi trzpienia, przesunięta o camOffset).
 export const ECCENTRIC_VARIANTS = [
-  { id: 'ecc-12-24', camDia: 12, camDepth: 12, camOffset: 5, boltLen: 24, boltDia: 5, price: 0.9 },
-  { id: 'ecc-12-34', camDia: 12, camDepth: 12, camOffset: 5, boltLen: 34, boltDia: 5, price: 1.0 },
-  { id: 'ecc-15-16', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 16, boltDia: 5, price: 1.0 },
-  { id: 'ecc-15-24', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 24, boltDia: 5, price: 1.1 },
-  { id: 'ecc-15-34', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 34, boltDia: 5, price: 1.2 },
-  { id: 'ecc-15-44', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 44, boltDia: 6, price: 1.5 }
+  { id: 'ecc-12-24', sku: 'ecc-12-24', camDia: 12, camDepth: 12, camOffset: 5, boltLen: 24, boltDia: 5, price: 0.9 },
+  { id: 'ecc-12-34', sku: 'ecc-12-34', camDia: 12, camDepth: 12, camOffset: 5, boltLen: 34, boltDia: 5, price: 1.0 },
+  { id: 'ecc-15-16', sku: 'ecc-15-16', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 16, boltDia: 5, price: 1.0 },
+  { id: 'ecc-15-24', sku: 'ecc-15-24', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 24, boltDia: 5, price: 1.1 },
+  { id: 'ecc-15-34', sku: 'ecc-15-34', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 34, boltDia: 5, price: 1.2 },
+  { id: 'ecc-15-44', sku: 'ecc-15-44', camDia: 15, camDepth: 14, camOffset: 6, boltLen: 44, boltDia: 6, price: 1.5 }
 ];
 export const DEFAULT_ECCENTRIC_VARIANT = 'ecc-15-34';
 export function eccentricVariant(id) {
@@ -29,9 +29,9 @@ export function eccentricVariant(id) {
 
 // Warianty połączenia przelotowego (śruba M6 z nakrętką, różne długości).
 export const THROUGH_VARIANTS = [
-  { id: 'thr-m6-40', boltDia: 6, holeDia: 6.5, length: 40, price: 0.8 },
-  { id: 'thr-m6-60', boltDia: 6, holeDia: 6.5, length: 60, price: 1.0 },
-  { id: 'thr-m6-80', boltDia: 6, holeDia: 6.5, length: 80, price: 1.2 }
+  { id: 'thr-m6-40', sku: 'thr-m6-40', boltDia: 6, holeDia: 6.5, length: 40, price: 0.8 },
+  { id: 'thr-m6-60', sku: 'thr-m6-60', boltDia: 6, holeDia: 6.5, length: 60, price: 1.0 },
+  { id: 'thr-m6-80', sku: 'thr-m6-80', boltDia: 6, holeDia: 6.5, length: 80, price: 1.2 }
 ];
 export const DEFAULT_THROUGH_VARIANT = 'thr-m6-60';
 export function throughVariant(id) {

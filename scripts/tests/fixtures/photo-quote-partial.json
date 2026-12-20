@@ -1,0 +1,22 @@
+{
+  "modules": [
+    {
+      "type": "base-door",
+      "width_est_cm": 60
+    },
+    {
+      "type": "wall_cabinet",
+      "width_mm": 800,
+      "confidence": 85,
+      "front_style": "ramowy"
+    },
+    {
+      "type": "mystery_type",
+      "width_mm": 450,
+      "doors": "1",
+      "front_style": "cos"
+    }
+  ],
+  "needs_better_photo": true,
+  "issues": "kadr wycinkowy, część modułów zasłonięta"
+}

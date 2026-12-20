@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import * as plan from './plan.js';
 import { planDXF } from './plan-dxf.js';
+import { dxfWalls } from './plan-dxf-import.js';
 import * as i18n from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,7 @@ export function planSetToolUI(t) {
 }
 
 const bgMsg = (key) => { const el = $('plan-bg-msg'); if (el) el.textContent = key ? i18n.t(key) : ''; };
+const dxfMsg = (text) => { const el = $('plan-dxf-msg'); if (el) el.textContent = text || ''; };
 
 export const savePlanBg = () => {
   try {
@@ -173,6 +175,39 @@ export function initPlanUI(deps) {
     const raw = (store.state && store.state.name) || 'rzut';
     const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'rzut';
     store.download(safe + '_rzut.dxf', planDXF(), 'application/dxf');
+  };
+  if ($('btn-plan-dxf-import')) $('btn-plan-dxf-import').onclick = () => { if ($('plan-dxf-file')) $('plan-dxf-file').click(); };
+  if ($('plan-dxf-file')) $('plan-dxf-file').addEventListener('change', (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      let res = null;
+      try { res = dxfWalls(String(fr.result || ''), { thickness: Number(($('plan-wall-thick') || {}).value) || 120 }); } catch (e) { res = null; }
+      if (!res) { dxfMsg(i18n.t('plan.dxfImport.err')); return; }
+      if (!res.walls || !res.walls.length) { dxfMsg(i18n.t('plan.dxfImport.empty')); return; }
+      res.walls.forEach((w) => store.addPlanWall(w));
+      dxfMsg(i18n.t('plan.dxfImport.ok').replace('{n}', String(res.walls.length)));
+      if (deps.onRoomUpdate) deps.onRoomUpdate();
+      drawPlanFull();
+      plan.redrawPlans();
+      saveDraftSoon();
+    };
+    fr.onerror = () => dxfMsg(i18n.t('plan.dxfImport.err'));
+    fr.readAsText(file);
+    ev.target.value = '';
+  });
+  if ($('btn-plan-print')) $('btn-plan-print').onclick = () => {
+    let w = null;
+    try { w = window.open('', '_blank'); } catch (e) {}
+    if (!w) { alert(i18n.t('plan.popupBlocked')); return; }
+    const title = ((store.state && store.state.name) || i18n.t('plan.printTitle')).replace(/[<>&]/g, '');
+    let svg = '';
+    try { svg = plan.exportSVGString(); } catch (e) { svg = ''; }
+    w.document.open();
+    w.document.write('<!doctype html><html lang="' + i18n.getLang() + '"><head><meta charset="utf-8"><title>' + title + '</title><style>@page{size:A4 landscape;margin:10mm}body{font-family:Arial,Helvetica,sans-serif;margin:12mm;color:#111}h1{font-size:16px;margin:0 0 8px}svg{width:100%;height:auto;display:block}button{margin-bottom:8px;padding:6px 12px;font-size:13px}@media print{button{display:none}}</style></head><body><button onclick="window.print()">🖨 ' + i18n.t('plan.print') + '</button><h1>' + title + ' — ' + i18n.t('plan.printTitle') + '</h1>' + svg + '</body></html>');
+    w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 400);
   };
   if ($('plan-dims-toggle')) $('plan-dims-toggle').onclick = () => { const b = $('plan-dims-toggle'); b.classList.toggle('active'); plan.setPlanDims(b.classList.contains('active')); };
   if ($('plan-grid-toggle')) $('plan-grid-toggle').onclick = () => { const b = $('plan-grid-toggle'); b.classList.toggle('active'); plan.setPlanGrid(b.classList.contains('active')); };

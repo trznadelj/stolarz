@@ -7,10 +7,14 @@ const crypto = require('crypto');
 const os = require('os');
 const { DatabaseSync } = require('node:sqlite');
 const render = require('./server/render.js');
+const { resolveTlsConfig, buildHttpsRedirect } = require('./server/tls-config.js');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT = __dirname;
+const TLS = resolveTlsConfig({ root: ROOT });
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || PORT);
+const HTTP_REDIRECT_PORT = Number(process.env.HTTP_REDIRECT_PORT || (PORT + 1));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
 const DB_PATH = path.join(DATA_DIR, 'stolarz.db');
@@ -26,6 +30,8 @@ db.exec('CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, user_id INTEG
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
@@ -110,7 +116,7 @@ function serveStatic(req, res, urlPath) {
       res.writeHead(404); res.end('not found'); return;
     }
     const ext = path.extname(file).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
     res.end(data);
   });
 }
@@ -178,7 +184,7 @@ async function handleApi(req, res, url) {
         samples: Number(b.samples) || 256,
         camera: b.camera || null,
         post: b.post || null,
-        timeoutMs: Number(b.timeoutMs) || 300000
+        timeoutMs: Number(b.timeoutMs) || 900000
       });
       if (!result.ok) return json(res, 200, { ok: false, message: result.message });
       const png = fs.readFileSync(result.output);
@@ -230,8 +236,27 @@ async function handleApi(req, res, url) {
   return json(res, 404, { error: 'not found' });
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://' + req.headers.host);
+function lanIps() {
+  const out = [];
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const n of nets[name]) {
+      if (n && n.family === 'IPv4' && !n.internal) out.push(n.address);
+    }
+  }
+  return out;
+}
+
+const requestHandler = async (req, res) => {
+  let url;
+  try {
+    const proto = req.socket && req.socket.encrypted ? 'https' : 'http';
+    url = new URL(req.url, proto + '://' + (req.headers.host || 'localhost'));
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('bad request');
+    return;
+  }
   try {
     if (url.pathname.startsWith('/api/')) {
       await handleApi(req, res, url);
@@ -242,16 +267,41 @@ const server = http.createServer(async (req, res) => {
     const code = e && e.statusCode ? e.statusCode : 500;
     json(res, code, { error: String(e && e.message ? e.message : e) });
   }
-});
+};
 
-server.listen(PORT, HOST, () => {
-  console.log('Stolarz server running at http://' + HOST + ':' + PORT);
-  if (HOST === '0.0.0.0' || HOST === '::') {
-    const nets = os.networkInterfaces();
-    for (const name of Object.keys(nets)) {
-      for (const n of nets[name]) {
-        if (n && n.family === 'IPv4' && !n.internal) console.log('  LAN: http://' + n.address + ':' + PORT);
-      }
+if (TLS.enabled) {
+  const https = require('https');
+  const httpsOptions = { key: fs.readFileSync(TLS.keyPath), cert: fs.readFileSync(TLS.certPath) };
+  const httpsServer = https.createServer(httpsOptions, requestHandler);
+  const redirectServer = http.createServer((req, res) => {
+    const target = buildHttpsRedirect(req.url || '/', req.headers.host, HTTPS_PORT);
+    res.writeHead(301, { Location: target, 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Redirecting to ' + target + '\n');
+  });
+  httpsServer.listen(HTTPS_PORT, HOST, () => {
+    console.log('Stolarz server running at https://localhost:' + HTTPS_PORT + ' (HTTPS; bind ' + HOST + ')');
+    console.log('  cert: ' + TLS.certPath);
+    console.log('  key:  ' + TLS.keyPath);
+    console.log('  HTTP redirect: http://localhost:' + HTTP_REDIRECT_PORT + ' -> https://localhost:' + HTTPS_PORT);
+    if (HOST === '0.0.0.0' || HOST === '::') {
+      lanIps().forEach((ip) => {
+        console.log('  LAN: https://' + ip + ':' + HTTPS_PORT);
+        console.log('  LAN (HTTP->HTTPS): http://' + ip + ':' + HTTP_REDIRECT_PORT + ' -> https://' + ip + ':' + HTTPS_PORT);
+      });
     }
+  });
+  redirectServer.listen(HTTP_REDIRECT_PORT, HOST, () => {
+    console.log('Stolarz HTTP redirect listening on http://' + HOST + ':' + HTTP_REDIRECT_PORT + ' -> https://...:' + HTTPS_PORT);
+  });
+} else {
+  if (process.env.HTTPS_KEY || process.env.HTTPS_CERT) {
+    console.warn('HTTPS_KEY/HTTPS_CERT wskazane, ale plików brakuje — startuję po HTTP.');
   }
-});
+  const server = http.createServer(requestHandler);
+  server.listen(PORT, HOST, () => {
+    console.log('Stolarz server running at http://' + HOST + ':' + PORT);
+    if (HOST === '0.0.0.0' || HOST === '::') {
+      lanIps().forEach((ip) => console.log('  LAN: http://' + ip + ':' + PORT));
+    }
+  });
+}

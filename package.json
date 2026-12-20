@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "test": "node --import ./scripts/tests/register-loader.mjs --test scripts/tests/cut.test.mjs scripts/tests/drilling.test.mjs scripts/tests/pricing.test.mjs scripts/tests/quote.test.mjs scripts/tests/bom.test.mjs scripts/tests/i18n.test.mjs scripts/tests/cnc.test.mjs scripts/tests/production.test.mjs scripts/tests/working-drawing.test.mjs scripts/tests/standards.test.mjs scripts/tests/gltf.test.mjs scripts/tests/gltf-export.test.mjs scripts/tests/render.test.mjs scripts/tests/drc.test.mjs scripts/tests/module-library.test.mjs scripts/tests/openings.test.mjs scripts/tests/assembly.test.mjs scripts/tests/lift-pose.test.mjs scripts/tests/selection-delete.test.mjs scripts/tests/pbr-textures.test.mjs",
+    "test": "node --import ./scripts/tests/register-loader.mjs --test scripts/tests/cut.test.mjs scripts/tests/drilling.test.mjs scripts/tests/pricing.test.mjs scripts/tests/quote.test.mjs scripts/tests/bom.test.mjs scripts/tests/i18n.test.mjs scripts/tests/cnc.test.mjs scripts/tests/production.test.mjs scripts/tests/working-drawing.test.mjs scripts/tests/standards.test.mjs scripts/tests/gltf.test.mjs scripts/tests/gltf-export.test.mjs scripts/tests/render.test.mjs scripts/tests/drc.test.mjs scripts/tests/module-library.test.mjs scripts/tests/openings.test.mjs scripts/tests/assembly.test.mjs scripts/tests/lift-pose.test.mjs scripts/tests/selection-delete.test.mjs scripts/tests/pbr-textures.test.mjs scripts/tests/nlp.test.mjs scripts/tests/nlp-geometry.test.mjs scripts/tests/llm-browser.test.mjs scripts/tests/mime.test.mjs scripts/tests/https.test.mjs scripts/tests/eval.test.mjs scripts/tests/fitting-skus.test.mjs scripts/tests/quote-variants.test.mjs scripts/tests/user-library.test.mjs scripts/tests/plan-dxf-import.test.mjs scripts/tests/obj-export.test.mjs scripts/tests/photo-quote.test.mjs scripts/tests/analytics.test.mjs",
     "test:e2e": "node scripts/test-e2e.mjs",
     "test:s3": "node scripts/test-s3-kitchen.mjs",
     "test:s4": "node scripts/test-s4-wardrobe.mjs",
@@ -15,7 +15,9 @@
     "test:s14": "node scripts/test-s14-menu.mjs",
     "test:all": "npm test && npm run smoke && npm run test:e2e",
     "smoke": "node scripts/smoke.mjs",
-    "gen-sw": "node scripts/gen-sw.mjs"
+    "gen-sw": "node scripts/gen-sw.mjs",
+    "cert": "node scripts/gen-cert.mjs",
+    "eval": "node --import ./scripts/tests/register-loader.mjs scripts/eval-ai.mjs"
   },
   "engines": {
     "node": ">=22.5.0"

@@ -15,7 +15,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.glb': 'model/gltf-binary',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon', '.wasm': 'application/wasm'
 };
 const CANDIDATES = [
   process.env.BROWSER_PATH,
@@ -33,7 +33,7 @@ const srv = createServer(async (req, res) => {
   if (p === '/') p = '/index.html';
   const fp = path.normalize(path.join(PUBLIC, p));
   if (!fp.startsWith(PUBLIC) || !existsSync(fp)) { res.writeHead(404); res.end('404'); return; }
-  res.writeHead(200, { 'content-type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream' });
+  res.writeHead(200, { 'content-type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
   res.end(await readFile(fp));
 });
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
@@ -55,6 +55,8 @@ try {
   await page.goto('http://127.0.0.1:' + port + '/', { waitUntil: 'networkidle2', timeout: 60000 });
   await new Promise((r) => setTimeout(r, 800));
   check(!!(await page.$('#canvas')), 'strona startowa i canvas');
+  const isolated = await page.evaluate(() => !!window.crossOriginIsolated);
+  check(isolated, 'COOP/COEP: crossOriginIsolated=true');
 
   // próbka Kuchnia
   await page.click('#btn-intro-sample');
@@ -116,6 +118,77 @@ try {
   check(/dodano/.test(addShelf), 'kreator: add shelf');
   const addDivider = await run('add divider');
   check(/dodano/.test(addDivider), 'kreator: add divider');
+
+  // Asystent AI: pływające okienko czatu — otwarcie z menu, drag za nagłówek, minimalizacja, zamknięcie
+  await page.evaluate(() => document.getElementById('btn-file').click());
+  await new Promise((r) => setTimeout(r, 120));
+  await page.evaluate(() => document.getElementById('btn-ai-toggle').click());
+  await new Promise((r) => setTimeout(r, 250));
+  const aiBefore = await page.evaluate(() => {
+    const p = document.getElementById('overlay-ai');
+    const r = p.getBoundingClientRect();
+    const h = document.getElementById('ai-head');
+    const hr = h.getBoundingClientRect();
+    return {
+      hidden: p.classList.contains('hidden'), overlay: p.classList.contains('overlay'),
+      position: getComputedStyle(p).position, left: r.left, top: r.top,
+      headX: hr.left + hr.width / 2, headY: hr.top + hr.height / 2,
+      input: !!document.getElementById('ai-input'), send: !!document.getElementById('ai-send'), msgs: !!document.getElementById('ai-messages')
+    };
+  });
+  check(!aiBefore.hidden && aiBefore.overlay === false && aiBefore.position === 'fixed' && aiBefore.input && aiBefore.send && aiBefore.msgs, 'AI: pływające okno czatu otwarte z menu');
+  const aiModel = await page.evaluate(() => {
+    const s = document.getElementById('ai-model');
+    if (!s) return null;
+    const o17 = Array.from(s.options).find((o) => o.value === 'qwen3-1.7b');
+    const o06 = Array.from(s.options).find((o) => o.value === 'qwen3-0.6b');
+    return { n: s.options.length, val: s.value, has17: !!o17, has06: !!o06, dis17: !!(o17 && o17.disabled), label17: o17 ? o17.textContent : '' };
+  });
+  check(!!aiModel && aiModel.n === 2 && aiModel.has06 && aiModel.has17 && (aiModel.val === 'qwen3-0.6b' || aiModel.val === 'qwen3-1.7b'), 'AI: wybór modelu (Qwen3 0.6B / 1.7B)');
+  const aiDebugToggle = await page.evaluate(() => {
+    const b = document.getElementById('ai-debug-toggle');
+    const p = document.getElementById('overlay-ai');
+    if (!b) return null;
+    b.click();
+    const on = p.classList.contains('show-debug');
+    b.click();
+    const off = p.classList.contains('show-debug');
+    return { on, off, pressed: b.getAttribute('aria-pressed') };
+  });
+  check(!!aiDebugToggle && aiDebugToggle.on && !aiDebugToggle.off && aiDebugToggle.pressed === 'false', 'AI: podgląd debug włącz/wyłącz');
+  await page.mouse.move(aiBefore.headX, aiBefore.headY);
+  await page.mouse.down();
+  await page.mouse.move(aiBefore.headX - 80, aiBefore.headY - 50, { steps: 5 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 100));
+  const aiAfter = await page.evaluate(() => {
+    const p = document.getElementById('overlay-ai');
+    const r = p.getBoundingClientRect();
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('stolarz_ai_pos') || 'null'); } catch (e) {}
+    return { left: r.left, top: r.top, saved };
+  });
+  check(Math.abs((aiBefore.left - aiAfter.left) - 80) < 25 && Math.abs((aiBefore.top - aiAfter.top) - 50) < 25, 'AI: okno można przesunąć za nagłówek');
+  check(!!aiAfter.saved && isFinite(aiAfter.saved.left) && isFinite(aiAfter.saved.top), 'AI: pozycja okna zapisana w localStorage');
+  await page.evaluate(() => document.getElementById('ai-min').click());
+  await new Promise((r) => setTimeout(r, 80));
+  const minState = await page.evaluate(() => {
+    const p = document.getElementById('overlay-ai');
+    return { min: p.classList.contains('minimized'), body: getComputedStyle(p.querySelector('.ai-body')).display };
+  });
+  check(minState.min && minState.body === 'none', 'AI: minimalizacja chowa treść okna');
+  await page.evaluate(() => document.getElementById('ai-min').click());
+  await page.evaluate(() => document.getElementById('ai-close').click());
+  await new Promise((r) => setTimeout(r, 80));
+  const aiHidden = await page.evaluate(() => document.getElementById('overlay-ai').classList.contains('hidden'));
+  check(aiHidden, 'AI: zamknięcie okna (X)');
+
+  const mimeCheck = await page.evaluate(async () => {
+    const mjs = await fetch('/vendor/transformers/ort-wasm-simd-threaded.jsep.mjs', { method: 'HEAD' });
+    const wasm = await fetch('/vendor/transformers/ort-wasm-simd-threaded.jsep.wasm', { method: 'HEAD' });
+    return { mjs: mjs.headers.get('content-type') || '', wasm: wasm.headers.get('content-type') || '' };
+  });
+  check(/javascript/.test(mimeCheck.mjs) && mimeCheck.wasm === 'application/wasm', 'MIME .mjs/.wasm: ' + mimeCheck.mjs + ' | ' + mimeCheck.wasm);
 
   if (shotPath) await page.screenshot({ path: shotPath });
 

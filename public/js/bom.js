@@ -6,6 +6,7 @@ import { slidingSystemById } from './sliding-systems.js';
 import { handleById } from './handles.js';
 import { computeDrilling } from './drilling.js';
 import { isConnType, eccentricVariant, throughVariant } from './connectors.js';
+import { confirmatSku, eccentricSku, throughSku, hingeSku, runnerSku, handleSku, slidingSku, hardwareSku } from './fitting-skus.js';
 import * as cut from './cut.js';
 
 function cutoutDesc(cut) {
@@ -42,6 +43,7 @@ export function computeBOM(scope) {
   const cargoGroups = new Set();
   const wasteGroups = new Set();
   const handleMap = new Map();
+  const hingeMap = new Map();
   let nr = 0;
   let nAgd = 0;
   store.state.elements.forEach((el) => {
@@ -62,6 +64,10 @@ export function computeBOM(scope) {
       rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name + cutSuffix, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'panel', partIndex: 0, grainDir: store.materialHasGrain(md) ? (el.grain === 90 ? 90 : 0) : null, edgeBanding: el.edgeBanding || {} });
       if (el.type === 'door') {
         hardware.hinge += el.hingeCount || 0;
+        if (el.hingeCount > 0) {
+          const hm = pricing.hingeModel(el.hingeModel);
+          hingeMap.set(hm.id, (hingeMap.get(hm.id) || 0) + (el.hingeCount || 0));
+        }
         if (el.doorType === 'flap' || el.hingeType === 'flap') hardware.gasLift += 2; // 2 siłowniki gazowe na front uchylny
       }
       if (el.type === 'door' && el.doorType === 'sliding') { const ss = slidingSystemById(el.slideSystem); slidingMap.set(ss.id, (slidingMap.get(ss.id) || 0) + 1); }
@@ -141,7 +147,7 @@ export function computeBOM(scope) {
       else r.holes = d.whole || [];
     } else r.holes = d.whole || [];
   });
-  return { rows, hardware, eccentricVariants: Array.from(eccVariants.entries()), throughVariants: Array.from(throughVariants.entries()), materials: Array.from(matMap.values()), runners: sortRunners(Array.from(runnerMap.values())), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()) };
+  return { rows, hardware, eccentricVariants: Array.from(eccVariants.entries()), throughVariants: Array.from(throughVariants.entries()), materials: Array.from(matMap.values()), runners: sortRunners(Array.from(runnerMap.values())), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()), hinges: Array.from(hingeMap.entries()) };
 }
 
 export function groupRows(rows) {
@@ -169,13 +175,20 @@ export function bomHTML(grouped, scope) {
   html += '</tbody></table>';
 
   const hw = [];
-  Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) hw.push(t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces')); });
-  if (r.eccentricVariants && r.eccentricVariants.length) hw.push(t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt + ' ' + t('bom.pieces'); }).join(', '));
-  if (r.throughVariants && r.throughVariants.length) hw.push(t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt + ' ' + t('bom.pieces'); }).join(', '));
-  if (r.runners && r.runners.length) hw.push(t('bom.runners') + ': ' + r.runners.map((x) => x.count + ' ' + t('bom.pairs') + ' ' + store.escapeHtml(runnerLabel(x))).join(', '));
-  if (r.sliding && r.sliding.length) hw.push(t('bom.sliding') + ': ' + r.sliding.map(([id, cnt]) => cnt + ' ' + t('bom.leaves') + ' ' + store.escapeHtml(slidingSystemById(id).name)).join(', '));
-  if (r.handles && r.handles.length) hw.push(t('bom.handles') + ': ' + r.handles.map(([id, cnt]) => cnt + ' ' + t('bom.pieces') + ' ' + store.escapeHtml(handleById(id).name)).join(', '));
+  const skuTag = (sku) => (sku ? ' [SKU: ' + store.escapeHtml(sku) + ']' : '');
+  Object.keys(r.hardware).forEach((k) => {
+    if (!(r.hardware[k] > 0)) return;
+    const sku = hardwareSku(k);
+    hw.push(t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces') + skuTag(k === 'confirmat' ? sku : ''));
+  });
+  if (r.eccentricVariants && r.eccentricVariants.length) hw.push(t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt + ' ' + t('bom.pieces') + skuTag(eccentricSku(id)); }).join(', '));
+  if (r.throughVariants && r.throughVariants.length) hw.push(t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt + ' ' + t('bom.pieces') + skuTag(throughSku(id)); }).join(', '));
+  if (r.hinges && r.hinges.length) hw.push(t('bom.hinges') + ': ' + r.hinges.map(([id, cnt]) => { const m = pricing.hingeModel(id); return cnt + ' ' + t('bom.pieces') + ' ' + store.escapeHtml(m.name) + skuTag(hingeSku(m)); }).join(', '));
+  if (r.runners && r.runners.length) hw.push(t('bom.runners') + ': ' + r.runners.map((x) => x.count + ' ' + t('bom.pairs') + ' ' + store.escapeHtml(runnerLabel(x)) + skuTag(runnerSku(x.id, x.length))).join(', '));
+  if (r.sliding && r.sliding.length) hw.push(t('bom.sliding') + ': ' + r.sliding.map(([id, cnt]) => cnt + ' ' + t('bom.leaves') + ' ' + store.escapeHtml(slidingSystemById(id).name) + skuTag(slidingSku(id))).join(', '));
+  if (r.handles && r.handles.length) hw.push(t('bom.handles') + ': ' + r.handles.map(([id, cnt]) => cnt + ' ' + t('bom.pieces') + ' ' + store.escapeHtml(handleById(id).name) + skuTag(handleSku(id))).join(', '));
   html += '<h3 style="margin-top:16px">' + t('bom.fittings') + '</h3><p>' + (hw.length ? hw.join(' &nbsp;•&nbsp; ') : t('bom.none')) + '</p>';
+  if (hw.length) html += '<p class="hint">' + store.escapeHtml(t('bom.skuNote')) + '</p>';
 
   if (r.materials.length) {
     html += '<h3>' + t('bom.materials') + '</h3><table class="bom"><thead><tr><th>' + t('bom.material') + '</th><th>' + t('bom.type') + '</th><th>' + t('bom.thickness') + '</th><th>' + t('bom.boardCount') + '</th><th>' + t('bom.area') + '</th></tr></thead><tbody>';
@@ -197,12 +210,14 @@ export function bomText(grouped, scope) {
   });
   L.push('');
   L.push(t('bom.fittings') + ':');
-  Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push('  ' + t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces')); });
-  if (r.eccentricVariants && r.eccentricVariants.length) L.push('  ' + t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt; }).join(', '));
-  if (r.throughVariants && r.throughVariants.length) L.push('  ' + t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt; }).join(', '));
-  (r.runners || []).forEach((x) => L.push('  ' + t('bom.runners') + ': ' + x.count + ' ' + t('bom.pairs') + ' ' + runnerLabel(x)));
-  (r.sliding || []).forEach(([id, cnt]) => L.push('  ' + t('bom.sliding') + ': ' + cnt + ' ' + t('bom.leaves') + ' ' + slidingSystemById(id).name));
-  (r.handles || []).forEach(([id, cnt]) => L.push('  ' + t('bom.handles') + ': ' + cnt + ' ' + t('bom.pieces') + ' ' + handleById(id).name));
+  const skuTxt = (sku) => (sku ? ' [SKU: ' + sku + ']' : '');
+  Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push('  ' + t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces') + skuTxt(k === 'confirmat' ? confirmatSku() : '')); });
+  if (r.eccentricVariants && r.eccentricVariants.length) L.push('  ' + t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt + skuTxt(eccentricSku(id)); }).join(', '));
+  if (r.throughVariants && r.throughVariants.length) L.push('  ' + t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt + skuTxt(throughSku(id)); }).join(', '));
+  if (r.hinges && r.hinges.length) (r.hinges).forEach(([id, cnt]) => { const m = pricing.hingeModel(id); L.push('  ' + t('bom.hinges') + ': ' + cnt + ' ' + t('bom.pieces') + ' ' + m.name + skuTxt(hingeSku(m))); });
+  (r.runners || []).forEach((x) => L.push('  ' + t('bom.runners') + ': ' + x.count + ' ' + t('bom.pairs') + ' ' + runnerLabel(x) + skuTxt(runnerSku(x.id, x.length))));
+  (r.sliding || []).forEach(([id, cnt]) => L.push('  ' + t('bom.sliding') + ': ' + cnt + ' ' + t('bom.leaves') + ' ' + slidingSystemById(id).name + skuTxt(slidingSku(id))));
+  (r.handles || []).forEach(([id, cnt]) => L.push('  ' + t('bom.handles') + ': ' + cnt + ' ' + t('bom.pieces') + ' ' + handleById(id).name + skuTxt(handleSku(id))));
   if (r.materials.length) {
     L.push('');
     L.push(t('bom.materials') + ':');
@@ -217,11 +232,14 @@ export function bomCSV(grouped, scope) {
   const L = ['Ilosc;Element;Nazwa;Mebel;Szerokosc;Wysokosc;Grubosc;Material;Uslojenie;Okleina'];
   rows.forEach((x) => { L.push([grouped ? (x.qty || 1) : 1, x.kind, x.name, x.furniture, x.w, x.h, x.t, x.mat, x.grain, x.edges].join(';')); });
   L.push('');
-  L.push('Okucia;Ilosc');
-  Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push(store.HW_NAMES[k] + ';' + r.hardware[k]); });
-  (r.runners || []).forEach((x) => L.push(runnerLabel(x) + ';' + x.count));
-  (r.sliding || []).forEach(([id, cnt]) => L.push(slidingSystemById(id).name + ';' + cnt));
-  (r.handles || []).forEach(([id, cnt]) => L.push(handleById(id).name + ';' + cnt));
+  L.push('Okucia;Ilosc;SKU');
+  Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push(store.HW_NAMES[k] + ';' + r.hardware[k] + ';' + (k === 'confirmat' ? confirmatSku() : '')); });
+  (r.eccentricVariants || []).forEach(([id, cnt]) => { const v = eccentricVariant(id); L.push(t('bom.eccVariants') + ' Ø' + v.camDia + '×' + v.boltLen + ' mm;' + cnt + ';' + eccentricSku(id)); });
+  (r.throughVariants || []).forEach(([id, cnt]) => { const v = throughVariant(id); L.push(t('bom.throughVariants') + ' M' + v.boltDia + '×' + v.length + ' mm;' + cnt + ';' + throughSku(id)); });
+  (r.hinges || []).forEach(([id, cnt]) => { const m = pricing.hingeModel(id); L.push(m.name + ';' + cnt + ';' + hingeSku(m)); });
+  (r.runners || []).forEach((x) => L.push(runnerLabel(x) + ';' + x.count + ';' + runnerSku(x.id, x.length)));
+  (r.sliding || []).forEach(([id, cnt]) => L.push(slidingSystemById(id).name + ';' + cnt + ';' + slidingSku(id)));
+  (r.handles || []).forEach(([id, cnt]) => L.push(handleById(id).name + ';' + cnt + ';' + handleSku(id)));
   return L.join('\n');
 }
 

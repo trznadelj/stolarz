@@ -34,6 +34,22 @@ function normalizeTonemap(v) {
 
 // Normalizuje opcje post-processingu do bezpiecznych wartości (z domyślnymi).
 // Akceptuje { dof: { enabled, aperture, focusDistance? }, tonemap, exposure, contrast, saturation, vignette }.
+// Kierunek światła (wektor promieni w koordynatach Blendera, Z w górę) -> kąt Eulera XYZ
+// dla lampy SUN (lampa świeci wzdłuż lokalnego -Z). Zwraca [rx, 0, rz].
+function lightEulerForDirection(dx, dy, dz) {
+  const len = Math.hypot(dx, dy, dz) || 1;
+  const x = dx / len, y = dy / len, z = dz / len;
+  const c = Math.max(-1, Math.min(1, -z));
+  const s = Math.hypot(x, y);
+  const rx = Math.atan2(s, c);
+  const rz = Math.atan2(-x, y);
+  return [rx, 0, rz];
+}
+
+// Domyślne światło dzienne wnętrza: słońce z góry przez okno w ścianie +Y,
+// promienie skierowane w dół i do wnętrza pokoju (-Y, lekko -X).
+const SUN_DIRECTION = [-0.25, -0.7, -0.67];
+
 function normalizePost(post) {
   const p = (post && typeof post === 'object') ? post : {};
   const d = (p.dof && typeof p.dof === 'object') ? p.dof : {};
@@ -124,6 +140,7 @@ function buildBlenderScript(opts) {
   const cx = Number(cam.x) || 0, cy = Number(cam.y) || -2.2, cz = Number(cam.z) || 1.4;
   const tx = (cam.target && cam.target[0]) || 0, ty = (cam.target && cam.target[1]) || 0, tz = (cam.target && cam.target[2]) || 0.9;
   const post = normalizePost(o.post);
+  const sunEuler = lightEulerForDirection(SUN_DIRECTION[0], SUN_DIRECTION[1], SUN_DIRECTION[2]);
 
   const lines = [
     'import bpy',
@@ -140,19 +157,22 @@ function buildBlenderScript(opts) {
     '# --- oczyszczenie sceny ---',
     'for o in list(bpy.data.objects):',
     '    bpy.data.objects.remove(o, do_unlink=True)',
-    '# --- światło dzienne (sun) + area light (okno) ---',
+    '# --- światło dzienne: słońce z góry przez okno (+Y) + miękkie wypełnienie w pokoju ---',
     'sun_data = bpy.data.lights.new(name="Sun", type="SUN")',
     'sun_data.energy = 3.0',
+    'sun_data.angle = 0.09',
     'sun = bpy.data.objects.new(name="Sun", object_data=sun_data)',
     'bpy.context.collection.objects.link(sun)',
-    'sun.rotation_euler = (0.7, 0.0, 0.9)',
+    'sun.location = (1.5, 3.0, 2.8)',
+    'sun.rotation_euler = (' + sunEuler[0] + ', ' + sunEuler[1] + ', ' + sunEuler[2] + ')',
     'area_data = bpy.data.lights.new(name="WindowArea", type="AREA")',
-    'area_data.energy = 250',
+    'area_data.energy = 120',
     'area_data.size = 3.0',
     'area = bpy.data.objects.new(name="WindowArea", object_data=area_data)',
     'bpy.context.collection.objects.link(area)',
-    'area.location = (0, 2.0, 1.8)',
-    'area.rotation_euler = (1.57, 0, 0)',
+    '# miękkie wypełnienie wewnątrz pokoju (pod sufitem), świeci w dół (lokalne -Z)',
+    'area.location = (0.0, 0.6, 2.4)',
+    'area.rotation_euler = (0.0, 0.0, 0.0)',
     '# --- wczytanie modelu (GLB/GLTF/FBX) ---',
   ];
   const ext = path.extname(input).toLowerCase();
@@ -309,7 +329,7 @@ function renderWithBlender(opts) {
     const timer = setTimeout(() => {
       timedOut = true;
       try { child.kill(); } catch (e) {}
-    }, Number(o.timeoutMs) || 300000);
+    }, Number(o.timeoutMs) || 900000);
 
     const finish = (result) => {
       clearTimeout(timer);
@@ -331,4 +351,4 @@ function renderWithBlender(opts) {
   });
 }
 
-module.exports = { buildBlenderScript, buildBlenderCommand, renderWithBlender, normalizePost, DEFAULT_POST };
+module.exports = { buildBlenderScript, buildBlenderCommand, renderWithBlender, normalizePost, lightEulerForDirection, SUN_DIRECTION, DEFAULT_POST };

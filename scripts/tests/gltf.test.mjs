@@ -101,3 +101,29 @@ test('gltf: baseColorTexture + normalTexture razem dają dwa obrazy', () => {
   assert.equal(json.images.length, 2);
   assert.equal(json.textures.length, 2);
 });
+
+test('gltf: anonimowe materiały o tej samej nazwie nie są sklejane', () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  const floorMat = { name: 'material', color: [1, 1, 1, 1], metallic: 0, roughness: 0.5, baseColorTexture: { data: png, mimeType: 'image/png' } };
+  const wallMat = { name: 'material', color: [0.9, 0.9, 0.9, 1], metallic: 0, roughness: 0.8 };
+  const m1 = gltf.boxMesh('podloga', 10, 1, 10, floorMat);
+  const m2 = gltf.boxMesh('sciana', 10, 10, 1, wallMat);
+  const { json } = decodeGLB(gltf.encodeGLBBytes([m1, m2]).buffer);
+  assert.equal(json.materials.length, 2);
+  const floorIdx = json.meshes[0].primitives[0].material;
+  const wallIdx = json.meshes[1].primitives[0].material;
+  assert.notEqual(floorIdx, wallIdx);
+  assert.ok(json.materials[floorIdx].pbrMetallicRoughness.baseColorTexture);
+  assert.equal(json.materials[wallIdx].pbrMetallicRoughness.baseColorTexture, undefined);
+  assert.equal(json.images.length, 1);
+  assert.notEqual(json.materials[floorIdx].name, json.materials[wallIdx].name);
+});
+
+test('gltf: ten sam obiekt materiału jest współdzielony', () => {
+  const mat = { name: 'wspolny', color: [0.5, 0.5, 0.5, 1], metallic: 0, roughness: 0.5 };
+  const a = gltf.boxMesh('a', 10, 10, 10, mat);
+  const b = gltf.boxMesh('b', 10, 10, 10, mat);
+  const { json } = decodeGLB(gltf.encodeGLBBytes([a, b]).buffer);
+  assert.equal(json.materials.length, 1);
+  assert.equal(json.meshes[0].primitives[0].material, json.meshes[1].primitives[0].material);
+});

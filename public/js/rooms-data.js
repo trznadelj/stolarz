@@ -109,7 +109,7 @@ export const ROOM_FURNISH = {
           { width: 520, modules: [{ type: 'space', height: 380 }, { type: 'shelf' }, { type: 'rod', height: 60 }, { type: 'space' }] },
           { width: 644, modules: [{ type: 'space' }, { type: 'shelf' }, { type: 'space' }, { type: 'shelf' }, { type: 'space' }, { type: 'shelf' }, { type: 'drawer-inner', height: 160 }, { type: 'drawer-inner', height: 160 }] }
         ],
-        doors: { perSection: [{ count: 1, rows: 1, splitH: 0 }, { count: 1, rows: 1, splitH: 0 }] }
+        doors: { perSection: [{ count: 1, rows: 1, splitH: 0 }, { count: 1, rows: 1, splitH: 0, openDir: 'right' }] }
       }
     },
     { kind: 'regal-schodkowy', x: 1280, z: 1430, ry: 180, material: 'm-white18', overrides: { width: 1000, height: 1500, depth: 300 } },

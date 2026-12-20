@@ -44,8 +44,11 @@ function round6(v) { return Math.round(v * 1e6) / 1e6; }
 export function encodeGLB(meshes) {
   const meshList = Array.isArray(meshes) ? meshes : [];
 
-  // --- 1) zebranie unikalnych materiałów (po nazwie) i ich tekstur ---
+  // --- 1) zebranie unikalnych materiałów (po referencji obiektu) i ich tekstur ---
+  // Dedup po referencji: dwa osobne anonimowe materiały (oba z nazwą 'material')
+  // nie mogą zostać sklejone (inaczej ściany dziedziczą teksturę podłogi).
   const materialIndexMap = new Map();
+  const usedMaterialNames = new Set();
   const materials = [];
   const images = []; // { data, mimeType, name }
   const imageIndexByData = new Map(); // deduplikacja obrazow (te same bajty PNG np. wspolna mapa roughness)
@@ -56,8 +59,12 @@ export function encodeGLB(meshes) {
     return images.length - 1;
   };
   const materialFor = (mat) => {
-    const name = (mat && mat.name) || 'default';
-    if (materialIndexMap.has(name)) return materialIndexMap.get(name);
+    const key = (mat && typeof mat === 'object') ? mat : null;
+    if (materialIndexMap.has(key)) return materialIndexMap.get(key);
+    const baseName = (mat && mat.name) || 'default';
+    let name = baseName;
+    for (let n = 2; usedMaterialNames.has(name); n++) name = baseName + '_' + n;
+    usedMaterialNames.add(name);
     const def = {
       name,
       pbrMetallicRoughness: {
@@ -82,7 +89,7 @@ export function encodeGLB(meshes) {
       const index = addImage(mat.roughnessTexture.data, mat.roughnessTexture.mimeType, name + '_mr');
       def.pbrMetallicRoughness.metallicRoughnessTexture = { index };
     }
-    materialIndexMap.set(name, materials.length);
+    materialIndexMap.set(key, materials.length);
     materials.push(def);
     return materials.length - 1;
   };

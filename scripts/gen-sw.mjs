@@ -29,6 +29,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  // Model LLM pobierany z Hugging Face ma własny cache (transformers.js) — nie duplikujmy go w cache SW.
+  if (/(^|\.)huggingface\.co$|(^|\.)hf\.co$|cdn-lfs/.test(url.hostname)) return;
   if (url.origin !== self.location.origin) {
     e.respondWith(fetch(e.request).then((res) => { if (res && res.ok) { const c = res.clone(); caches.open(CACHE).then((cache) => cache.put(e.request, c)); } return res; }).catch(() => caches.match(e.request)));
     return;

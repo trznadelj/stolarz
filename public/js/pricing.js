@@ -43,9 +43,9 @@ export const PRICES = {
   },
   // Zawiasy (netto, zł/szt.) — orientacyjne, PL 2026.
   hinges: [
-    { id: 'blum-clip', name: 'Blum Clip top 110°', price: 11.0 },
-    { id: 'hafele-110', name: 'Häfele 110°', price: 7.0 },
-    { id: 'generic', name: 'Standardowy', price: 3.5 }
+    { id: 'blum-clip', sku: 'blum-clip', brand: 'Blum', name: 'Blum Clip top 110°', price: 11.0 },
+    { id: 'hafele-110', sku: 'hafele-110', brand: 'Häfele', name: 'Häfele 110°', price: 7.0 },
+    { id: 'generic', sku: 'hinge-standard', brand: '', name: 'Standardowy', price: 3.5 }
   ],
   // Arkusz płyty 18 mm 2800×2070 — cena orientacyjna (nadpisywana w cenniku warsztatu).
   sheet18: 210,

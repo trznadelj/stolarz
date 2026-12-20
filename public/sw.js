@@ -1,5 +1,5 @@
 // Wygenerowano przez scripts/gen-sw.mjs — nie edytuj ręcznie.
-const CACHE = 'stolarz-20261220-1516-383';
+const CACHE = 'stolarz-20261220-2243-397';
 const SHELL = [
  "./",
  "./app.js",
@@ -145,6 +145,7 @@ const SHELL = [
  "./icons/zmywarka.png",
  "./icons/zyrandol.png",
  "./index.html",
+ "./js/analytics.js",
  "./js/api.js",
  "./js/appliances.js",
  "./js/assembly-diagram.js",
@@ -163,6 +164,7 @@ const SHELL = [
  "./js/drawer-systems.js",
  "./js/drc.js",
  "./js/drilling.js",
+ "./js/fitting-skus.js",
  "./js/format.js",
  "./js/garage-door.js",
  "./js/gltf-export.js",
@@ -175,12 +177,18 @@ const SHELL = [
  "./js/interaction.js",
  "./js/kitchen.js",
  "./js/lift-pose.js",
+ "./js/llm-browser.js",
  "./js/material-picker.js",
  "./js/materials.js",
  "./js/module-library.js",
+ "./js/nlp-geometry.js",
  "./js/nlp.js",
+ "./js/obj-export.js",
  "./js/package.json",
  "./js/pbr-textures.js",
+ "./js/photo-quote-ui.js",
+ "./js/photo-quote.js",
+ "./js/plan-dxf-import.js",
  "./js/plan-dxf.js",
  "./js/plan-elevations.js",
  "./js/plan-render.js",
@@ -190,6 +198,7 @@ const SHELL = [
  "./js/production.js",
  "./js/profiles.js",
  "./js/props.js",
+ "./js/quote-variants.js",
  "./js/quote.js",
  "./js/raytrace.js",
  "./js/rooms-data.js",
@@ -248,6 +257,7 @@ const SHELL = [
  "./js/templates/witryna.js",
  "./js/templates.js",
  "./js/ui.js",
+ "./js/user-library.js",
  "./js/vr.js",
  "./js/wardrobe-wizard.js",
  "./js/wardrobe.js",
@@ -384,7 +394,11 @@ const SHELL = [
  "./vendor/three-mesh-bvh/utils/PrimitivePool.js",
  "./vendor/three-mesh-bvh/utils/StaticGeometryGenerator.js",
  "./vendor/three-mesh-bvh/utils/ThreeRayIntersectUtilities.js",
- "./vendor/three-mesh-bvh/utils/TriangleUtilities.js"
+ "./vendor/three-mesh-bvh/utils/TriangleUtilities.js",
+ "./vendor/transformers/LICENSE",
+ "./vendor/transformers/ort-wasm-simd-threaded.jsep.mjs",
+ "./vendor/transformers/ort-wasm-simd-threaded.jsep.wasm",
+ "./vendor/transformers/transformers.min.js"
 ];
 
 self.addEventListener('install', (e) => {
@@ -396,6 +410,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  // Model LLM pobierany z Hugging Face ma własny cache (transformers.js) — nie duplikujmy go w cache SW.
+  if (/(^|.)huggingface.co$|(^|.)hf.co$|cdn-lfs/.test(url.hostname)) return;
   if (url.origin !== self.location.origin) {
     e.respondWith(fetch(e.request).then((res) => { if (res && res.ok) { const c = res.clone(); caches.open(CACHE).then((cache) => cache.put(e.request, c)); } return res; }).catch(() => caches.match(e.request)));
     return;

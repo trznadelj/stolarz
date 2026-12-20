@@ -1,5 +1,10 @@
 # Warstwa językowa (NL → intencja → komendy) — przygotowanie pod LLM
 
+> **Aktualny stan:** pełny kontrakt i provider w przeglądarce (transformers.js + Qwen3-0.6B ONNX,
+> WebGPU/WASM, cache offline) opisuje `docs/ai-interface.md`. Doszły intencje `move_to` (landmarki:
+> `pod_oknem`, `prawa_sciana`, …, `rog`, `przy`), `select`, `focus`, rotacja względna (`rotate` → `turn`),
+> deterministyczna geometria w `public/js/nlp-geometry.js` i panel „Asystent AI (eksperymentalny)”.
+
 ## Co już jest
 - `public/js/nlp.js`:
   - **parser regułowy** (`nlp.parse`, `nlp.run`) — działa offline, bez modelu: dodawanie szablonów z wymiarami

@@ -30,7 +30,7 @@ const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml',
   '.json': 'application/json', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json',
-  '.bin': 'application/octet-stream', '.ico': 'image/x-icon', '.woff2': 'font/woff2'
+  '.bin': 'application/octet-stream', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm'
 };
 
 const srv = createServer(async (req, res) => {
@@ -38,7 +38,7 @@ const srv = createServer(async (req, res) => {
   if (p === '/') p = '/index.html';
   const fp = path.normalize(path.join(PUBLIC, p));
   if (!fp.startsWith(PUBLIC) || !existsSync(fp)) { res.writeHead(404); res.end('404'); return; }
-  res.writeHead(200, { 'content-type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream' });
+  res.writeHead(200, { 'content-type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' });
   res.end(await readFile(fp));
 });
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));

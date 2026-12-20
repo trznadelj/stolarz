@@ -55,6 +55,9 @@
         <button class="fm-group-btn" type="button" data-fm-group="help" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.help">Pomoc</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <hr class="file-sep fm-root-sep">
         <button class="fm-group-btn" type="button" data-fm-group="account" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.account">Konto</span><span class="fm-chevron" aria-hidden="true">›</span></button>
+        <hr class="file-sep fm-root-sep">
+        <button id="btn-photo-quote" class="fm-pq-toggle" type="button" role="menuitem"><span data-i18n="pq.menu">📷 Wycena ze zdjęcia (eksperymentalne)</span></button>
+        <button id="btn-ai-toggle" class="fm-ai-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><span data-i18n="ai.menu">Asystent AI (eksperymentalny)</span><span class="fm-ai-check" aria-hidden="true">✓</span></button>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="project" role="group" aria-label="Projekt">
         <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
@@ -74,6 +77,7 @@
           <button id="btn-download" data-i18n="btn.download">Pobierz</button>
           <button id="btn-fbx" data-i18n="btn.fbx">Eksport FBX</button>
           <button id="btn-gltf" data-i18n="photo.glb">GLB/GLTF (PBR)</button>
+        <button id="btn-obj" data-i18n="btn.obj">Eksport OBJ</button>
           <button id="btn-render" data-i18n="photo.render">Render Blender (PNG)</button>
           <label class="file-item" id="file-import-label"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
         </div>
@@ -102,6 +106,7 @@
           <button id="btn-learn-menu" data-i18n="btn.learn">Tryb nauki</button>
           <button id="btn-vr" data-i18n="vr.enter">VR / Oculus</button>
           <button id="btn-help" data-i18n="btn.help">Pomoc</button>
+          <button id="btn-analytics-optout" class="fm-ai-toggle fm-check-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><span data-i18n="analytics.optoutMenu">Nie licz moich wizyt w statystykach (tutaj)</span><span class="fm-ai-check" aria-hidden="true">✓</span></button>
         </div>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="examples" role="group" aria-label="Przykłady">
@@ -389,11 +394,15 @@
         <button id="btn-plan-png" data-i18n="plan.png">Pobierz PNG</button>
         <button id="btn-plan-svg" data-i18n="plan.svg">Pobierz SVG</button>
         <button id="btn-plan-dxf" data-i18n="plan.dxf">Pobierz DXF</button>
+        <button id="btn-plan-dxf-import" data-i18n="plan.dxfImport">Import DXF</button>
+        <input id="plan-dxf-file" type="file" accept=".dxf,text/plain" class="hidden">
+        <button id="btn-plan-print" data-i18n="plan.print">🖨 Drukuj</button>
         <button id="btn-plan-elev" data-i18n="elv.open">📋 Elewacje ścian (na płasko)</button>
         <button id="plan-tool-bg" data-i18n="plan.bg">🖼 Tło</button>
         <button id="plan-wall-undo" data-i18n="plan.undoWall">Cofnij ścianę</button>
         <button id="plan-label-undo" data-i18n="plan.undoLabel">Cofnij nazwę</button>
         <button id="plan-walls-clear" data-i18n="plan.clearWalls">Wyczyść ściany</button>
+        <span id="plan-dxf-msg" class="plan-dxf-msg"></span>
       </div>
       <div id="plan-bg-panel" class="plan-bg-panel hidden">
         <div class="plan-bg-head"><b data-i18n="plan.bg.title">Tło rysunku</b><button id="plan-bg-close" title="Zamknij">✕</button></div>
@@ -439,6 +448,155 @@
   <span class="cmd-prompt">»</span>
   <input id="cmd-input" type="text" data-i18n-ph="cmd.placeholder" placeholder="Komenda / JS — np. panel, szafka, store.state.elements.length" autocomplete="off" spellcheck="false">
   <span id="cmd-output"></span>
+</div>
+
+
+<!-- Asystent AI (eksperymentalny) — pływające okienko czatu z historią rozmowy -->
+<div id="overlay-ai" class="ai-window hidden" role="dialog" aria-label="Asystent AI" data-i18n-aria-label="ai.title">
+  <div class="ai-head" id="ai-head" data-i18n-title="ai.dragHint" title="Przeciągnij, aby przesunąć">
+    <div class="ai-head-title"><span class="ai-dot" aria-hidden="true">●</span><span data-i18n="ai.title">Asystent AI (eksperymentalny)</span></div>
+    <div class="ai-head-actions">
+      <button id="ai-debug-toggle" class="ai-icon-btn ai-debug-toggle" type="button" data-i18n-title="ai.preview" aria-label="Podgląd" aria-pressed="false">ⓘ</button>
+      <button id="ai-min" class="ai-icon-btn" type="button" data-i18n-title="ai.minimize" aria-label="Minimalizuj">–</button>
+      <button id="ai-close" class="ai-icon-btn close" type="button" data-close="overlay-ai" data-i18n-title="ai.close" aria-label="Zamknij">✕</button>
+    </div>
+  </div>
+  <div class="ai-body">
+    <div class="ai-topbar">
+      <div class="ai-model-row">
+        <label for="ai-model" data-i18n="ai.modelLabel">Model</label>
+        <select id="ai-model" aria-label="Model"></select>
+      </div>
+      <div id="ai-status" class="ai-status"></div>
+      <div id="ai-progress-wrap" class="ai-progress hidden"><div id="ai-progress-bar" class="ai-progress-bar"></div></div>
+      <button id="ai-download" class="ai-download hidden" type="button" data-i18n="ai.download">Pobierz model</button>
+    </div>
+    <div id="ai-messages" class="ai-messages" aria-live="polite">
+      <div id="ai-empty" class="ai-empty" data-i18n="ai.hint">Wpisz polecenie po polsku, np. „przestaw szafkę pod okno”.</div>
+    </div>
+    <form id="ai-form" class="ai-form">
+      <input id="ai-input" type="text" data-i18n-ph="ai.placeholder" placeholder="np. przestaw szafkę pod okno" autocomplete="off" spellcheck="false">
+      <button id="ai-send" type="submit" data-i18n="ai.run">Wyślij</button>
+    </form>
+    <div class="ai-foot">
+      <p class="ai-note" data-i18n="ai.note">Model działa w przeglądarce i zapisuje się w pamięci podręcznej (po pobraniu działa offline). Bez modelu użyję prostych komend.</p>
+    </div>
+    <div id="ai-result" class="ai-result" aria-live="polite"></div>
+  </div>
+</div>
+
+<!-- Wycena ze zdjęcia (eksperymentalne) — zdjęcie + szerokość ściany -> edytowalna tabela modułów -> wycena wstępna -->
+<div id="overlay-photo-quote" class="overlay hidden">
+  <div class="dialog wide pq-dialog" role="dialog" aria-modal="true" aria-labelledby="pq-title">
+    <div class="dialog-head">
+      <h2 id="pq-title" data-i18n="pq.title">📷 Wycena ze zdjęcia (eksperymentalne)</h2>
+      <button class="close" data-close="overlay-photo-quote" aria-label="Zamknij" data-i18n-aria-label="ai.close">✕</button>
+    </div>
+    <div class="dialog-body pq-body">
+      <p class="pq-intro" data-i18n="pq.intro">Dodaj zdjęcie kuchni, podaj szerokość ściany (opcjonalnie) i kliknij „Analizuj”. Potem sprawdź tabelę modułów i przelicz wstępną wycenę.</p>
+      <div class="pq-grid">
+        <section class="pq-card pq-card-photo">
+          <div class="pq-label" data-i18n="pq.photoLabel">Zdjęcie kuchni</div>
+          <div class="pq-file-row">
+            <label class="pq-file-btn"><span data-i18n="pq.choosePhoto">Wybierz zdjęcie…</span><input id="pq-file" class="pq-file-input" type="file" accept="image/*"></label>
+            <span id="pq-file-name" class="pq-file-name" data-i18n="pq.noPhoto">Nie wybrano zdjęcia</span>
+          </div>
+          <div id="pq-preview-wrap" class="pq-preview-wrap hidden">
+            <img id="pq-preview" class="pq-preview" alt="Podgląd zdjęcia kuchni" data-i18n-alt="pq.previewAlt">
+          </div>
+        </section>
+        <section class="pq-card pq-card-opts">
+          <label class="pq-label" for="pq-wall" data-i18n="pq.wallLabel">Szerokość ściany [cm] (opcjonalnie)</label>
+          <input id="pq-wall" class="pq-wall" type="number" min="50" max="2000" step="1" inputmode="decimal" placeholder="np. 300" data-i18n-ph="pq.wallPh">
+          <div class="pq-cond-block">
+            <div class="pq-label" data-i18n="pq.conditionLabel">Stan kuchni</div>
+            <div class="pq-seg" role="radiogroup" aria-label="Stan kuchni" data-i18n-aria-label="pq.conditionLabel">
+              <label class="pq-seg-opt"><input type="radio" name="pq-condition" value="ready" checked><span data-i18n="pq.conditionReady">Gotowa kuchnia</span></label>
+              <label class="pq-seg-opt"><input type="radio" name="pq-condition" value="renovation"><span data-i18n="pq.conditionRenovation">Remont</span></label>
+            </div>
+          </div>
+          <button id="pq-analyze" class="pq-primary pq-analyze" type="button" data-i18n="pq.analyze">🔎 Analizuj</button>
+          <div id="pq-status" class="pq-status" aria-live="polite"></div>
+          <details id="pq-advanced" class="pq-advanced">
+            <summary data-i18n="pq.advanced">Zaawansowane: ustawienia AI (API)</summary>
+            <div class="pq-adv-body">
+              <p class="pq-hint" data-i18n="pq.apiHint">Klucz jest zapisywany tylko w tej przeglądarce (localStorage) i nie trafia do repozytorium. Użyj własnego klucza (BYOK).</p>
+              <label class="pq-field"><span data-i18n="pq.apiPreset">Dostawca (preset)</span>
+                <select id="pq-api-preset">
+                  <option value="custom">—</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="openrouter">OpenRouter</option>
+                </select>
+              </label>
+              <label class="pq-field"><span data-i18n="pq.apiBaseUrl">Adres API (base URL)</span>
+                <input id="pq-api-base" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com">
+              </label>
+              <label class="pq-field"><span data-i18n="pq.apiModel">Model</span>
+                <input id="pq-api-model" type="text" list="pq-model-list" spellcheck="false" autocomplete="off" placeholder="deepseek-flash">
+                <datalist id="pq-model-list"></datalist>
+              </label>
+              <label class="pq-field"><span data-i18n="pq.apiKey">Klucz API</span>
+                <input id="pq-api-key" type="password" spellcheck="false" autocomplete="off" placeholder="wklej klucz API" data-i18n-ph="pq.apiKeyPh">
+              </label>
+              <div class="pq-adv-actions">
+                <button id="pq-api-save" type="button" data-i18n="pq.apiSave">Zapisz ustawienia</button>
+                <button id="pq-api-clear" type="button" data-i18n="pq.apiClearKey">Usuń klucz</button>
+              </div>
+              <div id="pq-api-status" class="pq-hint" aria-live="polite"></div>
+            </div>
+          </details>
+        </section>
+      </div>
+
+      <div id="pq-result" class="pq-result" aria-live="polite">
+        <div id="pq-result-empty" class="pq-empty">
+          <div data-i18n="pq.emptyResult">1) Dodaj zdjęcie i wpisz szerokość ściany (opcjonalnie). 2) Kliknij „Analizuj” (potrzebny klucz API w sekcji Zaawansowane). 3) Sprawdź tabelę modułów i kliknij „Przelicz wycenę”.</div>
+          <button id="pq-add-manual" type="button" class="pq-secondary" data-i18n="pq.addRow">➕ Dodaj moduł</button>
+        </div>
+        <div id="pq-meta" class="pq-meta hidden"></div>
+        <div id="pq-table-wrap" class="pq-table-wrap hidden">
+          <div class="pq-table-head">
+            <h3 data-i18n="pq.resultTitle">Moduły (sprawdź i popraw)</h3>
+            <button id="pq-add-row" type="button" data-i18n="pq.addRow">➕ Dodaj moduł</button>
+          </div>
+          <div id="pq-sum" class="pq-sum"></div>
+          <div id="pq-wall-hint" class="pq-wall-hint hidden">
+            <span id="pq-wall-hint-text"></span>
+            <button id="pq-fit-wall" type="button" data-i18n="pq.fitWall">Dopasuj proporcjonalnie do ściany</button>
+          </div>
+          <div class="pq-table-scroll">
+            <table class="pq-table">
+              <thead>
+                <tr>
+                  <th data-i18n="pq.col.type">Typ</th>
+                  <th data-i18n="pq.col.width">Szer. [cm]</th>
+                  <th data-i18n="pq.col.doors">Drzwi</th>
+                  <th data-i18n="pq.col.drawers">Szuflady</th>
+                  <th data-i18n="pq.col.style">Styl frontu</th>
+                  <th data-i18n="pq.col.confidence">Pewność</th>
+                  <th data-i18n="pq.col.notes">Notatka</th>
+                  <th data-i18n="pq.col.actions">Usuń</th>
+                </tr>
+              </thead>
+              <tbody id="pq-modules"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <section id="pq-quote-section" class="pq-quote-section hidden">
+        <div class="pq-quote-bar">
+          <label class="pq-field pq-mat-field"><span data-i18n="pq.material">Materiał płyty</span>
+            <select id="pq-material"></select>
+          </label>
+          <button id="pq-recalc" class="pq-primary" type="button" data-i18n="pq.recalc">🧮 Przelicz wycenę</button>
+          <button id="pq-insert" type="button" data-i18n="pq.insertProject" disabled>🏗 Wstaw kuchnię do projektu</button>
+        </div>
+        <div id="pq-insert-status" class="pq-insert-status" aria-live="polite"></div>
+        <div id="pq-quote" class="pq-quote"></div>
+      </section>
+    </div>
+  </div>
 </div>
 
 <!-- BOM overlay -->
@@ -511,10 +669,14 @@
         <label class="quote-field"><span data-i18n="quote.discount">Rabat (%)</span><input type="number" id="quote-discount" min="0" max="100" step="1"></label>
         <label class="quote-field"><span data-i18n="quote.vat">VAT (%)</span><input type="number" id="quote-vat" min="0" max="100" step="1"></label>
         <div class="quote-actions">
+          <button id="quote-save-variant" data-i18n="variants.save">💾 Zapisz wariant</button>
+          <button id="quote-compare" data-i18n="variants.compare">📊 Porównaj warianty</button>
           <button id="quote-csv" data-i18n="quote.csv">⬇ Pobierz CSV</button>
           <button id="quote-print" data-i18n="quote.print">🖨 Drukuj / PDF</button>
         </div>
       </div>
+      <div id="quote-variants" class="hidden"></div>
+      <div id="quote-variant-status" class="hint" aria-live="polite"></div>
       <div id="quote-content"></div>
     </div>
   </div>
@@ -848,6 +1010,12 @@
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="tpl.hint">Wybierz szablon, aby dodać go do projektu.</p>
+      <div class="tpl-user-tools">
+        <button id="userlib-save-btn" type="button" data-i18n="userlib.save">💾 Zapisz zaznaczony mebel</button>
+        <button id="userlib-export-btn" type="button" data-i18n="userlib.export">⬇ Eksport biblioteki (JSON)</button>
+        <label class="tpl-user-import"><span data-i18n="userlib.import">⬆ Import biblioteki (JSON)</span><input id="userlib-import-input" type="file" accept=".json,application/json"></label>
+        <span id="userlib-status" class="hint" aria-live="polite"></span>
+      </div>
       <section id="tpl-creators" class="tpl-creators" aria-labelledby="tpl-creators-title">
         <div id="tpl-creators-title" class="tpl-cat-title" data-i18n="tpl.creators">Kreatory</div>
         <p class="tpl-creators-hint" data-i18n="tpl.creatorsHint">Kreatory 2D prowadzą krok po kroku przez wymiary, skos i moduły wnętrza.</p>
@@ -1039,6 +1207,12 @@
   <div class="learn-foot"><button id="learn-reset">Reset postępu</button></div>
 </div>
 
+<script>
+  // Opcjonalny licznik odwiedzin (analytics). Wpisz data-id z counter.dev, aby włączyć licznik.
+  // Pusty id = licznik wyłączony. Właściciela wyklucza przełącznik w menu ☰ → Pomoc
+  // (localStorage: stolarz_analytics_optout) albo parametr ?no_stats=1.
+  window.STOLARZ_ANALYTICS = { provider: 'counter', id: '' };
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

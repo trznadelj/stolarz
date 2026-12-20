@@ -1,0 +1,210 @@
+{"id":"e001","text":"dodaj szafkę","expect":{"intent":"add_template","kind":"szafka","params":{}}}
+{"id":"e002","text":"dodaj szafę","expect":{"intent":"add_template","kind":"szafa","params":{}}}
+{"id":"e003","text":"dodaj stół","expect":{"intent":"add_template","kind":"stol","params":{}}}
+{"id":"e004","text":"dodaj regał","expect":{"intent":"add_template","kind":"regal","params":{}}}
+{"id":"e005","text":"dodaj komodę","expect":{"intent":"add_template","kind":"komoda","params":{}}}
+{"id":"e006","text":"dodaj biurko","expect":{"intent":"add_template","kind":"biurko","params":{}}}
+{"id":"e007","text":"dodaj łóżko","expect":{"intent":"add_template","kind":"lozko","params":{}}}
+{"id":"e008","text":"dodaj krzesło","expect":{"intent":"add_template","kind":"krzeslo","params":{}}}
+{"id":"e009","text":"wstaw szafkę","expect":{"intent":"add_template","kind":"szafka","params":{}}}
+{"id":"e010","text":"postaw stół","expect":{"intent":"add_template","kind":"stol","params":{}}}
+{"id":"e011","text":"dodaj szafkę RTV","expect":{"intent":"add_template","kind":"rtv","params":{}}}
+{"id":"e012","text":"dodaj szafkę nocną","expect":{"intent":"add_template","kind":"nocna","params":{}}}
+{"id":"e013","text":"dodaj szafkę wiszącą","expect":{"intent":"add_template","kind":"szafka-wiszaca","params":{}}}
+{"id":"e014","text":"dodaj szafę przesuwną","expect":{"intent":"add_template","kind":"szafa-przesuwna","params":{}}}
+{"id":"e015","text":"dodaj półkę wiszącą","expect":{"intent":"add_template","kind":"polka-wiszaca","params":{}}}
+{"id":"e016","text":"dodaj lamele","expect":{"intent":"add_template","kind":"lamele","params":{}}}
+{"id":"e017","text":"dodaj blat","expect":{"intent":"add_template","kind":"blat","params":{}}}
+{"id":"e018","text":"dodaj szafkę kuchenną","expect":{"intent":"add_template","kind":"szafka-kuchenna","params":{}}}
+{"id":"e019","text":"dodaj szafkę cargo","expect":{"intent":"add_template","kind":"szafka-cargo","params":{}}}
+{"id":"e020","text":"dodaj szafkę pod piekarnik","expect":{"intent":"add_template","kind":"szafka-pod-piekarnik","params":{}}}
+{"id":"e021","text":"dodaj szafkę 80x220x60","expect":{"intent":"add_template","kind":"szafka","params":{"width":800,"height":2200,"depth":600}}}
+{"id":"e022","text":"dodaj szafę 100x240x60","expect":{"intent":"add_template","kind":"szafa","params":{"width":1000,"height":2400,"depth":600}}}
+{"id":"e023","text":"wstaw regał 90x180x40","expect":{"intent":"add_template","kind":"regal","params":{"width":900,"height":1800,"depth":400}}}
+{"id":"e024","text":"postaw stół 120x75x80","expect":{"intent":"add_template","kind":"stol","params":{"width":1200,"height":750,"depth":800}}}
+{"id":"e025","text":"dodaj komodę 120x80x45","expect":{"intent":"add_template","kind":"komoda","params":{"width":1200,"height":800,"depth":450}}}
+{"id":"e026","text":"umieść biurko 160x75x70","expect":{"intent":"add_template","kind":"biurko","params":{"width":1600,"height":750,"depth":700}}}
+{"id":"e027","text":"dodaj łóżko 160x200x90","expect":{"intent":"add_template","kind":"lozko","params":{"width":1600,"height":2000,"depth":900}}}
+{"id":"e028","text":"dodaj krzesło 45x90x50","expect":{"intent":"add_template","kind":"krzeslo","params":{"width":450,"height":900,"depth":500}}}
+{"id":"e029","text":"przestaw szafkę pod okno","expect":{"intent":"move_to","target":"szafka","landmark":"pod_oknem"}}
+{"id":"e030","text":"przenieś szafkę przy prawej ścianie","expect":{"intent":"move_to","target":"szafka","landmark":"prawa_sciana"}}
+{"id":"e031","text":"przestaw szafkę przy przedniej ścianie","expect":{"intent":"move_to","target":"szafka","landmark":"przednia_sciana"}}
+{"id":"e032","text":"ustaw szafę pod oknem","expect":{"intent":"move_to","target":"szafa","landmark":"pod_oknem"}}
+{"id":"e033","text":"ustaw szafę przy lewej ścianie","expect":{"intent":"move_to","target":"szafa","landmark":"lewa_sciana"}}
+{"id":"e034","text":"ustaw szafę przy tylnej ścianie","expect":{"intent":"move_to","target":"szafa","landmark":"tylna_sciana"}}
+{"id":"e035","text":"przestaw stół pod okno","expect":{"intent":"move_to","target":"stol","landmark":"pod_oknem"}}
+{"id":"e036","text":"przenieś stół przy prawej ścianie","expect":{"intent":"move_to","target":"stol","landmark":"prawa_sciana"}}
+{"id":"e037","text":"przestaw stół przy przedniej ścianie","expect":{"intent":"move_to","target":"stol","landmark":"przednia_sciana"}}
+{"id":"e038","text":"ustaw regał pod oknem","expect":{"intent":"move_to","target":"regal","landmark":"pod_oknem"}}
+{"id":"e039","text":"ustaw regał przy lewej ścianie","expect":{"intent":"move_to","target":"regal","landmark":"lewa_sciana"}}
+{"id":"e040","text":"ustaw regał przy tylnej ścianie","expect":{"intent":"move_to","target":"regal","landmark":"tylna_sciana"}}
+{"id":"e041","text":"przestaw komodę pod okno","expect":{"intent":"move_to","target":"komoda","landmark":"pod_oknem"}}
+{"id":"e042","text":"przenieś komodę przy prawej ścianie","expect":{"intent":"move_to","target":"komoda","landmark":"prawa_sciana"}}
+{"id":"e043","text":"przestaw komodę przy przedniej ścianie","expect":{"intent":"move_to","target":"komoda","landmark":"przednia_sciana"}}
+{"id":"e044","text":"ustaw biurko pod oknem","expect":{"intent":"move_to","target":"biurko","landmark":"pod_oknem"}}
+{"id":"e045","text":"ustaw biurko przy lewej ścianie","expect":{"intent":"move_to","target":"biurko","landmark":"lewa_sciana"}}
+{"id":"e046","text":"ustaw biurko przy tylnej ścianie","expect":{"intent":"move_to","target":"biurko","landmark":"tylna_sciana"}}
+{"id":"e047","text":"przestaw łóżko pod okno","expect":{"intent":"move_to","target":"lozko","landmark":"pod_oknem"}}
+{"id":"e048","text":"przenieś łóżko przy prawej ścianie","expect":{"intent":"move_to","target":"lozko","landmark":"prawa_sciana"}}
+{"id":"e049","text":"przestaw łóżko przy przedniej ścianie","expect":{"intent":"move_to","target":"lozko","landmark":"przednia_sciana"}}
+{"id":"e050","text":"przestaw szafkę w rogu","expect":{"intent":"move_to","target":"szafka","landmark":"rog"}}
+{"id":"e051","text":"przestaw szafę w rogu","expect":{"intent":"move_to","target":"szafa","landmark":"rog"}}
+{"id":"e052","text":"przestaw stół w rogu","expect":{"intent":"move_to","target":"stol","landmark":"rog"}}
+{"id":"e053","text":"przestaw regał w rogu","expect":{"intent":"move_to","target":"regal","landmark":"rog"}}
+{"id":"e054","text":"przestaw komodę w rogu","expect":{"intent":"move_to","target":"komoda","landmark":"rog"}}
+{"id":"e055","text":"przestaw biurko w rogu","expect":{"intent":"move_to","target":"biurko","landmark":"rog"}}
+{"id":"e056","text":"przestaw łóżko w rogu","expect":{"intent":"move_to","target":"lozko","landmark":"rog"}}
+{"id":"e057","text":"ustaw szafkę w lewym przednim rogu","expect":{"intent":"move_to","target":"szafka","landmark":"rog","corner":"lewy_przod"}}
+{"id":"e058","text":"ustaw szafę w prawym tylnym rogu","expect":{"intent":"move_to","target":"szafa","landmark":"rog","corner":"prawy_tyl"}}
+{"id":"e059","text":"przestaw stół w lewym tylnym rogu","expect":{"intent":"move_to","target":"stol","landmark":"rog","corner":"lewy_tyl"}}
+{"id":"e060","text":"ustaw biurko w prawym przednim rogu","expect":{"intent":"move_to","target":"biurko","landmark":"rog","corner":"prawy_przod"}}
+{"id":"e061","text":"postaw szafkę przy lodówce","expect":{"intent":"move_to","target":"szafka","landmark":"przy","anchor":"lodowce"}}
+{"id":"e062","text":"przestaw stół obok lodówki","expect":{"intent":"move_to","target":"stol","landmark":"przy","anchor":"lodowki"}}
+{"id":"e063","text":"postaw szafkę koło stołu","expect":{"intent":"move_to","target":"szafka","landmark":"przy","anchor":"stol"}}
+{"id":"e064","text":"ustaw regał przy szafce","expect":{"intent":"move_to","target":"regal","landmark":"przy","anchor":"szafka"}}
+{"id":"e065","text":"przestaw szafkę przy drzwiach","expect":{"intent":"move_to","target":"szafka","landmark":"przy","anchor":"drzwiach"}}
+{"id":"e066","text":"przesuń w lewo o metr","expect":{"intent":"move","dx":-1000,"dy":0,"dz":0}}
+{"id":"e067","text":"przesuń w prawo o 2 metry","expect":{"intent":"move","dx":2000,"dy":0,"dz":0}}
+{"id":"e068","text":"przesuń w przód o 50 cm","expect":{"intent":"move","dx":0,"dy":0,"dz":500}}
+{"id":"e069","text":"przesuń do tyłu o 30 cm","expect":{"intent":"move","dx":0,"dy":0,"dz":-300}}
+{"id":"e070","text":"przesuń w górę o pół metra","expect":{"intent":"move","dx":0,"dy":500,"dz":0}}
+{"id":"e071","text":"przesuń w dół o półtora metra","expect":{"intent":"move","dx":0,"dy":-1500,"dz":0}}
+{"id":"e072","text":"przesuń o 10 metrów w lewo","expect":{"intent":"move","dx":-10000,"dy":0,"dz":0}}
+{"id":"e073","text":"przesuń o 5 cm w prawo","expect":{"intent":"move","dx":50,"dy":0,"dz":0}}
+{"id":"e074","text":"przesuń o 200 mm na lewo","expect":{"intent":"move","dx":-200,"dy":0,"dz":0}}
+{"id":"e075","text":"przesuń szafkę w lewo o 20 cm","expect":{"intent":"move","dx":-200,"dy":0,"dz":0,"target":"szafka"}}
+{"id":"e076","text":"przesuń stół o metr w prawo","expect":{"intent":"move","dx":1000,"dy":0,"dz":0,"target":"stol"}}
+{"id":"e077","text":"przesuń ją o 20 cm w lewo","expect":{"intent":"move","dx":-200,"dy":0,"dz":0,"target":"szafka"},"context":{"lastTarget":"szafka"}}
+{"id":"e078","text":"podnieś szafkę o 20 cm","expect":{"intent":"move","dx":0,"dy":200,"dz":0,"target":"szafka"}}
+{"id":"e079","text":"podnieś szafę o metr","expect":{"intent":"move","dx":0,"dy":1000,"dz":0,"target":"szafa"}}
+{"id":"e080","text":"opuść stół o 10 cm","expect":{"intent":"move","dx":0,"dy":-100,"dz":0,"target":"stol"}}
+{"id":"e081","text":"obniż ją o pół metra","expect":{"intent":"move","dx":0,"dy":-500,"dz":0,"target":"szafka"},"context":{"lastTarget":"szafka"}}
+{"id":"e082","text":"podnieś stół o półtora metra","expect":{"intent":"move","dx":0,"dy":1500,"dz":0,"target":"stol"}}
+{"id":"e083","text":"przesuń o 1,5 m w prawo","expect":{"intent":"move","dx":1500,"dy":0,"dz":0}}
+{"id":"e084","text":"to przesuń","expect":{"intent":"answer","faq":"moveAsk"}}
+{"id":"e085","text":"przesuń w lewo","expect":{"intent":"answer","faq":"moveAskDistance","dir":"lewo"}}
+{"id":"e086","text":"przesuń o 5 cm","expect":{"intent":"answer","faq":"moveAskDirection"}}
+{"id":"e087","text":"a o 5 metrów możesz?","expect":{"intent":"move","dx":-5000,"dy":0,"dz":0},"context":{"lastMoveDir":"lewo"}}
+{"id":"e088","text":"o 2 metry w prawo","expect":{"intent":"move","dx":2000,"dy":0,"dz":0},"context":{"lastMoveDir":"lewo"}}
+{"id":"e089","text":"a o metr możesz?","expect":{"intent":"move","dx":0,"dy":1000,"dz":0},"context":{"lastMoveDir":"gore"}}
+{"id":"e090","text":"a o 5 metrów możesz?","expect":{"intent":"answer","faq":"moveAskDirection"}}
+{"id":"e091","text":"obróć szafkę o 90 stopni","expect":{"intent":"rotate","target":"szafka","axis":"y","deg":90}}
+{"id":"e092","text":"obróć o 180 stopni","expect":{"intent":"rotate","axis":"y","deg":180}}
+{"id":"e093","text":"skręć stół o 45 stopni","expect":{"intent":"rotate","target":"stol","axis":"y","deg":45}}
+{"id":"e094","text":"obróć szafę o 90 stopni wokół osi y","expect":{"intent":"rotate","target":"szafa","axis":"y","deg":90}}
+{"id":"e095","text":"obróć łóżko wokół osi x o 90 stopni","expect":{"intent":"rotate","target":"lozko","axis":"x","deg":90}}
+{"id":"e096","text":"obróć ją o 90 stopni","expect":{"intent":"rotate","target":"szafka","axis":"y","deg":90},"context":{"lastTarget":"szafka"}}
+{"id":"e097","text":"a teraz obróć ją o 180 stopni","expect":{"intent":"rotate","target":"szafa","axis":"y","deg":180},"context":{"lastTarget":"szafa"}}
+{"id":"e098","text":"obróć szafkę o 90","expect":{"intent":"rotate","target":"szafka","axis":"y","deg":90}}
+{"id":"e099","text":"obróć stół o 270 stopni","expect":{"intent":"rotate","target":"stol","axis":"y","deg":270}}
+{"id":"e100","text":"skręć szafę o 90 stopni","expect":{"intent":"rotate","target":"szafa","axis":"y","deg":90}}
+{"id":"e101","text":"zaznacz szafkę","expect":{"intent":"select","target":"szafka"}}
+{"id":"e102","text":"wybierz stół","expect":{"intent":"select","target":"stol"}}
+{"id":"e103","text":"zaznacz ją","expect":{"intent":"select","target":"szafka"},"context":{"lastTarget":"szafka"}}
+{"id":"e104","text":"pokaż szafę","expect":{"intent":"focus","target":"szafa"}}
+{"id":"e105","text":"przybliż stół","expect":{"intent":"focus","target":"stol"}}
+{"id":"e106","text":"usuń szafkę","expect":{"intent":"delete","target":"szafka"}}
+{"id":"e107","text":"usuń ją","expect":{"intent":"delete","target":"stol"},"context":{"lastTarget":"stol"}}
+{"id":"e108","text":"usuń","expect":{"intent":"delete"}}
+{"id":"e109","text":"cofnij","expect":{"intent":"undo"}}
+{"id":"e110","text":"ponów","expect":{"intent":"redo"}}
+{"id":"e111","text":"pomieszczenie 4 x 3.5 x 2.5 m","expect":{"intent":"room","w":4000,"d":3500,"h":2500}}
+{"id":"e112","text":"pokój 5 x 4 x 2.6","expect":{"intent":"room","w":5000,"d":4000,"h":2600}}
+{"id":"e113","text":"widok z góry","expect":{"intent":"view","mode":"top"}}
+{"id":"e114","text":"widok izometryczny","expect":{"intent":"view","mode":"iso"}}
+{"id":"e115","text":"widok z przodu","expect":{"intent":"view","mode":"front"}}
+{"id":"e116","text":"otwórz szafkę","expect":{"intent":"toggle_open","action":"open","target":"szafka"}}
+{"id":"e117","text":"otwórz drzwi szafki","expect":{"intent":"toggle_open","action":"open","target":"szafka"}}
+{"id":"e118","text":"zamknij szafę","expect":{"intent":"toggle_open","action":"close","target":"szafa"}}
+{"id":"e119","text":"otwórz stół","expect":{"intent":"toggle_open","action":"open","target":"stol"}}
+{"id":"e120","text":"otwórz drzwi","expect":{"intent":"toggle_open","action":"open","opening":"door"}}
+{"id":"e121","text":"zamknij drzwi","expect":{"intent":"toggle_open","action":"close","opening":"door"}}
+{"id":"e122","text":"otwórz okno","expect":{"intent":"toggle_open","action":"open","opening":"window"}}
+{"id":"e123","text":"zamknij","expect":{"intent":"toggle_open","action":"close"}}
+{"id":"e124","text":"otwórz ją","expect":{"intent":"toggle_open","action":"open","target":"szafka"},"context":{"lastTarget":"szafka"}}
+{"id":"e125","text":"a teraz zamknij ją","expect":{"intent":"toggle_open","action":"close","target":"szafa"},"context":{"lastTarget":"szafa"}}
+{"id":"e126","text":"zmień na 3 półki","expect":{"intent":"set_shelves","count":3}}
+{"id":"e127","text":"zmień na 5 półek","expect":{"intent":"set_shelves","count":5}}
+{"id":"e128","text":"ustaw 2 półki","expect":{"intent":"set_shelves","count":2}}
+{"id":"e129","text":"ustaw 4 półki","expect":{"intent":"set_shelves","count":4}}
+{"id":"e130","text":"dodaj półkę","expect":{"intent":"set_shelves","delta":1}}
+{"id":"e131","text":"dodaj jedną półkę","expect":{"intent":"set_shelves","delta":1}}
+{"id":"e132","text":"dodaj 2 półki","expect":{"intent":"set_shelves","delta":2}}
+{"id":"e133","text":"usuń półkę","expect":{"intent":"set_shelves","delta":-1}}
+{"id":"e134","text":"usuń 2 półki","expect":{"intent":"set_shelves","delta":-2}}
+{"id":"e135","text":"zmień szafkę na 4 półki","expect":{"intent":"set_shelves","count":4,"target":"szafka"}}
+{"id":"e136","text":"nie ten róg","expect":{"intent":"move_to","landmark":"rog","nextCorner":true,"target":"szafka"},"context":{"lastTarget":"szafka"}}
+{"id":"e137","text":"inny róg","expect":{"intent":"move_to","landmark":"rog","nextCorner":true}}
+{"id":"e138","text":"drugi róg","expect":{"intent":"move_to","landmark":"rog","nextCorner":true}}
+{"id":"e139","text":"następny róg","expect":{"intent":"move_to","landmark":"rog","nextCorner":true}}
+{"id":"e140","text":"zmień róg","expect":{"intent":"move_to","landmark":"rog","nextCorner":true}}
+{"id":"e141","text":"przesuń w inny róg","expect":{"intent":"move_to","landmark":"rog","nextCorner":true}}
+{"id":"e142","text":"dodaj szafę w rogu","expect":{"intent":"add_template","kind":"szafa","params":{},"place":{"landmark":"rog"}}}
+{"id":"e143","text":"dodaj szafkę w rogu","expect":{"intent":"add_template","kind":"szafka","params":{},"place":{"landmark":"rog"}}}
+{"id":"e144","text":"dodaj szafkę w prawym przednim rogu","expect":{"intent":"add_template","kind":"szafka","params":{},"place":{"landmark":"rog","corner":"prawy_przod"}}}
+{"id":"e145","text":"dodaj szafkę pod okno","expect":{"intent":"add_template","kind":"szafka","params":{},"place":{"landmark":"pod_oknem"}}}
+{"id":"e146","text":"dodaj szafę pod oknem","expect":{"intent":"add_template","kind":"szafa","params":{},"place":{"landmark":"pod_oknem"}}}
+{"id":"e147","text":"dodaj szafkę przy prawej ścianie","expect":{"intent":"add_template","kind":"szafka","params":{},"place":{"landmark":"prawa_sciana"}}}
+{"id":"e148","text":"dodaj stół przy lewej ścianie","expect":{"intent":"add_template","kind":"stol","params":{},"place":{"landmark":"lewa_sciana"}}}
+{"id":"e149","text":"dodaj szafkę obok lodówki","expect":{"intent":"add_template","kind":"szafka","params":{},"place":{"landmark":"przy","anchor":"lodowki"}}}
+{"id":"e150","text":"dodaj szafę przy lodówce","expect":{"intent":"add_template","kind":"szafa","params":{},"place":{"landmark":"przy","anchor":"lodowce"}}}
+{"id":"e151","text":"dodaj regał 90x180x40 pod okno","expect":{"intent":"add_template","kind":"regal","params":{"width":900,"height":1800,"depth":400},"place":{"landmark":"pod_oknem"}}}
+{"id":"e152","text":"dodaj szafkę 80x220x60 w rogu","expect":{"intent":"add_template","kind":"szafka","params":{"width":800,"height":2200,"depth":600},"place":{"landmark":"rog"}}}
+{"id":"e153","text":"wstaw stół 120x75x80 pod okno","expect":{"intent":"add_template","kind":"stol","params":{"width":1200,"height":750,"depth":800},"place":{"landmark":"pod_oknem"}}}
+{"id":"e154","text":"dodaj okno do pomieszczenia","expect":{"intent":"add_opening","kind":"window"}}
+{"id":"e155","text":"dodaj drzwi do pomieszczenia","expect":{"intent":"add_opening","kind":"door"}}
+{"id":"e156","text":"dodaj okno na prawej ścianie","expect":{"intent":"add_opening","kind":"window","wall":"right"}}
+{"id":"e157","text":"dodaj drzwi na przedniej ścianie","expect":{"intent":"add_opening","kind":"door","wall":"front"}}
+{"id":"e158","text":"wstaw bramę garażową","expect":{"intent":"add_opening","kind":"garage"}}
+{"id":"e159","text":"dodaj okno dachowe","expect":{"intent":"add_opening","kind":"roof","wall":"roof"}}
+{"id":"e160","text":"dodaj okno pozycja 30%","expect":{"intent":"add_opening","kind":"window","pos":0.3}}
+{"id":"e161","text":"dodaj drzwi na lewej ścianie","expect":{"intent":"add_opening","kind":"door","wall":"left"}}
+{"id":"e162","text":"cześć","expect":{"intent":"greeting","kind":"hello"}}
+{"id":"e163","text":"hej","expect":{"intent":"greeting","kind":"hello"}}
+{"id":"e164","text":"dzień dobry","expect":{"intent":"greeting","kind":"hello"}}
+{"id":"e165","text":"witaj","expect":{"intent":"greeting","kind":"hello"}}
+{"id":"e166","text":"dzięki","expect":{"intent":"greeting","kind":"thanks"}}
+{"id":"e167","text":"dziękuję","expect":{"intent":"greeting","kind":"thanks"}}
+{"id":"e168","text":"pomoc","expect":{"intent":"answer","faq":"help"}}
+{"id":"e169","text":"help","expect":{"intent":"answer","faq":"help"}}
+{"id":"e170","text":"co potrafisz?","expect":{"intent":"answer","faq":"help"}}
+{"id":"e171","text":"co potrafisz","expect":{"intent":"answer","faq":"help"}}
+{"id":"e172","text":"lista komend","expect":{"intent":"answer","faq":"help"}}
+{"id":"e173","text":"jak dodać szafkę?","expect":{"intent":"answer","faq":"addFurniture"}}
+{"id":"e174","text":"jak dodac szafke","expect":{"intent":"answer","faq":"addFurniture"}}
+{"id":"e175","text":"jak dodać mebel?","expect":{"intent":"answer","faq":"addFurniture"}}
+{"id":"e176","text":"gdzie są szablony?","expect":{"intent":"answer","faq":"addFurniture"}}
+{"id":"e177","text":"gdzie lista części?","expect":{"intent":"answer","faq":"listParts"}}
+{"id":"e178","text":"gdzie jest lista części?","expect":{"intent":"answer","faq":"listParts"}}
+{"id":"e179","text":"gdzie znajdę listę elementów?","expect":{"intent":"answer","faq":"listParts"}}
+{"id":"e180","text":"jak otworzyć BOM?","expect":{"intent":"answer","faq":"listParts"}}
+{"id":"e181","text":"co to DRC?","expect":{"intent":"answer","faq":"drc"}}
+{"id":"e182","text":"czym jest DRC?","expect":{"intent":"answer","faq":"drc"}}
+{"id":"e183","text":"co to kontrola projektu?","expect":{"intent":"answer","faq":"drc"}}
+{"id":"e184","text":"jak ustawić pomieszczenie?","expect":{"intent":"answer","faq":"room"}}
+{"id":"e185","text":"jak zmienić wymiary pokoju?","expect":{"intent":"answer","faq":"room"}}
+{"id":"e186","text":"gdzie ustawić wymiary pomieszczenia?","expect":{"intent":"answer","faq":"room"}}
+{"id":"e187","text":"jak dodać okno?","expect":{"intent":"answer","faq":"opening"}}
+{"id":"e188","text":"jak dodać drzwi?","expect":{"intent":"answer","faq":"opening"}}
+{"id":"e189","text":"gdzie dodać okno?","expect":{"intent":"answer","faq":"opening"}}
+{"id":"e190","text":"jak zapisać projekt?","expect":{"intent":"answer","faq":"save"}}
+{"id":"e191","text":"jak wycenić projekt?","expect":{"intent":"answer","faq":"quote"}}
+{"id":"e192","text":"ile kosztuje wycena?","expect":{"intent":"answer","faq":"quote"}}
+{"id":"e193","text":"jak zrobić rozkrój?","expect":{"intent":"answer","faq":"quote"}}
+{"id":"e194","text":"co to jest BOM?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e195","text":"dlaczego niebo jest niebieskie?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e196","text":"co to jest stół?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e197","text":"jakie meble pasują do małego pokoju?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e198","text":"czy warto kupić dębowy stół?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e199","text":"wyjaśnij czym różni się MDF od sklejki","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e200","text":"opowiedz mi o drewnie dębowym","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e201","text":"jaki klej do drewna?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e202","text":"ile kosztuje płyta MDF?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e203","text":"co można zrobić z płyty 18 mm?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e204","text":"dlaczego szafka się chwieje?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e205","text":"jakiego koloru jest niebo?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e206","text":"kto wynalazł stół?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e207","text":"kiedy warto użyć płyty MDF?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e208","text":"czy DRC sprawdza kolizje?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e209","text":"jak zaplanować kuchnię?","expect":{"intent":"answer","hasText":true},"requiresModel":true}
+{"id":"e210","text":"jak dbać o blat drewniany?","expect":{"intent":"answer","hasText":true},"requiresModel":true}

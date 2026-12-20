@@ -1,0 +1,110 @@
+{
+  "wall_width_mm": 3500,
+  "modules": [
+    {
+      "id": "m1",
+      "type": "base_door",
+      "width_mm": 600,
+      "height_mm": 720,
+      "doors": 1,
+      "drawers": 0,
+      "front_style": "framed",
+      "material_guess": "oak",
+      "confidence": 0.9,
+      "notes": "lewy dolny"
+    },
+    {
+      "id": "m2",
+      "type": "sink",
+      "width_mm": 800,
+      "height_mm": 720,
+      "doors": 2,
+      "drawers": 0,
+      "front_style": "framed",
+      "material_guess": "oak",
+      "confidence": 0.85,
+      "notes": "zlew"
+    },
+    {
+      "id": "m3",
+      "type": "dishwasher",
+      "width_mm": 600,
+      "height_mm": 820,
+      "doors": 0,
+      "drawers": 0,
+      "front_style": "flat",
+      "material_guess": "unknown",
+      "confidence": 0.9,
+      "notes": "zmywarka 60"
+    },
+    {
+      "id": "m4",
+      "type": "base_drawers",
+      "width_mm": 600,
+      "height_mm": 720,
+      "doors": 0,
+      "drawers": 4,
+      "front_style": "framed",
+      "material_guess": "oak",
+      "confidence": 0.8,
+      "notes": ""
+    },
+    {
+      "id": "m5",
+      "type": "fridge",
+      "width_mm": 900,
+      "height_mm": 1800,
+      "doors": 0,
+      "drawers": 0,
+      "front_style": "flat",
+      "material_guess": "unknown",
+      "confidence": 0.75,
+      "notes": "lodowka 90"
+    },
+    {
+      "id": "m6",
+      "type": "wall_door",
+      "width_mm": 600,
+      "height_mm": 720,
+      "doors": 2,
+      "drawers": 0,
+      "front_style": "framed",
+      "material_guess": "oak",
+      "confidence": 0.9,
+      "notes": ""
+    },
+    {
+      "id": "m7",
+      "type": "hood",
+      "width_mm": 600,
+      "height_mm": 360,
+      "doors": 1,
+      "drawers": 0,
+      "front_style": "framed",
+      "material_guess": "oak",
+      "confidence": 0.65,
+      "notes": "okap"
+    },
+    {
+      "id": "m8",
+      "type": "wall_door",
+      "width_mm": 600,
+      "height_mm": 720,
+      "doors": 2,
+      "drawers": 0,
+      "front_style": "framed",
+      "material_guess": "oak",
+      "confidence": 0.9,
+      "notes": ""
+    }
+  ],
+  "assumptions": [
+    "głębokość korpusów 60 cm",
+    "wysokość blatu 88 cm",
+    "płyta 18 mm"
+  ],
+  "needs_better_photo": false,
+  "issues": [
+    "materiał niepewny (dąb vs okleina)"
+  ]
+}

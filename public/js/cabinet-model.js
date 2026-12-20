@@ -234,6 +234,7 @@ export function normalizeCabinetConfig(input) {
       rows: Number(d.rows) === 2 ? 2 : 1,
       splitH: Math.max(0, Math.round(Number(d.splitH) || 0))
     };
+    if (d.openDir === 'left' || d.openDir === 'right') out.openDir = d.openDir;
     if (d.pullout) out.pullout = true;
     if (d.name) out.name = String(d.name);
     const z = normZone(d.zone);
@@ -415,9 +416,10 @@ export function computeCabinetLayout(input) {
       const hh = y1 - y0;
       if (hh < 1) return;
       const yc = (y0 + y1) / 2;
+      const openDir = (ds && ds.openDir) || cfg.doorOpenDir;
       for (let si2 = 0; si2 < cnt; si2++) {
         let side;
-        if (cnt === 1) side = overlay ? (cfg.doorOpenDir === 'right' ? 'right' : 'left') : 'single';
+        if (cnt === 1) side = openDir === 'right' ? 'right' : 'left';
         else side = si2 === 0 ? 'left' : 'right';
         const ent = { section: si, row, rows: rowsN, count: cnt, side, x: xList[si2], y: yc, w: w1, h: hh, z: zDoor };
         if (nameOverride) ent.name = nameOverride;

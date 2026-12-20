@@ -573,6 +573,11 @@ function rightHTML(cfg, lay) {
       optionsHTML([{ value: 0, label: T('cb.noDoors') || '0' }, { value: 1, label: '1' }, { value: 2, label: '2' }], ds.count) + '</select></label>';
     s += '<label class="kd-field"><span>' + esc(T('cb.doorRows')) + '</span><select id="cb-door-rows"' + (ds.count ? '' : ' disabled') + '>' +
       optionsHTML([{ value: 1, label: T('cb.doorRows1') }, { value: 2, label: T('cb.doorRows2') }], ds.rows) + '</select></label>';
+    if (ds.count === 1) {
+      const dir = (ds.openDir || cfg.doorOpenDir) === 'right' ? 'right' : 'left';
+      s += '<label class="kd-field"><span>' + esc(T('cb.doorHinge')) + '</span><select id="cb-door-hinge">' +
+        optionsHTML([{ value: 'left', label: T('p.left') }, { value: 'right', label: T('p.right') }], dir) + '</select></label>';
+    }
     if (ds.count && ds.rows === 2) {
       s += fieldRow(T('cb.doorsSplit') + ' — ' + T('cb.doorsSplitAuto'), 'cb-door-split', ds.splitH, 0, lay.H, 10, 'mm');
       if (laySec && laySec.w) s += '<div class="kd-note">' + esc(T('cb.doorRows2') + ': ' + fmt((lay.doorAreaH / 2)) + ' / ' + fmt((lay.doorAreaH / 2)) + ' mm') + '</div>';
@@ -939,6 +944,11 @@ function onHostChange(e) {
   if (id === 'cb-door-rows') {
     const si = Math.max(0, Math.min(cfg.sections.length - 1, selectedSection));
     cfg.doors.perSection[si].rows = Number(el.value) === 2 ? 2 : 1;
+    renderAll(); return;
+  }
+  if (id === 'cb-door-hinge') {
+    const si = Math.max(0, Math.min(cfg.sections.length - 1, selectedSection));
+    cfg.doors.perSection[si].openDir = el.value === 'right' ? 'right' : 'left';
     renderAll(); return;
   }
   if (id === 'cb-door-split') {
