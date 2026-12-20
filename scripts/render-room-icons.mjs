@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// Generuje miniatury pomieszczeń przykładowych (public/icons/rooms/<slug>.png) w headless Chrome/Edge.
+// Każdy przykład wczytuje się w trybie ?room-icon=<slug> (widok 3/4, ściana i drzwi od strony kamery ukryte).
+// Wymaga: npm i -D puppeteer-core
+// Użycie:  node scripts/render-room-icons.mjs
+// Filtr:   ROOM_ICONS=salon,kuchnia node scripts/render-room-icons.mjs
+// Przeglądarka: BROWSER_PATH albo EDGE_PATH (domyślnie Chrome/Edge w standardowej lokalizacji).
+
+import { launch } from 'puppeteer-core';
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC = path.join(ROOT, 'public');
+const OUT = path.join(PUBLIC, 'icons', 'rooms');
+const CANDIDATES = [
+  process.env.BROWSER_PATH,
+  process.env.EDGE_PATH,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+].filter(Boolean);
+const BROWSER = CANDIDATES.find((p) => existsSync(p));
+if (!BROWSER) { console.error('Brak przeglądarki (ustaw BROWSER_PATH).'); process.exit(2); }
+
+const WIDTH = 900, HEIGHT = 625;
+const MIME = {
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.json': 'application/json', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json',
+  '.bin': 'application/octet-stream', '.ico': 'image/x-icon', '.woff2': 'font/woff2'
+};
+
+const srv = createServer(async (req, res) => {
+  let p = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (p === '/') p = '/index.html';
+  const fp = path.normalize(path.join(PUBLIC, p));
+  if (!fp.startsWith(PUBLIC) || !existsSync(fp)) { res.writeHead(404); res.end('404'); return; }
+  res.writeHead(200, { 'content-type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream' });
+  res.end(await readFile(fp));
+});
+await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+const port = srv.address().port;
+
+// Lista przykładów z ROOM_IMAGES w public/app.js (kolejność jak w aplikacji).
+const appSrc = await readFile(path.join(PUBLIC, 'app.js'), 'utf8');
+const m = appSrc.match(/const ROOM_IMAGES = \{([^}]*)\}/);
+const allSlugs = m ? Array.from(m[1].matchAll(/:\s*'([^']+)'/g)).map((x) => x[1]) : [];
+if (!allSlugs.length) allSlugs.push('nowe', 'salon', 'sypialnia', 'biuro', 'przedpokoj', 'lazienka', 'garaz', 'poddasze', 'poddasze-szafa', 'kuchnia', 'pralnia', 'nastolatek', 'salon2');
+const filter = (process.env.ROOM_ICONS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const slugs = filter.length ? allSlugs.filter((s) => filter.includes(s)) : allSlugs;
+
+await mkdir(OUT, { recursive: true });
+const browser = await launch({
+  executablePath: BROWSER,
+  headless: 'new',
+  args: ['--no-sandbox', '--use-gl=angle', '--enable-unsafe-swiftshader', '--window-size=' + WIDTH + ',' + HEIGHT]
+});
+let failed = false;
+try {
+  for (const slug of slugs) {
+    // Świeża karta na każdy przykład - zwalnia pamięć WebGL po ciężkich scenach.
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
+      await page.goto('http://127.0.0.1:' + port + '/?room-icon=' + encodeURIComponent(slug), { waitUntil: 'load', timeout: 90000 });
+      try {
+        await page.waitForFunction('window.__roomIconReady === true', { timeout: 90000, polling: 250 });
+      } catch (e) {
+        console.error('FAIL ' + slug + ': scena nie jest gotowa (' + (e && e.message) + ')' + (errors.length ? ' błędy: ' + errors.slice(0, 2).join(' | ') : ''));
+        failed = true;
+        continue;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+      const canvas = await page.$('#canvas');
+      if (!canvas) { console.error('brak #canvas dla ' + slug); failed = true; continue; }
+      await canvas.screenshot({ path: path.join(OUT, slug + '.png') });
+      console.log('ok', slug, errors.length ? '(błędy: ' + errors.slice(0, 2).join(' | ') + ')' : '');
+    } catch (e) {
+      console.error('FAIL ' + slug + ': ' + (e && e.message));
+      failed = true;
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+} finally {
+  await browser.close();
+  srv.close();
+}
+console.log(failed ? '\nROOM ICONS: FAIL' : '\nROOM ICONS: OK');
+process.exit(failed ? 1 : 0);

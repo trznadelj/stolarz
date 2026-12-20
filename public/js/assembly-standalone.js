@@ -1,5 +1,9 @@
 import { t, getLang } from './i18n.js';
 import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, panelNrPadded, HOLE_TYPE_COLORS } from './drilling.js';
+import { buildBTL, buildWoodWop, buildTCN, buildGCode, cncFileName } from './cnc.js';
+import { edgeBandHTMLFromRows, hardwareCatalogByTypeFromRows, runnerListHTMLFromRows, assemblyExplodedSVGFromRows, panelLabelsHTMLFromRows } from './production.js';
+import { panelWorkingDrawingSVG } from './working-drawing.js';
+import { buildDiagramParts, renderAssemblySVG, partsBounds, partJoinPoints } from './assembly-diagram.js';
 
 (function () {
   var raw = localStorage.getItem('stolarz_assembly_data');
@@ -7,96 +11,38 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
   try { data = raw ? JSON.parse(raw) : null; } catch (e) {}
   var content = document.getElementById('content');
   var metaEl = document.getElementById('meta');
-  document.getElementById('print').onclick = function () { window.print(); };
+  function tf(key, vars) {
+    var s = t(key);
+    if (vars) Object.keys(vars).forEach(function (k) { s = s.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k])); });
+    return s;
+  }
+  document.documentElement.lang = getLang() === 'en' ? 'en' : 'pl';
+  document.title = t('asm.title');
+  var h1El = document.querySelector('header h1');
+  if (h1El) h1El.textContent = '📘 ' + t('asm.title');
+  var printBtn = document.getElementById('print');
+  if (printBtn) printBtn.textContent = '🖨 ' + t('asm.print');
+  if (printBtn) printBtn.onclick = function () { window.print(); };
   if (!data || !Array.isArray(data.rows) || !data.rows.length) {
-    metaEl.textContent = 'Brak danych — otwórz okno z listy elementów (BOM → Instrukcja składania).';
+    metaEl.textContent = t('asm.noData');
     return;
   }
   var rows = data.rows, hw = data.hardware || {};
   rows.forEach(function (r, i) { if (!r.nr) r.nr = 'P' + (i + 1); });
-  var hwNames = { confirmat: 'Konfirmat', eccentric: 'Mimośród', hinge: 'Zawias', suspension: 'Zawieszenie' };
-  var hwParts = Object.keys(hw).filter(function (k) { return hw[k] > 0; }).map(function (k) { return (hwNames[k] || k) + ': ' + hw[k] + ' szt.'; });
+  function hwName(k) {
+    var key = 'hw.' + k, nm = t(key);
+    return (nm && nm !== key) ? nm : k;
+  }
+  var hwParts = Object.keys(hw).filter(function (k) { return hw[k] > 0; }).map(function (k) { return hwName(k) + ': ' + hw[k] + ' ' + t('bom.pieces'); });
   var hwText = hwParts.join(' • ');
-  metaEl.textContent = (data.name ? 'Projekt: ' + data.name + ' • ' : '') + 'Elementów: ' + rows.length + (hwText ? ' • ' + hwText : '');
+  metaEl.textContent = (data.name ? tf('asm.metaProject', { name: data.name }) + ' • ' : '') + tf('asm.metaParts', { n: rows.length }) + (hwText ? ' • ' + hwText : '');
 
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-  // ---- części z geometrią (do rysowania) ----
-  var parts = rows.filter(function (r) { return r.transform && r.w && r.h; }).map(function (r) {
-    return {
-      nr: r.nr, name: r.name, furniture: r.furniture,
-      w: r.w, h: r.h, t: r.t || 18,
-      x: r.transform.x || 0, y: r.transform.y || 0, z: r.transform.z || 0,
-      rx: r.transform.rx || 0, ry: r.transform.ry || 0, rz: r.transform.rz || 0
-    };
-  });
+  // ---- części z geometrią (do rysowania) — z realnym położeniem części skrzyń szuflad ----
+  var parts = buildDiagramParts(rows);
 
-  // ---- rzut izometryczny (odtwarza kolejność obrotów Euler 'XYZ' z Three.js) ----
-  function rotMatrix(rx, ry, rz) {
-    var a = Math.cos(rx), b = Math.sin(rx);
-    var c = Math.cos(ry), d = Math.sin(ry);
-    var e = Math.cos(rz), f = Math.sin(rz);
-    var ae = a * e, af = a * f, be = b * e, bf = b * f;
-    return [c * e, -c * f, d, af + be * d, ae - bf * d, -b * c, bf - ae * d, be + af * d, a * c];
-  }
-  function xform(m, x, y, z) {
-    return [m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z];
-  }
-  function iso(v) {
-    var c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
-    return [(v[0] - v[2]) * c, (v[0] + v[2]) * s - v[1]];
-  }
-
-  var FACES = [[0, 1, 2, 3], [4, 5, 6, 7], [3, 2, 6, 7], [0, 1, 5, 4], [0, 3, 7, 4], [1, 2, 6, 5]];
-  var NORMS = [[0, 0, -1], [0, 0, 1], [0, 1, 0], [0, -1, 0], [-1, 0, 0], [1, 0, 0]];
-
-  function renderDiagram(groupParts, hlSet) {
-    if (!groupParts.length) return '';
-    var faces = [];
-    groupParts.forEach(function (p) {
-      var m = rotMatrix(p.rx, p.ry, p.rz);
-      var hw = p.w / 2, hh = p.h / 2, ht = (p.t || 18) / 2;
-      var L = [[-hw, -hh, -ht], [hw, -hh, -ht], [hw, hh, -ht], [-hw, hh, -ht], [-hw, -hh, ht], [hw, -hh, ht], [hw, hh, ht], [-hw, hh, ht]];
-      var W = L.map(function (l) { var w = xform(m, l[0], l[1], l[2]); return iso([w[0] + p.x, w[1] + p.y, w[2] + p.z]); });
-      var hi = !!hlSet[p.nr];
-      for (var fi = 0; fi < 6; fi++) {
-        var nw = xform(m, NORMS[fi][0], NORMS[fi][1], NORMS[fi][2]);
-        if (nw[0] + nw[1] + nw[2] <= 0) continue; // ścianka niewidoczna (odwrócona od patrzącego)
-        var idx = FACES[fi];
-        var pts = idx.map(function (i) { return W[i]; });
-        var depth = 0;
-        idx.forEach(function (i) { var l = L[i]; var w = xform(m, l[0], l[1], l[2]); depth += (w[0] + p.x) + (w[1] + p.y) + (w[2] + p.z); });
-        faces.push({ pts: pts, depth: depth / 4, hi: hi, isTop: fi === 2 });
-      }
-    });
-    var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
-    faces.forEach(function (f) { f.pts.forEach(function (pt) { if (pt[0] < minx) minx = pt[0]; if (pt[0] > maxx) maxx = pt[0]; if (pt[1] < miny) miny = pt[1]; if (pt[1] > maxy) maxy = pt[1]; }); });
-    var VW = 520, VH = 340;
-    var W = Math.max(1, maxx - minx), H = Math.max(1, maxy - miny);
-    var scale = Math.min(VW / W, VH / H) * 0.94;
-    var ox = (VW - W * scale) / 2 - minx * scale;
-    var oy = (VH - H * scale) / 2 - miny * scale;
-    function T(pt) { return [pt[0] * scale + ox, pt[1] * scale + oy]; }
-    faces.sort(function (a, b) { return a.depth - b.depth; });
-    var svg = '<svg class="step-diagram" viewBox="0 0 ' + VW + ' ' + VH + '" xmlns="http://www.w3.org/2000/svg">';
-    faces.forEach(function (f) {
-      var pts = f.pts.map(T).map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
-      var fill = f.hi ? (f.isTop ? '#f2c66d' : '#e0a33b') : (f.isTop ? '#6b7280' : '#565b66');
-      svg += '<polygon points="' + pts + '" fill="' + fill + '" stroke="#25272e" stroke-width="1" stroke-linejoin="round"/>';
-    });
-    groupParts.forEach(function (p) {
-      var m = rotMatrix(p.rx, p.ry, p.rz);
-      var c = xform(m, 0, 0, 0);
-      var pc = iso([c[0] + p.x, c[1] + p.y, c[2] + p.z]);
-      var t = T(pc);
-      var hi = !!hlSet[p.nr];
-      svg += '<text x="' + t[0].toFixed(1) + '" y="' + (t[1] + 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="' + (hi ? '#1c1d20' : '#f0f2f5') + '" paint-order="stroke" stroke="' + (hi ? '#f2c66d' : '#25272e') + '" stroke-width="3">' + esc(p.nr) + '</text>';
-    });
-    svg += '</svg>';
-    return svg;
-  }
-
-  function furnOf(r) { return r.furniture && r.furniture !== '-' ? r.furniture : 'Meble / elementy'; }
+  function furnOf(r) { return r.furniture && r.furniture !== '-' ? r.furniture : t('asm.otherGroup'); }
   var groups = [], gmap = {};
   rows.forEach(function (r) {
     var f = furnOf(r);
@@ -107,7 +53,7 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
   function byName(rs, re) { return rs.filter(function (r) { return re.test(r.name || '') || re.test(r.kind || ''); }); }
 
   var steps = [];
-  steps.push({ title: 'Przygotowanie', text: 'Sprawdź kompletność elementów wg listy poniżej, oklej krawędzie zgodnie z kolumną „Okleina” i przygotuj okucia: ' + (hwText || 'brak') + '. Ułóż płyty na miękkim podłożu, aby nie porysować okleiny.', group: null, hl: [] });
+  steps.push({ title: t('asm.prep.title'), text: tf('asm.prep.text', { hw: hwText || t('asm.prep.noHw') }), group: null, hl: [] });
 
   groups.forEach(function (g) {
     var allRows = g.rows;
@@ -127,33 +73,43 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
     }
     if (sides.length || bottom.length || top.length || rails.length) {
       var pp = [].concat(sides, bottom, top, rails);
-      push('Korpus — ' + g.name, 'Połącz boki z dnem' + (top.length ? ' i wierzchem' : ' (wierzch/blat montowany na końcu)') + ' oraz wieńcami. Łączniki wkręcaj w wywiercone otwory, sprawdź kąty proste i przekątne korpusu. Elementy: ' + names(pp) + '.', pp);
+      push(tf('asm.step.carcass.title', { g: g.name }), tf('asm.step.carcass.text', { top: top.length ? t('asm.step.carcass.top') : t('asm.step.carcass.noTop'), items: names(pp) }), pp);
     }
-    if (shelves.length) push('Półki — ' + g.name, 'Wsuń i przymocuj półki (kołki / konfirmaty / podpórki) na przewidzianych wysokościach. Elementy: ' + names(shelves) + '.', shelves);
-    if (backs.length) push('Tył / plecy — ' + g.name, 'Zamontuj płytę tylną w rowku lub przykręć/przybij do krawędzi korpusu, pilnując prostokątności. Elementy: ' + names(backs) + '.', backs);
-    if (fronts.length) push('Drzwi / fronty — ' + g.name, 'Przykręć zawiasy do drzwi, przymocuj fronty do korpusu, wyreguluj szczeliny i równoległość; zamontuj uchwyty. Elementy: ' + names(fronts) + '.', fronts);
+    if (shelves.length) push(tf('asm.step.shelves.title', { g: g.name }), tf('asm.step.shelves.text', { items: names(shelves) }), shelves);
+    if (backs.length) push(tf('asm.step.back.title', { g: g.name }), tf('asm.step.back.text', { items: names(backs) }), backs);
+    if (fronts.length) push(tf('asm.step.fronts.title', { g: g.name }), tf('asm.step.fronts.text', { items: names(fronts) }), fronts);
     if (drawerRows.length) {
-      // zbierz szuflady po nazwie („Szuflada 1 — front", „Szuflada 1 — bok"...)
+      // zbierz szuflady po elemencie (elId) lub nazwie („Szuflada 1 — front", „Szuflada 1 — bok"...)
       var dmap = {}, dorder = [];
       drawerRows.forEach(function (r) {
-        var nm = String(r.name || '').split(' — ')[0].trim() || 'Szuflada';
-        if (!dmap[nm]) { dmap[nm] = []; dorder.push(nm); }
-        dmap[nm].push(r);
+        var nm = String(r.name || '').split(' — ')[0].trim() || t('n.drawer');
+        var key = r.elId || nm;
+        if (!dmap[key]) { dmap[key] = { name: nm, rows: [] }; dorder.push(key); }
+        dmap[key].rows.push(r);
       });
-      var dlines = dorder.map(function (nm) {
-        var prs = dmap[nm];
-        var kinds = prs.map(function (r) { return (r.kind || r.name || '') + ' ' + r.w + '×' + r.h + '×' + r.t; });
-        return nm + ': ' + kinds.join(', ');
+      var dlines = dorder.map(function (k) {
+        var dm = dmap[k];
+        var kinds = dm.rows.map(function (r) { return (r.kind || r.name || '') + ' ' + r.w + '×' + r.h + '×' + r.t; });
+        return dm.name + ': ' + kinds.join(', ');
       });
-      var dtext = 'Szuflady to osobny, pracochłonny etap. Dla każdej szuflady: 1) złóż skrzynię — połącz boki z tyłem i dnem (konfirmaty lub mimośrody w przygotowane otwory: 12 szt. na szufladę wg BOM), wsuń dno w rowek; w systemach metalowych (box) boki i tył są w zestawie — przykręć tylko dno 16 mm; 2) przykręć prowadnice/stelaż do boków skrzyni i korpusu ściśle wg instrukcji systemu (zachowaj światła i długość prowadnicy); 3) przymocuj front do skrzyni od wewnątrz (konfirmaty/mimośrody przez boki skrzyni w płytę frontu) i założ uchwyt; 4) sprawdź wysunięcie, poziomość frontu i szczeliny. Części: ' + dlines.join(' | ') + '.';
-      push('Szuflady — ' + g.name, dtext, drawerRows);
+      var dtext = tf('asm.step.drawers.text', { parts: dlines.join(' | ') });
+      if (dorder.length > 1) {
+        // kilka szuflad w jednym meblu: krok zbiorczy (metoda) + osobny krok z rysunkiem dla każdej szuflady
+        steps.push({ title: tf('asm.step.drawers.title', { g: g.name }), text: dtext, group: null, hl: [] });
+        dorder.forEach(function (k, di) {
+          var dm = dmap[k];
+          push(tf('asm.step.drawer.title', { i: di + 1, n: dorder.length, g: g.name }), tf('asm.step.drawer.text', { items: names(dm.rows) }), dm.rows);
+        });
+      } else {
+        push(tf('asm.step.drawers.title', { g: g.name }), dtext, drawerRows);
+      }
     }
-    if (legs.length) push('Nogi / podstawa — ' + g.name, 'Zamontuj nogi lub cokół na spodzie korpusu. Elementy: ' + names(legs) + '.', legs);
+    if (legs.length) push(tf('asm.step.legs.title', { g: g.name }), tf('asm.step.legs.text', { items: names(legs) }), legs);
     if (!sides.length && !bottom.length && !fronts.length && !shelves.length) {
-      push('Montaż — ' + g.name, 'Połącz elementy w całość zgodnie z rysunkiem/DRC. Elementy: ' + names(rs) + '.', rs);
+      push(tf('asm.step.generic.title', { g: g.name }), tf('asm.step.generic.text', { items: names(rs) }), rs);
     }
   });
-  steps.push({ title: 'Wykończenie i ustawienie', text: 'Zamontuj pozostałe okucia (zawiasy, prowadnice, zawieszenia), ustaw meble w poziomie i wypoziomuj fronty. Sprawdź całość narzędziem Kontrola (DRC) w Stolarzu.', group: null, hl: [] });
+  steps.push({ title: t('asm.finish.title'), text: t('asm.finish.text'), group: null, hl: [] });
 
   // ---- mapy wierceń (sekcja przed krokami montażu) ----
   var lang = getLang();
@@ -183,7 +139,7 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
   if (!drillPlates.length) {
     drillHtml += '<p class="muted">' + esc(t('drill.noPanels')) + '</p></div>';
   } else {
-    var order = ['confirmat-face', 'confirmat-edge', 'eccentric-cam', 'eccentric-bolt', 'hinge-cup', 'hinge-screw', 'hinge-plate', 'hinge-clamp', 'handle', 'runner', 'dowel', 'groove'];
+    var order = ['confirmat-face', 'confirmat-edge', 'eccentric-cam', 'eccentric-bolt', 'through-face', 'through-edge', 'hinge-cup', 'hinge-screw', 'hinge-plate', 'hinge-plate-10', 'hinge-clamp', 'handle', 'runner', 'dowel', 'groove', 'system32'];
     var present = {};
     drillPlates.forEach(function (p) { p.holes.forEach(function (h) { present[h.type] = (present[h.type] || 0) + 1; }); });
     drillHtml += '<p class="muted">' + esc(t('drill.summary').replace('{n}', drillPlates.length).replace('{h}', holeTotal)) + '</p>';
@@ -192,6 +148,27 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
       if (!present[tp]) return;
       drillHtml += '<span class="chip"><span class="dot" style="background:' + (HOLE_TYPE_COLORS[tp] || '#999') + '"></span>' + esc(holeTypeLabel(tp, lang)) + ' <b>' + present[tp] + '</b></span>';
     });
+    // Tabela wierteł (zbiorczo, wyliczona z danych drilling)
+    var bitsMap = {};
+    drillPlates.forEach(function (p) {
+      p.holes.forEach(function (h) {
+        if (!h.dia || h.type === 'cutout' || h.type === 'groove') return;
+        var k = h.dia + '|' + (h.depth || 0);
+        if (!bitsMap[k]) bitsMap[k] = { dia: h.dia, depth: h.depth || 0, count: 0, types: {} };
+        bitsMap[k].count++;
+        bitsMap[k].types[h.type] = (bitsMap[k].types[h.type] || 0) + 1;
+      });
+    });
+    var bits = Object.keys(bitsMap).map(function (k) { return bitsMap[k]; }).sort(function (a, b) { return (a.dia - b.dia) || (b.depth - a.depth); });
+    if (bits.length) {
+      drillHtml += '<div class="bits-card"><h3>🪛 ' + esc(t('drill.bitsTitle')) + '</h3>';
+      drillHtml += '<table class="bits-table"><thead><tr><th>' + esc(t('drill.bits.bit')) + '</th><th class="r">' + esc(t('drill.bits.depth')) + '</th><th class="r">' + esc(t('drill.bits.count')) + '</th><th>' + esc(t('drill.bits.use')) + '</th></tr></thead><tbody>';
+      bits.forEach(function (b) {
+        var uses = Object.keys(b.types).map(function (tp) { return holeTypeLabel(tp, lang) + ' (' + b.types[tp] + ')'; }).join(', ');
+        drillHtml += '<tr><td><b>Ø' + b.dia + '</b></td><td class="r">' + b.depth + ' ' + esc(t('drill.mm')) + '</td><td class="r">' + b.count + '</td><td>' + esc(uses) + '</td></tr>';
+      });
+      drillHtml += '</tbody></table></div>';
+    }
     drillHtml += '</div>';
     drillHtml += '<div class="drill-tools"><span class="muted">' + esc(t('drill.dxfHint')) + '</span><button id="dxf-all">⬇ ' + esc(t('drill.dxf')) + '</button></div>';
     drillHtml += '</div>';
@@ -200,11 +177,18 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
       drillHtml += '<div class="drill-head"><h3><span class="plate-nr">' + esc(panelNrPadded(p.nr)) + '</span> ' + esc(p.name) + '</h3>';
       drillHtml += '<div class="drill-meta muted">' + esc(t('drill.dims')) + ': ' + Math.round(p.w) + ' × ' + Math.round(p.h) + ' × ' + Math.round(p.t) + ' ' + esc(t('drill.mm')) + (p.grain === 0 || p.grain === 90 ? ' · ' + esc(t('drill.grain')) + ': ' + esc(t(p.grain === 0 ? 'drill.grainH' : 'drill.grainV')) : '') + '</div>';
       drillHtml += '<button class="drill-dxf-one" data-pi="' + pi + '">⬇ ' + esc(t('drill.dxfOne')) + '</button></div>';
+      drillHtml += '<div class="lico-info"><b>' + esc(t('drill.faceSide')) + '</b> — ' + esc(t('drill.faceNote')) + '</div>';
       drillHtml += drillMapSVG(p, t, lang);
       drillHtml += '<table class="drill-table"><thead><tr><th>' + esc(t('drill.col.nr')) + '</th><th>' + esc(t('drill.col.type')) + '</th><th>' + esc(t('drill.col.size')) + '</th><th>' + esc(t('drill.col.side')) + '</th><th class="r">' + esc(t('drill.col.x')) + '</th><th class="r">' + esc(t('drill.col.y')) + '</th></tr></thead><tbody>';
-      p.holes.forEach(function (h, hi) {
-        drillHtml += '<tr><td>' + (hi + 1) + '</td><td>' + esc(holeTypeLabel(h.type, lang)) + '</td><td>' + esc(holeSizeText(h)) + '</td><td>' + esc(sideText(h)) + '</td><td class="r">' + (Math.round(h.x * 10) / 10) + '</td><td class="r">' + (Math.round(h.y * 10) / 10) + '</td></tr>';
+      var rowNo = 0, sysCount = 0, sysSide = '';
+      p.holes.forEach(function (h) {
+        if (h.type === 'system32') { sysCount++; if (!sysSide) sysSide = sideText(h); return; }
+        rowNo++;
+        drillHtml += '<tr><td>' + rowNo + '</td><td>' + esc(holeTypeLabel(h.type, lang)) + '</td><td>' + esc(holeSizeText(h)) + '</td><td>' + esc(sideText(h)) + '</td><td class="r">' + (Math.round(h.x * 10) / 10) + '</td><td class="r">' + (Math.round(h.y * 10) / 10) + '</td></tr>';
       });
+      if (sysCount) {
+        drillHtml += '<tr><td>Σ</td><td>' + esc(holeTypeLabel('system32', lang)) + ': ' + sysCount + ' ' + (lang === 'en' ? 'holes' : 'otworów') + '</td><td>Ø5 × 12</td><td>' + esc(sysSide) + '</td><td class="r">—</td><td class="r">—</td></tr>';
+      }
       drillHtml += '</tbody></table></div>';
     });
   }
@@ -219,24 +203,133 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
   }
 
-  var html = '<div class="card"><h2>Kroki składania</h2>';
+  // ---- widok diagramów: złożony / rozstrzelony (zapamiętany wybór) ----
+  var viewMode = 'assembled';
+  try { var savedView = localStorage.getItem('stolarz_assembly_view'); if (savedView === 'assembled' || savedView === 'exploded') viewMode = savedView; } catch (e) {}
+  var diagViews = []; // per krok: gotowe SVG w obu widokach + legenda
+  function dimsTextOf(groupParts) {
+    var b = partsBounds(groupParts);
+    return Math.round(b.w) + ' × ' + Math.round(b.h) + ' × ' + Math.round(b.d) + ' mm';
+  }
+  function stepLegendHtml(hlRows) {
+    if (!hlRows.length) return '';
+    var out = '<div class="diag-legend"><span class="muted">' + esc(t('asm.legend')) + ':</span>';
+    hlRows.forEach(function (r) {
+      out += '<span class="dleg"><b class="dleg-nr">' + esc(r.nr) + '</b> ' + esc(r.name) + ' <i>' + Math.round(r.w || 0) + ' × ' + Math.round(r.h || 0) + ' × ' + Math.round(r.t || 0) + ' mm</i></span>';
+    });
+    out += '</div>';
+    return out;
+  }
+  function stepJoinHtml(groupParts, hlSet) {
+    var counts = {}, order = [];
+    groupParts.forEach(function (p) {
+      if (!hlSet[p.nr]) return;
+      partJoinPoints(p).forEach(function (jp) {
+        if (!counts[jp.type]) { counts[jp.type] = 0; order.push(jp.type); }
+        counts[jp.type]++;
+      });
+    });
+    if (!order.length) return '';
+    var out = '<div class="diag-legend diag-joins"><span class="muted">' + esc(t('asm.joinPoints')) + ':</span>';
+    order.forEach(function (tp) {
+      out += '<span class="dleg dleg-join"><span class="dot" style="background:' + (HOLE_TYPE_COLORS[tp] || '#999') + '"></span>' + esc(holeTypeLabel(tp, lang)) + ' <b>' + counts[tp] + '</b></span>';
+    });
+    out += '</div>';
+    return out;
+  }
+
+  var html = '<div class="card"><h2>' + esc(t('asm.stepsTitle')) + '</h2>';
   steps.forEach(function (s, i) {
-    var diag = '';
+    var view = null;
     if (s.group) {
       var hlSet = {};
       s.hl.forEach(function (n) { hlSet[n] = true; });
       var groupParts = parts.filter(function (p) { return furnOf(p) === s.group; });
-      diag = renderDiagram(groupParts, hlSet);
+      if (groupParts.length) {
+        var hlRows = rows.filter(function (r) { return hlSet[r.nr] && r.w && r.h; });
+        view = {
+          assembled: renderAssemblySVG({ parts: groupParts, highlight: s.hl, mode: 'assembled', stepNo: i + 1 }),
+          exploded: renderAssemblySVG({ parts: groupParts, highlight: s.hl, mode: 'exploded', stepNo: i + 1 }),
+          dims: dimsTextOf(groupParts),
+          legend: stepLegendHtml(hlRows),
+          joins: stepJoinHtml(groupParts, hlSet)
+        };
+        diagViews[i] = view;
+      }
     }
-    html += '<div class="card" style="margin-bottom:8px;background:#22242b"><div><span class="step-no">' + (i + 1) + '</span><span class="step-title">' + esc(s.title) + '</span></div><p>' + esc(s.text) + '</p>' + diag + '</div>';
+    html += '<div class="card step-card" data-step="' + i + '"><div><span class="step-no">' + (i + 1) + '</span><span class="step-title">' + esc(s.title) + '</span></div><p>' + esc(s.text) + '</p>';
+    if (view) {
+      html += '<div class="diag-tools">'
+        + '<div class="diag-view" role="group" aria-label="' + esc(t('asm.view.label')) + '">'
+        + '<button type="button" class="diag-view-btn" data-view="assembled">' + esc(t('asm.view.assembled')) + '</button>'
+        + '<button type="button" class="diag-view-btn" data-view="exploded">' + esc(t('asm.view.exploded')) + '</button>'
+        + '</div>'
+        + '<span class="muted diag-dims">' + esc(t('asm.overall')) + ': ' + esc(view.dims) + '</span>'
+        + '</div>'
+        + '<div class="diag-host" data-step="' + i + '">' + view[viewMode] + '</div>'
+        + view.legend + view.joins;
+    }
+    html += '</div>';
   });
   html += '</div>';
-  html += '<div class="card"><h2>Lista elementów</h2><table><thead><tr><th>Nr</th><th>Nazwa</th><th>Mebel</th><th class="r">Szer.</th><th class="r">Wys.</th><th class="r">Grub.</th><th>Materiał</th><th>Okleina</th></tr></thead><tbody>';
+  html += '<div class="card"><h2>' + esc(t('asm.partsTitle')) + '</h2><table><thead><tr><th>' + esc(t('asm.col.nr')) + '</th><th>' + esc(t('asm.col.name')) + '</th><th>' + esc(t('asm.col.furniture')) + '</th><th class="r">' + esc(t('asm.col.width')) + '</th><th class="r">' + esc(t('asm.col.height')) + '</th><th class="r">' + esc(t('asm.col.thickness')) + '</th><th>' + esc(t('asm.col.material')) + '</th><th>' + esc(t('asm.col.edges')) + '</th></tr></thead><tbody>';
   rows.forEach(function (r) {
     html += '<tr><td>' + esc(r.nr) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.furniture || '-') + '</td><td class="r">' + r.w + '</td><td class="r">' + r.h + '</td><td class="r">' + r.t + '</td><td>' + esc(r.mat) + '</td><td>' + esc(r.edges || '-') + '</td></tr>';
   });
   html += '</tbody></table></div>';
-  content.innerHTML = drillHtml + html;
+  // ---- dokumenty produkcyjne (okleiny / okucia / rysunek złożeniowy) ----
+  var prodHtml = '<div class="card" id="prod-section"><h2>📄 ' + esc(t('prod.docsTitle')) + '</h2>';
+  prodHtml += '<h3>' + esc(t('prod.edgeTitle')) + '</h3>' + edgeBandHTMLFromRows(rows);
+  var runnerHtml = runnerListHTMLFromRows(rows);
+  if (runnerHtml) prodHtml += '<h3>' + esc(t('bom.runners')) + '</h3>' + runnerHtml;
+  var hwCat = hardwareCatalogByTypeFromRows(rows);
+  if (hwCat.length) {
+    prodHtml += '<h3>' + esc(t('prod.hardwareTitle')) + '</h3>';
+    hwCat.forEach(function (g) {
+      prodHtml += '<div class="hw-group"><b>' + esc(holeTypeLabel(g.type, lang)) + '</b> — ' + g.count + ' ' + esc(t('prod.hwCount').toLowerCase());
+      prodHtml += '<div class="hw-pos muted">' + g.items.slice(0, 12).map(function (it) { return esc(it.nr) + ': ' + (Math.round(it.x * 10) / 10) + ', ' + (Math.round(it.y * 10) / 10); }).join(' · ') + (g.items.length > 12 ? ' …' : '') + '</div></div>';
+    });
+  }
+  prodHtml += '<h3>' + esc(t('prod.assemblyTitle')) + '</h3>' + assemblyExplodedSVGFromRows(rows, { offset: 60 });
+  prodHtml += '<h3>' + esc(t('prod.labelsTitle')) + '</h3><p class="muted">' + esc(t('prod.labelsHint')) + '</p><button id="labels-open">' + esc(t('prod.labelsBtn')) + '</button>';
+  prodHtml += '</div>';
+
+  // ---- CNC / pliki maszynowe ----
+  var cncPanels = rows.filter(function (r) { return r.w && r.h; }).map(function (r) {
+    return { nr: r.nr, name: r.name, w: r.w, h: r.h, t: r.t, grain: grainOf(r) == null ? 0 : grainOf(r), holes: Array.isArray(r.holes) ? r.holes : [] };
+  });
+  var cncHtml = '<div class="card" id="cnc-section"><h2>🔩 ' + esc(t('cnc.title')) + '</h2><p class="muted">' + esc(t('cnc.hint')) + '</p><div class="drill-tools">';
+  cncHtml += '<button class="cnc-all" data-fmt="btl">⬇ BTL (Biesse)</button>';
+  cncHtml += '<button class="cnc-all" data-fmt="woodwop">⬇ WoodWop MPR</button>';
+  cncHtml += '<button class="cnc-all" data-fmt="tcn">⬇ TCN</button>';
+  cncHtml += '<button class="cnc-all" data-fmt="gcode">⬇ G-code</button>';
+  cncHtml += '</div><div class="drill-tools"><select id="cnc-board">';
+  cncPanels.forEach(function (p, i) { cncHtml += '<option value="' + i + '">' + esc(panelNrPadded(p.nr) + ' ' + p.name) + '</option>'; });
+  cncHtml += '</select><select id="cnc-fmt"><option value="btl">BTL</option><option value="woodwop">WoodWop</option><option value="tcn">TCN</option><option value="gcode">G-code</option><option value="svg">Rys. wykon. (SVG)</option></select><button id="cnc-one">⬇ ' + esc(t('cnc.download')) + '</button></div></div>';
+
+  content.innerHTML = drillHtml + prodHtml + cncHtml + html;
+  // przełącznik widoku (złożony / rozstrzelony) dla każdego kroku
+  function setCardView(host, mode) {
+    var idx = +host.getAttribute('data-step');
+    var v = diagViews[idx];
+    if (!v || !v[mode]) return;
+    host.innerHTML = v[mode];
+    var card = host.parentNode;
+    if (card && card.querySelectorAll) card.querySelectorAll('.diag-view-btn').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === mode); });
+  }
+  document.querySelectorAll('.step-card').forEach(function (card) {
+    var host = card.querySelector('.diag-host');
+    if (!host) return;
+    var v = diagViews[+host.getAttribute('data-step')];
+    if (v) setCardView(host, viewMode);
+    card.querySelectorAll('.diag-view-btn').forEach(function (b) {
+      b.onclick = function () {
+        viewMode = b.getAttribute('data-view');
+        try { localStorage.setItem('stolarz_assembly_view', viewMode); } catch (e) {}
+        document.querySelectorAll('.step-card .diag-host').forEach(function (h) { setCardView(h, viewMode); });
+      };
+    });
+  });
   var allBtn = document.getElementById('dxf-all');
   if (allBtn && drillPlates.length) {
     allBtn.onclick = function () {
@@ -246,4 +339,53 @@ import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, p
   document.querySelectorAll('.drill-dxf-one').forEach(function (b) {
     b.onclick = function () { var p = drillPlates[+b.getAttribute('data-pi')]; if (p) dxfDownload(p); };
   });
+  var labelsBtn = document.getElementById('labels-open');
+  if (labelsBtn) labelsBtn.onclick = function () {
+    var w = window.open('', '_blank');
+    if (!w) { alert(t('prod.popupBlocked')); return; }
+    w.document.open();
+    w.document.write(panelLabelsHTMLFromRows(rows, { project: data.name || '' }));
+    w.document.close();
+  };
+
+  // ---- CNC / pliki maszynowe ----
+  function downloadText(filename, text, mime) {
+    var blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  }
+  var projectSlug = String(data.name || 'projekt').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'projekt';
+  var CNC_FORMATS = [
+    { id: 'btl', label: 'BTL (Biesse)', ext: 'btl', fn: buildBTL, mime: 'text/plain;charset=utf-8' },
+    { id: 'woodwop', label: 'WoodWop MPR (Homag)', ext: 'mpr', fn: buildWoodWop, mime: 'application/xml;charset=utf-8' },
+    { id: 'tcn', label: 'TCN', ext: 'tcn', fn: buildTCN, mime: 'text/plain;charset=utf-8' },
+    { id: 'gcode', label: 'G-code', ext: 'nc', fn: buildGCode, mime: 'text/plain;charset=utf-8' }
+  ];
+  function downloadCnc(fmt, panel) {
+    if (fmt === 'svg') {
+      downloadText(cncFileName(panel, 'svg'), panelWorkingDrawingSVG(panel, { format: 'A3' }), 'image/svg+xml');
+      return;
+    }
+    var f = null;
+    for (var i = 0; i < CNC_FORMATS.length; i++) if (CNC_FORMATS[i].id === fmt) { f = CNC_FORMATS[i]; break; }
+    if (!f) return;
+    var list = panel ? [panel] : cncPanels;
+    downloadText((panel ? cncFileName(panel, f.ext) : projectSlug + '_cnc.' + f.ext), f.fn(list), f.mime);
+  }
+  document.querySelectorAll('.cnc-all').forEach(function (b) {
+    b.onclick = function () { downloadCnc(b.getAttribute('data-fmt')); };
+  });
+  var cncBoardSel = document.getElementById('cnc-board');
+  var cncFmtSel = document.getElementById('cnc-fmt');
+  var cncOneBtn = document.getElementById('cnc-one');
+  if (cncOneBtn) cncOneBtn.onclick = function () {
+    var bi = cncBoardSel ? +cncBoardSel.value : 0;
+    var p = cncPanels[bi];
+    if (!p) return;
+    downloadCnc(cncFmtSel ? cncFmtSel.value : 'btl', p);
+  };
 })();

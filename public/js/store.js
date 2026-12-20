@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { connectionName, isConnType, DEFAULT_ECCENTRIC_VARIANT, DEFAULT_THROUGH_VARIANT } from './connectors.js';
 // Wspólny stan, narzędzia, fabryki elementów, undo/redo.
 export const UNITS = 'mm';
 // Tryb demo: ustawiane na true przez workflow GitHub Pages (statyczna wersja).
@@ -7,42 +8,137 @@ export const DEMO = false;
 export const HW_NAMES = {
   confirmat: 'Konfirmat',
   eccentric: 'Mimośród',
+  through: 'Połączenie przelotowe',
   hinge: 'Zawias',
   suspension: 'Zawieszenie',
-  cargo: 'System cargo'
+  cargo: 'System cargo',
+  legs: 'Nóżki regulowane',
+  gasLift: 'Siłownik gazowy',
+  waste: 'Kosz 2×30 l z prowadnicą'
 };
 
+// Kategorie dekorów (pogrupowane w oknie wyboru materiału i w panelu bocznym).
+// Kolejność ma znaczenie — tak wyświetlane są kategorie.
+export const MATERIAL_CATEGORIES = ['uni', 'oak', 'ash', 'beech', 'walnut', 'pine', 'exotic', 'stone', 'fabric', 'glass', 'thin'];
+
+// Materiały płytowe (płyta laminowana 18 mm) i akcesoria.
+// Dekory drewnopodobne wg oferty Kronospan / Kronodesign (nazwy handlowe dekorów).
+// Ceny netto, zł/m² — ORIENTACYJNE (PL 2026): płyta 18 mm 2800×2070 ≈ 200–270 zł/arkusz
+// (Biała ~210 zł, dekory drewnopodobne ~240–270 zł).
 export const DEFAULT_MATERIALS = [
   // Uni / gładkie (płyta laminowana 18 mm)
-  { id: 'm-white18', name: 'Biała', thickness: 18, kind: 'plain', color: '#f2f1ec', price: 95 },
-  { id: 'm-whitegloss18', name: 'Biały połysk', thickness: 18, kind: 'plain', color: '#f8f8f6', price: 135 },
-  { id: 'm-cream18', name: 'Kremowa', thickness: 18, kind: 'plain', color: '#e9ddc6', price: 95 },
-  { id: 'm-grey18', name: 'Szara', thickness: 18, kind: 'plain', color: '#b9b9b7', price: 105 },
-  { id: 'm-grafit18', name: 'Grafit', thickness: 18, kind: 'plain', color: '#5b5f66', price: 115 },
-  { id: 'm-anthracite18', name: 'Antracyt', thickness: 18, kind: 'plain', color: '#3a3d42', price: 115 },
-  { id: 'm-black18', name: 'Czarny mat', thickness: 18, kind: 'plain', color: '#1c1d20', price: 120 },
-  // Dekory drewna
-  { id: 'm-sonoma18', name: 'Dąb Sonoma', thickness: 18, kind: 'wood', color: '#d9b98c', price: 130 },
-  { id: 'm-oak-natural18', name: 'Dąb Naturalny', thickness: 18, kind: 'wood', color: '#c9a06a', price: 125 },
-  { id: 'm-oak-rustic18', name: 'Dąb Rustykalny', thickness: 18, kind: 'wood', color: '#a67c50', price: 130 },
-  { id: 'm-oak-sherwood18', name: 'Dąb Sherwood', thickness: 18, kind: 'wood', color: '#8a6a48', price: 135 },
-  { id: 'm-buk18', name: 'Buk Bawaria', thickness: 18, kind: 'wood', color: '#d2a268', price: 125 },
-  { id: 'm-ash18', name: 'Jesion', thickness: 18, kind: 'wood', color: '#d6c4a4', price: 120 },
-  { id: 'm-walnut18', name: 'Orzech', thickness: 18, kind: 'wood', color: '#6b4f36', price: 140 },
-  { id: 'm-wenge18', name: 'Wenge', thickness: 18, kind: 'wood', color: '#4a3a30', price: 145 },
+  { id: 'm-white18', name: 'Biała', thickness: 18, kind: 'plain', color: '#f2f1ec', price: 36, category: 'uni' },
+  { id: 'm-whitegloss18', name: 'Biały połysk', thickness: 18, kind: 'plain', color: '#f8f8f6', price: 48, category: 'uni' },
+  { id: 'm-cream18', name: 'Kremowa', thickness: 18, kind: 'plain', color: '#e9ddc6', price: 36, category: 'uni' },
+  { id: 'm-grey18', name: 'Szara', thickness: 18, kind: 'plain', color: '#b9b9b7', price: 39, category: 'uni' },
+  { id: 'm-grafit18', name: 'Grafit', thickness: 18, kind: 'plain', color: '#5b5f66', price: 42, category: 'uni' },
+  { id: 'm-anthracite18', name: 'Antracyt', thickness: 18, kind: 'plain', color: '#3a3d42', price: 42, category: 'uni' },
+  { id: 'm-black18', name: 'Czarny mat', thickness: 18, kind: 'plain', color: '#1c1d20', price: 44, category: 'uni' },
+  { id: 'm-beige18', name: 'Beż piaskowy', thickness: 18, kind: 'plain', color: '#d9c7ad', price: 36, category: 'uni' },
+  { id: 'm-cappuccino18', name: 'Cappuccino', thickness: 18, kind: 'plain', color: '#b79b82', price: 38, category: 'uni' },
+  { id: 'm-sand18', name: 'Piaskowy', thickness: 18, kind: 'plain', color: '#d8c9b0', price: 36, category: 'uni' },
+  { id: 'm-lightgrey18', name: 'Jasny szary', thickness: 18, kind: 'plain', color: '#d3d3d0', price: 39, category: 'uni' },
+  { id: 'm-darkgrey18', name: 'Ciemny szary', thickness: 18, kind: 'plain', color: '#777b80', price: 40, category: 'uni' },
+  { id: 'm-brown18', name: 'Brązowy', thickness: 18, kind: 'plain', color: '#6a4b34', price: 41, category: 'uni' },
+  { id: 'm-blue18', name: 'Granatowy', thickness: 18, kind: 'plain', color: '#2f3f5c', price: 42, category: 'uni' },
+  { id: 'm-green18', name: 'Zielony butelkowy', thickness: 18, kind: 'plain', color: '#2f4a3a', price: 42, category: 'uni' },
+  { id: 'm-red18', name: 'Czerwony', thickness: 18, kind: 'plain', color: '#8f2f2a', price: 42, category: 'uni' },
+  { id: 'm-yellow18', name: 'Żółty', thickness: 18, kind: 'plain', color: '#d9b23c', price: 42, category: 'uni' },
+  { id: 'm-orange18', name: 'Pomarańczowy', thickness: 18, kind: 'plain', color: '#c96a2e', price: 42, category: 'uni' },
+  { id: 'm-turquoise18', name: 'Turkusowy', thickness: 18, kind: 'plain', color: '#2f8a8a', price: 42, category: 'uni' },
+  { id: 'm-silver18', name: 'Srebrny', thickness: 18, kind: 'plain', color: '#b8bcc0', price: 46, category: 'uni' },
+  { id: 'm-gold18', name: 'Złoty', thickness: 18, kind: 'plain', color: '#c9a54a', price: 48, category: 'uni' },
+  // Dekory drewna — dęby
+  { id: 'm-sonoma18', name: 'Dąb Sonoma', thickness: 18, kind: 'wood', color: '#d9b98c', price: 43, category: 'oak' },
+  { id: 'm-oak-natural18', name: 'Dąb Naturalny', thickness: 18, kind: 'wood', color: '#c9a06a', price: 42, category: 'oak' },
+  { id: 'm-oak-rustic18', name: 'Dąb Rustykalny', thickness: 18, kind: 'wood', color: '#a67c50', price: 43, category: 'oak' },
+  { id: 'm-oak-sherwood18', name: 'Dąb Sherwood', thickness: 18, kind: 'wood', color: '#8a6a48', price: 45, category: 'oak' },
+  { id: 'm-oak-craft18', name: 'Dąb Craft', thickness: 18, kind: 'wood', color: '#c8a97e', price: 44, category: 'oak' },
+  { id: 'm-oak-newport18', name: 'Dąb Newport', thickness: 18, kind: 'wood', color: '#b8956a', price: 44, category: 'oak' },
+  { id: 'm-oak-gladstone18', name: 'Dąb Gladstone', thickness: 18, kind: 'wood', color: '#ab8258', price: 45, category: 'oak' },
+  { id: 'm-oak-astoria18', name: 'Dąb Astoria', thickness: 18, kind: 'wood', color: '#c4a078', price: 44, category: 'oak' },
+  { id: 'm-oak-bardolino18', name: 'Dąb Bardolino', thickness: 18, kind: 'wood', color: '#a9845c', price: 45, category: 'oak' },
+  { id: 'm-oak-corbridge18', name: 'Dąb Corbridge', thickness: 18, kind: 'wood', color: '#b59470', price: 45, category: 'oak' },
+  { id: 'm-oak-lincoln18', name: 'Dąb Lincoln', thickness: 18, kind: 'wood', color: '#8f6a47', price: 46, category: 'oak' },
+  { id: 'm-oak-orleans18', name: 'Dąb Orleans', thickness: 18, kind: 'wood', color: '#7f5c3d', price: 47, category: 'oak' },
+  { id: 'm-oak-tavolara18', name: 'Dąb Tavolara', thickness: 18, kind: 'wood', color: '#bfa27e', price: 45, category: 'oak' },
+  { id: 'm-oak-rakvere18', name: 'Dąb Rakvere', thickness: 18, kind: 'wood', color: '#b68f61', price: 44, category: 'oak' },
+  { id: 'm-oak-bari18', name: 'Dąb Bari', thickness: 18, kind: 'wood', color: '#9c7650', price: 45, category: 'oak' },
+  { id: 'm-oak-marlow18', name: 'Dąb Marlow', thickness: 18, kind: 'wood', color: '#a58a6a', price: 45, category: 'oak' },
+  { id: 'm-oak-wotan18', name: 'Dąb Wotan', thickness: 18, kind: 'wood', color: '#97714b', price: 45, category: 'oak' },
+  { id: 'm-oak-kasai18', name: 'Dąb Kasai', thickness: 18, kind: 'wood', color: '#c9ae89', price: 44, category: 'oak' },
+  { id: 'm-oak-white18', name: 'Dąb Bielony', thickness: 18, kind: 'wood', color: '#d8c7ae', price: 44, category: 'oak' },
+  { id: 'm-oak-mocca18', name: 'Dąb Mocca', thickness: 18, kind: 'wood', color: '#7a5a3c', price: 48, category: 'oak' },
+  { id: 'm-oak-sardinia18', name: 'Dąb Sardinia', thickness: 18, kind: 'wood', color: '#b9a07e', price: 45, category: 'oak' },
+  { id: 'm-oak-torano18', name: 'Dąb Torano', thickness: 18, kind: 'wood', color: '#a17b55', price: 45, category: 'oak' },
+  { id: 'm-oak-belluno18', name: 'Dąb Belluno', thickness: 18, kind: 'wood', color: '#b2916b', price: 45, category: 'oak' },
+  { id: 'm-oak-graphite18', name: 'Dąb Grafitowy', thickness: 18, kind: 'wood', color: '#5c5753', price: 48, category: 'oak' },
+  // Dekory drewna — jesiony
+  { id: 'm-ash18', name: 'Jesion', thickness: 18, kind: 'wood', color: '#d6c4a4', price: 41, category: 'ash' },
+  { id: 'm-ash-sycylia18', name: 'Jesion Sycylia', thickness: 18, kind: 'wood', color: '#d4bc9c', price: 43, category: 'ash' },
+  { id: 'm-ash-dinant18', name: 'Jesion Dinant', thickness: 18, kind: 'wood', color: '#c8b192', price: 43, category: 'ash' },
+  { id: 'm-ash-white18', name: 'Jesion Bielony', thickness: 18, kind: 'wood', color: '#dccdb6', price: 42, category: 'ash' },
+  { id: 'm-ash-natural18', name: 'Jesion Naturalny', thickness: 18, kind: 'wood', color: '#cdb898', price: 42, category: 'ash' },
+  { id: 'm-ash-grey18', name: 'Jesion Szary', thickness: 18, kind: 'wood', color: '#a9a39a', price: 44, category: 'ash' },
+  { id: 'm-ash-rustic18', name: 'Jesion Rustykalny', thickness: 18, kind: 'wood', color: '#b99b78', price: 44, category: 'ash' },
+  // Dekory drewna — buki
+  { id: 'm-buk18', name: 'Buk Bawaria', thickness: 18, kind: 'wood', color: '#d2a268', price: 42, category: 'beech' },
+  { id: 'm-buk-parzony18', name: 'Buk Parzony', thickness: 18, kind: 'wood', color: '#c98f5c', price: 42, category: 'beech' },
+  { id: 'm-buk-naturalny18', name: 'Buk Naturalny', thickness: 18, kind: 'wood', color: '#d6ad7a', price: 42, category: 'beech' },
+  { id: 'm-buk-bielony18', name: 'Buk Bielony', thickness: 18, kind: 'wood', color: '#e0cba8', price: 42, category: 'beech' },
+  { id: 'm-buk-grafit18', name: 'Buk Grafitowy', thickness: 18, kind: 'wood', color: '#6b6560', price: 46, category: 'beech' },
+  // Dekory drewna — orzechy i wenge
+  { id: 'm-walnut18', name: 'Orzech', thickness: 18, kind: 'wood', color: '#6b4f36', price: 47, category: 'walnut' },
+  { id: 'm-wenge18', name: 'Wenge', thickness: 18, kind: 'wood', color: '#4a3a30', price: 48, category: 'walnut' },
+  { id: 'm-orzech-loft18', name: 'Orzech Loft', thickness: 18, kind: 'wood', color: '#6d513a', price: 48, category: 'walnut' },
+  { id: 'm-orzech-marone18', name: 'Orzech Marone', thickness: 18, kind: 'wood', color: '#5e4330', price: 49, category: 'walnut' },
+  { id: 'm-orzech-como18', name: 'Orzech Como', thickness: 18, kind: 'wood', color: '#75543a', price: 48, category: 'walnut' },
+  { id: 'm-orzech-amerykanski18', name: 'Orzech Amerykański', thickness: 18, kind: 'wood', color: '#66452f', price: 50, category: 'walnut' },
+  { id: 'm-orzech-bielony18', name: 'Orzech Bielony', thickness: 18, kind: 'wood', color: '#b79a7c', price: 47, category: 'walnut' },
+  { id: 'm-wenge-grey18', name: 'Wenge Szary', thickness: 18, kind: 'wood', color: '#554c46', price: 48, category: 'walnut' },
+  // Dekory drewna — sosny i świerki
+  { id: 'm-sosna18', name: 'Sosna', thickness: 18, kind: 'wood', color: '#e0c088', price: 40, category: 'pine' },
+  { id: 'm-sosna-bawaria18', name: 'Sosna Bawaria', thickness: 18, kind: 'wood', color: '#d9b478', price: 40, category: 'pine' },
+  { id: 'm-sosna-bielona18', name: 'Sosna Bielona', thickness: 18, kind: 'wood', color: '#e6d5b4', price: 40, category: 'pine' },
+  { id: 'm-sosna-rustykalna18', name: 'Sosna Rustykalna', thickness: 18, kind: 'wood', color: '#c99a5e', price: 41, category: 'pine' },
+  { id: 'm-sosna-innsbruck18', name: 'Sosna Innsbruck', thickness: 18, kind: 'wood', color: '#d2ab70', price: 41, category: 'pine' },
+  { id: 'm-swierk18', name: 'Świerk', thickness: 18, kind: 'wood', color: '#e3c893', price: 40, category: 'pine' },
+  { id: 'm-modrzew18', name: 'Modrzew', thickness: 18, kind: 'wood', color: '#c58b55', price: 45, category: 'pine' },
+  // Dekory drewna — egzotyczne i inne
+  { id: 'm-zebrano18', name: 'Zebrano', thickness: 18, kind: 'wood', color: '#8a6843', price: 50, category: 'exotic' },
+  { id: 'm-palisander18', name: 'Palisander', thickness: 18, kind: 'wood', color: '#5a3528', price: 52, category: 'exotic' },
+  { id: 'm-makassar18', name: 'Makassar', thickness: 18, kind: 'wood', color: '#4e3a2c', price: 52, category: 'exotic' },
+  { id: 'm-teak18', name: 'Teak', thickness: 18, kind: 'wood', color: '#9b7444', price: 50, category: 'exotic' },
+  { id: 'm-merbau18', name: 'Merbau', thickness: 18, kind: 'wood', color: '#6d3f2c', price: 50, category: 'exotic' },
+  { id: 'm-mahon18', name: 'Mahoń', thickness: 18, kind: 'wood', color: '#7a3f2a', price: 52, category: 'exotic' },
+  { id: 'm-brzoza18', name: 'Brzoza', thickness: 18, kind: 'wood', color: '#dfcba6', price: 42, category: 'exotic' },
+  { id: 'm-wisnia18', name: 'Wiśnia', thickness: 18, kind: 'wood', color: '#9e5a3a', price: 46, category: 'exotic' },
+  { id: 'm-czeresnia18', name: 'Czereśnia', thickness: 18, kind: 'wood', color: '#8a4a30', price: 47, category: 'exotic' },
+  { id: 'm-klon18', name: 'Klon', thickness: 18, kind: 'wood', color: '#d8bd90', price: 43, category: 'exotic' },
+  { id: 'm-grab18', name: 'Grab', thickness: 18, kind: 'wood', color: '#cbb188', price: 43, category: 'exotic' },
+  { id: 'm-akacja18', name: 'Akacja', thickness: 18, kind: 'wood', color: '#b58d5a', price: 46, category: 'exotic' },
+  { id: 'm-bambus18', name: 'Bambus', thickness: 18, kind: 'wood', color: '#cdb377', price: 44, category: 'exotic' },
   // Kamień / beton
-  { id: 'm-concrete18', name: 'Beton', thickness: 18, kind: 'plain', color: '#b0ada6', price: 125 },
-  { id: 'm-marble18', name: 'Marmur', thickness: 18, kind: 'plain', color: '#e8e6e0', price: 160 },
-  // Płyta cienka
-  { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6', price: 40 },
-  // Szkło
-  { id: 'm-glass4', name: 'Szkło', thickness: 4, kind: 'glass', color: '#bcd4de', price: 90 },
-  // Lustro
-  { id: 'm-mirror', name: 'Lustro', thickness: 4, kind: 'mirror', color: '#c8ccd4', price: 120 },
+  { id: 'm-concrete18', name: 'Beton', thickness: 18, kind: 'plain', color: '#b0ada6', price: 44, category: 'stone' },
+  { id: 'm-marble18', name: 'Marmur', thickness: 18, kind: 'plain', color: '#e8e6e0', price: 55, category: 'stone' },
+  { id: 'm-concrete-dark18', name: 'Beton ciemny', thickness: 18, kind: 'plain', color: '#7f7d79', price: 46, category: 'stone' },
+  { id: 'm-concrete-light18', name: 'Beton jasny', thickness: 18, kind: 'plain', color: '#c6c3bc', price: 44, category: 'stone' },
+  { id: 'm-travertine18', name: 'Trawertyn', thickness: 18, kind: 'plain', color: '#d2c4ab', price: 52, category: 'stone' },
+  { id: 'm-slate18', name: 'Łupek', thickness: 18, kind: 'plain', color: '#565a5e', price: 48, category: 'stone' },
+  { id: 'm-onyx18', name: 'Onyks', thickness: 18, kind: 'plain', color: '#dcd6ca', price: 56, category: 'stone' },
   // Tkaniny (tapicerka, materace, pościel)
-  { id: 'm-fabric-grey', name: 'Tkanina szara', thickness: 18, kind: 'plain', color: '#8e939b', price: 70 },
-  { id: 'm-fabric-beige', name: 'Tkanina beżowa', thickness: 18, kind: 'plain', color: '#cfc2ad', price: 70 },
-  { id: 'm-fabric-dark', name: 'Tkanina grafitowa', thickness: 18, kind: 'plain', color: '#4a4e55', price: 75 }
+  { id: 'm-fabric-grey', name: 'Tkanina szara', thickness: 18, kind: 'plain', color: '#8e939b', price: 70, category: 'fabric' },
+  { id: 'm-fabric-beige', name: 'Tkanina beżowa', thickness: 18, kind: 'plain', color: '#cfc2ad', price: 70, category: 'fabric' },
+  { id: 'm-fabric-dark', name: 'Tkanina grafitowa', thickness: 18, kind: 'plain', color: '#4a4e55', price: 75, category: 'fabric' },
+  { id: 'm-fabric-navy', name: 'Tkanina granatowa', thickness: 18, kind: 'plain', color: '#33415c', price: 72, category: 'fabric' },
+  { id: 'm-fabric-green', name: 'Tkanina butelkowa', thickness: 18, kind: 'plain', color: '#3f5a47', price: 72, category: 'fabric' },
+  // Szkło i lustro
+  { id: 'm-glass4', name: 'Szkło', thickness: 4, kind: 'glass', color: '#bcd4de', price: 90, category: 'glass' },
+  { id: 'm-mirror', name: 'Lustro', thickness: 4, kind: 'mirror', color: '#c8ccd4', price: 120, category: 'glass' },
+  // Płyty cienkie
+  { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6', price: 10, category: 'thin' },
+  { id: 'm-hdf3', name: 'HDF 3 mm', thickness: 3, kind: 'plain', color: '#c9c1b2', price: 9, category: 'thin' },
+  { id: 'm-mdf6', name: 'MDF 6 mm', thickness: 6, kind: 'plain', color: '#c7bfae', price: 14, category: 'thin' }
 ];
 
 export const $ = (id) => document.getElementById(id);
@@ -72,7 +168,7 @@ export let layers = {
 export function layerOfElement(el) {
   const t = el && el.type;
   if (t === 'door') return 'doors';
-  if (t === 'confirmat' || t === 'eccentric') return 'joints';
+  if (isConnType(t)) return 'joints';
   if (t === 'model' || t === 'appliance' || t === 'decor' || t === 'decoration') return 'decor';
   return 'panels';
 }
@@ -102,12 +198,14 @@ export let room = { width: 3000, height: 2500, depth: 4000 };
 export let showRoom = true;
 export let wallColor = '#e9e3d6';
 export let floorColor = '#b07a45'; // kolor podłogi (deski lub płytki)
-export let floorType = 'planks'; // 'planks' | 'tiles'
+export let floorType = 'planks'; // 'planks' | 'tiles' | 'microcement'
 export let wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
 export let baseboard = { enabled: true, height: 80, color: '#e8e2d6' }; // listwy przypodłogowe (domyślnie włączone)
 export let slope = 0; // skos sufitu (spadek w mm od jednej ściany do drugiej)
 export let slopeAngle = 40; // kąt skosu (stopnie) — dla skosu łamanego (poddasze)
 export let sun = { enabled: true, north: 0, hour: 12, day: 172 };
+export const LAMP_BRIGHTNESS_MAX = 2; // maksymalny mnożnik jasności lampek (200% = 2x baza)
+export let lampBrightness = 1; // globalna jasność lampek/źródeł światła (0..LAMP_BRIGHTNESS_MAX, 1 = baza)
 export let token = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_token')) || null;
 export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
 
@@ -118,6 +216,25 @@ export function getGroup(id) { return state && state.groups ? state.groups.find(
 export function materialDef(id) { return state && state.materials ? state.materials.find((m) => m.id === id) || state.materials[0] : null; }
 // Materiały z rysunkiem drewna mają kierunek słojów; płyty jednolite (plain/glass/mirror) — nie.
 export function materialHasGrain(md) { return !!(md && md.kind === 'wood'); }
+// Kategoria dekoru do grupowania w oknie wyboru (dla starych projektów bez pola category — heurystyka).
+export function materialCategory(m) {
+  if (!m) return 'uni';
+  if (m.category && MATERIAL_CATEGORIES.indexOf(m.category) >= 0) return m.category;
+  if (m.kind === 'glass' || m.kind === 'mirror') return 'glass';
+  if (/fabric|tkanin/i.test((m.id || '') + ' ' + (m.name || ''))) return 'fabric';
+  if (/concrete|marble|travertine|slate|onyx|beton|marmur|trawertyn|łupek|onyks/i.test((m.id || '') + ' ' + (m.name || ''))) return 'stone';
+  if (m.kind === 'plain' && (m.thickness || 18) < 10) return 'thin';
+  if (m.kind !== 'wood') return 'uni';
+  const s = (m.id || '') + ' ' + (m.name || '');
+  if (/sonoma|oak|dąb/i.test(s)) return 'oak';
+  if (/buk|beech/i.test(s)) return 'beech';
+  if (/ash|jesion/i.test(s)) return 'ash';
+  if (/walnut|wenge|orzech/i.test(s)) return 'walnut';
+  if (/sosna|świerk|swierk|modrzew|pine/i.test(s)) return 'pine';
+  return 'exotic';
+}
+// Kierunek usłojenia frontu szuflady (0 = poziomo, 90 = pionowo). Stare projekty bez pola = 0.
+export function drawerFrontGrain(el) { return el && el.frontGrain === 90 ? 90 : 0; }
 
 export function emptyState(name) {
   return {
@@ -154,16 +271,22 @@ export function newDrawer(over) {
   return Object.assign({
     id: newId(), type: 'drawer', name: 'Szuflada',
     width: 500, height: 150, depth: 400, frontThickness: 18, boardThickness: 18, bottomThickness: 16, runner: 'lm-rolkowa', connector: 'confirmat', handle: true, handleModel: 'bar-128-black',
-    materialId: DEFAULT_MATERIALS[0].id, grain: 0,
+    materialId: DEFAULT_MATERIALS[0].id, grain: 0, frontGrain: 0,
     transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
   }, over || {});
 }
 
-export function newConnection(type, pos) {
-  return {
-    id: newId(), type, name: type === 'confirmat' ? t('hw.confirmat') : t('hw.eccentric'),
+export function newConnection(type, pos, opts) {
+  const o = opts || {};
+  let variant = o.variant;
+  if (type === 'eccentric') variant = variant || DEFAULT_ECCENTRIC_VARIANT;
+  if (type === 'through') variant = variant || DEFAULT_THROUGH_VARIANT;
+  const el = {
+    id: newId(), type, name: connectionName(type, variant),
     transform: { x: (pos && pos.x) || 0, y: (pos && pos.y) || 0, z: (pos && pos.z) || 0, rx: 0, ry: 0, rz: 0 }
   };
+  if (variant) el.variant = variant;
+  return el;
 }
 
 // Zbiór id elementów dla zakresu eksportu/BOM: null/'all' → null (wszystko), 'selection' → zaznaczone + całe ich meble (groupId).
@@ -267,7 +390,7 @@ export function setRoom(r) { room = r; }
 export function setShowRoom(v) { showRoom = v; }
 export function setWallColor(v) { wallColor = v; }
 export function setFloorColor(v) { floorColor = v; }
-export function setFloorType(v) { floorType = v === 'tiles' ? 'tiles' : 'planks'; }
+export function setFloorType(v) { floorType = v === 'tiles' ? 'tiles' : (v === 'microcement' ? 'microcement' : 'planks'); }
 export function setWallBand(v) { wallBand = v; }
 export function setBaseboard(v) { baseboard = v; }
 // Ściany rysowane w rzucie (wielopokojowe mieszkanie): odcinki w mm [x1,z1,x2,z2,grubość, wysokość].
@@ -290,9 +413,13 @@ export function patchPlanBg(patch) { if (!planBg) return null; planBg = Object.a
 export function setSlope(v) { slope = v; }
 export function setSlopeAngle(v) { slopeAngle = v; }
 export function setSun(s) { sun = s; }
+export function setLampBrightness(v) {
+  const n = (typeof v === 'number' && isFinite(v)) ? v : 1;
+  lampBrightness = Math.max(0, Math.min(LAMP_BRIGHTNESS_MAX, n));
+}
 
 export let openings = [];
-export function addOpening(type, wall, pos, w) { const o = { id: newId('o'), type, wall, pos: pos || 0.5, open: 0 }; if (w) o.w = w; openings.push(o); }
+export function addOpening(type, wall, pos, w, opts) { const o = { id: newId('o'), type, wall, pos: pos || 0.5, open: 0 }; if (w) o.w = w; if (opts) Object.keys(opts).forEach((k) => { if (opts[k] !== undefined && opts[k] !== null) o[k] = opts[k]; }); openings.push(o); return o; }
 export function clearOpenings() { openings = []; }
 
 // Pełny zapis projektu: elementy + ustawienia pomieszczenia, otwory i dane rzutu 2D.
@@ -309,6 +436,7 @@ export function serializeProject() {
   data.slope = slope;
   data.slopeAngle = slopeAngle;
   data.sun = clone(sun);
+  data.lampBrightness = lampBrightness;
   data.openings = clone(openings);
   data.planWalls = clone(planWalls);
   data.planStairs = clone(planStairs);
@@ -328,6 +456,7 @@ export function resetProjectDefaults() {
   slope = 0;
   slopeAngle = 40;
   sun = { enabled: true, north: 0, hour: 12, day: 172 };
+  lampBrightness = 1;
   openings = [];
   planWalls = [];
   planStairs = [];
@@ -341,12 +470,13 @@ export function applyProjectData(data) {
   if (typeof data.showRoom === 'boolean') showRoom = data.showRoom;
   if (typeof data.wallColor === 'string') wallColor = data.wallColor;
   if (typeof data.floorColor === 'string') floorColor = data.floorColor;
-  if (data.floorType === 'tiles' || data.floorType === 'planks') floorType = data.floorType;
+  if (data.floorType === 'tiles' || data.floorType === 'planks' || data.floorType === 'microcement') floorType = data.floorType;
   if (data.wallBand && typeof data.wallBand === 'object') wallBand = clone(data.wallBand);
   if (data.baseboard && typeof data.baseboard === 'object') baseboard = clone(data.baseboard);
   if (typeof data.slope === 'number') slope = data.slope;
   if (typeof data.slopeAngle === 'number') slopeAngle = data.slopeAngle;
   if (data.sun && typeof data.sun === 'object') sun = clone(data.sun);
+  if (typeof data.lampBrightness === 'number' && isFinite(data.lampBrightness)) setLampBrightness(data.lampBrightness);
   openings = Array.isArray(data.openings) ? clone(data.openings) : [];
   planWalls = Array.isArray(data.planWalls) ? clone(data.planWalls) : [];
   planStairs = Array.isArray(data.planStairs) ? clone(data.planStairs) : [];

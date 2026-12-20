@@ -1,10 +1,26 @@
 import * as store from './store.js';
 import * as pricing from './pricing.js';
 import { t } from './i18n.js';
-import { drawerSystemFor, drawerDims } from './drawer-systems.js';
+import { drawerSystemFor, drawerDims, runnerSpec } from './drawer-systems.js';
 import { slidingSystemById } from './sliding-systems.js';
 import { handleById } from './handles.js';
 import { computeDrilling } from './drilling.js';
+import { isConnType, eccentricVariant, throughVariant } from './connectors.js';
+import * as cut from './cut.js';
+
+function cutoutDesc(cut) {
+  if (!cut) return '';
+  const list = Array.isArray(cut) ? cut : [cut];
+  return list.filter(Boolean).map((c) => t(c.type === 'sink' ? 'bom.cutSink' : (c.type === 'hob' ? 'bom.cutHob' : 'bom.cutCustom'))).join(', ');
+}
+
+function runnerLabel(r) {
+  return drawerSystemFor({ runner: r.id }).name + ' ' + r.length + ' mm';
+}
+
+function sortRunners(list) {
+  return list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || (a.length - b.length));
+}
 
 function furnitureLabel(el) {
   if (!el.groupId) return '—';
@@ -15,13 +31,19 @@ function furnitureLabel(el) {
 export function computeBOM(scope) {
   const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
   const rows = [];
-  const hardware = { confirmat: 0, eccentric: 0, hinge: 0, suspension: 0 };
+  const hardware = { confirmat: 0, eccentric: 0, through: 0, hinge: 0, suspension: 0, legs: 0, gasLift: 0 };
+  const eccVariants = new Map();
+  const addEccVariant = (vid, cnt) => { const id = eccentricVariant(vid).id; eccVariants.set(id, (eccVariants.get(id) || 0) + cnt); };
+  const throughVariants = new Map();
+  const addThroughVariant = (vid, cnt) => { const id = throughVariant(vid).id; throughVariants.set(id, (throughVariants.get(id) || 0) + cnt); };
   const matMap = new Map();
   const runnerMap = new Map();
   const slidingMap = new Map();
   const cargoGroups = new Set();
+  const wasteGroups = new Set();
   const handleMap = new Map();
   let nr = 0;
+  let nAgd = 0;
   store.state.elements.forEach((el) => {
     if (scopeSet && !scopeSet.has(el.id)) return;
     const md = store.materialDef(el.materialId);
@@ -29,13 +51,19 @@ export function computeBOM(scope) {
     const furn = furnitureLabel(el);
     if ((el.type === 'panel' || el.type === 'door') && !el.light) {
       const edges = [];
-      if (el.edgeBanding.top) edges.push(t('p.edge.top'));
-      if (el.edgeBanding.bottom) edges.push(t('p.edge.bottom'));
-      if (el.edgeBanding.left) edges.push(t('p.edge.left'));
-      if (el.edgeBanding.right) edges.push(t('p.edge.right'));
+      const eb = el.edgeBanding || {};
+      if (eb.top) edges.push(t('p.edge.top'));
+      if (eb.bottom) edges.push(t('p.edge.bottom'));
+      if (eb.left) edges.push(t('p.edge.left'));
+      if (eb.right) edges.push(t('p.edge.right'));
       const grain = store.materialHasGrain(md) ? ((el.grain === 90) ? t('p.grain.v') : t('p.grain.h')) : '—';
-      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'panel', partIndex: 0, grainDir: store.materialHasGrain(md) ? (el.grain === 90 ? 90 : 0) : null });
-      if (el.type === 'door') hardware.hinge += el.hingeCount || 0;
+      const cutSrc = (Array.isArray(el.cutouts) && el.cutouts.length) ? el.cutouts : el.cutout;
+      const cutSuffix = cutSrc ? ' (' + cutoutDesc(cutSrc) + ')' : '';
+      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name + cutSuffix, w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'panel', partIndex: 0, grainDir: store.materialHasGrain(md) ? (el.grain === 90 ? 90 : 0) : null, edgeBanding: el.edgeBanding || {} });
+      if (el.type === 'door') {
+        hardware.hinge += el.hingeCount || 0;
+        if (el.doorType === 'flap' || el.hingeType === 'flap') hardware.gasLift += 2; // 2 siłowniki gazowe na front uchylny
+      }
       if (el.type === 'door' && el.doorType === 'sliding') { const ss = slidingSystemById(el.slideSystem); slidingMap.set(ss.id, (slidingMap.get(ss.id) || 0) + 1); }
       if (md) {
         if (!matMap.has(md.id)) matMap.set(md.id, { name: md.name, thickness: md.thickness, kind: md.kind, count: 0, area: 0 });
@@ -44,22 +72,29 @@ export function computeBOM(scope) {
         m.area += (el.width * el.height) / 1000000;
       }
     } else if (el.type === 'drawer') {
-      const dsys = drawerSystemFor(el);
-      runnerMap.set(dsys.id, (runnerMap.get(dsys.id) || 0) + 1);
-      if (el.dimsV === 2 && !dsys.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; hardware[ck] = (hardware[ck] || 0) + 12; }
+      const spec = runnerSpec(el);
+      const dsys = spec.sys;
+      const rLen = spec.length;
+      const rKey = dsys.id + '|' + rLen;
+      const rEntry = runnerMap.get(rKey);
+      if (rEntry) rEntry.count++;
+      else runnerMap.set(rKey, { id: dsys.id, length: rLen, count: 1 });
+      if (el.dimsV === 2 && !dsys.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; hardware[ck] = (hardware[ck] || 0) + 12; if (ck === 'eccentric') addEccVariant(el.connectorVariant, 12); }
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
         let sideIdx = 0;
-        const pushPart = (kind, suffix, w, h, t, edges, part, partIndex) => {
-          rows.push({ nr: 'P' + (++nr), kind, name: el.name + ' — ' + suffix, w: store.round(w, 1), h: store.round(h, 1), t, mat: matName, matId: el.materialId, grain: '', edges, runner: dsys.id, furniture: furn, elType: 'drawer', transform: el.transform, elId: el.id, part: part || suffix, partIndex: partIndex || 0, grainDir: null });
+        const pushPart = (kind, suffix, w, h, th, edges, part, partIndex, grainDir) => {
+          const gd = (grainDir === 0 || grainDir === 90) ? grainDir : null;
+          const grainLabel = gd == null ? '' : (gd === 90 ? t('p.grain.v') : t('p.grain.h'));
+          rows.push({ nr: 'P' + (++nr), kind, name: el.name + ' — ' + suffix, w: store.round(w, 1), h: store.round(h, 1), t: th, mat: matName, matId: el.materialId, grain: grainLabel, edges, runner: dsys.id, runnerLength: rLen, furniture: furn, elType: 'drawer', transform: el.transform, elId: el.id, part: part || suffix, partIndex: partIndex || 0, grainDir: gd });
           if (md) {
-            const key = md.id + '|' + t;
-            if (!matMap.has(key)) matMap.set(key, { name: md.name, thickness: t, kind: md.kind, count: 0, area: 0 });
+            const key = md.id + '|' + th;
+            if (!matMap.has(key)) matMap.set(key, { name: md.name, thickness: th, kind: md.kind, count: 0, area: 0 });
             const m = matMap.get(key);
             m.count++; m.area += (w * h) / 1000000;
           }
         };
-        pushPart(t('n.drawerFront'), 'front', dv.frontW, dv.frontH, dv.frontT, '4 krawędzie', 'front', 0);
+        pushPart(t('n.drawerFront'), 'front', dv.frontW, dv.frontH, dv.frontT, '4 krawędzie', 'front', 0, store.materialHasGrain(md) ? store.drawerFrontGrain(el) : null);
         if (!dv.metal) {
           pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód', 'bok', sideIdx++);
           pushPart(t('n.drawerSide'), 'bok', dv.boxDepth, dv.sideH, dv.sideT, 'góra + przód', 'bok', sideIdx++);
@@ -67,24 +102,33 @@ export function computeBOM(scope) {
         }
         pushPart(t('n.drawerBottom'), 'dno', dv.bottomW, dv.bottomD, dv.bottomT, '—', 'dno', 0);
       } else {
-        rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front · ' + dsys.name, runner: dsys.id, furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'whole', partIndex: 0, grainDir: null });
+        rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front · ' + dsys.name, runner: dsys.id, runnerLength: rLen, furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'whole', partIndex: 0, grainDir: null });
       }
     } else if (el.type === 'frame') {
       rows.push({ nr: 'P' + (++nr), kind: t('n.frame'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn, elType: el.type, transform: el.transform });
-    } else if (el.type === 'confirmat' || el.type === 'eccentric') {
+    } else if (isConnType(el.type)) {
       hardware[el.type] += 1;
+      if (el.type === 'eccentric') addEccVariant(el.variant, 1);
+      if (el.type === 'through') addThroughVariant(el.variant, 1);
+    } else if (el.type === 'leg') {
+      hardware.legs += 1;
+    }
+    if ((el.type === 'appliance' || el.type === 'model') && el.kitchenRun) {
+      rows.push({ nr: 'A' + (++nAgd), kind: t('bom.agd'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: '—', matId: el.materialId, grain: '—', edges: '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'agd', partIndex: 0, grainDir: null });
     }
     if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) cargoGroups.add(el.groupId);
+    if (el.type === 'appliance' && el.appliance === 'waste-bin' && el.groupId) wasteGroups.add(el.groupId);
     if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) {
       const hs = handleById(el.handleModel);
       if (hs.type !== 'none') handleMap.set(hs.id, (handleMap.get(hs.id) || 0) + 1);
     }
   });
   if (cargoGroups.size) hardware.cargo = (hardware.cargo || 0) + cargoGroups.size;
+  if (wasteGroups.size) hardware.waste = (hardware.waste || 0) + wasteGroups.size;
   if (!scopeSet) store.state.hardware.forEach((h) => { hardware[h.type] = (hardware[h.type] || 0) + h.count; });
   // mapy wierceń per płyta (te same pozycje co otwory CSG w scenie 3D)
   let drillMap = {};
-  try { drillMap = computeDrilling(store.state.elements, scopeSet); } catch (e) { console.warn('drilling:', e); }
+  try { drillMap = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups }); } catch (e) { console.warn('drilling:', e); }
   rows.forEach((r) => {
     r.holes = [];
     const d = r.elId ? drillMap[r.elId] : null;
@@ -97,7 +141,7 @@ export function computeBOM(scope) {
       else r.holes = d.whole || [];
     } else r.holes = d.whole || [];
   });
-  return { rows, hardware, materials: Array.from(matMap.values()), runners: Array.from(runnerMap.entries()), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()) };
+  return { rows, hardware, eccentricVariants: Array.from(eccVariants.entries()), throughVariants: Array.from(throughVariants.entries()), materials: Array.from(matMap.values()), runners: sortRunners(Array.from(runnerMap.values())), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()) };
 }
 
 export function groupRows(rows) {
@@ -126,7 +170,9 @@ export function bomHTML(grouped, scope) {
 
   const hw = [];
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) hw.push(t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces')); });
-  if (r.runners && r.runners.length) hw.push(t('bom.runners') + ': ' + r.runners.map(([id, cnt]) => cnt + ' ' + t('bom.pairs') + ' ' + store.escapeHtml(drawerSystemFor({ runner: id }).name)).join(', '));
+  if (r.eccentricVariants && r.eccentricVariants.length) hw.push(t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt + ' ' + t('bom.pieces'); }).join(', '));
+  if (r.throughVariants && r.throughVariants.length) hw.push(t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt + ' ' + t('bom.pieces'); }).join(', '));
+  if (r.runners && r.runners.length) hw.push(t('bom.runners') + ': ' + r.runners.map((x) => x.count + ' ' + t('bom.pairs') + ' ' + store.escapeHtml(runnerLabel(x))).join(', '));
   if (r.sliding && r.sliding.length) hw.push(t('bom.sliding') + ': ' + r.sliding.map(([id, cnt]) => cnt + ' ' + t('bom.leaves') + ' ' + store.escapeHtml(slidingSystemById(id).name)).join(', '));
   if (r.handles && r.handles.length) hw.push(t('bom.handles') + ': ' + r.handles.map(([id, cnt]) => cnt + ' ' + t('bom.pieces') + ' ' + store.escapeHtml(handleById(id).name)).join(', '));
   html += '<h3 style="margin-top:16px">' + t('bom.fittings') + '</h3><p>' + (hw.length ? hw.join(' &nbsp;•&nbsp; ') : t('bom.none')) + '</p>';
@@ -152,7 +198,9 @@ export function bomText(grouped, scope) {
   L.push('');
   L.push(t('bom.fittings') + ':');
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push('  ' + t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces')); });
-  (r.runners || []).forEach(([id, cnt]) => L.push('  ' + t('bom.runners') + ': ' + cnt + ' ' + t('bom.pairs') + ' ' + drawerSystemFor({ runner: id }).name));
+  if (r.eccentricVariants && r.eccentricVariants.length) L.push('  ' + t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt; }).join(', '));
+  if (r.throughVariants && r.throughVariants.length) L.push('  ' + t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt; }).join(', '));
+  (r.runners || []).forEach((x) => L.push('  ' + t('bom.runners') + ': ' + x.count + ' ' + t('bom.pairs') + ' ' + runnerLabel(x)));
   (r.sliding || []).forEach(([id, cnt]) => L.push('  ' + t('bom.sliding') + ': ' + cnt + ' ' + t('bom.leaves') + ' ' + slidingSystemById(id).name));
   (r.handles || []).forEach(([id, cnt]) => L.push('  ' + t('bom.handles') + ': ' + cnt + ' ' + t('bom.pieces') + ' ' + handleById(id).name));
   if (r.materials.length) {
@@ -171,10 +219,46 @@ export function bomCSV(grouped, scope) {
   L.push('');
   L.push('Okucia;Ilosc');
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push(store.HW_NAMES[k] + ';' + r.hardware[k]); });
-  (r.runners || []).forEach(([id, cnt]) => L.push(drawerSystemFor({ runner: id }).name + ';' + cnt));
+  (r.runners || []).forEach((x) => L.push(runnerLabel(x) + ';' + x.count));
   (r.sliding || []).forEach(([id, cnt]) => L.push(slidingSystemById(id).name + ';' + cnt));
   (r.handles || []).forEach(([id, cnt]) => L.push(handleById(id).name + ';' + cnt));
   return L.join('\n');
+}
+
+function edgeLenMm(el) {
+  if ((el.type === 'panel' || el.type === 'door') && !el.light) {
+    const eb = el.edgeBanding || {};
+    const w = Number(el.width) || 0, h = Number(el.height) || 0;
+    let len = 0;
+    if (eb.top) len += w;
+    if (eb.bottom) len += w;
+    if (eb.left) len += h;
+    if (eb.right) len += h;
+    return len;
+  }
+  if (el.type === 'drawer') {
+    if (el.dimsV === 2) {
+      const dv = drawerDims(el);
+      let len = 2 * (dv.frontW + dv.frontH);
+      if (!dv.metal) { len += 2 * 2 * (dv.boxDepth + dv.sideH); if (dv.backH > 0) len += 2 * dv.backW; }
+      return len;
+    }
+    const w = Number(el.width) || 0, h = Number(el.height) || 0;
+    return 2 * (w + h);
+  }
+  return 0;
+}
+
+function countDrillHoles(drillMap) {
+  let n = 0;
+  Object.keys(drillMap || {}).forEach((k) => {
+    const d = drillMap[k];
+    if (!d) return;
+    if (d.drawer) {
+      ['front', 'side1', 'side2', 'back', 'bottom'].forEach((key) => { if (Array.isArray(d.drawer[key])) n += d.drawer[key].length; });
+    } else if (Array.isArray(d.whole)) n += d.whole.length;
+  });
+  return n;
 }
 
 export function pricingTotals(scope) {
@@ -184,68 +268,241 @@ export function pricingTotals(scope) {
   let runnerCost = 0;
   let slidingCost = 0;
   let handleCost = 0;
-  const hw = { confirmat: 0, eccentric: 0, suspension: 0 };
+  const hw = { confirmat: 0, eccentric: 0, through: 0, suspension: 0, legs: 0, gasLift: 0 };
+  let eccentricCost = 0;
+  let throughCost = 0;
+  let throughElCount = 0;
+  const matItemsMap = new Map();
+  const addMatItem = (md, th, area) => {
+    if (!md || !(area > 0)) return;
+    const t2 = Math.round(Number(th) || md.thickness || 18);
+    const key = md.id + '|' + t2;
+    const priceM2 = pricing.boardPriceM2(md);
+    let it = matItemsMap.get(key);
+    if (!it) { it = { key, name: md.name, thickness: t2, qty: 0, unit: t('shop.unit.m2'), unitPrice: Math.round(priceM2 * 100) / 100, amount: 0 }; matItemsMap.set(key, it); }
+    it.qty += area;
+    it.amount += area * priceM2;
+  };
+  const eccCnt = new Map();
+  const addEcc = (cnt, vid) => {
+    const v = eccentricVariant(vid);
+    hw.eccentric += cnt;
+    eccentricCost += cnt * pricing.eccentricPrice(v.id);
+    eccCnt.set(v.id, (eccCnt.get(v.id) || 0) + cnt);
+  };
+  const throughCnt = new Map();
+  const addThrough = (cnt, vid) => {
+    const v = throughVariant(vid);
+    hw.through += cnt;
+    throughElCount += cnt;
+    throughCost += cnt * pricing.throughPrice(v.id);
+    throughCnt.set(v.id, (throughCnt.get(v.id) || 0) + cnt);
+  };
+  const hingeCnt = new Map();
+  const runnerCnt = new Map();
+  const slidingCnt = new Map();
+  const handleCnt = new Map();
+  const runnerMapP = new Map();
   const cargoGroupsP = new Set();
+  const wasteGroupsP = new Set();
   let panelCount = 0;
+  let edgeMm = 0;
   store.state.elements.forEach((el) => {
     if (scopeSet && !scopeSet.has(el.id)) return;
     const md = store.materialDef(el.materialId);
     if (md && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0 && !el.light) {
-      matCost += ((el.width || 0) * (el.height || 0) / 1e6) * (md.price || 0);
+      const area = ((el.width || 0) * (el.height || 0)) / 1e6;
+      matCost += area * pricing.boardPriceM2(md);
+      addMatItem(md, el.type === 'drawer' ? (el.frontThickness || md.thickness) : (el.thickness || md.thickness), area);
       panelCount++;
+      edgeMm += edgeLenMm(el);
     }
     if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) cargoGroupsP.add(el.groupId);
-    if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) handleCost += handleById(el.handleModel).price || 0;
+    if (el.type === 'appliance' && el.appliance === 'waste-bin' && el.groupId) wasteGroupsP.add(el.groupId);
+    if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) {
+      const hs = handleById(el.handleModel);
+      handleCost += pricing.handlePrice(hs) || 0;
+      handleCnt.set(hs.id, (handleCnt.get(hs.id) || 0) + 1);
+    }
     if (el.type === 'confirmat') hw.confirmat++;
-    else if (el.type === 'eccentric') hw.eccentric++;
+    else if (el.type === 'eccentric') addEcc(1, el.variant);
+    else if (el.type === 'through') addThrough(1, el.variant);
+    else if (el.type === 'leg') hw.legs++; 
     else if (el.type === 'drawer') {
-      const dsysP = drawerSystemFor(el);
-      runnerCost += dsysP.price || 0;
-      if (el.dimsV === 2 && !dsysP.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; hw[ck] = (hw[ck] || 0) + 12; }
+      const specP = runnerSpec(el);
+      const dsysP = specP.sys;
+      const rPriceP = pricing.runnerPrice(dsysP, specP.length) || 0;
+      runnerCost += rPriceP;
+      const rKeyP = dsysP.id + '|' + specP.length;
+      const rEntryP = runnerMapP.get(rKeyP);
+      if (rEntryP) rEntryP.count++;
+      else runnerMapP.set(rKeyP, { id: dsysP.id, length: specP.length, count: 1, unitPrice: rPriceP });
+      runnerCnt.set(dsysP.id, (runnerCnt.get(dsysP.id) || 0) + 1);
+      if (el.dimsV === 2 && !dsysP.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; if (ck === 'eccentric') addEcc(12, el.connectorVariant); else hw.confirmat += 12; }
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
         let extraArea = 0, extraCount = 0;
-        if (!dv.metal) { extraArea += 2 * dv.boxDepth * dv.sideH + dv.backW * dv.backH; extraCount += 3; }
-        extraArea += dv.bottomW * dv.bottomD; extraCount += 1;
-        if (md) matCost += (extraArea / 1e6) * (md.price || 0);
+        if (!dv.metal) {
+          const sideArea = 2 * dv.boxDepth * dv.sideH + dv.backW * dv.backH;
+          extraArea += sideArea; extraCount += 3;
+          if (md) addMatItem(md, dv.sideT, sideArea / 1e6);
+        }
+        const bottomArea = dv.bottomW * dv.bottomD;
+        extraArea += bottomArea; extraCount += 1;
+        if (md) {
+          matCost += (extraArea / 1e6) * pricing.boardPriceM2(md);
+          addMatItem(md, dv.bottomT, bottomArea / 1e6);
+        }
         panelCount += extraCount;
       }
     }
     else if (el.type === 'door') {
       const model = pricing.hingeModel(el.hingeModel);
-      hingeCost += (el.hingeCount || 0) * (model.price || 0);
-      if (el.doorType === 'sliding') slidingCost += slidingSystemById(el.slideSystem).price || 0;
+      const hcnt = Number(el.hingeCount) || 0;
+      hingeCost += hcnt * pricing.hingePrice(model);
+      if (hcnt > 0) hingeCnt.set(model.id, (hingeCnt.get(model.id) || 0) + hcnt);
+      if (el.doorType === 'flap' || el.hingeType === 'flap') hw.gasLift += 2;
+      if (el.doorType === 'sliding') {
+        const ss = slidingSystemById(el.slideSystem);
+        slidingCost += pricing.slidingPrice(ss) || 0;
+        slidingCnt.set(ss.id, (slidingCnt.get(ss.id) || 0) + 1);
+      }
     }
   });
-  if (!scopeSet) store.state.hardware.forEach((h) => { hw[h.type] = (hw[h.type] || 0) + h.count; });
+  if (!scopeSet) store.state.hardware.forEach((h) => { if (h.type === 'eccentric') addEcc(h.count, null); else hw[h.type] = (hw[h.type] || 0) + h.count; });
   if (cargoGroupsP.size) hw.cargo = (hw.cargo || 0) + cargoGroupsP.size;
-  let fittingCost = hingeCost + runnerCost + slidingCost + handleCost;
-  Object.keys(hw).forEach((k) => { fittingCost += hw[k] * ((pricing.PRICES.hardware[k]) || 0); });
-  const hours = Math.max(0.5, Math.round(panelCount * pricing.PRICES.laborPerPanel * 10) / 10);
-  const laborCost = hours * pricing.PRICES.laborRate;
+  if (wasteGroupsP.size) hw.waste = (hw.waste || 0) + wasteGroupsP.size;
+  const legacyThrough = Math.max(0, hw.through - throughElCount);
+  let fittingCost = hingeCost + runnerCost + slidingCost + handleCost + throughCost;
+  Object.keys(hw).forEach((k) => { if (k === 'eccentric' || k === 'through') return; fittingCost += hw[k] * ((pricing.PRICES.hardware[k]) || 0); });
+  fittingCost += eccentricCost;
+  fittingCost += legacyThrough * ((pricing.PRICES.hardware.through) || 0);
+
+  // Pozycje wyceny: okucia z nazwami i cenami jednostkowymi (suma = fittingCost).
+  const fitItems = [];
+  const addFit = (key, name, qty, unit, unitPrice) => {
+    const q = Number(qty) || 0, up = Number(unitPrice) || 0;
+    if (q <= 0) return;
+    fitItems.push({ key, name, qty: Math.round(q * 100) / 100, unit, unitPrice: Math.round(up * 100) / 100, amount: Math.round(q * up * 100) / 100 });
+  };
+  if (hw.confirmat > 0) addFit('confirmat', t('shop.item.confirmat'), hw.confirmat, t('shop.unit.pcs'), pricing.PRICES.hardware.confirmat);
+  eccCnt.forEach((cnt, id) => {
+    const v = eccentricVariant(id);
+    addFit('eccentric', t('shop.item.eccentric') + ' Ø' + v.camDia + ' × ' + v.boltLen + ' mm', cnt, t('shop.unit.pcs'), pricing.eccentricPrice(v.id));
+  });
+  throughCnt.forEach((cnt, id) => {
+    const v = throughVariant(id);
+    addFit('through', t('shop.item.through') + ' M' + v.boltDia + ' × ' + v.length + ' mm', cnt, t('shop.unit.pcs'), pricing.throughPrice(v.id));
+  });
+  if (legacyThrough > 0) addFit('through', t('shop.item.through'), legacyThrough, t('shop.unit.pcs'), pricing.PRICES.hardware.through);
+  hingeCnt.forEach((cnt, id) => {
+    const model = pricing.hingeModel(id);
+    addFit('hinge', t('shop.item.hinge') + ': ' + model.name, cnt, t('shop.unit.pcs'), pricing.hingePrice(model));
+  });
+  runnerMapP.forEach((x) => {
+    const sys = drawerSystemFor({ runner: x.id });
+    addFit('runner', t('shop.item.runner') + ': ' + sys.name + ' ' + x.length + ' mm', x.count, t('shop.unit.set'), x.unitPrice);
+  });
+  slidingCnt.forEach((cnt, id) => {
+    const sys = slidingSystemById(id);
+    addFit('sliding', t('shop.item.sliding') + ': ' + sys.name, cnt, t('shop.unit.set'), pricing.slidingPrice(sys) || 0);
+  });
+  handleCnt.forEach((cnt, id) => {
+    const hs = handleById(id);
+    addFit('handle', t('shop.item.handle') + ': ' + hs.name, cnt, t('shop.unit.pcs'), pricing.handlePrice(hs));
+  });
+  if (hw.suspension > 0) addFit('suspension', t('shop.item.suspension'), hw.suspension, t('shop.unit.pcs'), pricing.PRICES.hardware.suspension);
+  if (hw.cargo > 0) addFit('cargo', t('shop.item.cargo'), hw.cargo, t('shop.unit.set'), pricing.PRICES.hardware.cargo);
+  if (hw.waste > 0) addFit('waste', t('shop.item.waste'), hw.waste, t('shop.unit.set'), pricing.PRICES.hardware.waste);
+  if (hw.gasLift > 0) addFit('gasLift', t('shop.item.gasLift'), hw.gasLift, t('shop.unit.pcs'), pricing.PRICES.hardware.gasLift);
+  if (hw.legs > 0) addFit('legs', t('shop.item.adjustableLeg'), hw.legs, t('shop.unit.pcs'), pricing.PRICES.hardware.legs);
+
+  // --- Robocizna pozycyjna (oklejanie / cięcie / wiercenie / montaż) ---
+  let sheets = 0;
+  try {
+    const plan = cut.computeCutPlan(cut.DEFAULT_BOARD_W, cut.DEFAULT_BOARD_H, cut.DEFAULT_KERF, scope);
+    plan.forEach((g) => { sheets += g.count; });
+    if (plan.oversize) sheets += plan.oversize.length;
+  } catch (e) {}
+  if (!sheets && panelCount) {
+    const areaM2 = store.state.elements.reduce((s, el) => {
+      if (scopeSet && !scopeSet.has(el.id)) return s;
+      return s + ((el.width || 0) * (el.height || 0)) / 1e6;
+    }, 0);
+    sheets = Math.max(1, Math.ceil(areaM2 / ((cut.DEFAULT_BOARD_W * cut.DEFAULT_BOARD_H) / 1e6)));
+  }
+  let holes = 0;
+  try {
+    const dm = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups });
+    holes = countDrillHoles(dm);
+  } catch (e) {}
+  const edgeM = edgeMm / 1000;
+  const lab = pricing.PRICES.labor;
+  const laborItems = [];
+  let hours = 0.5;
+  let laborCost = 0;
+  if (lab && pricing.PRICES.laborEnabled !== false) {
+    const addItem = (key, qty, unit, rate, hPerUnit) => {
+      const amount = Math.round(qty * rate * 100) / 100;
+      const hh = qty * hPerUnit;
+      laborItems.push({ key, qty: Math.round(qty * 100) / 100, unit, rate, amount, hours: Math.round(hh * 100) / 100 });
+      hours += hh;
+      laborCost += amount;
+    };
+    addItem('edge', edgeM, 'mb', Number(lab.edgePerM) || 0, Number(lab.edgeHoursPerM) || 0);
+    addItem('cut', sheets, 'szt.', Number(lab.cutPerSheet) || 0, Number(lab.cutHoursPerSheet) || 0);
+    addItem('drill', holes, 'szt.', Number(lab.drillPerHole) || 0, Number(lab.drillHoursPerHole) || 0);
+    addItem('assembly', panelCount, 'szt.', Number(lab.assemblyPerItem) || 0, Number(lab.assemblyHoursPerItem) || 0);
+    hours = Math.max(0.1, Math.round(hours * 10) / 10);
+    laborCost = Math.round(laborCost * 100) / 100;
+  } else {
+    // tryb wsteczny: jedna stawka godzinowa × czas na element
+    hours = Math.max(0.5, Math.round(panelCount * pricing.PRICES.laborPerPanel * 10) / 10);
+    laborCost = hours * pricing.PRICES.laborRate;
+  }
   const direct = matCost + fittingCost + laborCost;
   const marginPct = Number(pricing.PRICES.marginPct) || 0;
+  const discountPct = Math.max(0, Math.min(100, Number(pricing.PRICES.discountPct) || 0));
   const vatPct = Number(pricing.PRICES.vatPct) || 0;
   const margin = direct * marginPct / 100;
-  const net = direct + margin;
+  const netBeforeDiscount = direct + margin;
+  const discount = netBeforeDiscount * discountPct / 100;
+  const net = netBeforeDiscount - discount;
   const vat = net * vatPct / 100;
   const gross = net + vat;
-  return { matCost, fittingCost, laborCost, hours, direct, marginPct, vatPct, margin, net, vat, gross, panelCount };
+  const matItems = Array.from(matItemsMap.values()).map((it) => ({ key: it.key, name: it.name, thickness: it.thickness, qty: it.qty, unit: it.unit, unitPrice: it.unitPrice, amount: Math.round(it.amount * 100) / 100 }));
+  const runners = sortRunners(Array.from(runnerMapP.values())).map((x) => Object.assign({}, x, { total: Math.round(x.count * x.unitPrice * 100) / 100 }));
+  return { matCost, fittingCost, laborCost, hours, direct, marginPct, discountPct, vatPct, margin, netBeforeDiscount, discount, net, vat, gross, panelCount, laborItems, matItems, fitItems, runners, edgeM, sheets, holes, laborRate: pricing.PRICES.laborRate, laborPerPanel: pricing.PRICES.laborPerPanel };
 }
-export function getPricingSettings() { return { marginPct: pricing.PRICES.marginPct, vatPct: pricing.PRICES.vatPct }; }
-export function setPricingSettings(marginPct, vatPct) {
-  pricing.PRICES.marginPct = Math.max(0, Math.min(300, Number(marginPct) || 0));
-  pricing.PRICES.vatPct = Math.max(0, Math.min(100, Number(vatPct) || 0));
+export function getPricingSettings() { return { marginPct: pricing.PRICES.marginPct, discountPct: pricing.PRICES.discountPct, vatPct: pricing.PRICES.vatPct }; }
+export function setPricingSettings(marginPct, vatPct, discountPct) {
+  if (marginPct !== undefined) pricing.PRICES.marginPct = Math.max(0, Math.min(300, Number(marginPct) || 0));
+  if (vatPct !== undefined) pricing.PRICES.vatPct = Math.max(0, Math.min(100, Number(vatPct) || 0));
+  if (discountPct !== undefined) pricing.PRICES.discountPct = Math.max(0, Math.min(100, Number(discountPct) || 0));
 }
+function laborBreakdownRows(p, cellAttr, zl) {
+  if (!p.laborItems || !p.laborItems.length) return '';
+  const zl2 = zl || ((n) => Math.round(n) + ' zł');
+  return p.laborItems.map((it) => '<tr><td style="padding-left:18px">' + t('price.labor.' + it.key) + ' — ' + it.qty + ' ' + store.escapeHtml(it.unit) + ' × ' + it.rate + ' zł</td><td' + (cellAttr || ' style="text-align:right"') + '>' + zl2(it.amount) + '</td></tr>').join('');
+}
+
+function runnerBreakdownRows(p, cellAttr, zl) {
+  if (!p.runners || !p.runners.length) return '';
+  return p.runners.map((x) => '<tr><td style="padding-left:18px">' + t('bom.runners') + ' — ' + x.count + ' ' + t('bom.pairs') + ' ' + store.escapeHtml(runnerLabel(x)) + ' × ' + zl(x.unitPrice) + '</td><td' + (cellAttr || ' style="text-align:right"') + '>' + zl(x.total) + '</td></tr>').join('');
+}
+
 export function pricingHTML(scope) {
   const p = pricingTotals(scope);
   const zl = (n) => Math.round(n).toLocaleString('pl-PL') + ' zł';
   return '<h3 style="margin-top:16px">' + t('price.title') + '</h3><table class="bom"><tbody>' +
     '<tr><td>' + t('price.materials') + '</td><td style="text-align:right">' + zl(p.matCost) + '</td></tr>' +
     '<tr><td>' + t('price.fittings') + '</td><td style="text-align:right">' + zl(p.fittingCost) + '</td></tr>' +
+    runnerBreakdownRows(p, ' style="text-align:right"', zl) +
     '<tr><td>' + t('price.labor') + ' (' + p.hours + ' h)</td><td style="text-align:right">' + zl(p.laborCost) + '</td></tr>' +
+    laborBreakdownRows(p, ' style="text-align:right"', zl) +
     '<tr><td>' + t('price.direct') + '</td><td style="text-align:right">' + zl(p.direct) + '</td></tr>' +
     '<tr><td>' + t('price.margin') + ' (' + p.marginPct + '%)</td><td style="text-align:right">' + zl(p.margin) + '</td></tr>' +
+    (p.discount > 0 ? '<tr><td>' + t('price.discount') + ' (' + p.discountPct + '%)</td><td style="text-align:right">−' + zl(p.discount) + '</td></tr>' : '') +
     '<tr><td>' + t('price.net') + '</td><td style="text-align:right">' + zl(p.net) + '</td></tr>' +
     '<tr><td>' + t('price.vat') + ' (' + p.vatPct + '%)</td><td style="text-align:right">' + zl(p.vat) + '</td></tr>' +
     '<tr><td><b>' + t('price.gross') + '</b></td><td style="text-align:right"><b>' + zl(p.gross) + '</b></td></tr>' +
@@ -279,6 +536,8 @@ export function offerHTML(opts) {
   html += '<tr><td>' + t('offer.materials') + '</td><td class="r">' + zl(p.matCost) + '</td></tr>';
   html += '<tr><td>' + t('offer.fittings') + '</td><td class="r">' + zl(p.fittingCost) + '</td></tr>';
   html += '<tr><td>' + t('offer.labor') + ' (' + p.hours + ' h)</td><td class="r">' + zl(p.laborCost) + '</td></tr>';
+  html += laborBreakdownRows(p, ' class="r"', zl);
+  if (p.discount > 0) html += '<tr><td>' + t('offer.discount') + ' (' + p.discountPct + '%)</td><td class="r">−' + zl(p.discount) + '</td></tr>';
   html += '<tr><td>' + t('offer.net') + '</td><td class="r">' + zl(p.net) + '</td></tr>';
   html += '<tr><td>' + t('offer.vat') + ' (' + p.vatPct + '%)</td><td class="r">' + zl(p.vat) + '</td></tr>';
   html += '<tr class="tot"><td>' + t('offer.gross') + '</td><td class="r">' + zl(p.gross) + '</td></tr>';

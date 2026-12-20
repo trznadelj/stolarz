@@ -10,29 +10,49 @@
   header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
   h1 { font-size:17px; margin:0; }
   label { display:inline-flex; gap:5px; align-items:center; color:#9aa0ad; font-size:13px; }
-  input { width:68px; background:#2f323b; border:1px solid #3a3d47; color:#e8e9ec; padding:5px 8px; border-radius:5px; }
+  input, select { background:#2f323b; border:1px solid #3a3d47; color:#e8e9ec; padding:5px 8px; border-radius:5px; }
+  input { width:68px; }
+  select { max-width:240px; }
+  input:disabled { opacity:.45; }
   button { background:#2f323b; color:#e8e9ec; border:1px solid #3a3d47; padding:6px 12px; border-radius:6px; cursor:pointer; }
   button:hover { border-color:#e0a33b; }
   #summary { color:#9aa0ad; margin:6px 0; }
   #wrap { overflow:auto; border:1px solid #3a3d47; border-radius:6px; }
   canvas { display:block; cursor:crosshair; }
   .hint { color:#9aa0ad; font-size:12px; margin-top:8px; }
+  #cutlistsec { margin-top:16px; background:#23252c; border:1px solid #3a3d47; border-radius:6px; padding:12px; }
+  #cutlistsec.hidden { display:none; }
+  #cutlistsec h2 { font-size:15px; margin:0 0 8px; }
+  #cutlistsec h3 { font-size:13px; margin:12px 0 4px; color:#e0a33b; }
+  table.cuts { border-collapse:collapse; width:100%; font-size:12px; margin-bottom:8px; }
+  table.cuts td, table.cuts th { border:1px solid #3a3d47; padding:3px 6px; text-align:left; }
+  table.cuts th { background:#2c2f38; color:#9aa0ad; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Rozkrój płyt</h1>
-  <label>Płyta <input id="bw" type="number"> × <input id="bh" type="number"> mm</label>
-  <label>Rzaz <input id="kerf" type="number"> mm</label>
-  <label><input type="checkbox" id="rot" checked> Obracaj elementy (płyty jednolite)</label>
-  <button id="gen">Generuj</button>
+  <h1 data-i18n="cut.title">Rozkrój płyt</h1>
+  <label><span data-i18n="cut.format">Format płyty</span> <select id="fmt"></select></label>
+  <label><span data-i18n="cut.board">Płyta</span> <input id="bw" type="number"> × <input id="bh" type="number"> mm</label>
+  <label><span data-i18n="cut.kerf">Rzaz</span> <input id="kerf" type="number"> mm</label>
+  <label><input type="checkbox" id="trimOn" checked> <span data-i18n="cut.trimOn">Docinanie krawędzi (trimmer)</span> <input id="trim" type="number" value="10" min="0" step="1"> mm</label>
+  <label><span data-i18n="cut.criterion">Kryterium</span> <select id="criterion"></select></label>
+  <label><input type="checkbox" id="rot" checked> <span data-i18n="cut.rot">Obracaj elementy</span></label>
+  <label><input type="checkbox" id="ignoreGrain"> <span data-i18n="cut.ignoreGrain">Usłojenie bez znaczenia</span></label>
+  <button id="gen" data-i18n="cut.gen">Generuj</button>
   <button id="csv">CSV</button>
-  <button id="dxf">DXF</button>
-  <button id="print">Drukuj</button>
+  <button id="csvlist" data-i18n="cut.csvList">CSV listy cięcia</button>
+  <button id="cutlist-btn" data-i18n="cut.cutList">Lista cięcia</button>
+  <button id="dxf" data-i18n="cut.dxf">DXF</button>
+  <button id="print" data-i18n="cut.print">Drukuj</button>
 </header>
 <div id="summary"></div>
 <div id="wrap"><canvas id="canvas"></canvas></div>
-<div class="hint">Przeciągnij element, aby go przesunąć. Układ startowy generowany automatycznie.</div>
-<script src="js/cut-standalone.js"></script>
+<div class="hint" data-i18n="cut.hint">Przeciągnij element, aby go przesunąć (także między arkuszami). Trimmer to odpad formatowania z każdej krawędzi arkusza. Układ i lista cięcia generowane automatycznie.</div>
+<section id="cutlistsec" class="hidden">
+  <h2 data-i18n="cut.cutlistTitle">Lista cięcia (gilotynowa)</h2>
+  <div id="cutlist-body"></div>
+</section>
+<script type="module" src="js/cut-standalone.js"></script>
 </body>
 </html>

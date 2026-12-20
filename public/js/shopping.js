@@ -8,6 +8,7 @@ import { t } from './i18n.js';
 import { drawerSystemFor, drawerDims } from './drawer-systems.js';
 import { slidingSystemById } from './sliding-systems.js';
 import { handleById } from './handles.js';
+import { eccentricVariant, throughVariant } from './connectors.js';
 
 function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function zl(n) { return r2(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł'; }
@@ -77,7 +78,7 @@ export function computeShopping(scope, opts) {
   plan.forEach((g) => {
     const md = matById(g.matId) || matByName(g.mat, g.t);
     if (isBackMat(md, g.mat, g.t)) return; // plecy osobno (sekcja Okucia)
-    const priceM2 = md ? Number(md.price) || 0 : 0;
+    const priceM2 = pricing.boardPriceM2(md);
     const sheets = g.count;
     const area = r2((g.usedArea || 0) / 1e6);
     seenBoards.add(g.mat + '|' + g.t);
@@ -96,12 +97,23 @@ export function computeShopping(scope, opts) {
       });
     }
   });
+  // Formatki większe niż arkusz / nietypowe (np. blat narożny L) — do wyceny na wymiar (wg m² materiału).
+  (plan.oversize || []).forEach((p) => {
+    const md = matById(p.matId) || matByName(p.mat, p.t);
+    const priceM2 = pricing.boardPriceM2(md);
+    const area = r2(((Number(p.w) || 0) * (Number(p.h) || 0)) / 1e6);
+    boardItems.push({
+      group: 'boards', name: t('shop.item.boardCustom') + ': ' + p.name,
+      qty: area, unit: t('shop.unit.m2'), unitPrice: r2(priceM2), total: r2(area * priceM2),
+      note: t('shop.note.custom') + ' (' + p.w + '×' + p.h + ' mm)'
+    });
+  });
   // Fallback: materiały z BOM, których nie objął rozkrój (np. same ramy).
   (b.materials || []).forEach((m) => {
     if (seenBoards.has(m.name + '|' + m.thickness)) return;
     if (isBackMat(matById(m.id), m.name, m.thickness)) return;
     const md = matById(m.id) || matByName(m.name, m.thickness);
-    const priceM2 = md ? Number(md.price) || 0 : 0;
+    const priceM2 = pricing.boardPriceM2(md);
     const area = r2(m.area || 0);
     seenBoards.add(m.name + '|' + m.thickness);
     if (boardMode === 'cut') {
@@ -122,7 +134,7 @@ export function computeShopping(scope, opts) {
     const mb = r2(edgeByT.get(th) / 1000);
     if (mb <= 0) return;
     edgeMeters += mb;
-    const up = r2(shopPrice('edgeTapePerM', 2.4));
+    const up = r2(shopPrice('edgeTapePerM', 3.0));
     edgeItems.push({ group: 'edging', name: t('shop.item.edgeTape') + ' — ' + th + ' mm', qty: mb, unit: t('shop.unit.mb'), unitPrice: up, total: r2(mb * up), note: '' });
   });
   addGroup('edging', t('shop.group.edging'), edgeItems);
@@ -134,9 +146,28 @@ export function computeShopping(scope, opts) {
     const up = r2(pricing.PRICES.hardware.confirmat);
     fitItems.push({ group: 'fittings', name: t('shop.item.confirmat'), qty: hw.confirmat, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.confirmat * up), note: '' });
   }
-  if (hw.eccentric > 0) {
+  if (b.eccentricVariants && b.eccentricVariants.length) {
+    b.eccentricVariants.forEach(([id, cnt]) => {
+      const v = eccentricVariant(id);
+      const up = r2(pricing.eccentricPrice(v.id));
+      fitItems.push({ group: 'fittings', name: t('shop.item.eccentric') + ' Ø' + v.camDia + ' × ' + v.boltLen + ' mm', qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
+    });
+  } else if (hw.eccentric > 0) {
     const up = r2(pricing.PRICES.hardware.eccentric);
     fitItems.push({ group: 'fittings', name: t('shop.item.eccentric'), qty: hw.eccentric, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.eccentric * up), note: '' });
+  }
+  const throughList = (b.throughVariants || []);
+  let throughInVariants = 0;
+  throughList.forEach(([id, cnt]) => {
+    const v = throughVariant(id);
+    const up = r2(pricing.throughPrice(v.id));
+    throughInVariants += cnt;
+    fitItems.push({ group: 'fittings', name: t('shop.item.through') + ' M' + v.boltDia + ' × ' + v.length + ' mm', qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
+  });
+  const legacyThrough = Math.max(0, (Number(hw.through) || 0) - throughInVariants);
+  if (legacyThrough > 0) {
+    const up = r2((pricing.PRICES.hardware && pricing.PRICES.hardware.through) || 0.8);
+    fitItems.push({ group: 'fittings', name: t('shop.item.through'), qty: legacyThrough, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(legacyThrough * up), note: '' });
   }
   // zawiasy wg typów/modeli
   const hingeMap = new Map();
@@ -149,25 +180,28 @@ export function computeShopping(scope, opts) {
   });
   hingeMap.forEach((cnt, id) => {
     const model = pricing.hingeModel(id);
-    const up = r2(model.price || 0);
+    const up = r2(pricing.hingePrice(model) || 0);
     fitItems.push({ group: 'fittings', name: t('shop.item.hinge') + ': ' + model.name, qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
-  // prowadnice szuflad wg systemu
-  (b.runners || []).forEach(([id, cnt]) => {
+  // prowadnice szuflad wg systemu i długości (tylko standardowe długości z katalogu)
+  (b.runners || []).forEach((x) => {
+    const id = x.id != null ? x.id : x[0];
+    const length = x.length != null ? x.length : x[1];
+    const cnt = x.count != null ? x.count : x[2];
     const sys = drawerSystemFor({ runner: id });
-    const up = r2(sys.price || 0);
-    fitItems.push({ group: 'fittings', name: t('shop.item.runner') + ': ' + sys.name, qty: cnt, unit: t('shop.unit.set'), unitPrice: up, total: r2(cnt * up), note: '' });
+    const up = r2(pricing.runnerPrice(sys, length) || 0);
+    fitItems.push({ group: 'fittings', name: t('shop.item.runner') + ': ' + sys.name + ' ' + length + ' mm', qty: cnt, unit: t('shop.unit.set'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   // systemy drzwi przesuwnych
   (b.sliding || []).forEach(([id, cnt]) => {
     const sys = slidingSystemById(id);
-    const up = r2(sys.price || 0);
+    const up = r2(pricing.slidingPrice(sys) || 0);
     fitItems.push({ group: 'fittings', name: t('shop.item.sliding') + ': ' + sys.name, qty: cnt, unit: t('shop.unit.set'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   // uchwyty
   (b.handles || []).forEach(([id, cnt]) => {
     const hs = handleById(id);
-    const up = r2(hs.price || 0);
+    const up = r2(pricing.handlePrice(hs) || 0);
     fitItems.push({ group: 'fittings', name: t('shop.item.handle') + ': ' + hs.name, qty: cnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(cnt * up), note: '' });
   });
   if (hw.suspension > 0) {
@@ -178,11 +212,23 @@ export function computeShopping(scope, opts) {
     const up = r2(pricing.PRICES.hardware.cargo);
     fitItems.push({ group: 'fittings', name: t('shop.item.cargo'), qty: hw.cargo, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.cargo * up), note: '' });
   }
+  if (hw.waste > 0) {
+    const up = r2(pricing.PRICES.hardware.waste || shopPrice('waste', 240));
+    fitItems.push({ group: 'fittings', name: t('shop.item.waste'), qty: hw.waste, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.waste * up), note: '' });
+  }
+  if (hw.gasLift > 0) {
+    const up = r2(pricing.PRICES.hardware.gasLift || 35);
+    fitItems.push({ group: 'fittings', name: t('shop.item.gasLift'), qty: hw.gasLift, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.gasLift * up), note: '' });
+  }
+  if (hw.legs > 0) {
+    const up = r2(pricing.PRICES.hardware.legs || shopPrice('leg', 13));
+    fitItems.push({ group: 'fittings', name: t('shop.item.adjustableLeg'), qty: hw.legs, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.legs * up), note: '' });
+  }
   // nóżki (elementy nazwane jak nóżki w szablonach)
   const legRx = /(nóżk|nozk|nóżka|nozka|\bleg\b|bed leg)/i;
   const legCount = (b.rows || []).filter((row) => legRx.test(String(row.name || ''))).length;
   if (legCount > 0) {
-    const up = r2(shopPrice('leg', 12));
+    const up = r2(shopPrice('leg', 13));
     fitItems.push({ group: 'fittings', name: t('shop.item.leg'), qty: legCount, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(legCount * up), note: t('shop.note.est') });
   }
   // plecy (HDF/MDF 3 mm) — area z BOM
@@ -193,11 +239,33 @@ export function computeShopping(scope, opts) {
   });
   if (backArea > 0) {
     const backMd = matById('m-mdf3');
-    const up = r2(backMd ? Number(backMd.price) || shopPrice('backPerM2', 42) : shopPrice('backPerM2', 42));
+    const backOv = pricing.shopOverride('backPerM2');
+    const up = r2(backOv != null ? backOv : (backMd ? pricing.boardPriceM2(backMd) || shopPrice('backPerM2', 20) : shopPrice('backPerM2', 20)));
     const area = r2(backArea);
     fitItems.push({ group: 'fittings', name: t('shop.item.back'), qty: area, unit: t('shop.unit.m2'), unitPrice: up, total: r2(area * up), note: '' });
   }
   addGroup('fittings', t('shop.group.fittings'), fitItems);
+
+  // 3b) AGD KUCHENNE (zlew, piekarnik, płyta, okap itd.) — elementy oznaczone kitchenRun.
+  const agdItems = [];
+  const AGD_PRICE = { oven: ['ovenBuilt', 1800], cooktop: ['inductionHob', 900], sink: ['kitchenSink', 450], hoodbuilt: ['hoodBuilt', 600], dishwasher: ['dishwasher', 1600] };
+  const agdSeen = new Map();
+  els.forEach((el) => {
+    if (!el || !el.kitchenRun) return;
+    if (el.type !== 'appliance' && el.type !== 'model') return;
+    const key = (el.appliance || el.model || el.name) + '|' + Math.round(el.width || 0) + 'x' + Math.round(el.height || 0) + 'x' + Math.round(el.depth || 0);
+    if (!agdSeen.has(key)) agdSeen.set(key, { el, qty: 0 });
+    agdSeen.get(key).qty++;
+  });
+  agdSeen.forEach(({ el, qty }) => {
+    const mdef = AGD_PRICE[el.appliance] || ['agd', 0];
+    const up = r2(shopPrice(mdef[0], mdef[1]));
+    agdItems.push({
+      group: 'agd', name: el.name + ' (' + Math.round(el.width || 0) + '×' + Math.round(el.height || 0) + '×' + Math.round(el.depth || 0) + ' mm)',
+      qty, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(qty * up), note: t('shop.note.est')
+    });
+  });
+  addGroup('agd', t('shop.group.agd'), agdItems);
 
   // 4) AKCESORIA — klej, kołki, taśma.
   const accItems = [];

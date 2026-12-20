@@ -64,6 +64,7 @@ export function initWardrobeWizard() {
       const low = Math.max(600, Number($('wiz-skos-low').value) || 1500);
       const high = Math.max(low + 50, Number($('wiz-skos-high').value) || 2200);
       overrides.slopedTop = { low, high, side: $('wiz-skos-side') ? $('wiz-skos-side').value : 'left' };
+      overrides.builtIn = true;
       overrides.height = high;
     }
     templates.applyTemplate('szafa-przesuwna', overrides);

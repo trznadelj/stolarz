@@ -4,13 +4,11 @@ import { t } from './i18n.js';
 const $ = store.$;
 
 function materialGroup(m) {
-  if (m.kind === 'wood') return 'wood';
-  if (m.kind === 'glass' || m.kind === 'mirror') return 'glass';
-  if (/concrete|marble/.test(m.id || '')) return 'stone';
-  if (m.kind === 'plain' && (m.thickness || 18) < 10) return 'thin';
-  return 'plain';
+  return store.materialCategory ? store.materialCategory(m) : 'uni';
 }
-const MATERIAL_GROUPS = ['plain', 'wood', 'stone', 'thin', 'glass'];
+const MATERIAL_GROUPS = store.MATERIAL_CATEGORIES || ['uni'];
+// Miniatury są tylko dla dekorów, które mają plik w icons/ (reszta korzysta z próbki koloru).
+const MAT_ICONS = { 'm-sonoma18': 1, 'm-oak-natural18': 1, 'm-oak-rustic18': 1, 'm-oak-sherwood18': 1, 'm-buk18': 1, 'm-ash18': 1, 'm-walnut18': 1, 'm-wenge18': 1 };
 
 function materialRow(m) {
   const row = document.createElement('div');
@@ -27,7 +25,7 @@ function materialRow(m) {
   th.type = 'number'; th.value = m.thickness; th.min = 1; th.style.width = '56px'; th.title = t('mat.thickness');
   const del = document.createElement('button'); del.textContent = '✕'; del.title = t('mat.delete');
   row.append(sw, nm, kd, th, del);
-  if (m.kind === 'wood') {
+  if (m.kind === 'wood' && MAT_ICONS[m.id]) {
     const ic = document.createElement('img');
     ic.className = 'mat-icon';
     ic.alt = '';
@@ -62,9 +60,9 @@ export function refreshMaterialsList() {
     if (!list || !list.length) return;
     const det = document.createElement('details');
     det.className = 'mat-group';
-    det.open = true;
+    det.open = g === 'uni';
     const sum = document.createElement('summary');
-    sum.textContent = t('mat.group.' + g) + ' (' + list.length + ')';
+    sum.textContent = t('mp.cat.' + g) + ' (' + list.length + ')';
     det.appendChild(sum);
     list.forEach((m) => det.appendChild(materialRow(m)));
     c.appendChild(det);

@@ -133,21 +133,94 @@ export function makeBilateralMaterial(finalPass) {
   });
 }
 
+let FSQCtor = null;
+const MAX_PT_PIXELS = 1280 * 720; // limit rozdzielczosci wewnetrznej pathtracera (stabilna wydajnosc na HiDPI/4K)
+// Adaptacyjna jakosc: czas klatki pathtracera reguluje skale rozdzielczosci wewnetrznej (1 = pelny rozmiar bazowy).
+const AUTO_QUALITY_KEY = 'stolarz_rt_auto_quality';
+const MIN_RT_SCALE = 0.25; // minimalna skala wzgledem rozmiaru bazowego
+const MIN_RT_SHORT_EDGE = 280; // minimalny krotszy bok wewnetrznego targetu (px)
+const RT_VERY_SLOW_MS = 300; // jedna taka klatka -> natychmiastowa redukcja skali
+const RT_SLOW_MS = 120; // powyzej sredniego czasu klatki zmniejszamy rozdzielczosc
+const RT_FAST_MS = 30; // ponizej przez 10 klatek zwiekszamy skale
+const START_SCALE_WEAK = 0.35; // Intel/UHD/software - pierwsza klatka liczona w malej rozdzielczosci
+const START_SCALE_NORMAL = 0.6;
+let qualityScale = 1;
+let autoQuality = true;
+try { if (typeof localStorage !== 'undefined' && localStorage.getItem(AUTO_QUALITY_KEY) === '0') autoQuality = false; } catch (e) {}
+let frameAvgMs = 0;
+let slowStreak = 0;
+let fastStreak = 0;
+let lastQualityAdjust = 0;
+let lastFrameWall = 0;
+let lastRenderer = null;
+let gpuClass = 'normal';
+function detectGpuClass(renderer) {
+  try {
+    const gl = renderer && renderer.getContext && renderer.getContext();
+    if (!gl) return 'normal';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '';
+    const low = name.toLowerCase();
+    if (/swiftshader|software|llvmpipe|basic render|microsoft basic/.test(low)) return 'software';
+    if (/intel|uhd|hd graphics|iris|mali|adreno|powervr/.test(low)) return 'weak';
+    return 'normal';
+  } catch (e) { return 'normal'; }
+}
+function startScale(renderer) {
+  gpuClass = detectGpuClass(renderer);
+  return (gpuClass === 'weak' || gpuClass === 'software') ? START_SCALE_WEAK : START_SCALE_NORMAL;
+}
+function basePtSize(renderer) {
+  const cw = Math.max(2, renderer.domElement.width | 0);
+  const ch = Math.max(2, renderer.domElement.height | 0);
+  const px = cw * ch;
+  const k = px > MAX_PT_PIXELS ? Math.sqrt(MAX_PT_PIXELS / px) : 1;
+  return { w: Math.max(2, Math.round(cw * k)), h: Math.max(2, Math.round(ch * k)) };
+}
+function effectiveScale(base) {
+  if (!autoQuality) return 1;
+  let s = Math.max(MIN_RT_SCALE, Math.min(1, qualityScale));
+  const shortSide = Math.min(base.w, base.h);
+  if (shortSide > 0) {
+    const minShort = Math.min(shortSide, MIN_RT_SHORT_EDGE);
+    if (shortSide * s < minShort) s = Math.min(1, minShort / shortSide);
+  }
+  return s;
+}
+function ptTargetSize(renderer) {
+  const b = basePtSize(renderer);
+  const s = effectiveScale(b);
+  return { w: Math.max(2, Math.round(b.w * s)), h: Math.max(2, Math.round(b.h * s)), baseW: b.w, baseH: b.h, scale: s };
+}
+function syncPtSize(renderer) {
+  if (!ptRenderer || !renderer || !loaded) return;
+  const s = ptTargetSize(renderer);
+  if (ptRenderer.target.width === s.w && ptRenderer.target.height === s.h) return;
+  ptRenderer.setSize(s.w, s.h);
+  ptRenderer.reset();
+  buildDenoisePipeline(null);
+}
 function buildDenoisePipeline(FullScreenQuad) {
+  if (FullScreenQuad) FSQCtor = FullScreenQuad;
   if (!ptRenderer) return;
   const w = ptRenderer.target.width, h = ptRenderer.target.height;
   denoiseW = w;
   denoiseH = h;
   const opts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false };
-  denoiseTargetA = new THREE.WebGLRenderTarget(w, h, opts);
-  denoiseTargetB = new THREE.WebGLRenderTarget(w, h, opts);
-  const m0 = makeMedianMaterial();
-  const m1 = makeBilateralMaterial(false);
-  const m2 = makeBilateralMaterial(true);
-  denoiseQuads = [new FullScreenQuad(m0), new FullScreenQuad(m1), new FullScreenQuad(m2)];
+  if (!denoiseQuads.length && FSQCtor) {
+    denoiseQuads = [new FSQCtor(makeMedianMaterial()), new FSQCtor(makeBilateralMaterial(false)), new FSQCtor(makeBilateralMaterial(true))];
+  }
+  if (!denoiseTargetA) {
+    denoiseTargetA = new THREE.WebGLRenderTarget(w, h, opts);
+    denoiseTargetB = new THREE.WebGLRenderTarget(w, h, opts);
+  } else {
+    denoiseTargetA.setSize(w, h);
+    denoiseTargetB.setSize(w, h);
+  }
 }
 let active = false;
 let loaded = false;
+let startToken = 0; // unieważnia stare start() po stop() albo ponownym starcie
 let lastCamKey = '';
 let hidden = [];
 let generator = null;
@@ -185,8 +258,24 @@ function restoreHardware() {
   hidden = [];
 }
 
+// Geometrie bez indeksu (np. wynik CSG z otworami w płytach) dostają trywialny indeks,
+// żeby StaticGeometryGenerator (three-gpu-pathtracer) miał spójne geometrie w scenie.
+function ensureIndexedGeometries(scene) {
+  scene.traverse((o) => {
+    if (o.isMesh && o.geometry && !o.geometry.index && o.geometry.attributes && o.geometry.attributes.position) {
+      const n = o.geometry.attributes.position.count;
+      if (n > 0) {
+        const idx = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+        for (let i = 0; i < n; i++) idx[i] = i;
+        o.geometry.setIndex(new THREE.BufferAttribute(idx, 1));
+      }
+    }
+  });
+}
+
 // (Re)generuje BVH + materiały path-tracera z aktualnej sceny.
 function generate(scene, renderer) {
+  ensureIndexedGeometries(scene);
   const { bvh, textures, materials, lights } = generator.generate(scene, { maxLeafTris: 8 });
   const geometry = bvh.geometry;
   ptMaterial.bvh.updateFrom(bvh);
@@ -215,6 +304,14 @@ export function shouldRebuild() {
   return dirty && (Date.now() - dirtyTime) > 250;
 }
 
+// Kompilacja shaderow pathtracera odbywa sie leniwie przy pierwszym renderSample (sync link).
+// UWAGA: probowalismy WebGLRenderer.compileAsync (KHR_parallel_shader_compile) na tymczasowej
+// scenie: pierwszy start jest wtedy nieblokujacy, ale sciezka parallel-link w ANGLE/D3D11 nie
+// korzysta i nie zapisuje dyskowego cache programow Chrome - kolejny start znow kompilowal ~30-40 s.
+// Sync link zapisuje program do cache (kolejne uruchomienia ~2 s), dlatego rozgrzewka jest
+// synchroniczna, a UI dostaje najpierw pomalowany baner #raytrace-status (patrz app.js).
+export function isWarming() { return false; }
+
 export function rebuild(scene, renderer) {
   if (!active || !loaded) return false;
   try {
@@ -233,16 +330,21 @@ export function rebuild(scene, renderer) {
 
 export async function start(scene, camera, renderer, envEquirect) {
   if (!supported()) return { ok: false, reason: 'no-webgl2' };
+  const token = ++startToken;
   try {
     envEquirectRef = envEquirect;
+    lastRenderer = renderer;
+    // kazde wejscie w raytracing startuje od pelnej rozdzielczosci i uczy sie wydajnosci od nowa
+    qualityScale = startScale(renderer); frameAvgMs = 0; slowStreak = 0; fastStreak = 0; lastQualityAdjust = 0; lastFrameWall = 0;
     if (!loaded) {
       const { PathTracingSceneGenerator, PathTracingRenderer, PhysicalPathTracingMaterial } = await import('three-gpu-pathtracer');
       const { FullScreenQuad } = await import('three/examples/jsm/postprocessing/Pass.js');
-
+      if (token !== startToken) return { ok: false, reason: 'cancelled' };
       ptMaterial = new PhysicalPathTracingMaterial();
       ptMaterial.environmentIntensity = 6.0; // jaśniejsze wnętrza przy suficie (światło otoczenia przez okna)
       ptRenderer = new PathTracingRenderer(renderer);
-      ptRenderer.setSize(renderer.domElement.width, renderer.domElement.height);
+      const sz0 = ptTargetSize(renderer);
+      ptRenderer.setSize(sz0.w, sz0.h);
       ptRenderer.camera = camera;
       ptRenderer.material = ptMaterial;
       ptRenderer.tiles.set(2, 2);
@@ -253,6 +355,10 @@ export async function start(scene, camera, renderer, envEquirect) {
       generator = new PathTracingSceneGenerator();
       loaded = true;
     }
+    syncPtSize(renderer);
+    // Oddaj sterowanie UI miedzy inicjalizacja a generowaniem sceny (generowanie ~0.3-0.5 s).
+    await new Promise((r) => setTimeout(r, 0));
+    if (token !== startToken) return { ok: false, reason: 'cancelled' };
     // zawsze generuj scenę od nowa — obiekty mogły się zmienić od ostatniego raytrace
     hideHardware(scene);
     scene.updateMatrixWorld(true);
@@ -274,8 +380,10 @@ export function setEnvIntensity(v) {
 }
 
 export function stop() {
+  startToken++; // anuluje trwajacy start/import
   active = false;
   dirty = false;
+  frameAvgMs = 0; slowStreak = 0; fastStreak = 0; lastFrameWall = 0;
   if (ptRenderer) ptRenderer.reset();
 }
 
@@ -326,8 +434,40 @@ function applyDenoise(renderer) {
   return true;
 }
 
+function applyQualityScale(renderer, next, now) {
+  const clamped = Math.max(MIN_RT_SCALE, Math.min(1, next));
+  if (Math.abs(clamped - qualityScale) < 0.001) return false;
+  qualityScale = clamped;
+  lastQualityAdjust = now;
+  slowStreak = 0; fastStreak = 0; frameAvgMs = 0; lastFrameWall = 0;
+  syncPtSize(renderer);
+  return true;
+}
+
+// Adaptacyjna jakosc oparta na zegarze sciennym (bez gl.finish, ktore blokowalo UI na Intel UHD).
+// Klatka >300 ms -> od razu skala x0.8 (min 0.25 / krotszy bok 280 px); srednio >120 ms -> x0.85;
+// szybkie klatki (<30 ms) przez 10 klatek -> x1.15 (max 1.0).
+function updateAdaptiveQuality(renderer, dt, now) {
+  if (!autoQuality || !active || !ptRenderer) return;
+  frameAvgMs = frameAvgMs > 0 ? frameAvgMs * 0.6 + dt * 0.4 : dt;
+  if (dt > RT_VERY_SLOW_MS) {
+    applyQualityScale(renderer, qualityScale * 0.8, now);
+    slowStreak = 0; fastStreak = 0;
+    return;
+  }
+  if (frameAvgMs > RT_SLOW_MS) { slowStreak++; fastStreak = 0; }
+  else if (frameAvgMs < RT_FAST_MS) { fastStreak++; slowStreak = 0; }
+  else { slowStreak = 0; fastStreak = 0; }
+  if (slowStreak >= 2 && now - lastQualityAdjust >= 250) {
+    applyQualityScale(renderer, qualityScale * 0.85, now);
+  } else if (fastStreak >= 10 && now - lastQualityAdjust >= 600) {
+    applyQualityScale(renderer, qualityScale * 1.15, now);
+  }
+}
+
 export function renderSample(camera, renderer) {
   if (!active || !ptRenderer || !fsQuad) return false;
+  syncPtSize(renderer);
   const key = camKey(camera);
   if (key !== lastCamKey) {
     lastCamKey = key;
@@ -335,10 +475,20 @@ export function renderSample(camera, renderer) {
   }
   camera.updateMatrixWorld(true);
   for (let i = 0; i < spp; i++) ptRenderer.update();
-  if (denoise && !applyDenoise(renderer)) {
+  // Uwaga: gdy denoise jest wylaczone, trzeba narysowac surowy wynik pathtracera (fsQuad);
+  // wczesniej warunek `denoise && !applyDenoise()` pomijal rysowanie calkowicie (tryby bez -denoise byly puste).
+  if (!(denoise && applyDenoise(renderer))) {
     fsQuad.material.map = ptRenderer.target.texture;
     fsQuad.render(renderer);
   }
+  // Pomiarem jest rzeczywisty odstep miedzy klatkami (zegar scienny rAF) - bez gl.finish,
+  // ktore blokowaloby glowny watek do konca kolejki GPU. Pierwsza klatka sluzy tylko jako punkt odniesienia.
+  const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  if (lastFrameWall > 0) {
+    const wallDt = Math.max(0, nowMs - lastFrameWall);
+    updateAdaptiveQuality(renderer, wallDt, nowMs);
+  }
+  lastFrameWall = nowMs;
   return true;
 }
 
@@ -356,3 +506,36 @@ export function setDenoiseStrength(v) {
 }
 
 export function getDenoiseStrength() { return denoiseStrength; }
+
+export function getPtSize() {
+  if (!ptRenderer) return null;
+  const w = ptRenderer.target.width, h = ptRenderer.target.height;
+  const b = lastRenderer ? basePtSize(lastRenderer) : { w, h };
+  return { w, h, baseW: b.w, baseH: b.h, scale: getScale(), avgMs: Math.round(frameAvgMs), auto: autoQuality, gpu: gpuClass };
+}
+
+export function getScale() {
+  if (!ptRenderer || !lastRenderer) return 1;
+  const b = basePtSize(lastRenderer);
+  const t = ptRenderer.target;
+  return Number((((t.width / Math.max(1, b.w)) + (t.height / Math.max(1, b.h))) / 2).toFixed(3));
+}
+
+export function getSamplesPerFrame() { return spp; }
+export function getAutoQuality() { return autoQuality; }
+
+export function setAutoQuality(v) {
+  const next = !!v;
+  if (next === autoQuality) return;
+  autoQuality = next;
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(AUTO_QUALITY_KEY, autoQuality ? '1' : '0'); } catch (e) {}
+  qualityScale = lastRenderer ? startScale(lastRenderer) : 1; frameAvgMs = 0; slowStreak = 0; fastStreak = 0; lastQualityAdjust = 0; lastFrameWall = 0;
+  if (active && lastRenderer) syncPtSize(lastRenderer);
+}
+
+export function getInfo() {
+  const w = ptRenderer ? ptRenderer.target.width : 0;
+  const h = ptRenderer ? ptRenderer.target.height : 0;
+  const b = lastRenderer ? basePtSize(lastRenderer) : { w, h };
+  return { w, h, baseW: b.w, baseH: b.h, scale: getScale(), avgMs: Math.round(frameAvgMs), spp, auto: autoQuality, gpu: gpuClass, denoise, samples: samples(), warming: false, warmupMs: 0, warmupError: null };
+}

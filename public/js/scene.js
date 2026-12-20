@@ -13,11 +13,16 @@ import * as store from './store.js';
 import { materialFor, preloadKrono } from './materials.js';
 import { buildHinge } from './hinge.js';
 import { drawerDims } from './drawer-systems.js';
-import { handleSpecFor } from './handles.js';
-import { connectorHolesForPanel } from './drilling.js';
 import * as raytrace from './raytrace.js';
 import { sunInfo } from './sun.js';
-import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
+import { cutPanelGeometry, polyPanelGeometry, cutoutPanelGeometry, panelHolesGeometry, addEdgeBands } from './scene-geometry.js';
+import { connMaterial, collisionMaterial, lightMaterial, iconOutlineMaterial, runnerMaterial } from './scene-materials.js';
+import { addKlamka, makeHandleGroup, addHandleTo } from './scene-handles.js';
+import { connectorSpec, isConnType } from './connectors.js';
+import { windowDims } from './window-types.js';
+import { garagePanelPose } from './garage-door.js';
+import { liftPose } from './lift-pose.js';
+export { panelHolesGeometry };
 
 export let renderer, scene, camera, controls, raycaster, pointer;
 let perspCam = null;
@@ -25,6 +30,7 @@ let orthoCam = null;
 let activeView = 'persp';
 const quadOrthos = { top: null, left: null, front: null };
 let iconMode = false;
+let roomIconMode = false; // miniatury pomieszczeń przykładowych: czyste jasne tło studyjne, bez HDRI
 let composer = null;
 let ssaoPass = null;
 let bwPass = null;
@@ -33,16 +39,36 @@ let dirLight = null;
 let ambientLight = null;
 let sunLight = null;
 let rayFillLight = null;
+let daylightGroup = null; // światła dzienne z okien (miękkie SpotLighty pełniące rolę area lightów okien)
+let daylightDefs = []; // otwory okienne (pozycja, kierunek do wnętrza, rozmiar) - wypełniane w updateRoom
 export const elementGroups = new Map();
 export const raycasterMeshes = [];
 export const connectionMeshes = [];
 export const panelMeshes = [];
 export const handleMeshes = [];
 export const doorPivots = new Map();
+const coverParts = new Map(); // id elementu -> części rolety/żaluzji do animacji podnoszenia
 const attachedConnectors = new Set();
 
 const modelCache = new Map();
 const modelLoading = new Set();
+// Ekrany monitorów/telewizorów (dekoracje): nocą delikatnie świecą, sterowane suwakiem jasności lampek.
+// Model GLB telewizora ma ekran jako osobną siatkę z materiałem mat16 (normalna -Z).
+const SCREEN_MODELS = {
+  'telewizor.glb': { material: 'mat16', normal: [0, 0, -1] }
+};
+const SCREEN_NIGHT_EMISSIVE = 0x86b4e6;
+const SCREEN_NIGHT_EMISSIVE_INTENSITY = 1.5;
+const SCREEN_LIGHT_COLOR = 0x9fc6ff;
+const SCREEN_LIGHT_BASE = 36000;
+const SCREEN_LIGHT_BASE_PHOTO = 46000;
+const SCREEN_LIGHT_RANGE = 1800;
+// Domyślny mnożnik jasności listwy LED pod szafką wiszącą (emissive + światło punktowe).
+// Ma być subtelna; suwak jasności lampek (0–200%) nadal skaluje ją od zera do 2× bazy.
+const UNDER_CABINET_LED_SCALE = 0.35;
+let lastRtStatusText = '';
+let rtBadgeShown = false; // czy w biezacym uruchomieniu ray tracingu pokazano juz plakietke (po pierwszej probce)
+let rtCompiledMarked = false; // czy zapisano juz flage stolarz_rt_compiled w localStorage
 // Ładuje modele GLB (dekoracje) i odświeża scenę po załadowaniu.
 export function loadModels(filenames) {
   (filenames || []).forEach((filename) => {
@@ -52,6 +78,7 @@ export function loadModels(filenames) {
       modelCache.set(filename, gltf.scene);
       modelLoading.delete(filename);
       buildScene();
+      if (!iconMode) updateNightLights();
     }, undefined, () => { modelLoading.delete(filename); });
   });
 }
@@ -114,10 +141,23 @@ export function initThree() {
   controls.maxPolarAngle = Math.PI * 0.55;
   controls.minDistance = 200;
   controls.maxDistance = 80000;
-  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+  // LPM na pustym tle = przesuwanie widoku (pan); na obiekcie interaction wyłącza OrbitControls (pauseOrbit).
+  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
   // dotyk: 1 palec = obrót kamery (na elemencie przeciąganie — interaction wyłącza OrbitControls),
   // 2 palce = zoom + przesuwanie (pan)
   controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+  // Po ręcznym obrocie (PPM / 1 palec) dociągnij widok do najbliższego 90°, jeśli jest blisko.
+  controls.addEventListener('end', () => {
+    if (!canRotateView()) return;
+    // Dokończ od razu resztkę bezwładności tłumienia, żeby snap ocenił finalny kąt.
+    const damp = controls.enableDamping;
+    if (damp) {
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = damp;
+    }
+    snapViewToRightAngle();
+  });
 
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
@@ -125,9 +165,10 @@ export function initThree() {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   ssaoPass = new SSAOPass(scene, camera, store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
-  ssaoPass.kernelRadius = 60;
-  ssaoPass.minDistance = 2;
-  ssaoPass.maxDistance = 180;
+  // AO (kontaktowe cienie w narożnikach/meandrach) w jednostkach mm sceny
+  ssaoPass.kernelRadius = 50;
+  ssaoPass.minDistance = 1;
+  ssaoPass.maxDistance = 150;
   ssaoPass.enabled = false;
   composer.addPass(ssaoPass);
   composer.addPass(new OutputPass());
@@ -136,7 +177,7 @@ export function initThree() {
   composer.addPass(bwPass);
   composer.setSize(store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
   setPhotoreal(false);
-  if (!iconMode) loadStudioHDR(); // załaduj scenerię (HDRI) od razu, żeby była widoczna za oknem
+  if (!iconMode && !roomIconMode) loadStudioHDR(); // załaduj scenerię (HDRI) od razu, żeby była widoczna za oknem
 
   // Zoom w widoku 2×2: działa w każdym kwadrancie (ortho skalowanie frustum, perspektywa dolly).
   renderer.domElement.addEventListener('wheel', (e) => {
@@ -279,9 +320,25 @@ export function renderFrame() {
     if (bwPass) bwPass.enabled = false;
     if (raytrace.shouldRebuild()) raytrace.rebuild(scene, renderer);
     if (raytrace.renderSample(camera, renderer)) {
-      if (raytrace.samples() >= 1) {
-        const status = store.$('raytrace-status');
-        if (status) status.classList.add('hidden');
+      const status = store.$('raytrace-status');
+      if (status && raytrace.getInfo) {
+        const info = raytrace.getInfo();
+        // Przed pierwsza probka (samples >= 1) zostaw baner rozgrzewki/kompilacji shaderow.
+        if (rtBadgeShown || info.samples >= 1) {
+          rtBadgeShown = true;
+          if (!rtCompiledMarked) {
+            rtCompiledMarked = true;
+            try { localStorage.setItem('stolarz_rt_compiled', '1'); } catch (e) {}
+          }
+          const txt = 'Raytracing: ' + info.w + '×' + info.h + ' · ' + info.spp + ' spp' + (info.auto ? ' · auto ' + Math.round(info.scale * 100) + '%' : '');
+          if (txt !== lastRtStatusText) {
+            lastRtStatusText = txt;
+            status.classList.remove('hidden');
+            status.classList.remove('rt-warm');
+            status.classList.add('rt-badge');
+            status.textContent = txt;
+          }
+        }
       }
       return;
     }
@@ -321,28 +378,48 @@ export async function startRaytrace() {
   if (gridHelper) gridHelper.visible = false;
   if (axesGroup) axesGroup.visible = false;
   const status = store.$('raytrace-status');
-  if (status) status.classList.remove('hidden');
+  if (status) { status.classList.remove('hidden'); status.classList.remove('rt-badge'); }
+  lastRtStatusText = '';
+  rtBadgeShown = false;
+  // Raytracing: kanwa w 1:1 css px — pathtracer i tak renderuje w ograniczonej rozdzielczosci wewnetrznej i skaluje wynik
+  renderer.setPixelRatio(1);
+  updateSize();
   const r = await raytrace.start(scene, camera, renderer, equirectTexture);
-  if (r && r.ok && raytrace.setEnvIntensity) raytrace.setEnvIntensity(isNightNow() ? 0.8 : 6.0);
-  if (status) status.classList.add('hidden');
+  if (r && r.ok && raytrace.setEnvIntensity) raytrace.setEnvIntensity(raytraceEnvIntensity());
+  // Status zostaje widoczny (baner kompilacji/generowania) az do pierwszej probki - renderFrame podmieni go na plakietke.
+  if (!r || !r.ok) {
+    if (status) status.classList.add('hidden');
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    updateSize();
+    if (gridHelper) gridHelper.visible = true;
+    if (axesGroup) axesGroup.visible = true;
+  }
   return r;
 }
 export function stopRaytrace() {
   raytrace.stop();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  updateSize();
   if (roomGroup) roomGroup.visible = true;
   if (axesGroup) axesGroup.visible = true;
   updateRoomVisibility();
   updateGridVisibility();
   const status = store.$('raytrace-status');
-  if (status) status.classList.add('hidden');
+  if (status) { status.classList.add('hidden'); status.classList.remove('rt-badge'); status.classList.remove('rt-warm'); }
+  lastRtStatusText = '';
+  rtBadgeShown = false;
 }
 export function isRaytracing() { return raytrace.isActive(); }
+export function isRaytraceWarming() { return !!(raytrace.isWarming && raytrace.isWarming()); }
 export function raytraceSupported() { return raytrace.supported(); }
 export function raytraceSamples() { return raytrace.samples(); }
 export function setRayQuality(n) { raytrace.setSamplesPerFrame(n); }
 export function setDenoise(v) { raytrace.setDenoise(v); }
 export function setDenoiseStrength(v) { raytrace.setDenoiseStrength(v); }
 export function getDenoiseStrength() { return raytrace.getDenoiseStrength ? raytrace.getDenoiseStrength() : 'strong'; }
+export function setAutoQuality(v) { if (raytrace.setAutoQuality) raytrace.setAutoQuality(v); }
+export function getAutoQuality() { return raytrace.getAutoQuality ? raytrace.getAutoQuality() : true; }
+export function getRaytraceInfo() { return raytrace.getInfo ? raytrace.getInfo() : null; }
 
 export function updateSize() {
   const w = store.$('viewport-wrap').clientWidth;
@@ -394,7 +471,7 @@ export function setView(mode) {
     controls.object = perspCam;
     controls.enableRotate = true;
     controls.enableZoom = false; // zoom w 2×2 obsługuje własny handler (per kwadrant)
-    controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }; // LPM = pan (kamery perspektywicznej)
     controls.maxPolarAngle = Math.PI * 0.55;
     controls.target.set(0, 400, 0);
     controls.update();
@@ -406,7 +483,7 @@ export function setView(mode) {
     controls.object = camera;
     controls.enableRotate = true;
     controls.enableZoom = true;
-    controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }; // LPM na pustym tle = pan
     controls.maxPolarAngle = Math.PI * 0.55;
     controls.target.set(0, 400, 0);
     controls.update();
@@ -419,12 +496,61 @@ export function setView(mode) {
   const isoView = activeView === 'iso';
   controls.enableRotate = isoView;
   controls.enableZoom = false; // zoom w widoku płaskim obsługuje własny handler (podąża za kursorem)
-  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: isoView ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN };
+  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: isoView ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN }; // LPM na pustym tle = pan
   controls.minPolarAngle = 0;
   controls.maxPolarAngle = isoView ? Math.PI * 0.52 : Math.PI;
   controls.target.set(0, midY, 0);
   fitOrtho();
   controls.update();
+}
+
+const VIEW_ROTATE_STEP_DEG = 15;
+const ORBIT_SNAP_DEG = 6;
+
+function canRotateView() {
+  return activeView === 'persp' || activeView === 'quad' || activeView === 'iso';
+}
+
+function applyViewRotation(rad) {
+  if (!controls || !camera || !isFinite(rad) || Math.abs(rad) < 1e-9) return false;
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  if (activeView === 'top') {
+    // Rzut z góry: obrót wokół pionu nie rusza pozycji kamery — kręcimy wektorem „góra”.
+    camera.up.applyAxisAngle(upAxis, rad);
+  } else {
+    // Obrót kamery wokół pionowej osi przechodzącej przez cel (jak PPM, ale o zadany kąt).
+    const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+    offset.applyAxisAngle(upAxis, rad);
+    camera.position.copy(controls.target).add(offset);
+  }
+  camera.lookAt(controls.target);
+  camera.updateMatrixWorld(true);
+  controls.update();
+  return true;
+}
+
+// Obrót widoku o dowolny kąt w stopniach (dodatni = kamera krąży w prawo wokół celu, wokół osi Y).
+export function rotateView(deg) {
+  if (!controls || !camera || !isFinite(deg) || !deg) return false;
+  return applyViewRotation(THREE.MathUtils.degToRad(deg));
+}
+
+// Obrót o jeden skok (15°) w lewo (dir < 0) lub w prawo (dir > 0).
+export function rotateViewStep(dir) {
+  return rotateView((dir < 0 ? -1 : 1) * VIEW_ROTATE_STEP_DEG);
+}
+
+// Dociągnij widok do najbliższej wielokrotności 90°, jeśli ręczny obrót skończył się blisko niej.
+export function snapViewToRightAngle(maxDeg) {
+  if (!controls || !camera || !canRotateView()) return false;
+  const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
+  const az = Math.atan2(offset.x, offset.z);
+  const step = Math.PI / 2;
+  const nearest = Math.round(az / step) * step;
+  const diff = nearest - az;
+  const limit = THREE.MathUtils.degToRad(maxDeg == null ? ORBIT_SNAP_DEG : maxDeg);
+  if (Math.abs(diff) < 1e-6 || Math.abs(diff) > limit) return false;
+  return applyViewRotation(diff);
 }
 
 function fitOrtho() {
@@ -602,6 +728,13 @@ export function frameRoom(opts) {
   updateRoomVisibility(perspCam.position);
 }
 
+export function setRoomIconMode(v) {
+  roomIconMode = !!v;
+  if (roomIconMode && scene && !iconMode) scene.background = new THREE.Color(0xaecde5);
+}
+
+export function modelsLoading() { return modelLoading.size > 0; }
+
 export function setIconMode(v) {
   iconMode = !!v;
   if (iconMode) {
@@ -648,8 +781,8 @@ function loadStudioHDR() {
       equirectTexture = tex;
       hdrTexture = pmrem.fromEquirectangular(tex).texture;
       hdrLoading = false;
-      if (photoreal && !iconMode) scene.environment = hdrTexture;
-      if (!iconMode && photoreal) scene.background = equirectTexture; // sceneria widoczna w trybie foto/raytrace; w normalnym ciemne tło
+      if (photoreal && !iconMode && !roomIconMode) scene.environment = hdrTexture;
+      if (!iconMode && photoreal && !roomIconMode) scene.background = equirectTexture; // sceneria widoczna w trybie foto/raytrace; w normalnym ciemne tło
     }, undefined, () => attempt(i + 1));
   };
   attempt(0);
@@ -675,13 +808,13 @@ export function setPhotoreal(v) {
       } else {
         scene.environment = hdrTexture || envTexture;
         scene.environmentIntensity = hdrTexture ? 0.44 : 0.38;
-        if (!hdrTexture) loadStudioHDR();
-        scene.background = equirectTexture || new THREE.Color(0xb8bdc2);
+        if (!hdrTexture && !roomIconMode) loadStudioHDR();
+        scene.background = roomIconMode ? new THREE.Color(0xaecde5) : (equirectTexture || new THREE.Color(0xb8bdc2));
       }
       scene.fog = null;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = night ? 1.05 : 0.74;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio * 1.5, 3));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio * 1.5, 2));
       if (hemiLight) hemiLight.intensity = night ? 0.008 : 0.1;
       if (dirLight) dirLight.intensity = night ? 0.02 : 1.45;
       if (ssaoPass) ssaoPass.enabled = true;
@@ -710,187 +843,7 @@ export function updateGridVisibility() {
   gridHelper.visible = !photoreal && !roomRendered;
 }
 
-function connMaterial(color) {
-  return new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, roughness: 0.5 });
-}
-
-function collisionMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.4, metalness: 0.0, emissive: 0x2a0000 });
-}
-
-function lightMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0xfff6e0, roughness: 0.35, metalness: 0.0, emissive: 0xffe6a8, emissiveIntensity: 3.5 });
-}
-
-// Klamka (lever) do drzwi pomieszczeń — róża + szyjka + pozioma rączka (zamiast walca)
-let doorLeverMatCache = null;
-function doorLeverMaterial() {
-  if (!doorLeverMatCache) doorLeverMatCache = new THREE.MeshStandardMaterial({ color: 0xb4b8be, metalness: 0.85, roughness: 0.28 });
-  return doorLeverMatCache;
-}
-function makeKlamkaGroup() {
-  const m = doorLeverMaterial();
-  const g = new THREE.Group();
-  const rose = new THREE.Mesh(new THREE.CylinderGeometry(26, 26, 8, 24), m);
-  rose.rotation.x = Math.PI / 2;
-  g.add(rose);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 38, 14), m);
-  neck.rotation.x = Math.PI / 2;
-  neck.position.z = 23;
-  g.add(neck);
-  const lever = new THREE.Mesh(new THREE.CapsuleGeometry(10, 88, 5, 14), m);
-  lever.rotation.z = Math.PI / 2;
-  lever.position.set(-54, 0, 43);
-  g.add(lever);
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
-  return g;
-}
-// alongX: skrzydło w płaszczyźnie XY (grubość w Z); inaczej: płaszczyzna ZY (grubość w X)
-function addKlamka(parent, alongX, fsign, uPos, yPos, faceOff) {
-  const k = makeKlamkaGroup();
-  const off = faceOff == null ? 10 : faceOff;
-  let m = 1;
-  if (alongX) {
-    k.rotation.y = fsign > 0 ? 0 : Math.PI;
-    m = fsign > 0 ? 1 : -1;
-    if (uPos < 0) m = -m;
-    k.position.set(uPos, yPos, fsign * off);
-  } else {
-    k.rotation.y = fsign > 0 ? Math.PI / 2 : -Math.PI / 2;
-    m = fsign > 0 ? -1 : 1;
-    k.position.set(fsign * off, yPos, uPos);
-  }
-  if (m < 0) k.scale.x = -1;
-  parent.add(k);
-}
-
-let iconOutlineMat = null;
-function iconOutlineMaterial() {
-  if (!iconOutlineMat) iconOutlineMat = new THREE.MeshBasicMaterial({ color: 0x1b1713, side: THREE.BackSide });
-  return iconOutlineMat;
-}
-function handleMaterial() {
-  return new THREE.MeshStandardMaterial({ color: 0x2f343b, metalness: 0.85, roughness: 0.25 });
-}
-let runnerMatCache = null;
-function runnerMaterial() {
-  if (!runnerMatCache) runnerMatCache = new THREE.MeshStandardMaterial({ color: 0x636b73, metalness: 0.85, roughness: 0.32 });
-  return runnerMatCache;
-}
-
-// Uchwyt wg katalogu (handles.js): gałka / uchwyt łukowy / profil. Lokalnie: płaszczyzna frontu w z=0, uchwyt na +z.
-function makeHandleGroup(el, horizontal, spanLimit) {
-  const spec = handleSpecFor(el);
-  const g = new THREE.Group();
-  if (spec.type === 'none') return g;
-  const wood = (spec.id || '').indexOf('wood') >= 0 || (spec.id || '').indexOf('oak') >= 0;
-  const mat = new THREE.MeshStandardMaterial({ color: spec.finish, metalness: wood ? 0.1 : 0.85, roughness: 0.35 });
-  if (spec.type === 'knob') {
-    const rad = (spec.size || 30) / 2;
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 14, 12), mat); stem.rotation.x = Math.PI / 2; stem.position.z = 7;
-    const knob = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 0.82, 14, 20), mat); knob.rotation.x = Math.PI / 2; knob.position.z = 19;
-    g.add(stem, knob);
-  } else if (spec.type === 'bar') {
-    const len = Math.min(spanLimit || 192, spec.len || 128);
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, len, 12), mat); bar.rotation.z = Math.PI / 2; bar.position.z = 26; g.add(bar);
-    const p1 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 24, 10), mat); p1.rotation.x = Math.PI / 2; p1.position.set(-len * 0.34, 0, 13);
-    const p2 = p1.clone(); p2.position.x = len * 0.34; g.add(p1, p2);
-  } else {
-    const len = Math.min(spanLimit || 220, 260);
-    const prof = new THREE.Mesh(new THREE.BoxGeometry(len, 22, 14), mat); prof.position.z = 7; g.add(prof);
-  }
-  if (!horizontal) g.rotation.z = Math.PI / 2;
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.userData.isHardware = true; } });
-  return g;
-}
-function addHandleTo(parent, el, horizontal, spanLimit, x, y, zFace) {
-  const g = makeHandleGroup(el, horizontal, spanLimit);
-  g.position.set(x || 0, y || 0, zFace || 0);
-  parent.add(g);
-}
-
-import { applianceGroup } from './appliances.js';
-
-const csgEvaluator = new Evaluator();
-const csgMat = new THREE.MeshBasicMaterial();
-const holeGeomCache = new Map();
-
-// Prawdziwe otwory w płycie pod łączniki (CSG): przewiercone na wylot w płycie z twarzą
-// prostopadłą do osi śruby oraz ślepe (34 mm) w płycie wierconej z krawędzi.
-// Płyta z ukośnym cięciem górnej krawędzi (el.cut = { left, right } — spadek w mm przy lewej/prawej stronie).
-function cutPanelGeometry(el) {
-  const w = el.width, h = el.height, t = el.thickness || 18;
-  const cl = Math.max(0, Math.min(h - 1, Number(el.cut.left) || 0));
-  const cr = Math.max(0, Math.min(h - 1, Number(el.cut.right) || 0));
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, -h / 2);
-  s.lineTo(w / 2, -h / 2);
-  s.lineTo(w / 2, h / 2 - cr);
-  s.lineTo(-w / 2, h / 2 - cl);
-  s.closePath();
-  const geo = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false });
-  geo.translate(0, 0, -t / 2);
-  // UV 0..1 jak na płycie prostokątnej (tekstury oklein)
-  const pos = geo.attributes.position, uv = geo.attributes.uv;
-  if (pos && uv) {
-    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
-    uv.needsUpdate = true;
-  }
-  return geo;
-}
-
-export function panelHolesGeometry(el, geom) {
-  const w = el.width || 0, h = el.height || 0, t = el.thickness || 18;
-  if (!w || !h) return geom;
-  // otwory liczone wspólnym modułem drilling.js (te same co w mapach wierceń instrukcji)
-  const holes = connectorHolesForPanel(el, store.state.elements);
-  if (!holes.length) return geom;
-  // cache: ta sama płyta + te same otwory = gotowa geometria CSG (oszczędza przeliczanie przy każdej przebudowie sceny)
-  const cacheKey = [w, h, t].map((v) => Number(v).toFixed(1)).join('x') + '|' + holes.map((h) =>
-    h.r.toFixed(1) + ',' + h.depth.toFixed(1) + ',' + h.center[0].toFixed(0) + ',' + h.center[1].toFixed(0) + ',' + h.center[2].toFixed(0) + ',' +
-    h.dir[0].toFixed(2) + ',' + h.dir[1].toFixed(2) + ',' + h.dir[2].toFixed(2)).join(';');
-  const cached = holeGeomCache.get(cacheKey);
-  if (cached) { geom.dispose(); return cached; }
-  csgEvaluator.useGroups = false;
-  let current = new Brush(geom, csgMat);
-  current.updateMatrixWorld();
-  holes.forEach((h) => {
-    const cg = new THREE.CylinderGeometry(h.r, h.r, h.depth, 16);
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(h.dir[0], h.dir[1], h.dir[2]));
-    cg.applyQuaternion(q);
-    cg.translate(h.center[0], h.center[1], h.center[2]);
-    const b = new Brush(cg, csgMat);
-    b.updateMatrixWorld();
-    current = csgEvaluator.evaluate(current, b, SUBTRACTION);
-    current.updateMatrixWorld();
-  });
-  geom.dispose();
-  if (holeGeomCache.size > 500) holeGeomCache.clear();
-  holeGeomCache.set(cacheKey, current.geometry);
-  return current.geometry;
-}
-
-function addEdgeBands(mesh, el) {
-  if (!el.edgeBanding) return;
-  const md = store.materialDef(el.materialId);
-  const faceColor = md ? md.color : '#e9e7e2';
-  const bandMat = new THREE.MeshStandardMaterial({ color: faceColor, roughness: 0.6, metalness: 0.0 });
-  const rawMat = (iconMode || window.__stolarzCleanRender) ? bandMat : new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
-  const w = el.width, h = el.height, t = el.thickness || el.depth || 18;
-  const edges = [
-    ['top', w, 1.2, t + 0.8, 0, h / 2, 0],
-    ['bottom', w, 1.2, t + 0.8, 0, -h / 2, 0],
-    ['left', 1.2, h, t + 0.8, -w / 2, 0, 0],
-    ['right', 1.2, h, t + 0.8, w / 2, 0, 0]
-  ];
-  edges.forEach((e) => {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(e[1], e[2], e[3]), el.edgeBanding[e[0]] ? bandMat : rawMat);
-    strip.userData.isEdgeBand = true; // okleina nie wpływa na wykrywanie kolizji / DRC
-    strip.position.set(e[4], e[5], e[6]);
-    strip.userData.isHardware = true;
-    mesh.add(strip);
-  });
-}
+import { applianceGroup, applyCoverParts } from './appliances.js';
 
 export function elementGroup(el) {
   const g = new THREE.Group();
@@ -920,50 +873,87 @@ export function elementGroup(el) {
     inbus.rotation.x = Math.PI / 2;
     inbus.position.z = 19.3;
     g.add(body, neck, head, inbus);
-  } else if (el.type === 'eccentric') {
+  } else if (el.type === 'through') {
+    const spec = connectorSpec(el);
+    const bd = spec.boltDia || 6;
+    const len = spec.length || 60;
+    const metal = connMaterial(0x9aa0ad);
+    const dark = connMaterial(0x444444);
+    const holeMat = connMaterial(0x0a0a0a);
     const attached = attachedConnectors.has(el.id);
-    // Jeden szablon mimośrodu: śruba (trzpień + łeb) wzdłuż +Z, tarcza prostopadle (oś +X),
-    // rowek na tarczy od strony śruby, 2 kołki równoległe do śruby (wzdłuż Z, po bokach).
-    const wood = connMaterial(0xc9a06a);
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry((spec.holeDia || 6.5) / 2, (spec.holeDia || 6.5) / 2, len + 8, 14), holeMat);
+    hole.rotation.x = Math.PI / 2;
+    if (!attached) g.add(hole);
+    // śruba przelotowa: trzpień wzdłuż +Z, łeb na +Z, nakrętka i podkładki na -Z
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(bd / 2, bd / 2, len, 14), metal);
+    shaft.rotation.x = Math.PI / 2;
+    g.add(shaft);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(bd * 0.95, bd * 0.95, 3.2, 6), metal);
+    head.rotation.x = Math.PI / 2;
+    head.position.z = len / 2 + 1.6;
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(bd * 0.38, bd * 0.38, 1.2, 6), dark);
+    socket.rotation.x = Math.PI / 2;
+    socket.position.z = len / 2 + 3.4;
+    const nut = new THREE.Mesh(new THREE.CylinderGeometry(bd * 0.95, bd * 0.95, 4.8, 6), metal);
+    nut.rotation.x = Math.PI / 2;
+    nut.position.z = -len / 2 - 2.4;
+    const washer1 = new THREE.Mesh(new THREE.CylinderGeometry(bd * 1.25, bd * 1.25, 1.2, 18), metal);
+    washer1.rotation.x = Math.PI / 2;
+    washer1.position.z = -len / 2 + 0.6;
+    const washer2 = new THREE.Mesh(new THREE.CylinderGeometry(bd * 1.25, bd * 1.25, 1.2, 18), metal);
+    washer2.rotation.x = Math.PI / 2;
+    washer2.position.z = len / 2 - 0.6;
+    g.add(head, socket, nut, washer1, washer2);
+  } else if (el.type === 'eccentric') {
+    const spec = connectorSpec(el);
+    const attached = attachedConnectors.has(el.id);
+    const camDia = spec.camDia || 15;
+    const camDepth = spec.camDepth || 14;
+    const camR = camDia / 2 - 0.15;
+    const camOffset = spec.camOffset != null ? spec.camOffset : 6;
+    const boltLen = spec.boltLen || 34;
+    const boltDia = spec.boltDia || 5;
+    const faceDia = spec.faceDia || 8;
+    const faceDepth = spec.faceDepth || 12;
     const metal = connMaterial(0x9aa0ad);
     const camMat = connMaterial(0x4f8cff);
     const dark = connMaterial(0x444444);
     const holeMat = connMaterial(0x0a0a0a);
-    // otwory w płytach: pod śrubę (wzdłuż Z) i pod tarczę mimośrodu (wzdłuż X) — rysowane zawsze (jak pierwotnie)
-    const shaftHole = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 12, 12), holeMat);
-    shaftHole.rotation.x = Math.PI / 2;
-    shaftHole.position.z = 4;
-    if (!attached) g.add(shaftHole);
-    const camHole = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 10, 24), holeMat);
-    camHole.rotation.z = Math.PI / 2;
-    camHole.position.set(0, 0, -6);
-    if (!attached) g.add(camHole);
-    // śruba: trzpień wzdłuż +Z (w płytę A), łeb na −Z (w stronę tarczy) — 16 mm, nie wystaje z płyty
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 16, 12), metal);
-    shaft.rotation.x = Math.PI / 2;
-    shaft.position.z = 2;
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 6, 12), dark);
+    // Lokalnie: +Z = oś trzpienia wchodząca w płytę A (lico z kieszenią tarczy), −Z = trzpień w płytę B (krawędź).
+    // +X = przesunięcie kieszeni tarczy względem osi trzpienia (camOffset) w licu płyty A.
+    if (!attached) {
+      // otwór Ø8×12 na łeb trzpienia w licu płyty A
+      const boltHole = new THREE.Mesh(new THREE.CylinderGeometry(faceDia / 2, faceDia / 2, faceDepth, 16), holeMat);
+      boltHole.rotation.x = Math.PI / 2;
+      boltHole.position.set(0, 0, faceDepth / 2);
+      g.add(boltHole);
+      // kieszeń pod tarczę mimośrodu (Ø camDia × camDepth), przesunięta o camOffset
+      const camHole = new THREE.Mesh(new THREE.CylinderGeometry(camDia / 2, camDia / 2, camDepth, 24), holeMat);
+      camHole.rotation.x = Math.PI / 2;
+      camHole.position.set(camOffset, 0, camDepth / 2);
+      g.add(camHole);
+    }
+    // trzpień (śruba): gwintowana część wkręcona w krawędź płyty B na głębokość boltLen (wariant 16/24/34/44)
+    const shank = new THREE.Mesh(new THREE.CylinderGeometry(boltDia / 2, boltDia / 2, boltLen, 12), metal);
+    shank.rotation.x = Math.PI / 2;
+    shank.position.set(0, 0, -boltLen / 2);
+    // łeb trzpienia w otworze Ø8 płyty A (przy tarczy)
+    const headLen = Math.min(8, Math.max(4, camDepth - 4));
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(faceDia / 2 - 0.5, faceDia / 2 - 0.5, headLen, 16), metal);
     head.rotation.x = Math.PI / 2;
-    head.position.z = -6;
-    g.add(shaft, head);
-    // tarcza mimośrodu: dysk ø13 mm, oś +X (prostopadła do śruby), wyśrodkowana na łbie śruby
-    const cam = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 6.5, 8, 32), camMat);
-    cam.rotation.z = Math.PI / 2;
-    cam.position.set(0, 0, -6);
+    head.position.set(0, 0, headLen / 2);
+    g.add(shank, head);
+    // tarcza mimośrodu: walec Ø camDia, oś równoległa do osi trzpienia (+Z), osadzona w kieszeni płyty A
+    const cam = new THREE.Mesh(new THREE.CylinderGeometry(camR, camR, Math.max(2, camDepth - 0.4), 32), camMat);
+    cam.rotation.x = Math.PI / 2;
+    cam.position.set(camOffset, 0, camDepth / 2);
     g.add(cam);
-    // dziura w tarczy (ciemny otwór w osi, wchodzi tam śruba)
-    const hole = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 8.6, 24), dark);
-    hole.rotation.z = Math.PI / 2;
-    hole.position.set(0, 0, -6);
-    g.add(hole);
-    // 2 kołki równoległe do śruby (w płaszczyźnie płyty)
-    const dowel1 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 16, 12), wood);
-    dowel1.rotation.x = Math.PI / 2;
-    dowel1.position.set(0, 13, 2);
-    const dowel2 = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 16, 12), wood);
-    dowel2.rotation.x = Math.PI / 2;
-    dowel2.position.set(0, -13, 2);
-    g.add(dowel1, dowel2);
+    // gniazdo (ciemny otwór) w tarczy od strony lica
+    const slotR = Math.max(1.8, camDia * 0.16);
+    const slot = new THREE.Mesh(new THREE.CylinderGeometry(slotR, slotR, camDepth + 0.6, 16), dark);
+    slot.rotation.x = Math.PI / 2;
+    slot.position.set(camOffset, 0, camDepth / 2);
+    g.add(slot);
   } else {
     const mat = (!iconMode && !window.__stolarzCleanRender && (el.colliding || el.outOfRoom)) ? collisionMaterial() : materialFor(el); // ikony/miniatury: właściwy materiał bez czerwonych oznaczeń kolizji
     if (el.type === 'door' && el.doorType === 'pullout') {
@@ -971,7 +961,7 @@ export function elementGroup(el) {
       const pivot = new THREE.Group();
       const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
       panel.castShadow = true; panel.receiveShadow = true;
-      addEdgeBands(panel, el);
+      addEdgeBands(panel, el, iconMode);
       pivot.add(panel);
       if (el.handle !== false) {
         addHandleTo(panel, el, true, Math.min(260, el.width * 0.5), 0, el.height * 0.05, el.thickness / 2);
@@ -979,34 +969,67 @@ export function elementGroup(el) {
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'door' && el.doorType === 'sliding') {
-      // Drzwi przesuwne: płaska płyta, suwa się w X (bez zawiasów).
+      // Drzwi przesuwne: płaska płyta, suwa się w X (bez zawiasów). Obsługa skrzydła ściętego (poly / ukośne cięcie).
       const pivot = new THREE.Group();
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
+      const dGeom = el.poly ? polyPanelGeometry(el) : (el.cut ? cutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness));
+      const panel = new THREE.Mesh(dGeom, mat);
       panel.castShadow = true; panel.receiveShadow = true;
-      addEdgeBands(panel, el);
+      if (!el.poly && !el.cut) addEdgeBands(panel, el, iconMode);
       pivot.add(panel);
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'door') {
       const hingeSign = el.hingeSide === 'right' ? 1 : -1;
+      const isFlap = el.doorType === 'flap';
       const pivot = new THREE.Group();
       const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
-      panel.position.x = -hingeSign * (el.width / 2);
+      if (isFlap) {
+        // front uchylny (klapa górna): zawiasy przy górnej krawędzi, otwieranie do góry
+        panel.position.y = -el.height / 2;
+      } else {
+        panel.position.x = -hingeSign * (el.width / 2);
+      }
       panel.castShadow = true; panel.receiveShadow = true;
-      addEdgeBands(panel, el);
+      addEdgeBands(panel, el, iconMode);
       pivot.add(panel);
       if (el.hingeCount > 0) {
         for (let i = 0; i < el.hingeCount; i++) {
-          const span = Math.max(1, el.hingeCount - 1);
-          const hy = (el.height / 2) - 80 - i * ((el.height - 160) / span);
-          const hg = buildHinge(el, hingeSign, hy);
-          panel.add(hg.door);
-          g.add(hg.fixed);
+          if (isFlap) {
+            const sign = el.hingeCount >= 2 ? (i % 2 === 0 ? -1 : 1) : hingeSign;
+            const hy = (el.height / 2) - 45 - Math.floor(i / 2) * 70;
+            const hg = buildHinge(el, sign, hy);
+            panel.add(hg.door);
+            hg.fixed.position.y -= el.height / 2;
+            g.add(hg.fixed);
+          } else {
+            const span = Math.max(1, el.hingeCount - 1);
+            const hy = (el.height / 2) - 80 - i * ((el.height - 160) / span);
+            const hg = buildHinge(el, hingeSign, hy);
+            panel.add(hg.door);
+            g.add(hg.fixed);
+          }
+        }
+      }
+      if (isFlap || el.hingeType === 'flap') {
+        // siłowniki gazowe (2 szt. na front uchylny) — widoczny mały walec + tłoczysko
+        const strutMat = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.75, roughness: 0.35 });
+        const rodMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.9, roughness: 0.2 });
+        for (const sx of [-1, 1]) {
+          const sg = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, Math.min(160, Math.max(70, el.height * 0.28)), 12), strutMat);
+          body.userData.isHardware = true; body.castShadow = true;
+          const rod = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 70, 10), rodMat);
+          rod.position.y = body.geometry.parameters.height / 2 + 35;
+          rod.userData.isHardware = true;
+          sg.add(body, rod);
+          sg.position.set(sx * (el.width / 2 - 65), -el.height * 0.12, -el.thickness / 2 - 24);
+          sg.rotation.z = sx * 0.18;
+          g.add(sg);
         }
       }
       if (el.handle !== false) {
         if (el.hingeCount > 0) {
-          addHandleTo(panel, el, false, Math.min(240, el.height * 0.55), -hingeSign * (el.width / 2 - 30), -el.height * 0.05, el.thickness / 2);
+          addHandleTo(panel, el, false, Math.min(240, el.height * 0.55), -hingeSign * (el.width / 2 - 30), isFlap ? -el.height * 0.36 : -el.height * 0.05, el.thickness / 2);
         } else {
           // drzwi pomieszczenia: klamka (lever) z dwóch stron
           const ux = -hingeSign * (el.width / 2 - 70);
@@ -1015,28 +1038,44 @@ export function elementGroup(el) {
           addKlamka(panel, true, -1, ux, hy, el.thickness / 2 + 4);
         }
       }
-      pivot.position.set(hingeSign * (el.width / 2), 0, 0);
+      if (isFlap) pivot.position.set(0, el.height / 2, 0);
+      else pivot.position.set(hingeSign * (el.width / 2), 0, 0);
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'panel') {
       const pmat = el.light ? lightMaterial() : mat;
-      const pbase = el.cut ? cutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness);
+      const pbase = el.poly ? polyPanelGeometry(el) : (el.cut ? cutPanelGeometry(el) : (el.cutout ? cutoutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness)));
       const pgeom = panelHolesGeometry(el, pbase);
       const panel = new THREE.Mesh(pgeom, pmat);
       panel.castShadow = true; panel.receiveShadow = true;
-      if (!el.light) addEdgeBands(panel, el);
+      if (!el.light && !el.poly) addEdgeBands(panel, el, iconMode);
       g.add(panel);
       if (el.light) {
+        // Listwa LED pod szafką wiszącą: domyślnie subtelna (mnożnik lightScale). Starsze projekty
+        // bez lightScale rozpoznajemy po zestawie szafka-wiszaca; inne listwy (np. góra szafy) bez zmian.
+        let ledScale = 1;
+        if (typeof el.lightScale === 'number') ledScale = Math.max(0, el.lightScale);
+        else if (el.groupId) {
+          const ledGrp = store.getGroup(el.groupId);
+          if (ledGrp && ledGrp.assembly && ledGrp.assembly.kind === 'szafka-wiszaca') ledScale = UNDER_CABINET_LED_SCALE;
+        }
         // listwa LED: światło LINIOWE — rząd punktów świetlnych wzdłuż szerokości listwy (zamiast jednego punktu)
         const lw = Math.max(200, el.width || 1000);
         const n = Math.max(3, Math.min(9, Math.round(lw / 280) + 1));
-        const total = 1300;
+        const total = 1300 * ledScale;
         for (let li = 0; li < n; li++) {
           const fx = n === 1 ? 0 : (-0.5 + li / (n - 1)) * (lw - 120);
           const pl = new THREE.PointLight(0xffe6a8, total / n, 2600, 1.0);
           pl.position.set(fx, -80, 190);
+          pl.userData.isLampLight = true;
+          pl.userData.lampBaseIntensity = total / n;
+          pl.intensity = lampIntensity(total / n);
           g.add(pl);
         }
+        // sama listwa świeci (emissive) — również sterowana globalnym regulatorem jasności
+        panel.userData.isLampMesh = true;
+        panel.userData.lampBaseEmissive = ((panel.material && panel.material.emissiveIntensity) || 3.5) * ledScale;
+        if (panel.material) panel.material.emissiveIntensity = lampIntensity(panel.userData.lampBaseEmissive);
       }
     } else if (el.type === 'drawer') {
       const pivot = new THREE.Group();
@@ -1046,7 +1085,7 @@ export function elementGroup(el) {
         m.castShadow = true; m.receiveShadow = true;
         return m;
       };
-      const frontMat = materialFor(el);
+      const frontMat = materialFor(el, store.drawerFrontGrain(el));
       if (el.dimsV === 2) {
         // Realistyczna szuflada: front zewnętrzny + skrzynia wg stelaża (światła, grubości, wysokości).
         // Lokalnie: płaszczyzna frontu korpusu w z = 0, front na +z, skrzynia za frontem (−z).
@@ -1117,14 +1156,28 @@ export function elementGroup(el) {
         g.add(pivot);
         doorPivots.set(el.id, pivot);
       }
+    } else if (el.type === 'leg') {
+      // Regulowana nóżka meblowa (szafki kuchenne): czarny trzpień + stopa + płytka mocująca.
+      const legH = Math.max(10, el.height || 100);
+      const r = Math.max(10, (el.diameter || 50) / 2);
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.55, metalness: 0.35 });
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, 14, 16), legMat);
+      foot.position.y = -legH / 2 + 7;
+      const shaftLen = Math.max(4, legH - 26);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, shaftLen, 14), legMat);
+      shaft.position.y = -legH / 2 + 14 + shaftLen / 2;
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r * 0.85, 12, 16), legMat);
+      top.position.y = legH / 2 - 6;
+      [foot, shaft, top].forEach((m) => { m.castShadow = true; m.receiveShadow = true; m.userData.isHardware = true; m.userData.noCollide = true; g.add(m); });
     } else if (el.type === 'frame') {
       const box = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.depth || 18), mat);
       box.castShadow = true; box.receiveShadow = true;
       g.add(box);
     } else if (el.type === 'appliance') {
       const pivot = new THREE.Group();
-      applianceGroup(el, pivot);
+      const cover = applianceGroup(el, pivot);
       g.add(pivot);
+      if (cover) coverParts.set(el.id, cover);
       if (el.appliance === 'cargo-basket') doorPivots.set(el.id, pivot);
     } else if (el.type === 'model') {
       const modelSrc = modelCache.get(el.model);
@@ -1159,6 +1212,23 @@ export function elementGroup(el) {
             o.material = isArr ? tinted : tinted[0];
           }
         });
+        // Ekran telewizora: własna kopia materiału + znacznik do nocnego podświetlenia.
+        const scrCfg = SCREEN_MODELS[el.model];
+        if (scrCfg) {
+          clone.traverse((o) => {
+            if (!o.isMesh) return;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            if (!mats.some((m) => m && m.name === scrCfg.material)) return;
+            const sm = Array.isArray(o.material) ? o.material.map((m) => (m && m.clone ? m.clone() : m)) : (o.material && o.material.clone ? o.material.clone() : o.material);
+            o.material = sm;
+            const mat = Array.isArray(sm) ? sm[0] : sm;
+            o.userData.isScreenMesh = true;
+            o.userData.screenNormal = new THREE.Vector3(scrCfg.normal[0], scrCfg.normal[1], scrCfg.normal[2]);
+            o.userData.screenOffset = Math.max(160, Math.min(340, (el.height || 600) * 0.3));
+            o.userData.screenBaseEmissive = (mat && mat.emissive) ? mat.emissive.getHex() : 0x000000;
+            o.userData.screenBaseIntensity = (mat && typeof mat.emissiveIntensity === 'number') ? mat.emissiveIntensity : 1;
+          });
+        }
         g.add(clone);
       } else {
         const box = new THREE.Mesh(new THREE.BoxGeometry(el.width || 180, el.height || 450, el.depth || 180), mat);
@@ -1172,7 +1242,7 @@ export function elementGroup(el) {
     }
   }
 
-  if (store.edgeHighlight && el.type !== 'confirmat' && el.type !== 'eccentric') {
+  if (store.edgeHighlight && !isConnType(el.type)) {
     const boxes = [];
     g.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry' && !o.userData.iconHull) boxes.push(o); });
     boxes.forEach((o) => {
@@ -1286,7 +1356,7 @@ function computeConnectorAttachments() {
   attachedConnectors.clear();
   const panels = store.state.elements.filter((e) => e.type === 'panel' || e.type === 'door');
   store.state.elements.forEach((c) => {
-    if (c.type !== 'confirmat' && c.type !== 'eccentric') return;
+    if (!isConnType(c.type)) return;
     const cpos = new THREE.Vector3(c.transform.x || 0, c.transform.y || 0, c.transform.z || 0);
     for (const p of panels) {
       if (connectorInPanel(cpos, p)) { attachedConnectors.add(c.id); break; }
@@ -1303,6 +1373,7 @@ export function buildScene() {
     connectionMeshes.length = 0;
     panelMeshes.length = 0;
     doorPivots.clear();
+    coverParts.clear();
     store.state.elements.forEach((el) => {
       const g = elementGroup(el);
       elementGroups.set(el.id, g);
@@ -1310,7 +1381,7 @@ export function buildScene() {
       g.traverse((o) => {
         if (o.isMesh) {
           raycasterMeshes.push(o);
-          if (el.type === 'confirmat' || el.type === 'eccentric') connectionMeshes.push(o);
+          if (isConnType(el.type)) connectionMeshes.push(o);
           else panelMeshes.push(o);
         }
       });
@@ -1433,20 +1504,26 @@ export function updateAnimations() {
       pivot.position.z = el._open * (el.cargoTravel || 420);
     } else if (el.type === 'door' && el.doorType === 'sliding') {
       const dir = el.slideDir || 1;
-      pivot.position.x = el._open * dir * (el.width * 0.75);
-    } else if (el.type === 'appliance' && el.appliance === 'cargo-basket') {
+      const travel = (el.slideTravel != null) ? el.slideTravel : (el.width * 0.75);
+      pivot.position.x = el._open * dir * travel;
+    } else if (el.type === 'appliance' && (el.appliance === 'cargo-basket' || el.appliance === 'waste-bin')) {
       const front = store.state.elements.find((x) => x.groupId === el.groupId && x.doorType === 'pullout');
       const target = front ? (front._open || 0) * (front.cargoTravel || 420) : 0;
       if (Math.abs(pivot.position.z - target) > 0.5) moving = true;
       pivot.position.z = target;
     } else if (el.type === 'door') {
-      const hingeSign = el.hingeSide === 'right' ? 1 : -1;
-      pivot.rotation.y = hingeSign * el._open * (Math.PI * 110 / 180);
+      if (el.doorType === 'flap') {
+        pivot.rotation.x = -el._open * (Math.PI * 92 / 180);
+        pivot.rotation.y = 0;
+      } else {
+        const hingeSign = el.hingeSide === 'right' ? 1 : -1;
+        pivot.rotation.y = hingeSign * el._open * (Math.PI * 110 / 180);
+      }
     } else if (el.type === 'drawer') {
       pivot.position.z = el._open * ((el.depth || 300) * 0.7);
     }
   });
-  // Łóżko ze stelażem podnoszonym (lift-up): obrót wokół zawiasu przy zagłówku
+  // Łóżko ze stelażem podnoszonym (lift-up): obrót wokół zawiasu przy zagłówku (oś lokalna zestawu)
   store.state.elements.forEach((el) => {
     if (!el.liftPart) return;
     const g = elementGroups.get(el.id);
@@ -1455,13 +1532,10 @@ export function updateAnimations() {
     const target = el.open ? 1 : 0;
     if (Math.abs(target - el._liftOpen) > 0.004) { el._liftOpen += (target - el._liftOpen) * 0.12; moving = true; }
     else el._liftOpen = target;
-    const hinge = el.liftHinge || { y: 0, z: 0 };
-    const ang = -el._liftOpen * (Math.PI * 52 / 180); // stelaż unosi się w górę (przeciwnie do +z)
-    const base = el._liftBase || (el._liftBase = { x: el.transform.x, y: el.transform.y, z: el.transform.z, rx: el.transform.rx || 0, ry: el.transform.ry || 0, rz: el.transform.rz || 0 });
-    const dy = base.y - hinge.y, dz = base.z - hinge.z;
-    const ca = Math.cos(ang), sa = Math.sin(ang);
-    g.position.set(base.x, hinge.y + dy * ca - dz * sa, hinge.z + dy * sa + dz * ca);
-    g.rotation.set(base.rx + ang, base.ry, base.rz);
+    const grp = el.groupId ? store.getGroup(el.groupId) : null;
+    const pose = liftPose(el, grp);
+    g.position.copy(pose.position);
+    g.quaternion.copy(pose.quaternion);
   });
   // Otwieranie drzwi/okien pomieszczenia (pivoty z updateRoom).
   openingPivots.forEach((op, id) => {
@@ -1474,32 +1548,19 @@ export function updateAnimations() {
     o._open += (openTarget - o._open) * openSpeed;
     if (Math.abs(openTarget - o._open) > 0.01) moving = true; else o._open = openTarget;
     if (op.type === 'garage-section') {
-      // Brama segmentowa: panele są połączone krawędziami i jadą po wspólnej ścieżce
-      // (pion → łuk o promieniu R → poziom pod sufitem). Krawędź prowadząca to linia
-      // zawiasów na wewnętrznej stronie paneli; grubość paneli (46 mm) jest uwzględniana
-      // przez przesunięcie środka panelu na zewnątrz łuku.
-      const tOpen = o._open;
+      // Brama segmentowa: panele tworzą połączony łańcuch na wspólnej ścieżce
+      // (pion → łuk → poziom). Każdy panel jest odcinkiem między punktami linii zawiasów,
+      // więc końce stykają się także na zagięciu; długość panelu dopasowuje się do cięciwy.
+      const tOpen = Math.max(0, Math.min(1, o._open));
       const N = op.N, ph = op.ph, H = op.doorH, inZ = op.inZ;
-      const TH = 46;                        // grubość panelu bramy (mm)
-      const yTop = H + 170;                 // docelowa wysokość środków paneli poziomo pod sufitem
-      const R = Math.min(360, ph * 0.8);    // promień łuku linii zawiasów (wewnętrzna krawędź)
-      const yHinge = yTop - TH / 2;         // linia zawiasów po złożeniu (środek panelu wyżej o TH/2)
-      const cornerY = yHinge - R;
-      const z0 = inZ * (TH / 2);            // linia zawiasów przy pionie (wewnętrzna krawędź)
-      const vLen = cornerY;
-      const arcLen = R * Math.PI / 2;
-      const u = tOpen * (vLen + arcLen);    // wspólne przesunięcie całego łańcucha paneli
+      const gap = 6;
+      const baseH = Math.max(1, ph - gap);
       for (let j = 0; j < N; j++) {
         const pm = op.panels[j];
-        const s = u + j * ph;               // dolna krawędź panelu j; górna = dolna następnego (połączone)
-        let ey, ez, th;
-        if (s <= vLen) { ey = s; ez = z0; th = 0; }
-        else if (s <= vLen + arcLen) { th = (s - vLen) / R; ey = cornerY + R * Math.sin(th); ez = z0 + inZ * R * (1 - Math.cos(th)); }
-        else { th = Math.PI / 2; ey = yHinge; ez = z0 + inZ * (R + (s - vLen - arcLen)); }
-        const cs = Math.cos(th), sn = Math.sin(th);
-        // środek panelu = punkt na linii zawiasów + (ph/2) wzdłuż stycznej + (TH/2) na zewnątrz łuku
-        pm.position.set((op.doorW || 0) / 2, ey + (ph / 2) * cs + (TH / 2) * sn, ez + inZ * ((ph / 2) * sn - (TH / 2) * cs));
-        pm.rotation.x = inZ * th;
+        const pose = garagePanelPose(j, tOpen, { N, ph, doorH: H, inZ });
+        pm.scale.y = Math.max(0.05, (pose.chord - gap) / baseH);
+        pm.position.set((op.doorW || 0) / 2, pose.y, pose.z);
+        pm.rotation.x = pose.rx;
       }
     } else if (op.type === 'garage') {
       // brama garażowa (ściany boczne): podnosi się do góry (panel wjeżdża w nadproże)
@@ -1510,6 +1571,17 @@ export function updateAnimations() {
       if (op.axis === 'z') op.pivot.rotation.z = op.sign * o._open * ang;
       else op.pivot.rotation.y = op.sign * o._open * ang;
     }
+  });
+  // Osłony okien (rolety/żaluzje): płynne podnoszenie/opuszczanie wg el.open (0..1).
+  store.state.elements.forEach((el) => {
+    if (el.type !== 'appliance' || (el.appliance !== 'roller' && el.appliance !== 'blinds')) return;
+    const parts = coverParts.get(el.id);
+    if (!parts) return;
+    if (el._open === undefined) el._open = el.open || 0;
+    const target = Math.max(0, Math.min(1, Number(el.open) || 0));
+    if (Math.abs(target - el._open) > 0.002) { el._open += (target - el._open) * 0.18; moving = true; }
+    else if (el._open !== target) { el._open = target; moving = true; }
+    applyCoverParts(parts, el._open);
   });
   if (moving) raytrace.markDirty();
 }
@@ -1527,6 +1599,7 @@ export const openingPivots = new Map(); // openingId -> { pivot, type, sign, axi
 export function toggleOpening(id) {
   const o = (store.openings || []).find((x) => x.id === id);
   if (!o) return;
+  if (o.type === 'window' && !windowDims(o).openable) return; // okno stałe nie ma skrzydła
   o.open = o.open ? 0 : 1;
   raytrace.markDirty();
 }
@@ -1625,6 +1698,27 @@ function floorMaterial(w, d) {
     }
     ctx.fillStyle = 'rgba(70,70,72,0.5)'; // fugi
     for (let k = 0; k <= tn; k++) { ctx.fillRect(k * ts - 2, 0, 4, cv.height); ctx.fillRect(0, k * ts - 2, cv.width, 4); }
+  } else if (store.floorType === 'microcement') {
+    // mikrocement: miękkie chmury, delikatne smugi i drobne speckle
+    for (let k = 0; k < 90; k++) {
+      const x = rnd(0, cv.width), y = rnd(0, cv.height), rad = rnd(60, 260);
+      const light = Math.random() < 0.5;
+      const a = rnd(0.02, 0.06);
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, light ? 'rgba(255,255,255,' + a.toFixed(3) + ')' : 'rgba(0,0,0,' + a.toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    for (let k = 0; k < 24; k++) {
+      ctx.strokeStyle = 'rgba(255,255,255,' + rnd(0.015, 0.045).toFixed(3) + ')';
+      ctx.lineWidth = rnd(6, 26);
+      ctx.beginPath();
+      const sy = rnd(0, cv.height);
+      ctx.moveTo(-40, sy);
+      ctx.bezierCurveTo(cv.width * 0.3, sy + rnd(-120, 120), cv.width * 0.7, sy + rnd(-120, 120), cv.width + 40, sy + rnd(-80, 80));
+      ctx.stroke();
+    }
   } else {
     // deski: rzędy z przesunięciem i usłojeniem
   const rows = 8, rowH = cv.height / rows;
@@ -1693,7 +1787,7 @@ function floorMaterial(w, d) {
   tex.repeat.set(Math.max(1, w / 1600), Math.max(1, d / 1600));
   tex.colorSpace = THREE.SRGBColorSpace;
   if (renderer && renderer.capabilities) tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.0 });
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: store.floorType === 'microcement' ? 0.32 : 0.55, metalness: 0.0 });
 }
 
 function wallMaterial() {
@@ -1705,6 +1799,64 @@ function wallMaterial() {
 function isNightNow() {
   const s = store.sun || {};
   return s.enabled === false || sunInfo(s).dayFactor < 0.28;
+}
+
+// Intensywnosc HDRI/srodowiska w pathtracerze: dzien pelny 6.0, zmierzch proporcjonalnie mniej, noc 0.8.
+function raytraceEnvIntensity() {
+  if (isNightNow()) return 0.8;
+  const info = sunInfo(store.sun || {});
+  const df = Math.max(0, Math.min(1, info.dayFactor));
+  return 2.2 + 3.8 * df;
+}
+
+// Swiatlo dzienne z okien: dla kazdego otworu okiennego (zwyklego i dachowego) miekki SpotLight
+// skierowany do wnetrza pomieszczenia. Intensywnosc zalezy od wysokosci slonca i orientacji okna,
+// barwa miesza chlodne swiatlo nieba z cieplym sloncem. W trybie foto najwieksze okna rzucaja miekkie cienie.
+function updateDaylight() {
+  if (!scene) return;
+  if (daylightGroup) { scene.remove(daylightGroup); daylightGroup = null; }
+  if (!sunLight || iconMode || roomIconMode || !store.showRoom) return;
+  if (isNightNow()) return;
+  const s = store.sun || {};
+  const info = sunInfo(s);
+  if (s.enabled === false || info.altitude <= -0.02) return;
+  if (!daylightDefs.length) return;
+  const dayFactor = Math.max(0, Math.min(1, info.dayFactor));
+  const room = store.room || {};
+  const diag = Math.max(2500, Math.hypot(room.width || 0, room.depth || 0) + 1500);
+  const hlen = Math.hypot(info.dir.x, info.dir.z);
+  const skyCol = new THREE.Color(0xdbe8ff);
+  const warmCol = new THREE.Color(info.color);
+  const g = new THREE.Group();
+  g.name = 'daylight';
+  const defs = daylightDefs.slice().sort((a, b) => (b.w * b.h) - (a.w * a.h)).slice(0, 8);
+  defs.forEach((d, idx) => {
+    const facing = hlen > 0.05 ? Math.max(0, (d.nx * info.dir.x + d.nz * info.dir.z) / hlen) : 0.5;
+    const areaFactor = Math.max(0.35, Math.min(2.0, (d.w * d.h) / 1200000));
+    const dayScale = 0.35 + 0.65 * dayFactor;
+    const base = 2400000 * areaFactor * dayScale * (0.55 + 0.45 * facing) * (photoreal ? 1.0 : 0.85);
+    const color = skyCol.clone().lerp(warmCol, 0.35 + 0.35 * facing);
+    const angle = Math.min(Math.PI / 2, 1.12);
+    const sl = new THREE.SpotLight(color, base, 0, angle, 0.9, 2);
+    sl.position.set(d.x, d.y, d.z);
+    sl.target.position.set(d.x + d.nx * diag, d.y + d.ny * diag, d.z + d.nz * diag);
+    sl.userData.isFillLight = true; // pathtracer pomija (korzysta z HDRI przez otwory okien)
+    sl.userData.isDaylight = true;
+    if (photoreal && idx < 3) {
+      // miekkie cienie z okien (rama/skrzydla, meble) tylko w trybie foto i dla najwiekszych okien
+      sl.castShadow = true;
+      sl.shadow.mapSize.set(1024, 1024);
+      sl.shadow.camera.near = 40;
+      sl.shadow.camera.far = diag + 4000;
+      sl.shadow.bias = -0.002;
+      sl.shadow.normalBias = 2;
+    }
+    g.add(sl);
+    g.add(sl.target);
+  });
+  if (!g.children.length) return;
+  daylightGroup = g;
+  scene.add(g);
 }
 
 // Aktualizuje słońce (kierunek geogr. + data + godzina) i przełącza na sztuczne światło nocą.
@@ -1751,15 +1903,72 @@ export function updateSun() {
       renderer.toneMappingExposure = 1.05;
     } else {
       scene.environment = hdrTexture || envTexture;
-      scene.environmentIntensity = hdrTexture ? 0.44 : 0.38;
+      scene.environmentIntensity = (hdrTexture ? 0.44 : 0.38) * (0.6 + 0.4 * Math.max(0, Math.min(1, info.dayFactor)));
       if (equirectTexture) scene.background = equirectTexture;
       if (dirLight) dirLight.intensity = 1.45;
       renderer.toneMappingExposure = 0.74;
     }
   }
-  if (raytrace && raytrace.setEnvIntensity) raytrace.setEnvIntensity(night ? 0.8 : 6.0);
+  if (raytrace && raytrace.setEnvIntensity) raytrace.setEnvIntensity(raytraceEnvIntensity());
+  updateDaylight();
   updateNightLights();
   raytrace.markDirty();
+}
+
+// Globalna jasność lampek i świateł LED (0..LAMP_BRIGHTNESS_MAX, 1 = baza) — wspólny mnożnik dla wszystkich sztucznych
+// źródeł światła (lampki, lampy sufitowe, listwy LED). Wartość trzymana w store.lampBrightness.
+function lampFactor() {
+  const v = store.lampBrightness;
+  return (typeof v === 'number') ? Math.max(0, Math.min(store.LAMP_BRIGHTNESS_MAX, v)) : 1;
+}
+function lampIntensity(base) { return base * lampFactor(); }
+
+// Ustawia globalną jasność lampek i natychmiast aktualizuje światła oraz (jeśli aktywny) ray tracing.
+export function setLampBrightness(v) {
+  if (typeof v === 'number') store.setLampBrightness(v);
+  applyLampBrightness();
+}
+
+function applyLampBrightness() {
+  if (!scene) return;
+  const f = lampFactor();
+  scene.traverse((o) => {
+    if (o.isLight && o.userData.isLampLight && typeof o.userData.lampBaseIntensity === 'number') {
+      o.intensity = o.userData.lampBaseIntensity * f;
+    }
+    if (o.isMesh && o.userData.isLampMesh && typeof o.userData.lampBaseEmissive === 'number') {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = o.userData.lampBaseEmissive * f; });
+    }
+  });
+  raytrace.markDirty();
+}
+
+// Ekrany monitorów/telewizorów: nocą podbijamy emissive ekranu (dzień bez zmian).
+function updateScreenGlow(night) {
+  if (!scene) return;
+  const f = lampFactor();
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.userData.isScreenMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (night) {
+      o.userData.isLampMesh = true;
+      o.userData.lampBaseEmissive = SCREEN_NIGHT_EMISSIVE_INTENSITY;
+      mats.forEach((m) => {
+        if (!m) return;
+        if (m.emissive && m.emissive.setHex) m.emissive.setHex(SCREEN_NIGHT_EMISSIVE);
+        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = o.userData.lampBaseEmissive * f;
+      });
+    } else {
+      o.userData.isLampMesh = false;
+      delete o.userData.lampBaseEmissive;
+      mats.forEach((m) => {
+        if (!m) return;
+        if (m.emissive && m.emissive.setHex) m.emissive.setHex(typeof o.userData.screenBaseEmissive === 'number' ? o.userData.screenBaseEmissive : 0x000000);
+        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = typeof o.userData.screenBaseIntensity === 'number' ? o.userData.screenBaseIntensity : 1;
+      });
+    }
+  });
 }
 
 // Nocą (w każdym trybie): punktowe światła w miejscach lamp (lampka, lampa-sufitowa) — ciepłe, o ograniczonym zasięgu.
@@ -1769,6 +1978,7 @@ export function updateNightLights() {
   const s = store.sun || {};
   const info = sunInfo(s);
   const night = s.enabled === false || info.dayFactor < 0.28;
+  updateScreenGlow(night);
   if (!night) return;
   const g = new THREE.Group();
   const LAMP_DY = { 'lampka.glb': 280, 'lampa-sufitowa.glb': -160 };
@@ -1778,7 +1988,8 @@ export function updateNightLights() {
     if (dy == null) return;
     const isPhoto = photoreal && !iconMode;
     // Świat jest w milimetrach — natężenie światła punktowego skaluje się z d² (1,5 m = 1500 jedn.)
-    const pl = new THREE.PointLight(0xffc98f, isPhoto ? 3200000 : 2600000, 4200, 2);
+    const lampBase = isPhoto ? 3200000 : 2600000;
+    const pl = new THREE.PointLight(0xffc98f, lampIntensity(lampBase), 4200, 2);
     pl.position.set(el.transform.x || 0, (el.transform.y || 0) + dy, el.transform.z || 0);
     // lampy rzucają cienie (PointLight → 6 ścian mapy cienia)
     pl.castShadow = true;
@@ -1786,20 +1997,47 @@ export function updateNightLights() {
     pl.shadow.camera.near = 180; // klipsuje własną geometrię lampy (klosz), żeby nie zasłaniała światła
     pl.shadow.camera.far = 4200;
     pl.shadow.bias = -0.004;
+    pl.userData.isLampLight = true;
+    pl.userData.lampBaseIntensity = lampBase;
     g.add(pl);
   });
   if (!g.children.length) {
     // brak lamp — jedno łagodne światło pod sufitem, żeby dało się ocenić wnętrze nocą
     const r = store.room || {};
     const isPhoto = photoreal && !iconMode;
-    const pl = new THREE.PointLight(0xffc98f, isPhoto ? 4500000 : 4000000, 5000, 2);
+    const lampBase = isPhoto ? 4500000 : 4000000;
+    const pl = new THREE.PointLight(0xffc98f, lampIntensity(lampBase), 5000, 2);
     pl.position.set(0, Math.max(1800, (r.height || 2500) * 0.82), 0);
     pl.castShadow = true;
     pl.shadow.mapSize.set(512, 512);
     pl.shadow.camera.near = 120;
     pl.shadow.camera.far = 5000;
     pl.shadow.bias = -0.004;
+    pl.userData.isLampLight = true;
+    pl.userData.lampBaseIntensity = lampBase;
     g.add(pl);
+  }
+  // Ekrany monitorów/telewizorów: delikatne chłodne światło przed ekranem (sterowane tym samym suwakiem).
+  if (scene) {
+    const isPhoto = photoreal && !iconMode;
+    const screenBase = isPhoto ? SCREEN_LIGHT_BASE_PHOTO : SCREEN_LIGHT_BASE;
+    scene.updateMatrixWorld(true);
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.userData.isScreenMesh) return;
+      let visible = true;
+      for (let p = o; p; p = p.parent) { if (p.visible === false) { visible = false; break; } }
+      if (!visible) return;
+      const pos = new THREE.Vector3();
+      o.getWorldPosition(pos);
+      const n = o.userData.screenNormal;
+      const normal = (n && n.isVector3 ? n.clone() : new THREE.Vector3((n && n.x) || 0, (n && n.y) || 0, (n && n.z) || 1)).transformDirection(o.matrixWorld).normalize();
+      pos.addScaledVector(normal, o.userData.screenOffset || 170);
+      const pl = new THREE.PointLight(SCREEN_LIGHT_COLOR, lampIntensity(screenBase), SCREEN_LIGHT_RANGE, 2);
+      pl.position.copy(pos);
+      pl.userData.isLampLight = true;
+      pl.userData.lampBaseIntensity = screenBase;
+      g.add(pl);
+    });
   }
   nightLightsGroup = g;
   scene.add(g);
@@ -1810,6 +2048,8 @@ export function updateRoom() {
   wallMeshes = [];
   openingPivots.clear();
   openingMeshes.length = 0;
+  daylightDefs = [];
+  if (daylightGroup) { scene.remove(daylightGroup); daylightGroup = null; }
   if (rayFillLight) rayFillLight.intensity = 0;
   if (!store.showRoom || !store.room) return;
   const w = store.room.width || 0, h = store.room.height || 0, d = store.room.depth || 0;
@@ -1844,7 +2084,7 @@ export function updateRoom() {
   };
 
   // Ściany z otworami (okna/drzwi) — segmenty wokół otworów, żeby był widok za oknem i wpadało światło.
-  const oDoorW = 900, oDoorH = 2000, oGarageW = 2600, oGarageH = 2200, oWinW = 1200, oWinH = 1200, oSillY = 1000;
+  const oDoorW = 900, oDoorH = 2000, oGarageW = 2600, oGarageH = 2200;
   const slopeDrop = Math.min(store.slope || 0, hh - 200);
   const slopeAngle = Math.max(5, Math.min(85, store.slopeAngle || 40)) * Math.PI / 180;
   const slopeRun = slopeDrop / Math.tan(slopeAngle); // zasięg poziomy skosu
@@ -1873,10 +2113,11 @@ export function updateRoom() {
     const addHoles = (shape, bottom) => {
       for (const o of openings) {
         const c = ((o.pos || 0.5) - 0.5) * wd.len;
-        const oLen = o.w || (o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW));
+        const wdims = o.type === 'window' ? windowDims(o) : null;
+        const oLen = o.w || (o.type === 'garage' ? oGarageW : (wdims ? wdims.w : oDoorW));
         const x0 = c - oLen / 2, x1 = c + oLen / 2;
         let y0 = 0, y1;
-        if (o.type === 'window') { y0 = oSillY; y1 = oSillY + oWinH; }
+        if (wdims) { y0 = wdims.sill; y1 = Math.min(hh, wdims.sill + wdims.h); }
         else if (o.type === 'garage') y1 = oGarageH;
         else y1 = oDoorH;
         if (y1 <= bottom) continue;
@@ -1922,8 +2163,9 @@ export function updateRoom() {
     const half = wd.len / 2;
     const ranges = opens.map((o) => {
       const c = ((o.pos || 0.5) - 0.5) * wd.len;
-      const oLen = o.w || (o.type === 'garage' ? oGarageW : (o.type === 'window' ? oWinW : oDoorW));
-      return { o, c0: c - oLen / 2, c1: c + oLen / 2 };
+      const wdims = o.type === 'window' ? windowDims(o) : null;
+      const oLen = o.w || (o.type === 'garage' ? oGarageW : (wdims ? wdims.w : oDoorW));
+      return { o, wdims, c0: c - oLen / 2, c1: c + oLen / 2 };
     });
     const seg = (c0, c1, y0, y1) => {
       if (c1 - c0 < 0.5 || y1 - y0 < 0.5) return;
@@ -1945,9 +2187,10 @@ export function updateRoom() {
     let cur = -half;
     ranges.forEach((r) => {
       seg(cur, r.c0, 0, wd.topH);
-      const top = r.o.type === 'window' ? (oSillY + oWinH) : (r.o.type === 'garage' ? oGarageH : oDoorH);
+      const wTop = r.wdims ? Math.min(hh, r.wdims.sill + r.wdims.h) : 0;
+      const top = r.o.type === 'window' ? wTop : (r.o.type === 'garage' ? oGarageH : oDoorH);
       seg(r.c0, r.c1, top, wd.topH);
-      if (r.o.type === 'window') seg(r.c0, r.c1, 0, oSillY);
+      if (r.o.type === 'window') seg(r.c0, r.c1, 0, r.wdims.sill);
       cur = r.c1;
     });
     seg(cur, half, 0, wd.topH);
@@ -2129,6 +2372,8 @@ export function updateRoom() {
       rHandle.position.set(frameT + sw - 100, 0, 0); sashInner.add(rHandle);
       g.add(sash);
       openingPivots.set(o.id, { pivot: sash, type: 'roof', sign: 1, axis: 'z' });
+      // okno dachowe: miękkie światło dzienne wpadające przez połać skosu
+      daylightDefs.push({ x: cx + sMid * Math.cos(angle) + th * 0.5 * Math.sin(angle), y: cy - sMid * Math.sin(angle) + th * 0.5 * Math.cos(angle), z: 0, nx: -Math.sin(angle), ny: -Math.cos(angle), nz: 0, w: roofWinW * 0.85, h: Math.min(roofWinH, 1200) * 0.85 });
       cur = s1;
     }
     addSeg(cur, L / 2);
@@ -2158,6 +2403,8 @@ export function updateRoom() {
   const arcMat = new THREE.MeshBasicMaterial({ color: 0x8a6a48, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
   for (const o of (store.openings || [])) {
     if (o.type === 'roof') continue; // okno dachowe rysowane razem ze skosem
+    // Normalna ścianki otworu - żeby skrzydło/okno znikało razem ze ścianą od strony kamery (przekrój).
+    const wallN = o.wall === 'back' ? { x: 0, y: 0, z: -1 } : o.wall === 'left' ? { x: -1, y: 0, z: 0 } : o.wall === 'right' ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
     const pos = o.pos || 0.5;
     let cx, cz, ix, iz, alongX; // środek otworu, kierunek do wnętrza, orientacja wzdłuż ściany
     if (o.wall === 'back') { cx = (pos - 0.5) * w; cz = -d / 2; ix = 0; iz = 1; alongX = true; }
@@ -2169,6 +2416,8 @@ export function updateRoom() {
       const doorW = isGarage ? 2600 : 900, doorH = isGarage ? 2200 : 2000;
       // Skrzydło na zawiasie (pivot), żeby dało się je otworzyć.
       const pivot = new THREE.Group();
+      pivot.userData.wallNormal = wallN;
+      wallMeshes.push(pivot);
       if (alongX) pivot.position.set(cx - doorW / 2, 0, cz + iz * 17);
       else pivot.position.set(cx + ix * 17, 0, cz - doorW / 2);
       if (isGarage && alongX) {
@@ -2221,17 +2470,22 @@ export function updateRoom() {
           arc.rotation.x = -Math.PI / 2;
           // środek łuku przy zawiasie (końcu drzwi), nie w środku skrzydła
           arc.position.set(alongX ? (cx - doorW / 2 + ix * 17) : (cx + ix * 17), 0.7, alongX ? (cz + iz * 17) : (cz - doorW / 2 + iz * 17));
+          arc.userData.wallNormal = wallN;
+          wallMeshes.push(arc);
           roomGroup.add(arc);
         }
         openingMeshes.push(leaf);
       }
     } else {
-      const winW = o.w || 1200, winH = o.h || 1200, sillY = 1000;
-      // Okno: rama zewnętrzna (białe PVC), skrzydło uchylne na zawiasie + skrzydło stałe (przy szer. >= ~640)
+      const wdims = windowDims(o);
+      const winW = wdims.w, winH = wdims.h, sillY = wdims.sill;
+      // Okno: rama zewnętrzna (białe PVC) i skrzydła wg wybranego typu (jedno-/dwu-/trzyskrzydłowe, stałe, balkonowe, małe)
       const winFrameMat = new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.45, metalness: 0.05 });
       const wg = new THREE.Group(); // lokalny układ okna: X wzdłuż ściany, Y w górę, +Z do wnętrza
       if (alongX) { wg.position.set(cx, sillY, cz + iz * 15); wg.rotation.y = iz > 0 ? 0 : Math.PI; }
       else { wg.position.set(cx + ix * 15, sillY, cz); wg.rotation.y = ix > 0 ? Math.PI / 2 : -Math.PI / 2; }
+      wg.userData.wallNormal = wallN;
+      wallMeshes.push(wg);
       roomGroup.add(wg);
       const frameT = 60, frameD = 70;
       const fb = (bw, bh, bx, by) => { const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, frameD), winFrameMat); m.position.set(bx, by, 0); m.castShadow = true; m.receiveShadow = true; wg.add(m); return m; };
@@ -2240,8 +2494,11 @@ export function updateRoom() {
       fb(frameT, Math.max(10, winH - 2 * frameT), -winW / 2 + frameT / 2, winH / 2);
       fb(frameT, Math.max(10, winH - 2 * frameT), winW / 2 - frameT / 2, winH / 2);
       const innerW = Math.max(40, winW - 2 * frameT), innerH = Math.max(40, winH - 2 * frameT);
-      const two = innerW >= 520;
-      const leafW = two ? (innerW - 8) / 2 : innerW;
+      let nSashes = wdims.sashes;
+      if (!o.winType && innerW < 520) nSashes = 1; // zgodność ze starym renderem wąskich okien bez wybranego typu
+      nSashes = Math.max(1, Math.min(3, nSashes));
+      const gapW = 8;
+      const leafW = Math.max(20, (innerW - gapW * (nSashes - 1)) / nSashes);
       const sashT = 46;
       // skrzydło: rama + szyba; origin przy lewej krawędzi skrzydła, rysowane od x=0..w0
       const mkSash = (w0) => {
@@ -2255,37 +2512,46 @@ export function updateRoom() {
         openingMeshes.push(gl);
         return sg;
       };
-      // skrzydło uchylne (lewe): zawias przy lewej krawędzi, otwiera się do wnętrza
-      const pivot = new THREE.Group();
-      pivot.position.set(-innerW / 2, frameT, 0);
-      pivot.add(mkSash(leafW));
-      const hnd = new THREE.Mesh(new THREE.BoxGeometry(16, 90, 26), new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.8, roughness: 0.3 }));
-      hnd.position.set(leafW - sashT / 2, innerH * 0.5, frameD / 2 + 10);
-      pivot.add(hnd);
-      wg.add(pivot);
-      openingPivots.set(o.id, { pivot, type: 'window', sign: -1 });
-      if (two) {
-        const rgt = mkSash(leafW);
-        rgt.position.set(innerW / 2 - leafW + 2, frameT, 0);
-        wg.add(rgt);
+      for (let si = 0; si < nSashes; si++) {
+        const sx = -innerW / 2 + si * (leafW + gapW);
+        if (si === 0 && wdims.openable) {
+          // skrzydło uchylne: zawias przy lewej krawędzi, otwiera się do wnętrza
+          const pivot = new THREE.Group();
+          pivot.position.set(sx, frameT, 0);
+          pivot.add(mkSash(leafW));
+          const hnd = new THREE.Mesh(new THREE.BoxGeometry(16, 90, 26), new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.8, roughness: 0.3 }));
+          hnd.position.set(leafW - sashT / 2, innerH * 0.5, frameD / 2 + 10);
+          pivot.add(hnd);
+          wg.add(pivot);
+          openingPivots.set(o.id, { pivot, type: 'window', sign: -1 });
+        } else {
+          const sash = mkSash(leafW);
+          sash.position.set(sx, frameT, 0);
+          wg.add(sash);
+        }
       }
-      // parapet (dolna półka wystająca do wewnątrz)
-      const sillDepth = 170, sillT = 28;
-      const sill = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW + 40 : sillDepth, sillT, alongX ? sillDepth : winW + 40), wallMat);
-      sill.position.set(cx + ix * (sillDepth / 2 + 10), sillY - sillT / 2, cz + iz * (sillDepth / 2 + 10));
-      roomGroup.add(sill);
+      // parapet (dolna półka wystająca do wewnątrz) — tylko dla okien z parapetem (nie dla drzwi balkonowych)
+      if (sillY > 0) {
+        const sillDepth = 170, sillT = 28;
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW + 40 : sillDepth, sillT, alongX ? sillDepth : winW + 40), wallMat);
+        sill.position.set(cx + ix * (sillDepth / 2 + 10), sillY - sillT / 2, cz + iz * (sillDepth / 2 + 10));
+        roomGroup.add(sill);
+      }
       // wnęka (ościeżnica): nadproże + boki, wpuszczone do wewnątrz
       const reveal = 90, ft = 20, ri = reveal / 2 + 6;
       const mk = (fw, fh, fd, fx, fy, fz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, fd), wallMat); m.position.set(fx, fy, fz); m.receiveShadow = true; roomGroup.add(m); };
       mk(alongX ? winW + 2 * ft : reveal, ft, alongX ? reveal : winW + 2 * ft, cx + ix * ri, sillY + winH + ft / 2, cz + iz * ri);
       mk(alongX ? ft : reveal, winH, alongX ? reveal : ft, cx - (alongX ? winW / 2 + ft / 2 : 0) + ix * ri, sillY + winH / 2, cz - (alongX ? 0 : winW / 2 + ft / 2) + iz * ri);
       mk(alongX ? ft : reveal, winH, alongX ? reveal : ft, cx + (alongX ? winW / 2 + ft / 2 : 0) + ix * ri, sillY + winH / 2, cz + (alongX ? 0 : winW / 2 + ft / 2) + iz * ri);
+      // okno: miękkie światło dzienne (szeroki penumbra = rola area lightu okna)
+      daylightDefs.push({ x: cx + ix * 70, y: sillY + winH / 2, z: cz + iz * 70, nx: ix, ny: 0, nz: iz, w: winW * 0.85, h: winH * 0.85 });
     }
   }
 
   scene.add(roomGroup);
   updateRoomVisibility();
   updateGridVisibility();
+  updateDaylight();
 }
 
 function rebuildRoomSketch() {
@@ -2339,7 +2605,7 @@ function rebuildRoomSketch() {
   // otwory (okna/drzwi) — kolorowe znaczniki na krawędzi podłogi
   (store.openings || []).forEach((o) => {
     if (o.type === 'roof') return;
-    const len = o.w || (o.type === 'garage' ? 2600 : (o.type === 'window' ? 1200 : 900));
+    const len = o.w || (o.type === 'garage' ? 2600 : (o.type === 'window' ? windowDims(o).w : 900));
     const c = ((o.pos || 0.5) - 0.5);
     const alongX = (o.wall === 'front' || o.wall === 'back');
     const col = o.type === 'window' ? 0x3f8fd0 : 0xb37333;
@@ -2357,7 +2623,7 @@ export function updateRoomVisibility(camPos) {
   const room = store.room;
   if (!room || !room.width) { if (roomSketch) roomSketch.visible = false; if (roomGroup) roomGroup.visible = false; return; }
   // Tryb konstrukcji: zamiast pełnego renderu pomieszczenia — szkic (obrys + siatka 10 cm / 1 m)
-  const key = room.width + '|' + (room.height || 0) + '|' + room.depth + '|' + (store.openings || []).map((o) => o.type + ':' + o.wall + ':' + o.pos + ':' + (o.w || '')).join(',');
+  const key = room.width + '|' + (room.height || 0) + '|' + room.depth + '|' + (store.openings || []).map((o) => o.type + ':' + (o.winType || '') + ':' + o.wall + ':' + o.pos + ':' + (o.w || '')).join(',');
   if (key !== sketchKey) { sketchKey = key; rebuildRoomSketch(); }
   const sketch = store.workMode === 'construction' && !photoreal && !iconMode && !!store.showRoom;
   if (roomSketch) roomSketch.visible = sketch;

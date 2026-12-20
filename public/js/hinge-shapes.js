@@ -44,7 +44,9 @@ export function buildHingeShape(THREE, type, opts = {}) {
   const isHalf = type === 'cup-half';
   const isInset = type === 'cup-inset';
   const isPush = type === 'cup-push';
-  const armLen = isCorner ? 24 : (isInset ? 46 : 34);
+  const isFlap = type === 'flap';
+  // klapowy: krótkie ramię (montaż w górze szafki, front uchylny do góry)
+  const armLen = isFlap ? 18 : (isCorner ? 24 : (isInset ? 46 : 34));
   const plateX = half - 15 - (isHalf ? 9.5 : 0) - (isCorner ? -5 : 0); // corner: płytka bliżej krawędzi
   const plateZ = zFace - armLen - 4;
 
@@ -117,6 +119,11 @@ export function buildHingeShape(THREE, type, opts = {}) {
 
   // --- płytka montażowa ~50x20 mm na boku korpusu (cienka w X, płaszczyzna YZ) ---
   addBox(fixed, 3, 20, 50, plateX, 0, plateZ, steel);
+  if (isFlap) {
+    // dodatkowy wspornik montażowy zawiasu klapowego (mocowanie w górnej części szafki)
+    addBox(fixed, 8, 26, 16, plateX + 4, 0, plateZ, steel);
+    addCyl(fixed, 3.0, 12, 'y', plateX + 4, 0, plateZ + 2, dark, 14);
+  }
   // widoczne otwory / wkręty mocujące (4) na licu płytki od strony wnętrza korpusu (-X)
   for (const dy of [-6, 6]) {
     for (const dz of [-16, 16]) {
@@ -131,4 +138,4 @@ export function buildHingeShape(THREE, type, opts = {}) {
   return { door, fixed };
 }
 
-export const HINGE_SHAPE_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass'];
+export const HINGE_SHAPE_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass', 'flap'];

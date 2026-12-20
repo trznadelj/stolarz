@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as store from './store.js';
 import { setSelected, elementGroups } from './scene.js';
 import { t as tr } from './i18n.js';
+import { eccentricVariant, connectionName } from './connectors.js';
 import * as tplSzafka from './templates/szafka.js';
 import * as tplSzafa from './templates/szafa.js';
 import * as tplRegal from './templates/regal.js';
@@ -32,66 +33,29 @@ import * as tplSzafkaCargo from './templates/szafka-cargo.js';
 import * as tplSzafkaCargoWysoka from './templates/szafka-cargo-wysoka.js';
 import * as tplSzafkaPodPiekarnik from './templates/szafka-pod-piekarnik.js';
 import * as tplSzafkaLustro from './templates/szafka-lustro.js';
+import * as tplCokol from './templates/cokol.js';
+import * as tplBlenda from './templates/blenda.js';
+import * as tplSzafkaNarozna from './templates/szafka-narozna.js';
+import * as tplBlatNarozny from './templates/blat-narozny.js';
+import * as tplSzafkaPodOkap from './templates/szafka-pod-okap.js';
+import * as tplSzafkaKosz from './templates/szafka-kosz.js';
+import * as tplObudowaLodowki from './templates/obudowa-lodowki.js';
+import * as tplLozkoPojemnik from './templates/lozko-pojemnik.js';
+import * as tplPanelTv from './templates/panel-tv.js';
+import * as tplGarderoba from './templates/garderoba.js';
+import * as tplSzafkaPodSkos from './templates/szafka-pod-skos.js';
+import * as tplMebelGeneryczny from './templates/mebel-generyczny.js';
+import { computeCabinetLayout, normalizeInteriorModule, legacyModulesForType, layoutInteriorModules } from './cabinet-model.js';
+export { normalizeInteriorModule, legacyModulesForType, layoutInteriorModules };
+import { tplPanel, tplDoor, boxCabinet, hangerRailZ, addWardrobeAccessories, makeCornerConnections, makeShelfEl, makeHangingRailEl, makeDrawerEl, makePlinthEl, adjustableLegPositions, makeAdjustableLegEl, panelLegPositions, makePanelLegEl, connectionEuler } from './cabinet-core.js';
+export { tplPanel, tplDoor, boxCabinet };
 import { drawerSystemFor, pickRunnerLength, DEFAULT_DRAWER_SYSTEM } from './drawer-systems.js';
 import { slidingDims, DEFAULT_SLIDING_SYSTEM } from './sliding-systems.js';
 import { DEFAULT_HANDLE } from './handles.js';
+import { hingeCountForHeight } from './hinge.js';
+import { getCabinetPreset } from './cabinet-presets.js';
 
-export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
-  return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, edgeBanding: eb ? { top: eb.top, bottom: eb.bottom, left: eb.left, right: eb.right } : { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: rx || 0, ry: ry || 0, rz: rz || 0 } };
-}
-export function hingeCountFor(h, w) { return h >= 1900 ? 4 : ((h >= 1100 || (w || 0) > 650) ? 3 : 2); }
-export function tplDoor(name, w, h, t, matId, x, y, z, hinges, side) {
-  return { id: store.newId(), type: 'door', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, hingeCount: hinges, hingeSide: side, hingeModel: 'blum-clip', handle: true, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: 0, ry: 0, rz: 0 } };
-}
-
-// Skrzynia bez drzwi i bez kolizji: boki pełne, tył/dno/wierzch między bokami.
-export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, flatDepth, noTop) {
-  const els = [];
-  const innerW = w - 2 * t;
-  const innerH = h - 2 * t;
-  const topCovers = topOverlap === 'top';
-  // W zależności od konstrukcji zmieniają się krawędzie widoczne, więc i okleina
-  const ebSide = topCovers
-    ? { top: false, bottom: false, left: true, right: false }
-    : { top: true, bottom: true, left: true, right: false };
-  const ebFlat = topCovers
-    ? { top: true, bottom: true, left: true, right: true }
-    : { top: true, bottom: true, left: false, right: false };
-  const ebAll = { top: true, bottom: true, left: true, right: true };
-  const ebNone = { top: false, bottom: false, left: false, right: false };
-  const sideH = topCovers ? innerH : h;
-  const flatW = topCovers ? w : innerW;
-  const fd = flatDepth || d;
-  const fz = (fd - d) / 2; // wysunięcie do przodu (np. szafa przesuwna — prowadnice drzwi)
-  els.push(tplPanel(tr('n.leftSide'), fd, sideH, t, matId, -w / 2 + t / 2, 0, fz, 0, Math.PI / 2, 0, ebSide));
-  els.push(tplPanel(tr('n.rightSide'), fd, sideH, t, matId, w / 2 - t / 2, 0, fz, 0, Math.PI / 2, 0, ebSide));
-  if (backType === 'mdf') {
-    if (backMount === 'groove') {
-      els.push(tplPanel(tr('n.backMDF'), innerW, innerH, 3, 'm-mdf3', 0, 0, -d / 2 + 12, 0, 0, 0, ebNone));
-    } else {
-      els.push(tplPanel(tr('n.backMDF'), w, h, 3, 'm-mdf3', 0, 0, -d / 2 - 1.5, 0, 0, 0, ebNone));
-    }
-  } else {
-    // plecy z płyty: montowane konfirmatami do boków (2–3 na bok)
-    const backEl = tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebAll);
-    backEl.backBoard = true;
-    els.push(backEl);
-    const bn = 2; // 2 konfirmaty na każdym boku pleców: w 1/3 i 2/3 wysokości
-    for (const sx of [-1, 1]) {
-      for (let k = 0; k < bn; k++) {
-        const by = -innerH / 2 + ((k + 1) * innerH) / 3;
-        const c = store.newConnection('confirmat', { x: sx * (w / 2 - 20), y: by, z: -d / 2 + t / 2 });
-        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-        c.backFix = true;
-        els.push(c);
-      }
-    }
-  }
-  els.push(tplPanel(tr('n.bottom'), flatW, fd, t, matId, 0, -h / 2 + t / 2, fz, -Math.PI / 2, 0, 0, ebFlat));
-  if (!noTop) els.push(tplPanel(tr('n.top'), flatW, fd, t, matId, 0, h / 2 - t / 2, fz, Math.PI / 2, 0, 0, ebFlat));
-  return els;
-}
-
+export function hingeCountFor(h, w) { return hingeCountForHeight(h); }
 function generateDoors(w, h, d, t, matId, doors, doorMount, doorOpenDir, doorH, yCenter) {
   if (!doors) return [];
   const innerW = w - 2 * t, innerH = h - 2 * t;
@@ -138,18 +102,18 @@ export function addFrameGroup() {
   setSelected(els[0].id);
 }
 
-export const TEMPLATES = [tplSzafka, tplSzafkaPodZlew, tplSzafa, tplRegal, tplRegalSchodkowy, tplKomoda, tplKomodaD, tplKomodaMix, tplRtv, tplNocna, tplSzafkaWiszaca, tplWitryna, tplSlupek, tplSzafaPrzesuwna, tplBiurko, tplBiurkoSz, tplBiurkoNarozne, tplLozko, tplStol, tplKrzeslo, tplPolkaWiszaca, tplSzafkaKuchenna, tplSzufladyKuchnia, tplBlat, tplLamele, tplSzafkaPrzedpokoj, tplSzafkaCargo, tplSzafkaCargoWysoka, tplSzafkaPodPiekarnik, tplSzafkaLustro];
+export const TEMPLATES = [tplMebelGeneryczny, tplSzafka, tplSzafkaPodZlew, tplSzafa, tplRegal, tplRegalSchodkowy, tplKomoda, tplKomodaD, tplKomodaMix, tplRtv, tplNocna, tplSzafkaWiszaca, tplWitryna, tplSlupek, tplSzafaPrzesuwna, tplBiurko, tplBiurkoSz, tplBiurkoNarozne, tplLozko, tplLozkoPojemnik, tplStol, tplKrzeslo, tplPolkaWiszaca, tplSzafkaKuchenna, tplSzufladyKuchnia, tplBlat, tplLamele, tplSzafkaPrzedpokoj, tplSzafkaCargo, tplSzafkaCargoWysoka, tplSzafkaPodPiekarnik, tplSzafkaLustro, tplCokol, tplBlenda, tplSzafkaNarozna, tplBlatNarozny, tplSzafkaPodOkap, tplSzafkaKosz, tplObudowaLodowki, tplPanelTv, tplGarderoba, tplSzafkaPodSkos];
 
 // Kategorie szablonów w oknie wyboru (kolejność ma znaczenie).
 export const TEMPLATE_CATEGORIES = [
-  { key: 'kitchen', kinds: ['szafka-kuchenna', 'szafka-pod-zlew', 'szuflady-kuchnia', 'blat', 'szafka-cargo', 'szafka-cargo-wysoka', 'szafka-pod-piekarnik'] },
-  { key: 'case', kinds: ['szafka', 'szafka-wiszaca', 'szafka-lustro', 'szafka-przedpokoj', 'komoda', 'komoda-d', 'komoda-mix', 'nocna', 'rtv'] },
-  { key: 'wardrobe', kinds: ['szafa', 'szafa-przesuwna', 'witryna'] },
+  { key: 'kitchen', kinds: ['szafka-kuchenna', 'szafka-pod-zlew', 'szuflady-kuchnia', 'szafka-narozna', 'blat', 'blat-narozny', 'blenda', 'cokol', 'szafka-cargo', 'szafka-cargo-wysoka', 'szafka-pod-piekarnik', 'szafka-pod-okap', 'szafka-kosz', 'obudowa-lodowki'] },
+  { key: 'case', kinds: ['mebel-generyczny', 'szafka', 'szafka-wiszaca', 'szafka-lustro', 'szafka-przedpokoj', 'komoda', 'komoda-d', 'komoda-mix', 'nocna', 'rtv'] },
+  { key: 'wardrobe', kinds: ['szafa', 'szafa-przesuwna', 'garderoba', 'szafka-pod-skos', 'witryna'] },
   { key: 'shelves', kinds: ['regal', 'regal-schodkowy', 'polka-wiszaca', 'slupek'] },
   { key: 'desk', kinds: ['biurko', 'biurko-sz', 'biurko-narozne', 'stol'] },
   { key: 'seating', kinds: ['krzeslo'] },
-  { key: 'bedroom', kinds: ['lozko'] },
-  { key: 'decor', kinds: ['kwiatek', 'lamele'] }
+  { key: 'bedroom', kinds: ['lozko', 'lozko-pojemnik'] },
+  { key: 'decor', kinds: ['kwiatek', 'lamele', 'panel-tv'] }
 ];
 
 export function templateCategory(kind) {
@@ -165,6 +129,52 @@ export function getTemplate(kind) {
 }
 
 export function generateFor(kind, params) {
+  const res = generateForRaw(kind, params);
+  const p = params || {};
+  const vid = p.connectionVariant;
+  const dvid = p.drawerConnVariant || vid;
+  (res || []).forEach((e) => {
+    if (!e) return;
+    if (e.type === 'eccentric' && vid) { e.variant = eccentricVariant(vid).id; e.name = connectionName('eccentric', e.variant); }
+    if (e.type === 'drawer' && e.connector === 'eccentric' && dvid) e.connectorVariant = eccentricVariant(dvid).id;
+  });
+  return res;
+}
+
+// Listwa LED pod szafką wiszącą (pod dnem, przy froncie) - cienki panel z flagą light: true.
+// W scenie świeci (emissive) i rzuca miękkie światło na blat; jasność steruje suwak lampek.
+// lightScale < 1: domyślnie subtelna (scena skaluje tym zarówno emissive, jak i światło).
+function addUnderCabinetLed(p, els, cfg) {
+  if (p.underLight === false) return els;
+  const W = Number(cfg.width) || 600, D = Number(cfg.depth) || 320;
+  const matId = cfg.materialId || (store.state.materials[0] && store.state.materials[0].id) || null;
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const strip = {
+    id: store.newId(), type: 'panel', name: tr('n.underLight'),
+    width: Math.max(120, W - 80), height: 16, thickness: 14, materialId: matId, grain: 0,
+    light: true, lightScale: 0.35, edgeBanding: ebNone,
+    transform: { x: 0, y: -9, z: D / 2 - 70, rx: 0, ry: 0, rz: 0 }
+  };
+  return (els || []).concat([strip]);
+}
+
+function generateForRaw(kind, params) {
+  const preset = getCabinetPreset(kind);
+  if (preset) {
+    const cfg = preset.build(params || {});
+    let res = generateGenericCabinet(cfg);
+    if (preset.post) res = preset.post(params || {}, res, cfg);
+    if (kind === 'szafka-wiszaca') res = addUnderCabinetLed(params || {}, res, cfg);
+    const hm = (params && params.handleModel) || DEFAULT_HANDLE;
+    (res || []).forEach((e) => { if ((e.type === 'door' || e.type === 'drawer') && e.handle !== false) e.handleModel = e.handleModel || hm; });
+    return res;
+  }
+  if (kind === 'mebel-generyczny') {
+    const res = generateGenericCabinet(params);
+    const hm = (params && params.handleModel) || DEFAULT_HANDLE;
+    (res || []).forEach((e) => { if ((e.type === 'door' || e.type === 'drawer') && e.handle !== false) e.handleModel = e.handleModel || hm; });
+    return res;
+  }
   if (kind === 'szafa-przesuwna') return generateSlidingWardrobe(params);
   if (kind === 'witryna') return generateWitryna(params);
   if (kind === 'biurko' || kind === 'biurko-sz') return generateDesk(params);
@@ -174,9 +184,17 @@ export function generateFor(kind, params) {
   if (kind === 'kwiatek') return generateFlower(params);
   if (kind === 'polka-wiszaca') return generateWallShelf(params);
   if (kind === 'szafka-przedpokoj') return generateHallwayUnit(params);
-  if (kind === 'szafka-cargo' || kind === 'szafka-cargo-wysoka') return generateCargo(params);
-  if (kind === 'szafka-pod-piekarnik') return generateOvenCabinet(params);
+  if (kind === 'szafka-cargo' || kind === 'szafka-cargo-wysoka') { const r = generateCargo(params); applyLegs(kind, params, r); return r; }
+  if (kind === 'szafka-pod-piekarnik') { const r = generateOvenCabinet(params); applyLegs(kind, params, r); return r; }
   if (kind === 'szafka-lustro') return generateMirrorCabinet(params);
+  if (kind === 'szafka-narozna') { const r = generateCornerCabinet(params); applyLegs(kind, params, r); return r; }
+  if (kind === 'szafka-pod-okap') return generateHoodCabinet(params);
+  if (kind === 'szafka-kosz') { const r = generateWasteCabinet(params); applyLegs(kind, params, r); return r; }
+  if (kind === 'obudowa-lodowki') return generateFridgeHousing(params);
+  if (kind === 'lozko-pojemnik' || kind === 'panel-tv' || kind === 'garderoba' || kind === 'szafka-pod-skos') {
+    const fn = kind === 'lozko-pojemnik' ? generateStorageBed : (kind === 'panel-tv' ? generateTvPanel : (kind === 'garderoba' ? generateWalkInWardrobe : generateSlopedCabinet));
+    return assignTemplateHandles(params, fn(params));
+  }
   if (kind === 'regal-schodkowy') return generateStepShelf(params);
   if (kind === 'biurko-narozne') return generateCornerDesk(params);
   const tpl = getTemplate(kind);
@@ -241,12 +259,54 @@ export function generateStepShelf(p) {
   return els;
 }
 
-// Nóżki meblowe (opcja "legs" w mm): 4–6 nóżek pod korpusem, korpus podniesiony o wysokość nóżek.
+// Nóżki meblowe: korpus podniesiony o wysokość nóżek.
+// LEG_KINDS - szablony z nóżkami z płyty (40 × legH × 40 mm, opcja "legs" w mm).
+// KITCHEN_LEG_KINDS - dolne szafki kuchenne: regulowane nóżki (type "leg", widoczne w 3D, w BOM jako okucia).
 const LEG_KINDS = ['szafka', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna'];
+export const KITCHEN_LEG_KINDS = ['szafka-kuchenna', 'szafka-pod-zlew', 'szuflady-kuchnia', 'szafka-pod-piekarnik', 'szafka-cargo', 'szafka-narozna', 'szafka-kosz'];
+export const LEG_HEIGHT_DEFAULT = 100;
+export const LEG_HEIGHT_MIN = 80;
+export const LEG_HEIGHT_MAX = 150;
+export function kitchenLegHeight(p) {
+  const raw = Number(p && p.legs);
+  const v = Number.isFinite(raw) && raw > 0 ? raw : LEG_HEIGHT_DEFAULT;
+  return Math.round(Math.max(LEG_HEIGHT_MIN, Math.min(LEG_HEIGHT_MAX, v)));
+}
 function applyLegs(kind, p, els) {
-  const legH = Math.round(Number(p && p.legs) || 0);
-  if (legH <= 0 || !els || LEG_KINDS.indexOf(kind) < 0) return;
+  if (!els) return;
+  const isKitchen = KITCHEN_LEG_KINDS.indexOf(kind) >= 0;
+  const isPanelLegs = LEG_KINDS.indexOf(kind) >= 0;
+  if (!isKitchen && !isPanelLegs) return;
+  const legH = isKitchen ? ((p && p.legsOn === false) ? 0 : kitchenLegHeight(p)) : Math.round(Number(p && p.legs) || 0);
+  if (legH <= 0) return;
+  if (kind === 'szafka-narozna') {
+    // narożnik: 4 nóżki w narożach obrysu L (przy ścianach i przy froncie po skosie)
+    const A = Math.max(600, Number(p.armA) || Number(p.width) || 900);
+    const B = Math.max(600, Number(p.armB) || 900);
+    const dep = Math.max(300, Number(p.depth) || 560);
+    const cx = A / 2, cz = B / 2, ins = 70;
+    const pts = [[ins, ins], [A - ins, ins], [ins, B - ins], [(A + dep) / 2 - 90, (dep + B) / 2 - 90]];
+    els.forEach((e) => { if (e.transform) e.transform.y += legH; });
+    pts.forEach(([lx, lz]) => {
+      els.push({ id: store.newId(), type: 'leg', name: tr('n.adjustableLeg'), height: legH, diameter: 50, materialId: null, transform: { x: lx - cx, y: legH / 2, z: lz - cz, rx: 0, ry: 0, rz: 0 } });
+    });
+    return;
+  }
   const w = Number(p.width) || 600, d = Number(p.depth) || 400;
+  if (isKitchen) {
+    // regulowane nóżki: liczba wg szerokości korpusu (<=600: 4, 700-900: 6, >=1000: 8)
+    const cols = w >= 1000 ? 4 : (w >= 700 ? 3 : 2);
+    const insX = Math.min(60, w * 0.1), insZ = Math.min(90, d * 0.16);
+    const xa = -w / 2 + insX, xb = w / 2 - insX;
+    const xs = [];
+    for (let i = 0; i < cols; i++) xs.push(cols === 1 ? 0 : xa + (i * (xb - xa)) / (cols - 1));
+    const zs = [-d / 2 + insZ, d / 2 - insZ];
+    els.forEach((e) => { if (e.transform) e.transform.y += legH; });
+    xs.forEach((lx) => zs.forEach((lz) => {
+      els.push({ id: store.newId(), type: 'leg', name: tr('n.adjustableLeg'), height: legH, diameter: 50, materialId: null, transform: { x: lx, y: legH / 2, z: lz, rx: 0, ry: 0, rz: 0 } });
+    }));
+    return;
+  }
   const matId = p.materialId || store.state.materials[0].id;
   const ebAll = { top: true, bottom: true, left: true, right: true };
   const insX = Math.min(80, w * 0.12), insZ = Math.min(70, d * 0.12);
@@ -256,24 +316,6 @@ function applyLegs(kind, p, els) {
   xs.forEach((lx) => zs.forEach((lz) => {
     els.push(tplPanel(tr('n.leg'), 40, legH, 40, matId, lx, legH / 2, lz, 0, 0, 0, ebAll));
   }));
-}
-
-// Z (głębokość) drążka: tyle od frontu, żeby wieszak (prostopadły do drążka, ramiona 420 mm) zmieścił się w szafie.
-function hangerRailZ(d, t) { return Math.max(-d / 2 + t + 235, d / 2 - t - 280); }
-
-// Akcesoria szafy: wieszaki na drążku (elementy dekoracyjne — nie wchodzą do BOM płyt).
-// Wieszaki wiszą prostopadle do drążka (z lekkim odchyleniem), jak w prawdziwej szafie.
-function addWardrobeAccessories(els, p, innerW, d, t, h, matId, cx, spanW, railY) {
-  const n = Math.max(0, Math.min(12, Math.round(p.hangers != null ? Number(p.hangers) : 6)));
-  if (!n) return;
-  const yRail = railY != null ? railY : (h / 2 - t - 70);
-  const railZ = hangerRailZ(d, t);
-  const c = cx || 0;
-  const span = Math.max(0, (spanW != null ? spanW : innerW) - 140);
-  for (let i = 0; i < n; i++) {
-    const x = c + (n === 1 ? 0 : -span / 2 + (i * span) / (n - 1));
-    els.push({ id: store.newId(), type: 'appliance', appliance: 'hanger', name: tr('n.hanger'), width: 420, height: 210, depth: 40, materialId: matId, grain: 0, transform: { x, y: yRail - 12, z: railZ, rx: 0, ry: Math.PI / 2 + ((i % 3) - 1) * 0.07, rz: 0 } });
-  }
 }
 
 // Szafka cargo (wąska, wysuwana): korpus + pełny front z uchwytem + kosze druciane na prowadnicach pełny wysuw.
@@ -335,7 +377,141 @@ export function generateOvenCabinet(p) {
   return els;
 }
 
+// Szafka narożna 90° (ślepy narożnik): obrys L o ramionach A (wzdłuż ściany tylnej) i B (wzdłuż ściany lewej),
+// głębokość ramion depth, front po skosie 45° z pojedynczymi drzwiami (~480 mm dla 900x900). Nóżki regulowane.
+export function generateCornerCabinet(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const t = Math.max(14, Number(p.thickness) || 18);
+  const A = Math.max(600, Number(p.armA) || Number(p.width) || 900);
+  const B = Math.max(600, Number(p.armB) || 900);
+  const h = Math.max(400, Number(p.height) || 720);
+  const d = Math.min(Math.max(300, Number(p.depth) || 560), A - 60, B - 60);
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebShelf = { top: true, bottom: true, left: false, right: false };
+  const cx = A / 2, cz = B / 2; // współrzędne narożnika (0..A, 0..B) -> lokalne wyśrodkowane
+  const els = [];
+  // Boki: lewy (przy ścianie) pełna długość B, prawy wzdłuż ściany tylnej do początku skosu (d)
+  els.push(tplPanel(tr('n.leftSide'), B, h, t, matId, t / 2 - cx, h / 2, B / 2 - cz, 0, Math.PI / 2, 0, ebAll));
+  els.push(tplPanel(tr('n.rightSide'), d, h, t, matId, A - t / 2 - cx, h / 2, d / 2 - cz, 0, Math.PI / 2, 0, ebAll));
+  // Tył (płyta) między bokami + konfirmaty
+  const back = tplPanel(tr('n.back'), A - 2 * t, h, t, matId, A / 2 - cx, h / 2, t / 2 - cz, 0, 0, 0, ebAll);
+  back.backBoard = true;
+  els.push(back);
+  for (const [bx, ry] of [[t + 2 - cx, -Math.PI / 2], [A - t - 2 - cx, Math.PI / 2]]) {
+    for (const fy of [0.25, 0.75]) {
+      const c = store.newConnection('confirmat', { x: bx, y: h * fy, z: t / 2 - cz });
+      c.transform.ry = ry;
+      els.push(c);
+    }
+  }
+  // Powrót frontowy (wzdłuż ściany lewej, przed skosem)
+  els.push(tplPanel(tr('n.frontReturn'), Math.max(20, d - t), h, t, matId, (t + d) / 2 - cx, h / 2, B - t / 2 - cz, 0, 0, 0, ebAll));
+  // Dno i półki: pięciokątny obrys (t, t) - (A-t, t) - (A-t, d) - (d, B-t) - (t, B-t) w układzie płyty (rx=-90°)
+  const poly = [[t - cx, -(t - cz)], [A - t - cx, -(t - cz)], [A - t - cx, -(d - cz)], [d - cx, -(B - t - cz)], [t - cx, -(B - t - cz)]];
+  const pw = A - 2 * t, ph = B - 2 * t;
+  els.push({ id: store.newId(), type: 'panel', name: tr('n.bottom'), width: pw, height: ph, thickness: t, materialId: matId, grain: 0, edgeBanding: ebAll, poly, transform: { x: 0, y: t / 2, z: 0, rx: -Math.PI / 2, ry: 0, rz: 0 } });
+  const shelfCount = Math.max(0, Math.min(4, Math.round(p.shelfCount != null ? Number(p.shelfCount) : 1)));
+  for (let i = 0; i < shelfCount; i++) {
+    const sy = t + ((i + 1) * (h - 2 * t)) / (shelfCount + 1);
+    els.push({ id: store.newId(), type: 'panel', name: tr('n.shelf'), width: pw, height: ph, thickness: t, materialId: matId, grain: 0, edgeBanding: ebShelf, poly, transform: { x: 0, y: sy, z: 0, rx: -Math.PI / 2, ry: 0, rz: 0 } });
+  }
+  // Drzwi po skosie 45° między ramionami (od (A,d) do (d,B))
+  const L = Math.hypot(A - d, B - d);
+  const theta = Math.atan2(B - d, A - d);
+  const nx = (B - d) / L, nz = (A - d) / L;
+  const doorW = Math.max(220, L - 6), doorH = h - 6;
+  const door = tplDoor(tr('n.cornerDoor'), doorW, doorH, t, matId, (A + d) / 2 - cx + nx * (t / 2 + 2), h / 2, (d + B) / 2 - cz + nz * (t / 2 + 2), hingeCountFor(doorH, doorW), 'left');
+  door.transform.ry = theta;
+  door.noCollide = true; // AABB skośnych drzwi nachodzi na korpus — jak płyty ścięte szafy pod skosem
+  els.push(door);
+  return els;
+}
+
+// Szafka wisząca pod okap (np. 600 x 360 x 300) z wbudowanym okapem podszafkowym (dekor 'hoodbuilt' pod dnem).
+export function generateHoodCabinet(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = Math.max(300, Number(p.width) || 600), h = Math.max(200, Number(p.height) || 360), d = Math.max(150, Number(p.depth) || 300), t = Number(p.thickness) || 18;
+  const els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'top', undefined, false);
+  const innerW = w - 2 * t, innerH = h - 2 * t, innerD = d - 2 * t;
+  const shelfCount = Math.max(0, Number(p.shelfCount) || 0);
+  for (let i = 0; i < shelfCount; i++) {
+    const y = -h / 2 + t + ((i + 1) * innerH) / (shelfCount + 1);
+    els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
+  }
+  const doors = generateDoors(w, h, d, t, matId, p.doors != null ? Number(p.doors) : 2, p.doorMount || 'external', p.doorOpenDir || 'left');
+  const conns = makeCornerConnections(p.connectionTop || 'eccentric', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap || 'top', false);
+  const all = els.concat(doors).concat(conns);
+  all.forEach((e) => { e.transform.y += h / 2; });
+  if (p.hood !== false) {
+    const hh = 130, hw = Math.max(360, w - 40), hd = Math.max(220, d - 30);
+    all.push({ id: store.newId(), type: 'appliance', appliance: 'hoodbuilt', name: tr('n.hoodBuilt'), width: hw, height: hh, depth: hd, materialId: matId, grain: 0, transform: { x: 0, y: -hh, z: 15, rx: 0, ry: 0, rz: 0 } });
+  }
+  return all;
+}
+
+// Szafka-kosz: dolna szafka 400-500 mm z koszem na śmieci 2 x 30 l na wysuwnicy (front pullout + 2 kosze).
+export function generateWasteCabinet(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = Math.max(350, Math.min(600, Number(p.width) || 450));
+  const h = Math.max(400, Number(p.height) || 720), d = Math.max(400, Number(p.depth) || 560), t = Number(p.thickness) || 18;
+  const els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides', undefined, true);
+  const innerW = w - 2 * t, innerH = h - 2 * t, innerD = d - 2 * t;
+  const shelfCount = Math.max(0, Number(p.shelfCount) || 0);
+  for (let i = 0; i < shelfCount; i++) {
+    const y = -h / 2 + t + ((i + 1) * innerH) / (shelfCount + 1);
+    els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, { top: true, bottom: true, left: false, right: false }));
+  }
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  // front wysuwany (pullout — jak cargo)
+  els.push({ id: store.newId(), type: 'door', doorType: 'pullout', name: tr('n.wasteFront'), width: w - 6, height: h - 6, thickness: t, materialId: matId, grain: 0, hingeCount: 0, handle: true, cargoTravel: Math.max(100, Math.round(innerD * 0.85)), edgeBanding: ebAll, transform: { x: 0, y: 0, z: d / 2 + t / 2, rx: 0, ry: 0, rz: 0 } });
+  // 2 kosze 30 l obok siebie na wysuwnej ramie
+  const binW = Math.max(100, (innerW - 34) / 2), binH = Math.min(340, Math.max(200, h - 2 * t - 120)), binD = Math.min(420, Math.max(200, innerD - 60));
+  const by = -h / 2 + t + 35;
+  const bz = d / 2 - t - 20 - binD / 2;
+  for (const sx of [-1, 1]) {
+    els.push({ id: store.newId(), type: 'appliance', appliance: 'waste-bin', name: tr('n.wasteBin') + (sx < 0 ? ' 1' : ' 2'), width: binW, height: binH, depth: binD, materialId: matId, grain: 0, transform: { x: sx * (binW / 2 + 8), y: by, z: bz, rx: 0, ry: 0, rz: 0 } });
+  }
+  const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap || 'sides', true);
+  const all = els.concat(conns);
+  all.forEach((e) => { e.transform.y += h / 2; });
+  return all;
+}
+
+// Obudowa lodówki do zabudowy: słupek 600 mm z niszą na lodówkę (front dolny i górny, półki niszy).
+export function generateFridgeHousing(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = Math.max(500, Number(p.width) || 600), h = Math.max(1500, Number(p.height) || 2100), d = Math.max(400, Number(p.depth) || 560), t = Number(p.thickness) || 18;
+  const els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides', undefined, false);
+  const innerW = w - 2 * t, innerD = d - 2 * t;
+  const nicheB = Math.max(0, Math.min(300, Number(p.nicheBottom != null ? p.nicheBottom : 100)));
+  const nicheH = Math.max(1000, Math.min(h - 2 * t - nicheB - 80, Number(p.nicheHeight) || 1780));
+  const ebShelf = { top: true, bottom: true, left: false, right: false };
+  const yB = -h / 2 + nicheB + t / 2;
+  const yT = -h / 2 + nicheB + nicheH - t / 2;
+  els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, yB, 0, -Math.PI / 2, 0, 0, ebShelf));
+  els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, yT, 0, -Math.PI / 2, 0, 0, ebShelf));
+  const external = (p.doorMount || 'external') === 'external';
+  const zDoor = external ? d / 2 + t / 2 : d / 2 - t / 2;
+  const dw = w - 6;
+  if (nicheB >= 60) {
+    const dh = Math.max(40, nicheB - 6);
+    els.push(tplDoor(tr('n.door') + ' (dół)', dw, dh, t, matId, 0, -h / 2 + nicheB / 2, zDoor, hingeCountFor(dh, dw), 'left'));
+  }
+  const topZone = h - nicheB - nicheH;
+  if (topZone >= 60) {
+    const dh = Math.max(40, topZone - 6);
+    els.push(tplDoor(tr('n.door') + ' (góra)', dw, dh, t, matId, 0, h / 2 - topZone / 2, zDoor, hingeCountFor(dh, dw), 'left'));
+  }
+  els.forEach((e) => { e.transform.y += h / 2; });
+  return els;
+}
+
 // Szafa przesuwna: korpus + wnętrze (sekcje / półki / drążek / szuflady) + drzwi przesuwne (płaskie płyty na froncie).
+// Moduły wnętrza (lista od dołu do góry w każdej sekcji):
+//   { type: 'rail' }                      — drążek na wieszaki (przestrzeń auto 900 mm)
+//   { type: 'shelf' }                     — półka 18 mm (przestrzeń auto 320 mm)
+//   { type: 'drawer', count: n }          — n szuflad (auto 150 mm każda)
+// height > 0 nadpisuje automatyczną wysokość modułu. Stare p.interior (stringi) jest mapowane na listę modułów.
 // p.interior = ['hanging' | 'shelves' | 'mixed' | 'drawers', ...] — wnętrze dzielone na sekcje przegrodami.
 // p.slopedTop = { low, high, side: 'left' | 'right' } — szafa pod skosem (poddasze): boki różnej wysokości, ścięty tył, skośny blat.
 export function generateSlidingWardrobe(p) {
@@ -346,42 +522,119 @@ export function generateSlidingWardrobe(p) {
   const h = okSkos ? Math.max(Number(st.low), Number(st.high)) : p.height;
   const loH = okSkos ? Math.min(Number(st.low), Number(st.high)) : h;
   const lowLeft = !okSkos || st.side !== 'right';
+  // Ścięte skrzydła (skos łamany / częściowy): 1 = skrzydła w odcinku skosu ścięte po linii sufitu.
+  // 0 = wariant klasyczny (wszystkie drzwi na wys. loH + wypełnienie nad nimi).
+  const cutDoors = okSkos && Number(st.cutDoors) > 0 ? Math.min(Math.max(1, Math.round(Number(st.cutDoors))), Math.max(1, Number(p.doors) || 2)) : 0;
+  const drop = h - loH;
+  const roomSlopeAngle = Math.max(5, Math.min(85, Number(store.slopeAngle) || 40)) * Math.PI / 180;
+  const brokenSlope = okSkos && (cutDoors > 0 || !!st.broken);
+  const slopeStartOff = okSkos ? Math.max(0, Number(st.start != null ? st.start : st.slopeStart) || 0) : 0;
+  let slopeRun = 0;
+  if (okSkos) {
+    const exRun = Number(st.slopeRun) > 0 ? Number(st.slopeRun) : 0;
+    if (brokenSlope) slopeRun = exRun > 0 ? exRun : (drop / Math.tan(roomSlopeAngle));
+    else slopeRun = exRun > 0 ? exRun : w; // 0 = cała szerokość
+    slopeRun = Math.max(1, Math.min(w, slopeRun));
+    if (slopeRun >= w - 0.5) slopeRun = w;
+  }
+  let slopeOff = 0;
+  if (okSkos && slopeRun < w - 0.5) slopeOff = Math.max(0, Math.min(w - slopeRun, slopeStartOff));
+  // Odcinek skosu w lokalnym x szafy (-w/2..w/2). Poza odcinkiem sufit płaski na wysokości h.
+  const segA = lowLeft ? (-w / 2 + slopeOff) : (w / 2 - slopeOff - slopeRun);
+  const segB = segA + slopeRun;
+  const ceilAt = (x) => {
+    if (!okSkos) return h;
+    if (x >= segA - 1e-6 && x <= segB + 1e-6) {
+      const u = (x - segA) / Math.max(1e-6, slopeRun);
+      return lowLeft ? loH + u * drop : loH + (1 - u) * drop;
+    }
+    return h;
+  };
+  // Punkty górnego obrysu (sufit/skos) w zakresie xa..xb, z uwzględnieniem skoku na początku/końcu odcinka skosu.
+  const topProfile = (xa, xb) => {
+    const pts = [];
+    const add = (x, y) => { const pr = pts[pts.length - 1]; if (pr && Math.abs(pr[0] - x) < 0.01 && Math.abs(pr[1] - y) < 0.01) return; pts.push([x, y]); };
+    if (!okSkos) { add(xa, h); add(xb, h); return pts; }
+    const regs = [];
+    if (segA > -w / 2 + 0.5) regs.push({ a: -w / 2, b: segA, flat: true });
+    regs.push({ a: segA, b: segB, flat: false });
+    if (segB < w / 2 - 0.5) regs.push({ a: segB, b: w / 2, flat: true });
+    regs.forEach((r) => {
+      const a = Math.max(xa, r.a), b = Math.min(xb, r.b);
+      if (b - a <= 0.01) return;
+      if (r.flat) { add(a, h); add(b, h); } else { add(a, ceilAt(a)); add(b, ceilAt(b)); }
+    });
+    return pts;
+  };
+  const flatIntervals = () => {
+    const L = -w / 2, R = w / 2;
+    if (!okSkos) return [{ a: L, b: R }];
+    const out = [];
+    if (segA > L + 0.5) out.push({ a: L, b: segA });
+    if (segB < R - 0.5) out.push({ a: segB, b: R });
+    return out;
+  };
+  const builtIn = okSkos ? p.builtIn !== false : p.builtIn === true;
+  const plinthH = builtIn ? Math.max(40, Math.min(120, Number(p.plinthHeight) || 80)) : 0;
   const fd = d + 40, fz = 20;
   const ebSide = { top: true, bottom: true, left: true, right: false };
   const ebFlat = { top: true, bottom: true, left: true, right: true };
   const ebNone = { top: false, bottom: false, left: false, right: false };
   const ebShelf = { top: true, bottom: true, left: false, right: false };
   const doorCount = Math.max(2, p.doors || 2);
-  const doorHFor = okSkos ? loH : h;
+  const doorHFor = okSkos ? (cutDoors ? Math.max(150, h - plinthH) : Math.max(150, loH - plinthH)) : (builtIn ? Math.max(150, h - plinthH) : h);
   const sdim = slidingDims({ width: w, height: doorHFor, depth: d, thickness: t, doors: doorCount, system: p.slideSystem || DEFAULT_SLIDING_SYSTEM });
   let els;
+  const yb = -h / 2;
   if (!okSkos) {
     els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides', fd);
+    if (builtIn) {
+      els.push(makePlinthEl({ w: w - 2 * t, h: plinthH, t, matId, x: 0, y: -h / 2 + plinthH / 2, z: d / 2 + 40 - t / 2 }));
+    }
   } else {
     els = [];
-    const hL = lowLeft ? loH : h, hR = lowLeft ? h : loH;
-    const yb = -h / 2;
+    const hL = ceilAt(-w / 2), hR = ceilAt(w / 2);
     els.push(tplPanel(tr('n.leftSide'), fd, hL, t, matId, -w / 2 + t / 2, yb + hL / 2, fz, 0, Math.PI / 2, 0, ebSide));
     els.push(tplPanel(tr('n.rightSide'), fd, hR, t, matId, w / 2 - t / 2, yb + hR / 2, fz, 0, Math.PI / 2, 0, ebSide));
-    // tył — płyta ścięta pod kątem skosu
+    // tył — obrys zgodny z sufitem (płaska część + skos, także częściowy)
     const back = tplPanel(tr('n.back'), w - 2 * t, h, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebNone);
-    back.cut = { left: lowLeft ? (h - loH) : 0, right: lowLeft ? 0 : (h - loH) };
+    const bL = -(w / 2 - t), bR = w / 2 - t;
+    const bPg = topProfile(bL, bR);
+    const bPts = [[bL, -h / 2], [bR, -h / 2]];
+    for (let k = bPg.length - 1; k >= 0; k--) bPts.push([bPg[k][0], Math.max(-h / 2 + 1, Math.min(h / 2 - 1, bPg[k][1] - h / 2))]);
+    back.poly = bPts;
     back.backBoard = true;
     els.push(back);
     els.push(tplPanel(tr('n.bottom'), w - 2 * t, fd, t, matId, 0, yb + t / 2, fz, -Math.PI / 2, 0, 0, ebFlat));
-    // skośny wierzch
-    const dl = h - loH;
-    const Ltop = Math.hypot(w, dl);
-    const ang = Math.atan2(dl, w) * (lowLeft ? -1 : 1);
-    els.push(tplPanel(tr('n.top'), Ltop, fd, t, matId, 0, yb + (loH + h) / 2, fz, Math.PI / 2, ang, 0, ebFlat));
-    // trójkątne wypełnienie frontu nad drzwiami (od wysokości drzwi do skosu)
-    if (dl > 40) {
-      // wypełnienie frontu od górnej krawędzi drzwi (z zapasem na prowadnicę) do skosu
-      const tc = sdim.sys.topClear || 40;
-      const Hf = dl + tc;
-      const fill = tplPanel(tr('n.slopedFilling'), w, Hf, t, matId, 0, yb + loH - tc + Hf / 2, d / 2 + t / 2 - 4, 0, 0, 0, ebNone);
-      fill.cut = { left: lowLeft ? dl : 0, right: lowLeft ? 0 : dl };
-      els.push(fill);
+    // wierzch: płaskie części pod sufitem + skośna część pod linią skosu
+    flatIntervals().forEach((fi) => {
+      const len = fi.b - fi.a;
+      if (len <= 1) return;
+      els.push(tplPanel(tr('n.top'), len, fd, t, matId, (fi.a + fi.b) / 2, yb + h, fz, Math.PI / 2, 0, 0, ebFlat));
+    });
+    const Ltop = Math.hypot(slopeRun, drop);
+    const angSlope = Math.atan2(drop, slopeRun) * (lowLeft ? 1 : -1);
+    const xSlopeMid = (segA + segB) / 2;
+    els.push(tplPanel(tr('n.top'), Ltop, fd, t, matId, xSlopeMid, yb + (loH + h) / 2, fz, Math.PI / 2, angSlope, 0, ebFlat));
+    // listwa / wypełnienie frontu nad drzwiami (kryje prowadnicę; górna krawędź zgodna z sufitem/skosem)
+    const tc = sdim.sys.topClear || 40;
+    if (!cutDoors || builtIn) {
+      const tp = topProfile(-w / 2, w / 2);
+      const fPts = [];
+      tp.forEach((pt) => { fPts.push([pt[0], Math.max(-h / 2 + 1, Math.min(h / 2, pt[1] - h / 2))]); });
+      for (let k = tp.length - 1; k >= 0; k--) {
+        const ty = Math.max(-h / 2 + 1, Math.min(h / 2, tp[k][1] - h / 2));
+        const by = cutDoors ? ty - tc : Math.min(ty, -h / 2 + loH - tc);
+        fPts.push([tp[k][0], Math.max(-h / 2 + 1, by)]);
+      }
+      const fzPos = cutDoors ? (sdim.zFront + t + 2) : (d / 2 + t / 2 - 4);
+      const fasc = tplPanel(tr('n.slopedFilling'), w, h, t, matId, 0, 0, fzPos, 0, 0, 0, ebNone);
+      fasc.poly = fPts;
+      els.push(fasc);
+    }
+    if (builtIn) {
+      // szafa zabudowana: cokół maskujący przy podłodze (między bokami, na równi z frontem korpusu)
+      els.push(makePlinthEl({ w: w - 2 * t, h: plinthH, t, matId, x: 0, y: yb + plinthH / 2, z: d / 2 + 40 - t / 2 }));
     }
   }
   const innerW = w - 2 * t;
@@ -395,25 +648,29 @@ export function generateSlidingWardrobe(p) {
   const railZ = hangerRailZ(d, t);
   const gapD = 3;
   const addDrawers = (cx, dw, y0, zoneH, count, namePrefix) => {
-    if (count <= 0 || zoneH < 60) return;
+    if (count <= 0 || zoneH < 40) return;
     const dh = (zoneH - (count + 1) * gapD) / count;
+    if (dh < 8) return;
     const dd = innerD - 4;
     for (let i = 0; i < count; i++) {
       const y = y0 + gapD + dh / 2 + i * (dh + gapD);
-      els.push({ id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (namePrefix ? (namePrefix + '.') : '') + (i + 1), width: store.round(dw, 1), height: store.round(dh, 1), depth: dd, frontThickness: t, boardThickness: t, materialId: matId, grain: 0, transform: { x: cx, y, z: 0, rx: 0, ry: 0, rz: 0 } });
+      els.push(makeDrawerEl({ name: tr('n.drawer') + ' ' + (namePrefix ? (namePrefix + '.') : '') + (i + 1), width: store.round(dw, 1), height: store.round(dh, 1), depth: dd, frontThickness: t, boardThickness: t, materialId: matId, x: cx, y, z: 0 }));
     }
   };
   const addShelfRow = (cx, sw, count, y0, height) => {
     if (count <= 0) return;
     for (let i = 0; i < count; i++) {
       const y = y0 + (i + 1) * (height / (count + 1));
-      els.push(tplPanel(tr('n.shelf'), sw, innerD, t, matId, cx, y, 0, -Math.PI / 2, 0, 0, ebShelf));
+      els.push(makeShelfEl(cx, y, sw, innerD, t, matId, 0, ebShelf));
     }
   };
-  const secTypes = Array.isArray(p.interior) && p.interior.length ? p.interior.map((s) => String(s || 'hanging')) : null;
+  const explicitMods = Array.isArray(p.interiorModules) && p.interiorModules.length ? p.interiorModules : null;
+  const secTypes = explicitMods
+    ? explicitMods.map((m, i) => (Array.isArray(p.interior) && p.interior[i] ? String(p.interior[i]) : 'hanging'))
+    : (Array.isArray(p.interior) && p.interior.length ? p.interior.map((s) => String(s || 'hanging')) : null);
 
   if (secTypes) {
-    // wnętrze sekcyjne: każda sekcja ma własny układ (wieszaki / półki / szuflady / mieszany)
+    // wnętrze sekcyjne: każda sekcja ma własną uporządkowaną listę modułów (od dołu do góry)
     const n = secTypes.length;
     const secW = (innerW - (n - 1) * t) / n;
     let x0i = -innerW / 2;
@@ -423,59 +680,103 @@ export function generateSlidingWardrobe(p) {
       if (i < n - 1) {
         els.push(tplPanel(tr('n.partition'), innerD, innerH2, t, matId, x0i + secW + t / 2, yBot + innerH2 / 2, 0, 0, Math.PI / 2, 0, ebShelf));
       }
+      const mods = explicitMods
+        ? (Array.isArray(explicitMods[i]) ? explicitMods[i] : []).map((m) => normalizeInteriorModule(m)).filter(Boolean)
+        : legacyModulesForType(type, p);
+      const ml = layoutInteriorModules(mods, yBot, yTop, t);
       const railW = Math.max(100, secW - 30);
-      const railY = yTop - 70;
-      if (type === 'hanging' || type === 'mixed') {
-        if (hangingRail) {
-          els.push(tplPanel(tr('n.hangingRail'), railW, 22, 22, matId, cx, railY, railZ, 0, 0, 0, ebNone));
-          addWardrobeAccessories(els, Object.assign({}, p, { hangers: Math.max(1, Math.min(10, Math.round(railW / 150))) }), railW, d, t, h, matId, cx, railW, railY);
+      ml.items.forEach((item) => {
+        if (item.type === 'rail') {
+          if (!hangingRail) return;
+          els.push(makeHangingRailEl({ style: 'panel', cx, y: item.railY, w: railW, matId, z: railZ }));
+          addWardrobeAccessories(els, Object.assign({}, p, { hangers: Math.max(1, Math.min(10, Math.round(railW / 150))) }), railW, d, t, h, matId, cx, railW, item.railY);
+        } else if (item.type === 'shelf') {
+          els.push(makeShelfEl(cx, item.shelfY, secW - 4, innerD, t, matId, 0, ebShelf));
+        } else if (item.type === 'drawer') {
+          addDrawers(cx, secW - 4, item.y0, item.band, item.mod.count, '');
         }
-      }
-      if (type === 'mixed') {
-        // drążek u góry + szuflady u dołu
-        const dn = Math.max(1, Math.min(5, Number(p.interiorDrawerCount) || 3));
-        const zone = Math.min(innerH2 * 0.5, dn * 180 + (dn + 1) * gapD + 30);
-        addDrawers(cx, secW - 4, yBot, zone, dn, '');
-        // półka nad szufladami
-        els.push(tplPanel(tr('n.shelf'), secW - 4, innerD, t, matId, cx, yBot + zone + t / 2, 0, -Math.PI / 2, 0, 0, ebShelf));
-      } else if (type === 'shelves') {
-        const cnt = Math.max(1, Math.min(10, Number(p.interiorShelfCount) || 4));
-        addShelfRow(cx, secW - 4, cnt, yBot, innerH2);
-      } else if (type === 'drawers') {
-        const dn = Math.max(1, Math.min(8, Number(p.interiorDrawerCount) || 4));
-        addDrawers(cx, secW - 4, yBot, innerH2, dn, '');
-      }
+      });
       x0i += secW + t;
     }
   } else {
-    // dotychczasowe wnętrze: dolna połowa to szuflady wewnętrzne albo półki
+    // dotychczasowe wnętrze (bez sekcji): dolna połowa to szuflady wewnętrzne albo półki
     if (interiorDrawers > 0) {
-      const dh = (innerH2 * 0.5 - (interiorDrawers + 1) * gapD) / interiorDrawers;
       addDrawers(0, innerW - 4, yBot, innerH2 * 0.5, interiorDrawers, '');
     } else {
+      // szuflady wewnętrzne u dołu (parametr drawers — jak w szablonie szafy): strefa ~250 mm na szufladę
+      const frontDrawers = Math.max(0, Math.round(Number(p.drawers) || 0));
+      const zoneBottom = innerH2 * 0.5;
+      const drawerZone = frontDrawers > 0
+        ? Math.min(zoneBottom, Math.max(frontDrawers * 150 + (frontDrawers + 1) * gapD + 24, Number(p.drawerZoneH) || (frontDrawers * 250 + (frontDrawers + 1) * gapD + 24)))
+        : 0;
+      if (frontDrawers > 0) addDrawers(0, innerW - 4, yBot, drawerZone, frontDrawers, '');
       const shelfCount = p.shelfCount || 0;
-      addShelfRow(0, innerW, shelfCount, yBot, innerH2 * 0.5);
+      const shelfZone = zoneBottom - drawerZone;
+      if (frontDrawers === 0 || shelfZone > 80) addShelfRow(0, innerW, shelfCount, yBot + drawerZone, shelfZone);
     }
     // drążek na ubrania (górna część, bliżej środka głębokości) + wieszaki prostopadłe do drążka
     if (hangingRail) {
-      els.push(tplPanel(tr('n.hangingRail'), innerW - 60, 22, 22, matId, 0, yTop - 70, railZ, 0, 0, 0, ebNone));
+      els.push(makeHangingRailEl({ style: 'panel', cx: 0, y: yTop - 70, w: innerW - 60, matId, z: railZ }));
       addWardrobeAccessories(els, p, innerW, d, t, h, matId, 0, innerW, yTop - 70);
     }
   }
 
   // oświetlenie góra (listwa LED pod sufitem szafy)
   if (p.topLight) {
-    els.push({ id: store.newId(), type: 'panel', name: tr('n.topLight'), width: innerW - 40, height: 30, thickness: 30, materialId: matId, grain: 0, light: true, edgeBanding: { top: false, bottom: false, left: false, right: false }, transform: { x: 0, y: yTop - 15, z: d / 2 - t - 80, rx: 0, ry: 0, rz: 0 } });
+    els.push({ id: store.newId(), type: 'panel', name: tr('n.topLight'), width: Math.max(40, innerW - 40), height: 30, thickness: 30, materialId: matId, grain: 0, light: true, edgeBanding: { top: false, bottom: false, left: false, right: false }, transform: { x: 0, y: yTop - 15, z: d / 2 - t - 80, rx: 0, ry: 0, rz: 0 } });
   }
 
   // drzwi przesuwne wg wybranego systemu (Sevroll DR FRAME LINE / DR / Drive, systemy Leroy Merlin)
-  const yDoorLocal = (sdim.doorH / 2 + (sdim.sys.bottomClear || 0)) - h / 2;
+  const topClearD = sdim.sys.topClear || 40;
+  const yDoorLocal = (sdim.doorH / 2 + (sdim.sys.bottomClear || 0) + plinthH) - h / 2;
   for (let i = 0; i < sdim.leafCount; i++) {
     const front = (i % 2 === 0);
     const x = -innerW / 2 + sdim.doorW / 2 + i * (sdim.doorW - sdim.overlap);
     const z = front ? sdim.zFront : sdim.zBack;
-    const slideDir = front ? 1 : -1;
-    els.push({ id: store.newId(), type: 'door', doorType: 'sliding', slideSystem: sdim.sys.id, name: tr('n.slidingDoor') + ' ' + (i + 1), width: store.round(sdim.doorW, 1), height: store.round(sdim.doorH, 1), thickness: t, materialId: matId, grain: 0, hingeCount: 0, slideDir, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y: yDoorLocal, z, rx: 0, ry: 0, rz: 0 } });
+    // Kierunek i zakres suwu: skrzydlo nie moze wyjechac poza szafe (boki wewnetrzne).
+    const wantTravel = sdim.doorW * 0.75;
+    const roomL = (x - sdim.doorW / 2) - (-innerW / 2);
+    const roomR = (innerW / 2) - (x + sdim.doorW / 2);
+    let slideDir = front ? 1 : -1;
+    let avail = slideDir > 0 ? roomR : roomL;
+    const otherAvail = slideDir > 0 ? roomL : roomR;
+    if (avail < Math.min(wantTravel, 60) && otherAvail > avail) { slideDir = -slideDir; avail = otherAvail; }
+    const slideTravel = store.round(Math.max(0, Math.min(wantTravel, avail)), 1);
+    const door = { id: store.newId(), type: 'door', doorType: 'sliding', slideSystem: sdim.sys.id, name: tr('n.slidingDoor') + ' ' + (i + 1), width: store.round(sdim.doorW, 1), height: store.round(sdim.doorH, 1), thickness: t, materialId: p.doorMaterialId || matId, grain: 0, hingeCount: 0, slideDir, slideTravel, edgeBanding: { top: true, bottom: true, left: true, right: true }, transform: { x, y: yDoorLocal, z, rx: 0, ry: 0, rz: 0 } };
+    if (okSkos && cutDoors > 0) {
+      // Skrzydło ścięte tylko wtedy, gdy jest w odcinku skosu (sufit poniżej górnej krawędzi skrzydła).
+      const wd = store.round(sdim.doorW, 1), hd = store.round(sdim.doorH, 1);
+      const gx0 = x - sdim.doorW / 2, gx1 = x + sdim.doorW / 2;
+      const relY = (gy) => Math.max(-hd / 2 + 1, Math.min(hd / 2, ((-h / 2 + Math.min(h, gy)) - topClearD) - yDoorLocal));
+      const tp = topProfile(gx0, gx1);
+      const clipped = tp.some((pt) => relY(pt[1]) < hd / 2 - 0.5);
+      if (clipped) {
+        const pts = [[-wd / 2, -hd / 2], [wd / 2, -hd / 2]];
+        for (let k = tp.length - 1; k >= 0; k--) pts.push([tp[k][0] - x, relY(tp[k][1])]);
+        door.poly = pts;
+        door.cutDoor = true;
+        door.name = tr('n.slidingDoor') + ' ' + (i + 1) + ' (' + tr('n.cutDoor') + ')';
+      }
+    }
+    els.push(door);
+  }
+
+  // Polka pod stelaz (gorna, 18 mm) - tor/prowadnica gorna opiera sie na niej; dochodzi do bokow.
+  // W wariancie skosnym (cutDoors) tylko pod plaskim sufitem - przy skosie ucieta; bez cutDoors nad drzwiami na wysokosci niskiej strony.
+  if (p.trackShelf !== false) {
+    const tc = sdim.sys.topClear || 40;
+    const ebTrack = { top: true, bottom: true, left: false, right: false };
+    if (!okSkos) {
+      els.push(tplPanel(tr('n.trackShelf'), innerW, innerD, t, matId, 0, h / 2 - t * 1.5, 0, -Math.PI / 2, 0, 0, ebTrack));
+    } else if (cutDoors) {
+      flatIntervals().forEach((fi) => {
+        const a = Math.max(-w / 2 + t, fi.a), b = Math.min(w / 2 - t, fi.b);
+        if (b - a > 80) els.push(tplPanel(tr('n.trackShelf'), b - a, innerD, t, matId, (a + b) / 2, h / 2 - t, 0, -Math.PI / 2, 0, 0, ebTrack));
+      });
+    } else {
+      const sy = loH - tc - h / 2 + t / 2; // tuż nad drzwiami (wysokość niskiej strony)
+      els.push(tplPanel(tr('n.trackShelf'), innerW, innerD, t, matId, 0, sy, 0, -Math.PI / 2, 0, 0, ebTrack));
+    }
   }
 
   const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap || 'sides', okSkos);
@@ -523,6 +824,213 @@ export function generateWitryna(p) {
   return all;
 }
 
+// Uniwersalny mebel na wymiar: korpus (boki, dno, wierzch, plecy, przegrody), wnętrze pionów wg listy modułów
+// (przestrzeń, półka, półka-połówka, szuflada wewnętrzna, szuflada-front, drążek, cargo), cokół/nóżki i drzwi
+// (0/1/2, podział pionowy, strefy, skrzydła przesuwne, front wysuwany). Model i układ: cabinet-model.js.
+export function generateGenericCabinet(p) {
+  const lay = computeCabinetLayout(p);
+  const cfg = lay.cfg;
+  const matId = cfg.materialId || (store.state.materials[0] && store.state.materials[0].id) || null;
+  const doorMat = cfg.doorMaterialId || matId;
+  const t = lay.t, W = lay.W, H = lay.H, D = lay.D;
+  const bz = lay.bodyZ, bodyD = lay.bodyD;
+  const plinthH = lay.plinthH, carcassH = lay.carcassH;
+  const yc = plinthH + carcassH / 2;
+  const innerW = lay.innerW, innerH = lay.innerH, innerD = lay.innerD;
+  const yBot = lay.yBot, yTop = lay.yTop;
+  const topCovers = cfg.topOverlap === 'top';
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebSide = topCovers ? { top: false, bottom: false, left: true, right: false } : { top: true, bottom: true, left: true, right: false };
+  const ebFlat = topCovers ? { top: true, bottom: true, left: true, right: true } : { top: true, bottom: true, left: false, right: false };
+  const ebShelf = { top: true, bottom: true, left: false, right: false };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const els = [];
+  // boki korpusu (przy wierzchu nakładanym krótsze o grubość płyt)
+  const sideH = topCovers ? innerH : carcassH;
+  els.push(tplPanel(tr('n.leftSide'), bodyD, sideH, t, matId, -W / 2 + t / 2, yc, bz, 0, Math.PI / 2, 0, ebSide));
+  els.push(tplPanel(tr('n.rightSide'), bodyD, sideH, t, matId, W / 2 - t / 2, yc, bz, 0, Math.PI / 2, 0, ebSide));
+  // plecy (MDF 3 mm albo płyta 18 mm na konfirmaty)
+  if (cfg.back && cfg.back.type === 'board') {
+    const backEl = tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, yc, bz - bodyD / 2 + t / 2, 0, 0, 0, ebAll);
+    backEl.backBoard = true;
+    els.push(backEl);
+    for (const sx of [-1, 1]) {
+      for (let k = 0; k < 2; k++) {
+        const by = yBot + ((k + 1) * innerH) / 3;
+        const c = store.newConnection('confirmat', { x: sx * (W / 2 - 20), y: by, z: bz - bodyD / 2 + t / 2 });
+        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        c.backFix = true;
+        els.push(c);
+      }
+    }
+  } else if (cfg.back && cfg.back.mount === 'groove') {
+    els.push(tplPanel(tr('n.backMDF'), innerW, innerH, 3, 'm-mdf3', 0, yc, bz - bodyD / 2 + 12, 0, 0, 0, ebNone));
+  } else {
+    els.push(tplPanel(tr('n.backMDF'), W, carcassH, 3, 'm-mdf3', 0, yc, bz - bodyD / 2 - 1.5, 0, 0, 0, ebNone));
+  }
+  // dno i wierzch
+  const flatW = topCovers ? W : innerW;
+  els.push(tplPanel(tr('n.bottom'), flatW, bodyD, t, matId, 0, plinthH + t / 2, bz, -Math.PI / 2, 0, 0, ebFlat));
+  if (!cfg.noTop) els.push(tplPanel(tr('n.top'), flatW, bodyD, t, matId, 0, plinthH + carcassH - t / 2, bz, Math.PI / 2, 0, 0, ebFlat));
+  // przegrody między pionami
+  for (let i = 0; i < lay.sections.length - 1; i++) {
+    const sx = lay.sections[i].x1 + t / 2;
+    els.push(tplPanel(tr('n.partition'), innerD, innerH, t, matId, sx, yc, bz, 0, Math.PI / 2, 0, ebShelf));
+  }
+  // wnętrze pionów (lista elementów od góry do dołu)
+  const sysD = drawerSystemFor(null);
+  let drawerNo = 0;
+  let frontDrawerNo = 0;
+  lay.sections.forEach((sec) => {
+    const cx = sec.cx;
+    sec.items.forEach((item) => {
+      const m = item.mod;
+      const midY = (item.y0 + item.y1) / 2;
+      if (m.type === 'shelf') {
+        els.push(makeShelfEl(cx, midY, store.round(sec.w, 1), store.round(innerD, 1), t, matId, bz, ebShelf));
+      } else if (m.type === 'shelf-half') {
+        if (m.half === 'depth') {
+          const pd = Math.max(40, innerD / 2);
+          const pz = bz + (m.side === 'back' ? -1 : 1) * (innerD / 4);
+          els.push(tplPanel(tr('n.shelfHalf'), store.round(sec.w, 1), store.round(pd, 1), t, matId, cx, midY, pz, -Math.PI / 2, 0, 0, ebShelf));
+        } else {
+          const pw = Math.max(40, sec.w / 2);
+          const px = cx + (m.side === 'right' ? 1 : -1) * (sec.w / 4);
+          els.push(tplPanel(tr('n.shelfHalf'), store.round(pw, 1), store.round(innerD, 1), t, matId, px, midY, bz, -Math.PI / 2, 0, 0, ebShelf));
+        }
+      } else if (m.type === 'drawer-inner') {
+        const dh = Math.min(item.band - 8, 600);
+        if (dh < 40) return;
+        drawerNo += 1;
+        const dw = Math.max(120, sec.w - 20);
+        const room = Math.max(120, innerD - 80);
+        let dd = pickRunnerLength(sysD, room);
+        dd = Math.max(120, Math.min(dd, innerD - 50));
+        const ft = 16;
+        const zc = bz - bodyD / 2 + t + 5 + dd / 2;
+        els.push({
+          id: store.newId(), type: 'drawer', name: tr('n.innerDrawer') + ' ' + drawerNo,
+          width: store.round(dw, 1), height: store.round(dh, 1), depth: dd, frontThickness: ft, boardThickness: 16,
+          materialId: matId, grain: 0, runner: sysD.id, handle: false,
+          transform: { x: cx, y: midY, z: zc, rx: 0, ry: 0, rz: 0 }
+        });
+      } else if (m.type === 'drawer') {
+        // szuflady z frontami zewnętrznymi (pelna szerokosc korpusu - jak w starych szablonach)
+        const cnt = Math.max(1, Math.min(8, Math.round(Number(m.count) || 1)));
+        const gapD = cfg.doors.drawerGap;
+        const zoneH = item.y1 - item.y0;
+        const dh = (zoneH - (cnt + 1) * gapD) / cnt;
+        if (dh < 8) return;
+        const runnerSys = drawerSystemFor({ runner: m.runner || cfg.runner || DEFAULT_DRAWER_SYSTEM });
+        const room = Math.max(50, innerD - 4);
+        let boxDepth = m.depth > 0 ? m.depth : Math.max(50, Math.min(pickRunnerLength(runnerSys, room), innerD));
+        if (m.runnerLength > 0) boxDepth = m.runnerLength;
+        const boardTh = m.boardThickness > 0 ? m.boardThickness : cfg.drawerThickness;
+        const bottomTh = m.bottomThickness > 0 ? m.bottomThickness : (runnerSys.bottomThickness || 16);
+        const frontW = W - 6;
+        for (let k = 0; k < cnt; k++) {
+          frontDrawerNo += 1;
+          const ftop = item.y1 - gapD - k * (dh + gapD);
+          const cy = ftop - dh / 2;
+          const nm = m.name ? (cnt > 1 ? m.name + ' ' + (k + 1) : m.name) : (tr('n.drawer') + ' ' + frontDrawerNo);
+          els.push(makeDrawerEl({
+            name: nm, width: frontW, height: dh, depth: boxDepth,
+            openingWidth: innerW, runner: runnerSys.id, runnerLength: boxDepth, dimsV: 2,
+            connector: m.connector || cfg.drawerConnector, frontThickness: t, boardThickness: boardTh,
+            bottomThickness: bottomTh, materialId: matId, x: 0, y: cy, z: D / 2
+          }));
+        }
+      } else if (m.type === 'rod') {
+        const rw = m.width > 0 ? m.width : Math.max(60, sec.w - cfg.railInset);
+        els.push(makeHangingRailEl({ style: cfg.railStyle, cx, y: midY, w: rw, matId, z: bz + hangerRailZ(bodyD, t) }));
+        if (cfg.hangers != null && cfg.hangers > 0) {
+          addWardrobeAccessories(els, { hangers: cfg.hangers }, innerW, D, t, carcassH, matId, cx, sec.w, midY);
+        }
+      } else if (m.type === 'cargo') {
+        const cnt = Math.max(1, Math.min(8, Math.round(Number(m.count) || 1)));
+        const insetX = m.insetX != null ? m.insetX : 26;
+        const bw = Math.max(100, sec.w - insetX);
+        const bd = Math.max(120, innerD - 50);
+        const bh = m.basketH > 0 ? m.basketH : Math.min(120, Math.max(50, item.band / (cnt + 0.5)));
+        const bz2 = bz + bodyD / 2 - t - 14 - bd / 2;
+        for (let k = 0; k < cnt; k++) {
+          let cy;
+          if (m.spread) {
+            const lo = item.y0 + bh / 2, hi = item.y1 - bh / 2;
+            cy = cnt === 1 ? (item.y0 + item.y1) / 2 : lo + (k * (hi - lo)) / (cnt - 1);
+          } else {
+            cy = item.y0 + item.band * ((k + 0.5) / cnt);
+          }
+          els.push({
+            id: store.newId(), type: 'appliance', appliance: 'cargo-basket', name: tr('n.cargoBasket') + ' ' + (k + 1),
+            width: store.round(bw, 1), height: store.round(bh, 1), depth: store.round(bd, 1), materialId: matId, grain: 0,
+            transform: { x: cx, y: cy, z: bz2, rx: 0, ry: 0, rz: 0 }
+          });
+        }
+      }
+    });
+  });
+  // cokół / nóżki
+  if (plinthH > 0) {
+    if (cfg.plinth.type === 'legs') {
+      adjustableLegPositions(W, D, null, null, null, bz - bodyD / 2 + Math.min(90, D * 0.16), bz + bodyD / 2 - Math.min(90, D * 0.16)).forEach((pos) => {
+        els.push(makeAdjustableLegEl(pos.x, pos.z, Math.round(plinthH)));
+      });
+    } else if (cfg.plinth.type === 'panelLegs') {
+      panelLegPositions(W, D).forEach((pos) => {
+        els.push(makePanelLegEl(pos.x, pos.z, Math.round(plinthH), matId));
+      });
+    } else {
+      els.push(makePlinthEl({ w: store.round(W - 2 * t, 1), h: Math.round(plinthH), t, matId, x: 0, y: plinthH / 2, z: bz + bodyD / 2 - t / 2 - 10 }));
+    }
+  }
+  // drzwi: przesuwne (całe skrzydła) albo skrzydłowe 0/1/2 z podziałem pionowym / strefami / frontem wysuwanym
+  if (cfg.type === 'przesuwna') {
+    lay.doors.forEach((d, i) => {
+      els.push({
+        id: store.newId(), type: 'door', doorType: 'sliding', slideSystem: d.system,
+        name: tr('n.slidingDoor') + ' ' + (i + 1),
+        width: store.round(d.w, 1), height: store.round(d.h, 1), thickness: t,
+        materialId: doorMat, grain: 0, hingeCount: 0, handle: false,
+        slideDir: d.slideDir, slideTravel: store.round(d.slideTravel, 1),
+        edgeBanding: ebAll,
+        transform: { x: store.round(d.x, 1), y: store.round(d.y, 1), z: store.round(d.z, 1), rx: 0, ry: 0, rz: 0 }
+      });
+    });
+  } else {
+    lay.doors.forEach((d) => {
+      if (d.pullout) {
+        els.push({
+          id: store.newId(), type: 'door', doorType: 'pullout', name: d.name || tr('n.door'),
+          width: store.round(d.w, 1), height: store.round(d.h, 1), thickness: t,
+          materialId: doorMat, grain: 0, hingeCount: 0, handle: true,
+          cargoTravel: Math.max(100, Math.round(innerD * 0.85)), edgeBanding: ebAll,
+          transform: { x: store.round(d.x, 1), y: store.round(d.y, 1), z: store.round(d.z, 1), rx: 0, ry: 0, rz: 0 }
+        });
+        return;
+      }
+      let nm;
+      if (d.name) nm = d.name;
+      else if (d.rows === 2) nm = (d.row === 0 ? tr('n.doorUpper') : tr('n.doorLower')) + (d.count === 2 ? ' ' + (d.side === 'left' ? tr('n.doorLeft') : tr('n.doorRight')) : '');
+      else nm = d.count === 2 ? (d.side === 'left' ? tr('n.doorLeft') : tr('n.doorRight')) : tr('n.door');
+      const hc = cfg.doors.overlay ? hingeCountForHeight(d.h) : Math.max(hingeCountForHeight(d.h), d.w > 650 ? 3 : 0);
+      const dr = tplDoor(nm, store.round(d.w, 1), store.round(d.h, 1), t, doorMat, store.round(d.x, 1), store.round(d.y, 1), store.round(d.z, 1), hc, d.side === 'right' ? 'right' : 'left');
+      if (d.mirror || cfg.doors.mirror) dr.mirrorDoor = true;
+      els.push(dr);
+    });
+  }
+  // łączniki korpusu (konfirmaty / mimośrody w narożnikach)
+  let all = els;
+  if (cfg.connections !== false) {
+    const conns = makeCornerConnections(cfg.connectionTop, cfg.connectionBottom, W, carcassH, bodyD, t, cfg.topOverlap, cfg.noTop);
+    conns.forEach((c) => { c.transform.y += yc; c.transform.z += bz; });
+    all = els.concat(conns);
+  }
+  // szafka wisząca: dolna krawędź na wysokości montażu (parametr mountY)
+  if (cfg.type === 'wiszaca' && cfg.mountY > 0) all.forEach((e) => { if (e.transform) e.transform.y += cfg.mountY; });
+  return all;
+}
+
 // Biurko: blat + nogi/boki (+ opcjonalnie szafka podblatowa z szufladami) + wzmocnienia.
 export function generateDesk(p) {
   const matId = p.materialId || store.state.materials[0].id;
@@ -562,9 +1070,10 @@ export function generateDesk(p) {
     for (const [px, sx] of [[ulx, -1], [urx, 1]]) {
       const bt = p.connectionBottom || 'confirmat';
       for (const cz of [-(d / 2 - 60), d / 2 - 60]) {
-        const c = store.newConnection(bt, { x: px, y: t / 2, z: cz });
+        const c = store.newConnection(bt, { x: px - sx * t / 2, y: t / 2, z: cz });
         if (bt === 'eccentric') {
-          const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 1, 0));
+          // płyta A = bok szafki (od wewnątrz), płyta B = dno (krawędź boczna); tarcza niżej od krawędzi dna
+          const e = connectionEuler(new THREE.Vector3(sx, 0, 0), new THREE.Vector3(0, 1, 0));
           c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
         } else {
           c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -589,9 +1098,10 @@ export function generateDesk(p) {
     els.push(tplPanel(tr('n.backRail'), beamW, 80, t, matId, (urx + rlx) / 2, legH - 40, -d / 2 + t / 2, 0, 0, 0, ebNone));
     const railType = p.connectionRail || 'confirmat';
     for (const [px, sx] of [[urx, -1], [rlx, 1]]) {
-      const c = store.newConnection(railType, { x: px, y: legH - 40, z: -d / 2 + t / 2 });
+      const c = store.newConnection(railType, { x: px - sx * t / 2, y: legH - 40, z: -d / 2 + t / 2 });
       if (railType === 'eccentric') {
-        const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 0, -1));
+        // płyta A = bok (od strony belki), płyta B = belka (krawędź); tarcza przesunięta w głąb boku (do przodu)
+        const e = connectionEuler(new THREE.Vector3(sx, 0, 0), new THREE.Vector3(0, 0, 1));
         c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
       } else {
         c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -613,9 +1123,10 @@ export function generateDesk(p) {
       const type = p.connectionRail || 'confirmat';
       // 2 konfirmaty na stronę: góra + dół belki
       for (const cy of [legH - 45, legH - 115]) {
-        const c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: cy, z: -d / 2 + t / 2 });
+        const c = store.newConnection(type, { x: sx * (w / 2 - t / 2) - sx * t / 2, y: cy, z: -d / 2 + t / 2 });
         if (type === 'eccentric') {
-          const e = connectionEuler(new THREE.Vector3(-sx, 0, 0), new THREE.Vector3(0, 0, -1));
+          // płyta A = noga/bok (od wewnątrz), płyta B = belka tylna (krawędź)
+          const e = connectionEuler(new THREE.Vector3(sx, 0, 0), new THREE.Vector3(0, 0, 1));
           c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
         } else {
           c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -631,8 +1142,8 @@ export function generateDesk(p) {
     for (const cz of [-(d / 2 - 60), d / 2 - 60]) {
       const typ = p.connectionTop || 'eccentric';
       if (typ === 'eccentric') {
-        // tarcza w pionowym panelu od wewnętrznej strony, trzpień w blat od spodu
-        const c = store.newConnection(typ, { x: lx - sxLeg * (t / 2 - 5), y: h - t + 2, z: cz });
+        // płyta A = blat (od spodu), płyta B = pionowy panel (krawędź górna); tarcza odsunięta od krawędzi blatu
+        const c = store.newConnection(typ, { x: lx, y: h - t, z: cz });
         const e = connectionEuler(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-sxLeg, 0, 0));
         c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
         els.push(c);
@@ -805,52 +1316,6 @@ export function generateWallShelf(p) {
   return els;
 }
 
-// Rotacja (Euler XYZ) ustawiająca lokalne +Z wzdłuż boltDir i lokalne +X wzdłuż camDir (prostopadle).
-function connectionEuler(boltDir, camDir) {
-  const z = boltDir.clone().normalize();
-  const x = camDir.clone().normalize();
-  const y = new THREE.Vector3().crossVectors(z, x).normalize();
-  const m = new THREE.Matrix4().makeBasis(x, y, z);
-  const q = new THREE.Quaternion().setFromRotationMatrix(m);
-  // mimośród po właściwej stronie: całość obrócona o 180° wokół osi Y
-  q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
-  return new THREE.Euler().setFromQuaternion(q, 'XYZ');
-}
-
-function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverlap, noTop) {
-  const conns = [];
-  const zoff = d / 2 - 60;
-  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-  corners.forEach((pair) => {
-    const sx = pair[0], sy = pair[1];
-    if (noTop && sy > 0) return; // brak wierzchu — blat kładziony na korpusie
-    const type = sy > 0 ? connTop : connBottom;
-    [-1, 1].forEach((sz) => {
-      let c;
-      if (type === 'eccentric') {
-        // mimośród: tarcza w boku (przy wewnętrznej stronie), śruba w płytę poziomą (wierzch/dno)
-        // przy wierzchu nachodzącym (topOverlap='top') tarcza w środku kieszeni boku; przy 'sides' bliżej krawędzi
-        const eccX = topOverlap === 'top' ? sx * (w / 2 - t + 5) : sx * (w / 2 - t - 1);
-        c = store.newConnection(type, { x: eccX, y: sy * (h / 2 - t + 2), z: sz * zoff });
-        const boltDir = new THREE.Vector3(0, sy, 0);
-        const camDir = new THREE.Vector3(-sx, 0, 0);
-        const e = connectionEuler(boltDir, camDir);
-        c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
-      } else if (topOverlap === 'top') {
-        c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy * (h / 2 - 20), z: sz * zoff });
-        // konfirmat: łeb na zewnątrz (lico na powierzchni płyty)
-        c.transform.rx = sy > 0 ? -Math.PI / 2 : Math.PI / 2;
-      } else {
-        c = store.newConnection(type, { x: sx * (w / 2 - 20), y: sy * (h / 2 - t / 2), z: sz * zoff });
-        // konfirmat: łeb na zewnątrz
-        c.transform.ry = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-      }
-      conns.push(c);
-    });
-  });
-  return conns;
-}
-
 // Szablony budowane przez generateAssemblyPanels (obsługują drawersBottom).
 const DRAWERS_BOTTOM_KINDS = ['szafka', 'szafka-pod-zlew', 'szafa', 'regal', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna', 'szafka-wiszaca', 'slupek', 'szafka-kuchenna', 'szuflady-kuchnia'];
 export function supportsDrawersBottom(kind) { return DRAWERS_BOTTOM_KINDS.indexOf(kind) >= 0; }
@@ -929,6 +1394,337 @@ export function generateAssemblyPanels(kind, p) {
   return all;
 }
 
+// Łóżko z pojemnikiem: rama-skrzynia na nóżkach, 2 szuflady z przodu (lub 0), podnoszony stelaż (lift-up), materac/pościel.
+export function generateStorageBed(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = Math.max(1200, Number(p.width) || 1600);
+  const d = Math.max(1800, Number(p.depth) || 2000);
+  const t = Math.max(14, Number(p.thickness) || 18);
+  const legH = Math.max(0, Math.min(200, Number(p.legs != null ? p.legs : 60)));
+  const totalH = Math.max(legH + 180, Number(p.height) || 420);
+  const bodyH = totalH - legH;
+  const hbH = Math.max(400, Number(p.headboardHeight) || 900);
+  const drawerCount = Number(p.drawers) === 0 ? 0 : 2;
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const ebSide = { top: true, bottom: false, left: true, right: true };
+  const matIdOf = (id) => (store.state.materials.find((m) => m.id === id) ? id : matId);
+  const fMat = matIdOf('m-fabric-beige');
+  const fDuv = matIdOf('m-fabric-grey');
+  const fPil = matIdOf('m-fabric-beige');
+  const els = [];
+  // zagłówek przy ścianie (z = -d/2 .. -d/2 + t)
+  els.push(tplPanel(tr('n.headboard'), w, hbH, t, matId, 0, hbH / 2, -d / 2 + t / 2, 0, 0, 0, ebAll));
+  const innerW = w - 2 * t;
+  const sideD = d - t;
+  const sideZ = t / 2;
+  // boki ramy (od zagłówka do frontu) i dno skrzyni
+  els.push(tplPanel(tr('n.bedSide'), sideD, bodyH, t, matId, -(w / 2 - t / 2), legH + bodyH / 2, sideZ, 0, Math.PI / 2, 0, ebSide));
+  els.push(tplPanel(tr('n.bedSide'), sideD, bodyH, t, matId, (w / 2 - t / 2), legH + bodyH / 2, sideZ, 0, Math.PI / 2, 0, ebSide));
+  els.push(tplPanel(tr('n.storageBase'), innerW, sideD, t, matId, 0, legH + t / 2, sideZ, -Math.PI / 2, 0, 0, ebAll));
+  // szuflady z przodu (2 obok siebie) + przegroda między nimi
+  if (drawerCount === 2) {
+    const gap = 3;
+    const frontW = (w - 3 * gap) / 2;
+    const frontH = Math.max(120, bodyH - t - 2 * gap);
+    const frontY = legH + t + gap + frontH / 2;
+    const openingW = (innerW - t) / 2;
+    const runnerSys = drawerSystemFor({ runner: p.runner || DEFAULT_DRAWER_SYSTEM });
+    const boxDepth = pickRunnerLength(runnerSys, Math.max(250, Math.min(550, d / 2 - t - 40)));
+    const divH = Math.max(80, bodyH - t - 30);
+    els.push(tplPanel(tr('n.partition'), boxDepth, divH, t, matId, 0, legH + t + divH / 2, d / 2 - boxDepth / 2, 0, Math.PI / 2, 0, ebNone));
+    const centers = [-(innerW + t) / 4, (innerW + t) / 4];
+    for (let i = 0; i < 2; i++) {
+      els.push({
+        id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (i + 1),
+        width: frontW, height: frontH, depth: boxDepth, openingWidth: openingW,
+        runner: runnerSys.id, runnerLength: boxDepth, dimsV: 2, connector: (p.drawerConnector || 'confirmat'),
+        frontThickness: t, boardThickness: Math.max(14, Number(p.drawerThickness) || 16), bottomThickness: runnerSys.bottomThickness || 16,
+        materialId: matId, grain: 0, transform: { x: centers[i], y: frontY, z: d / 2, rx: 0, ry: 0, rz: 0 }
+      });
+    }
+  }
+  // nóżki regulowane (okucia w BOM)
+  if (legH > 0) {
+    const xs = w >= 1400 ? [-w / 2 + 80, 0, w / 2 - 80] : [-w / 2 + 80, w / 2 - 80];
+    const zs = [-d / 2 + 80, d / 2 - 80];
+    xs.forEach((lx) => zs.forEach((lz) => {
+      els.push({ id: store.newId(), type: 'leg', name: tr('n.adjustableLeg'), height: legH, diameter: 50, materialId: null, transform: { x: lx, y: legH / 2, z: lz, rx: 0, ry: 0, rz: 0 } });
+    }));
+  }
+  // stelaż (lamy) + materac + pościel — opcjonalnie podnoszone (lift-up, jak w szablonie Łóżko)
+  const liftUp = p.liftUp !== false;
+  const zHead = -d / 2 + t + 60;
+  const zFoot = d / 2 - 50;
+  const liftTag = (el) => { if (liftUp) { el.liftPart = true; el.liftHinge = { y: totalH + 8, z: zHead }; } return el; };
+  const slatW = w - 2 * t - 60;
+  const slatCount = 11;
+  for (let i = 0; i < slatCount; i++) {
+    const z = zHead + (i * (zFoot - zHead)) / (slatCount - 1);
+    els.push(liftTag(tplPanel(tr('n.slat'), slatW, 70, 16, matId, 0, totalH + 8, z, -Math.PI / 2, 0, 0, ebAll)));
+  }
+  const slatTop = totalH + 16;
+  const mw = w - 120;
+  const ml = d - 440;
+  const mz = zHead + 30 + ml / 2;
+  const mEl = liftTag(tplPanel(tr('n.mattress'), mw, ml, 200, fMat, 0, slatTop + 100, mz, -Math.PI / 2, 0, 0, ebNone));
+  mEl.edgeBanding = null;
+  els.push(mEl);
+  const mTop = slatTop + 200;
+  const dLen = ml * 0.72;
+  const dz = zHead + 30 + ml - dLen / 2 - 10;
+  const dEl = liftTag(tplPanel(tr('n.duvet'), mw + 40, dLen, 70, fDuv, 0, mTop + 35, dz, -Math.PI / 2, 0, 0, ebNone));
+  dEl.edgeBanding = null;
+  els.push(dEl);
+  const pw = (mw - 80) / 2;
+  for (const sx of [-1, 1]) {
+    const pEl = liftTag(tplPanel(tr('n.pillow'), pw, 380, 130, fPil, sx * (pw / 2 + 20), mTop + 65, zHead + 240, -Math.PI / 2, 0, 0, ebNone));
+    pEl.edgeBanding = null;
+    els.push(pEl);
+  }
+  return els;
+}
+
+// Panel ścienny pod telewizor: płyta pleca + rama + poziome listwy pola + opcjonalna półka i taśma LED + listwy montażowe.
+export function generateTvPanel(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = Math.max(800, Number(p.width) || 1800);
+  const h = Math.max(500, Number(p.height) || 1200);
+  const t = Math.max(12, Number(p.thickness) || 18);
+  const shelfD = Math.max(120, Math.min(400, Number(p.depth) || 240));
+  const border = Math.max(40, Math.min(120, Math.round(Math.min(w, h) * 0.06)));
+  const frameT = 24;
+  const fieldT = 14;
+  const ebAll = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const els = [];
+  els.push(tplPanel(tr('n.tvBack'), w, h, t, matId, 0, h / 2, 0, 0, 0, 0, ebAll));
+  const fz = t / 2 + frameT / 2;
+  const innerFW = w - 2 * border;
+  const innerFH = h - 2 * border;
+  els.push(tplPanel(tr('n.tvFrame'), border, h, frameT, matId, -w / 2 + border / 2, h / 2, fz, 0, 0, 0, ebAll));
+  els.push(tplPanel(tr('n.tvFrame'), border, h, frameT, matId, w / 2 - border / 2, h / 2, fz, 0, 0, 0, ebAll));
+  els.push(tplPanel(tr('n.tvFrame'), innerFW, border, frameT, matId, 0, h - border / 2, fz, 0, 0, 0, ebAll));
+  els.push(tplPanel(tr('n.tvFrame'), innerFW, border, frameT, matId, 0, border / 2, fz, 0, 0, 0, ebAll));
+  // pole z poziomych listew (z rowkami 10 mm), cofnięte względem ramy
+  const nB = Math.max(3, Math.round(innerFH / 150));
+  const bGap = 10;
+  const bH = (innerFH - (nB - 1) * bGap) / nB;
+  for (let i = 0; i < nB; i++) {
+    const y = border + bH / 2 + i * (bH + bGap);
+    els.push(tplPanel(tr('n.tvBatten'), innerFW, bH, fieldT, matId, 0, y, t / 2 + fieldT / 2, 0, 0, 0, ebAll));
+  }
+  const panelFront = t / 2 + frameT;
+  let shelfY = 0;
+  if (p.shelf !== false) {
+    const shelfT = Math.max(16, t);
+    shelfY = Math.max(120, Math.min(h - 350, Math.round(h * 0.26)));
+    els.push(tplPanel(tr('n.tvShelf'), innerFW, shelfD, shelfT, matId, 0, shelfY, panelFront + shelfD / 2, -Math.PI / 2, 0, 0, ebAll));
+  }
+  if (p.led !== false) {
+    const ledW = Math.max(200, innerFW - 160);
+    const ledT = 14;
+    const ledY = p.shelf !== false ? (shelfY - Math.max(16, t) / 2 - 16) : (h - border - 16);
+    const ledZ = panelFront + 25;
+    els.push({ id: store.newId(), type: 'panel', name: tr('n.tvLed'), width: ledW, height: 14, thickness: ledT, materialId: matId, grain: 0, light: true, edgeBanding: ebNone, transform: { x: 0, y: ledY, z: ledZ, rx: 0, ry: 0, rz: 0 } });
+  }
+  if (p.wallMount !== false) {
+    const railH = Math.max(200, h - 2 * border - 100);
+    for (const sx of [-1, 1]) {
+      els.push(tplPanel(tr('n.tvMount'), 60, railH, 18, matId, sx * (w / 2 - border - 80), h / 2, -t / 2 - 9, 0, 0, 0, ebNone));
+    }
+  }
+  return els;
+}
+
+// Garderoba otwarta (walk-in): korpus z przegrodami, sekcje z drążkami (metalowe walce), półkami i szufladami,
+// opcjonalnie lustro na plecach i drzwi standardowe (po 2 skrzydła na sekcję).
+export function generateWalkInWardrobe(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = Math.max(1200, Number(p.width) || 2400);
+  const h = Math.max(1500, Number(p.height) || 2200);
+  const d = Math.max(350, Number(p.depth) || 600);
+  const t = Math.max(14, Number(p.thickness) || 18);
+  const n = Math.max(2, Math.min(5, Math.round(Number(p.sections) || 3)));
+  const shelfCount = Math.max(0, Math.min(10, Math.round(Number(p.shelfCount != null ? p.shelfCount : 4))));
+  const drawerCount = Math.max(1, Math.min(8, Math.round(Number(p.drawerCount != null ? p.drawerCount : 3))));
+  const hangersPerRail = Math.max(0, Math.min(10, Math.round(Number(p.hangers != null ? p.hangers : 4))));
+  const doubleRail = p.doubleRail !== false;
+  const withDoors = !!Number(p.doors);
+  const withMirror = !!p.mirror;
+  const els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides', undefined, false);
+  const innerW = w - 2 * t, innerD = d - 2 * t, innerH = h - 2 * t;
+  const yBot = -h / 2 + t;
+  const yTop = h / 2 - t;
+  const gapD = 3;
+  const ebShelf = { top: true, bottom: true, left: false, right: false };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const secW = (innerW - (n - 1) * t) / n;
+  const secTypes = [];
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || i === n - 1) secTypes.push('hanging');
+    else if ((n === 3 && i === 1) || (n >= 4 && i === 2)) secTypes.push('drawers');
+    else if (i === 1) secTypes.push('shelves');
+    else secTypes.push(i % 2 ? 'shelves' : 'hanging');
+  }
+  const railZ = hangerRailZ(d, t);
+  const runnerSys = drawerSystemFor({ runner: p.runner || DEFAULT_DRAWER_SYSTEM });
+  const boxDepth = pickRunnerLength(runnerSys, Math.max(200, innerD - (withDoors ? 40 : 6)));
+  let x0 = -innerW / 2;
+  for (let i = 0; i < n; i++) {
+    const cx = x0 + secW / 2;
+    if (i < n - 1) {
+      els.push(tplPanel(tr('n.partition'), innerD, innerH, t, matId, x0 + secW + t / 2, 0, 0, 0, Math.PI / 2, 0, ebShelf));
+    }
+    const type = secTypes[i];
+    if (type === 'hanging') {
+      const railCount = (doubleRail && innerH > 1900) ? 2 : 1;
+      for (let r = 0; r < railCount; r++) {
+        const railY = r === 0 ? (yTop - 70) : (yTop - 70 - innerH * 0.46);
+        const railW = Math.max(120, secW - 30);
+        els.push({ id: store.newId(), type: 'appliance', appliance: 'hanger-rail', name: tr('n.hangingRail'), width: railW, height: 22, depth: 22, diameter: 22, materialId: matId, grain: 0, transform: { x: cx, y: railY, z: railZ, rx: 0, ry: 0, rz: 0 } });
+        const hc = r === 0 ? hangersPerRail : Math.max(2, Math.round(hangersPerRail * 0.6));
+        addWardrobeAccessories(els, Object.assign({}, p, { hangers: hc }), railW, d, t, h, matId, cx, railW, railY);
+      }
+    } else if (type === 'shelves') {
+      for (let s = 0; s < shelfCount; s++) {
+        const y = yBot + ((s + 1) * innerH) / (shelfCount + 1);
+        els.push(tplPanel(tr('n.shelf'), secW, innerD, t, matId, cx, y, 0, -Math.PI / 2, 0, 0, ebShelf));
+      }
+    } else if (type === 'drawers') {
+      const dn = drawerCount;
+      const zoneH = Math.min(innerH * 0.62, dn * 220 + (dn + 1) * gapD + 30);
+      els.push(tplPanel(tr('n.shelf'), secW, innerD, t, matId, cx, yBot + zoneH + t / 2, 0, -Math.PI / 2, 0, 0, ebShelf));
+      const extra = Math.max(0, shelfCount - 1);
+      const upperH = Math.max(0, innerH - zoneH - t - 60);
+      for (let s = 0; s < extra; s++) {
+        const y = yBot + zoneH + t + ((s + 1) * upperH) / (extra + 1);
+        els.push(tplPanel(tr('n.shelf'), secW, innerD, t, matId, cx, y, 0, -Math.PI / 2, 0, 0, ebShelf));
+      }
+      const dh = Math.max(90, (zoneH - (dn + 1) * gapD) / dn);
+      const frontW = Math.max(100, secW - 6);
+      // przy drzwiach szuflady cofnięte za płaszczyznę skrzydeł (miejsca na uchwyty)
+      const zPivot = withDoors ? d / 2 - t - 35 : d / 2;
+      for (let k = 0; k < dn; k++) {
+        const y = yBot + gapD + dh / 2 + k * (dh + gapD);
+        els.push({
+          id: store.newId(), type: 'drawer', name: tr('n.drawer') + ' ' + (k + 1),
+          width: frontW, height: dh, depth: boxDepth, openingWidth: secW,
+          runner: runnerSys.id, runnerLength: boxDepth, dimsV: 2, connector: (p.drawerConnector || 'confirmat'),
+          frontThickness: t, boardThickness: Math.max(14, Number(p.drawerThickness) || 16), bottomThickness: runnerSys.bottomThickness || 16,
+          materialId: matId, grain: 0, transform: { x: cx, y, z: zPivot, rx: 0, ry: 0, rz: 0 }
+        });
+      }
+    }
+    x0 += secW + t;
+  }
+  if (withMirror) {
+    const lastCx = -innerW / 2 + (n - 1) * (secW + t) + secW / 2;
+    const mW = Math.max(240, Math.min(650, secW - 100));
+    const mH = Math.max(600, Math.min(innerH - 300, 1600));
+    els.push({ id: store.newId(), type: 'appliance', appliance: 'mirror', name: tr('n.mirror'), width: mW, height: mH, depth: 10, materialId: matId, grain: 0, transform: { x: lastCx, y: yBot + 120, z: -d / 2 + t + 8, rx: 0, ry: 0, rz: 0 } });
+  }
+  if (withDoors) {
+    const zDoor = d / 2 + t / 2;
+    const leafCount = 2 * n;
+    const leafGap = 3;
+    const leafW = (w - leafGap * (leafCount + 1)) / leafCount;
+    const leafH = h - 6;
+    for (let k = 0; k < leafCount; k++) {
+      const lx = -w / 2 + leafGap + leafW / 2 + k * (leafW + leafGap);
+      const side = k % 2 === 0 ? 'left' : 'right';
+      els.push(tplDoor(tr(side === 'left' ? 'n.doorLeft' : 'n.doorRight') + ' ' + (Math.floor(k / 2) + 1), leafW, leafH, t, matId, lx, 0, zDoor, hingeCountFor(leafH, leafW), side));
+    }
+  }
+  els.forEach((e) => { e.transform.y += h / 2; });
+  return els;
+}
+
+// Dolna szafka/garderoba pod skos dachu: boki różnej wysokości, ścięty tył, skośny wierzch, wypełnienie nad drzwiami,
+// drzwi standardowe (skrzydła na zawiasach) do wysokości niskiej ściany, wnętrze (półki + drążek), nóżki.
+export function generateSlopedCabinet(p) {
+  const matId = p.materialId || store.state.materials[0].id;
+  const w = Math.max(600, Number(p.width) || 1600);
+  const d = Math.max(300, Number(p.depth) || 600);
+  const t = Math.max(14, Number(p.thickness) || 18);
+  const legH = Math.max(0, Math.min(300, Math.round(Number(p.legs != null ? p.legs : 100))));
+  const hA = Math.max(500, Number(p.heightLow) || 1400);
+  const hB = Math.max(500, Number(p.heightHigh) || 2200);
+  const h = Math.max(hA, hB);
+  const loH = Math.min(hA, hB);
+  const lowLeft = (p.slopeSide || 'left') !== 'right';
+  const okSkos = Math.abs(h - loH) > 1;
+  const drop = h - loH;
+  const doorCount = Math.max(0, Math.min(2, Math.round(Number(p.doors != null ? p.doors : 2))));
+  const ebSide = { top: true, bottom: true, left: true, right: false };
+  const ebFlat = { top: true, bottom: true, left: true, right: true };
+  const ebNone = { top: false, bottom: false, left: false, right: false };
+  const ebShelf = { top: true, bottom: true, left: false, right: false };
+  const yb = -h / 2;
+  let els;
+  let doors;
+  if (!okSkos) {
+    els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides', undefined, false);
+    doors = generateDoors(w, h, d, t, matId, doorCount, p.doorMount || 'external', p.doorOpenDir || 'left');
+  } else {
+    els = [];
+    const hL = lowLeft ? loH : h, hR = lowLeft ? h : loH;
+    els.push(tplPanel(tr('n.leftSide'), d, hL, t, matId, -w / 2 + t / 2, yb + hL / 2, 0, 0, Math.PI / 2, 0, ebSide));
+    els.push(tplPanel(tr('n.rightSide'), d, hR, t, matId, w / 2 - t / 2, yb + hR / 2, 0, 0, Math.PI / 2, 0, ebSide));
+    const back = tplPanel(tr('n.back'), w - 2 * t, h, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebNone);
+    back.cut = { left: lowLeft ? drop : 0, right: lowLeft ? 0 : drop };
+    back.backBoard = true;
+    back.noEdgeBands = true; // okleina prostokątna nie pasuje do ściętego obrysu
+    els.push(back);
+    els.push(tplPanel(tr('n.bottom'), w - 2 * t, d, t, matId, 0, yb + t / 2, 0, -Math.PI / 2, 0, 0, ebFlat));
+    const Ltop = Math.hypot(w, drop);
+    const ang = Math.atan2(drop, w) * (lowLeft ? 1 : -1);
+    els.push(tplPanel(tr('n.top'), Ltop, d, t, matId, 0, yb + (loH + h) / 2, 0, Math.PI / 2, ang, 0, ebFlat));
+    // wypełnienie frontu nad drzwiami (trójkąt/trapez od górnej krawędzi drzwi do skosu)
+    const doorTop = yb + loH - 3;
+    const fillH = drop + 3;
+    const fill = tplPanel(tr('n.slopedFilling'), w, fillH, t, matId, 0, doorTop + fillH / 2, (p.doorMount === 'internal') ? d / 2 - t / 2 : d / 2 + t / 2, 0, 0, 0, ebNone);
+    fill.cut = { left: lowLeft ? drop : 0, right: lowLeft ? 0 : drop };
+    fill.noEdgeBands = true;
+    els.push(fill);
+    doors = generateDoors(w, h, d, t, matId, doorCount, p.doorMount || 'external', p.doorOpenDir || 'left', loH, yb + loH / 2);
+  }
+  const innerW = w - 2 * t, innerD = d - 2 * t;
+  const yBot = yb + t;
+  const yTopInner = yb + loH - t;
+  const innerH2 = Math.max(50, yTopInner - yBot);
+  const shelfCount = Math.max(0, Math.min(10, Math.round(Number(p.shelfCount != null ? p.shelfCount : 2))));
+  for (let i = 0; i < shelfCount; i++) {
+    const y = yBot + ((i + 1) * innerH2) / (shelfCount + 1);
+    els.push(tplPanel(tr('n.shelf'), innerW, innerD, t, matId, 0, y, 0, -Math.PI / 2, 0, 0, ebShelf));
+  }
+  if (p.hangingRail !== false && loH >= 1200) {
+    const railY = yTopInner - 70;
+    const railW = Math.max(120, innerW - 40);
+    els.push({ id: store.newId(), type: 'appliance', appliance: 'hanger-rail', name: tr('n.hangingRail'), width: railW, height: 22, depth: 22, diameter: 22, materialId: matId, grain: 0, transform: { x: 0, y: railY, z: hangerRailZ(d, t), rx: 0, ry: 0, rz: 0 } });
+    const hc = Math.max(0, Math.min(10, Math.round(Number(p.hangers != null ? p.hangers : 4))));
+    addWardrobeAccessories(els, Object.assign({}, p, { hangers: hc }), innerW, d, t, h, matId, 0, innerW, railY);
+  }
+  const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap || 'sides', okSkos);
+  const all = els.concat(doors).concat(conns);
+  if (okSkos) all.forEach((e) => { e.noCollide = true; });
+  all.forEach((e) => { e.transform.y += h / 2 + legH; });
+  if (legH > 0) {
+    const xs = w >= 1600 ? [-w / 2 + 80, 0, w / 2 - 80] : [-w / 2 + 80, w / 2 - 80];
+    const zs = [-d / 2 + 80, d / 2 - 80];
+    xs.forEach((lx) => zs.forEach((lz) => {
+      all.push({ id: store.newId(), type: 'leg', name: tr('n.adjustableLeg'), height: legH, diameter: 50, materialId: null, transform: { x: lx, y: legH / 2, z: lz, rx: 0, ry: 0, rz: 0 } });
+    }));
+  }
+  return all;
+}
+
+function assignTemplateHandles(params, res) {
+  const hm = (params && params.handleModel) || DEFAULT_HANDLE;
+  (res || []).forEach((e) => { if ((e.type === 'door' || e.type === 'drawer') && e.handle !== false) e.handleModel = e.handleModel || hm; });
+  return res;
+}
+
 // Obraca cały zestaw o ry stopni wokół osi Y (poprawnie — kwaternionowo, nie dodaje do ry).
 export function rotateElements(els, ryDeg) {
   const rad = (ryDeg * Math.PI) / 180;
@@ -963,30 +1759,37 @@ function computeSpawnX() {
   return maxX;
 }
 
-export function applyTemplate(kind, overrides) {
-  store.pushUndo();
+export function applyTemplate(kind, overrides, opts) {
+  const o = opts || {};
+  if (!o.noUndo) store.pushUndo();
   const tpl = getTemplate(kind);
-  if (!tpl) return;
+  if (!tpl) return null;
   const params = Object.assign({}, tpl.defaults, overrides || {});
   const els = generateFor(kind, params);
   const gid = store.newId('g');
-  const spawnX = computeSpawnX() + (tpl.defaults.width || 300) / 2 + 150;
+  const spawnX = o.atX != null ? o.atX : computeSpawnX() + (tpl.defaults.width || 300) / 2 + 150;
+  const spawnZ = o.atZ || 0;
+  if (o.ryDeg) rotateElements(els, o.ryDeg);
   els.forEach((e) => {
     e.groupId = gid;
     e.transform.x += spawnX;
+    e.transform.z += spawnZ;
   });
-  const label = tpl.label();
+  const label = o.label || tpl.label();
   if (!store.state.name || store.state.name === 'Nowy projekt') store.state.name = label;
   store.state.elements = store.state.elements.concat(els);
-  store.state.groups.push({ id: gid, name: label, memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x: spawnX, y: 0, z: 0 } } });
+  store.state.groups.push({ id: gid, name: label, memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x: spawnX, y: 0, z: spawnZ }, rotation: o.ryDeg || 0 } });
   if (kind === 'szafka') {
     const ex = store.state.hardware.find((h) => h.type === 'suspension');
     if (ex) ex.count += 1;
     else store.state.hardware.push({ id: store.newId('h'), type: 'suspension', count: 1 });
   }
-  store.setSelectedId(null);
-  store.setMultiSelect([]);
-  store.hooks.afterStateChange();
+  if (!o.noHook) {
+    store.setSelectedId(null);
+    store.setMultiSelect([]);
+    store.hooks.afterStateChange();
+  }
+  return { gid, spawnX, spawnZ };
 }
 
 // Kreator wyposażenia korpusu: dodaje półkę / szufladę / drzwi / przegrodę do zaznaczonego zestawu.

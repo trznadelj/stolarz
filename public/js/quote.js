@@ -1,0 +1,157 @@
+// Wycena projektu (kalkulacja kosztów): pozycje materiałów, okuć i robocizny,
+// marża, rabat, VAT oraz suma netto/brutto. Źródła: BOM (bom.js) + ceny (pricing.js).
+import * as store from './store.js';
+import * as bom from './bom.js';
+import { t, getLang } from './i18n.js';
+
+function r2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return Object.is(v, -0) ? 0 : v; }
+function esc(s) { return store.escapeHtml ? store.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
+function qtyFmt(n) { return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 }); }
+function money(n) {
+  const cur = t('quote.currency');
+  return r2(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + cur;
+}
+function num(n) { return String(r2(n).toFixed(2)).replace('.', ','); }
+
+// Kompletna wycena projektu: pozycje wg BOM + podsumowanie (marża / rabat / VAT).
+export function computeQuote(scope) {
+  const p = bom.pricingTotals(scope);
+  const matItems = (p.matItems || []).map((it) => ({
+    name: it.name + ' ' + it.thickness + ' mm',
+    qty: r2(it.qty),
+    unit: it.unit || t('shop.unit.m2'),
+    unitPrice: r2(it.unitPrice),
+    amount: r2(it.amount)
+  }));
+  const fitItems = (p.fitItems || []).map((it) => ({
+    name: it.name,
+    qty: r2(it.qty),
+    unit: it.unit,
+    unitPrice: r2(it.unitPrice),
+    amount: r2(it.amount)
+  }));
+  const laborItems = (p.laborItems || []).map((it) => ({
+    name: t('price.labor.' + it.key),
+    qty: r2(it.qty),
+    unit: it.key === 'edge' ? 'mb' : (it.key === 'cut' ? t('shop.unit.sheet') : t('shop.unit.pcs')),
+    unitPrice: r2(it.rate),
+    amount: r2(it.amount),
+    hours: r2(it.hours)
+  }));
+  const sections = [
+    { id: 'materials', label: t('quote.group.materials'), items: matItems, total: r2(p.matCost) },
+    { id: 'fittings', label: t('quote.group.fittings'), items: fitItems, total: r2(p.fittingCost) },
+    { id: 'labor', label: t('quote.group.labor'), items: laborItems, total: r2(p.laborCost), hours: r2(p.hours) }
+  ].filter((s) => s.items.length > 0 || s.total > 0);
+  const totals = {
+    direct: r2(p.direct),
+    marginPct: p.marginPct,
+    margin: r2(p.margin),
+    netBeforeDiscount: r2(p.netBeforeDiscount),
+    discountPct: p.discountPct,
+    discount: r2(p.discount),
+    net: r2(p.net),
+    vatPct: p.vatPct,
+    vat: r2(p.vat),
+    gross: r2(p.gross),
+    hours: r2(p.hours),
+    panelCount: p.panelCount,
+    sheets: p.sheets,
+    holes: p.holes
+  };
+  return { sections, totals, hasItems: sections.length > 0 && (p.panelCount > 0 || p.matCost > 0 || p.fittingCost > 0) };
+}
+
+function itemRow(it) {
+  const sub = it.hours ? ' <span class="quote-sub">(' + qtyFmt(it.hours) + ' h)</span>' : '';
+  return '<tr>' +
+    '<td class="quote-name">' + esc(it.name) + sub + '</td>' +
+    '<td class="quote-num">' + esc(qtyFmt(it.qty)) + '</td>' +
+    '<td class="quote-unit">' + esc(it.unit) + '</td>' +
+    '<td class="quote-num">' + esc(money(it.unitPrice)) + '</td>' +
+    '<td class="quote-num"><b>' + esc(money(it.amount)) + '</b></td></tr>';
+}
+
+function sectionHtml(sec) {
+  let html = '<section class="quote-section" data-section="' + esc(sec.id) + '">';
+  html += '<div class="quote-section-head"><h3 class="quote-section-title">' + esc(sec.label) + '</h3>' +
+    '<span class="quote-section-total">' + esc(money(sec.total)) + '</span></div>';
+  html += '<table class="quote-table"><thead><tr>' +
+    '<th>' + esc(t('quote.col.item')) + '</th>' +
+    '<th class="quote-num">' + esc(t('quote.col.qty')) + '</th>' +
+    '<th>' + esc(t('quote.col.unit')) + '</th>' +
+    '<th class="quote-num">' + esc(t('quote.col.price')) + '</th>' +
+    '<th class="quote-num">' + esc(t('quote.col.amount')) + '</th>' +
+    '</tr></thead><tbody>';
+  sec.items.forEach((it) => { html += itemRow(it); });
+  html += '</tbody><tfoot><tr class="quote-subtotal"><td colspan="4">' + esc(t('quote.sum.subtotal')) + ' — ' + esc(sec.label) + '</td>' +
+    '<td class="quote-num"><b>' + esc(money(sec.total)) + '</b></td></tr></tfoot></table></section>';
+  return html;
+}
+
+export function quoteHTML(scope) {
+  const q = computeQuote(scope);
+  if (!q.hasItems) return '<p class="quote-empty">' + esc(t('quote.empty')) + '</p>';
+  const name = (store.state && store.state.name) || t('quote.project');
+  const date = new Date().toLocaleDateString(getLang() === 'en' ? 'en-GB' : 'pl-PL');
+  const tt = q.totals;
+  let html = '<div class="quote-wrap">';
+  html += '<p class="quote-hint">' + esc(t('quote.hint')) + '</p>';
+  html += '<div class="quote-meta">' +
+    '<span><b>' + esc(t('offer.project')) + ':</b> ' + esc(name) + '</span>' +
+    '<span><b>' + esc(t('offer.date')) + ':</b> ' + esc(date) + '</span>' +
+    '<span><b>' + esc(t('quote.meta.hours')) + ':</b> ' + esc(qtyFmt(tt.hours)) + ' h</span>' +
+    '<span><b>' + esc(t('quote.meta.items')) + ':</b> ' + esc(String(tt.panelCount)) + '</span>' +
+    '</div>';
+  html += '<div class="quote-items">' + q.sections.map(sectionHtml).join('') + '</div>';
+  html += '<div class="quote-summary">';
+  html += '<div class="quote-card"><div class="quote-card-label">' + esc(t('price.direct')) + '</div>' +
+    '<div class="quote-card-value">' + esc(money(tt.direct)) + '</div></div>';
+  html += '<div class="quote-card"><div class="quote-card-label">' + esc(t('price.margin')) + ' (' + esc(String(tt.marginPct)) + '%)</div>' +
+    '<div class="quote-card-value quote-plus">+' + esc(money(tt.margin)) + '</div></div>';
+  if (tt.discountPct > 0) {
+    html += '<div class="quote-card"><div class="quote-card-label">' + esc(t('quote.sum.netBeforeDiscount')) + '</div>' +
+      '<div class="quote-card-value">' + esc(money(tt.netBeforeDiscount)) + '</div></div>';
+    html += '<div class="quote-card"><div class="quote-card-label">' + esc(t('price.discount')) + ' (' + esc(String(tt.discountPct)) + '%)</div>' +
+      '<div class="quote-card-value quote-minus">−' + esc(money(tt.discount)) + '</div></div>';
+  }
+  html += '<div class="quote-card"><div class="quote-card-label">' + esc(t('price.net')) + '</div>' +
+    '<div class="quote-card-value">' + esc(money(tt.net)) + '</div></div>';
+  html += '<div class="quote-card"><div class="quote-card-label">' + esc(t('price.vat')) + ' (' + esc(String(tt.vatPct)) + '%)</div>' +
+    '<div class="quote-card-value">' + esc(money(tt.vat)) + '</div></div>';
+  html += '<div class="quote-card quote-total"><div class="quote-card-label">' + esc(t('quote.sum.gross')) + '</div>' +
+    '<div class="quote-card-value">' + esc(money(tt.gross)) + '</div></div>';
+  html += '</div>';
+  // Pasek z sumą brutto — zawsze widoczny na dole przewijanej wyceny (czytelny dla każdego).
+  html += '<div class="quote-bar"><span class="quote-bar-label">' + esc(t('quote.sum.gross')) + '</span>' +
+    '<span class="quote-bar-value">' + esc(money(tt.gross)) + '</span></div>';
+  html += '</div>';
+  return html;
+}
+
+export function quoteCSV(scope) {
+  const q = computeQuote(scope);
+  const L = [t('quote.col.section') + ';' + t('quote.col.item') + ';' + t('quote.col.qty') + ';' + t('quote.col.unit') + ';' + t('quote.col.price') + ';' + t('quote.col.amount')];
+  q.sections.forEach((sec) => {
+    sec.items.forEach((it) => {
+      const nm = it.hours ? it.name + ' (' + r2(it.hours) + ' h)' : it.name;
+      L.push([sec.label, nm, num(it.qty), it.unit, num(it.unitPrice), num(it.amount)].map((v) => String(v).replace(/;/g, ',')).join(';'));
+    });
+    L.push([sec.label, t('quote.sum.subtotal'), '', '', '', num(sec.total)].join(';'));
+  });
+  const tt = q.totals;
+  L.push('');
+  L.push(t('quote.csv.summary') + ';' + t('quote.col.amount'));
+  L.push(t('price.direct') + ';' + num(tt.direct));
+  L.push(t('price.margin') + ' ' + tt.marginPct + '%;' + num(tt.margin));
+  if (tt.discountPct > 0) {
+    L.push(t('quote.sum.netBeforeDiscount') + ';' + num(tt.netBeforeDiscount));
+    L.push(t('price.discount') + ' ' + tt.discountPct + '%;' + num(-tt.discount));
+  }
+  L.push(t('price.net') + ';' + num(tt.net));
+  L.push(t('price.vat') + ' ' + tt.vatPct + '%;' + num(tt.vat));
+  L.push(t('price.gross') + ';' + num(tt.gross));
+  L.push('');
+  L.push(t('quote.meta.hours') + ';' + num(tt.hours) + ' h');
+  return L.join('\n');
+}

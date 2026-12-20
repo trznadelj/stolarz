@@ -36,8 +36,18 @@ export const DECORATIONS = [
   { id: 'sofa-3', labelKey: 'dec.sofa3', icon: '🛋️', proc: 'sofa3', width: 2200, height: 850, depth: 950 },
   { id: 'sofa-2', labelKey: 'dec.sofa2', icon: '🛋️', proc: 'sofa2', width: 1700, height: 850, depth: 950 },
   { id: 'fotel', labelKey: 'dec.fotel', icon: '🛋️', proc: 'armchair', width: 900, height: 850, depth: 900 },
+  { id: 'kot', labelKey: 'dec.kot', icon: '🐱', proc: 'cat', width: 360, height: 450, depth: 400 },
   { id: 'drukarka', labelKey: 'dec.drukarka', icon: '🖨️', proc: 'printer', width: 420, height: 280, depth: 380 },
   { id: 'piekarnik', labelKey: 'dec.piekarnik', icon: '🔥', proc: 'oven', width: 595, height: 595, depth: 560 },
+  { id: 'zmywarka', labelKey: 'dec.dishwasher', icon: '🍽️', proc: 'dishwasher', width: 600, height: 820, depth: 560 },
+  { id: 'mikrofala', labelKey: 'dec.microwave', icon: '♨️', proc: 'microwave', width: 490, height: 290, depth: 380 },
+  { id: 'lodowka-do-zabudowy', labelKey: 'dec.fridgebuilt', icon: '🧊', proc: 'fridgebuilt', width: 540, height: 1770, depth: 560 },
+  // Detale kuchni i łazienki: bateria, czajnik, toster, fartuch / płytki ścienne, uchwyt ścienny (hak)
+  { id: 'bateria', labelKey: 'dec.bateria', icon: '🚰', proc: 'faucet', width: 180, height: 320, depth: 220 },
+  { id: 'czajnik', labelKey: 'dec.czajnik', icon: '🫖', proc: 'kettle', width: 200, height: 260, depth: 200 },
+  { id: 'toster', labelKey: 'dec.toster', icon: '🍞', proc: 'toaster', width: 280, height: 190, depth: 170 },
+  { id: 'fartuch', labelKey: 'dec.fartuch', icon: '🧱', proc: 'backsplash', width: 600, height: 600, depth: 20 },
+  { id: 'uchwyt-scienny', labelKey: 'dec.uchwytScienny', icon: '🪝', proc: 'hookrail', width: 450, height: 110, depth: 60 },
   // Łazienka
   { id: 'wc', labelKey: 'dec.wc', icon: '🚽', proc: 'toilet', width: 400, height: 800, depth: 650 },
   { id: 'pralka', labelKey: 'dec.pralka', icon: '🧺', proc: 'washer', width: 600, height: 850, depth: 600 },
@@ -50,6 +60,8 @@ export const DECORATIONS = [
   { id: 'tablica-narzedzi', labelKey: 'dec.tablica', icon: '🔧', proc: 'toolboard', width: 1200, height: 800, depth: 30 },
   // Podłoga / elektronika
   { id: 'dywanik', labelKey: 'dec.dywanik', icon: '🚪', proc: 'doormat', width: 700, height: 20, depth: 450 },
+  // Bieżnik / obrusik na blat (różowa tkanina z frędzlami na krótszych krawędziach)
+  { id: 'bieznik', labelKey: 'dec.bieznik', icon: '🧵', proc: 'runner', width: 1200, height: 8, depth: 600 },
   { id: 'monstera', labelKey: 'dec.monstera', icon: '🪴', proc: 'monstera', width: 650, height: 1400, depth: 650 },
   { id: 'monitor', labelKey: 'dec.monitor', icon: '🖥️', proc: 'monitor', width: 800, height: 520, depth: 230 },
   { id: 'klawiatura', labelKey: 'dec.klawiatura', icon: '⌨️', proc: 'keyboard', width: 440, height: 22, depth: 140 },
@@ -58,9 +70,20 @@ export const DECORATIONS = [
   { id: 'roleta', labelKey: 'dec.roleta', icon: '🪟', proc: 'roller', width: 1200, height: 800, depth: 70 },
   { id: 'zaluzje', labelKey: 'dec.zaluzje', icon: '🪟', proc: 'blinds', width: 1200, height: 800, depth: 60 },
   { id: 'szczotka-wc', labelKey: 'dec.szczotkaWc', icon: '🧹', proc: 'wcbrush', width: 130, height: 420, depth: 130 },
+  { id: 'wieszak-reczniki', labelKey: 'dec.wieszakReczniki', icon: '🛁', proc: 'towel-rail', width: 600, height: 650, depth: 110 },
+  { id: 'kosz-na-smieci', labelKey: 'dec.koszSmieci', icon: '🗑️', proc: 'waste-bin', width: 320, height: 420, depth: 320 },
   // Łazienka / kuchnia
   { id: 'talerze', labelKey: 'dec.talerze', icon: '🍽️', proc: 'plates', width: 260, height: 110, depth: 260 },
-  { id: 'stojak-noze', labelKey: 'dec.stojakNoze', icon: '🔪', proc: 'knifeblock', width: 130, height: 240, depth: 100 }
+  { id: 'stojak-noze', labelKey: 'dec.stojakNoze', icon: '🔪', proc: 'knifeblock', width: 130, height: 240, depth: 100 },
+  // Meble / pranie
+  { id: 'krzeslo-jadalniane', labelKey: 'dec.krzesloJadalniane', icon: '🪑', proc: 'chair', width: 460, height: 900, depth: 520 },
+  { id: 'kosz-na-pranie', labelKey: 'dec.koszPranie', icon: '🧺', proc: 'laundry-basket', width: 420, height: 600, depth: 420 },
+  { id: 'suszarka', labelKey: 'dec.suszarka', icon: '👕', proc: 'drying-rack', width: 1000, height: 1100, depth: 620 },
+  { id: 'suszarka-bebnowa', labelKey: 'dec.suszarkaBebnowa', icon: '🌀', proc: 'dryer', width: 600, height: 850, depth: 600 },
+  // Lampy sufitowe (proceduralne, wiszące — montaż pod sufitem)
+  { id: 'plafon', labelKey: 'dec.plafon', icon: '💡', proc: 'ceiling-plafond', hanging: true, width: 420, height: 130, depth: 420 },
+  { id: 'zyrandol', labelKey: 'dec.zyrandol', icon: '🕯️', proc: 'ceiling-chandelier', hanging: true, width: 640, height: 560, depth: 640 },
+  { id: 'lampa-wiszaca', labelKey: 'dec.lampaWiszaca', icon: '💡', proc: 'ceiling-pendant', hanging: true, width: 320, height: 700, depth: 320 }
 ];
 
 export function decorationById(id) { return DECORATIONS.find((d) => d.id === id) || null; }

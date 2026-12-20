@@ -37,9 +37,20 @@ export const HINGE_TYPES = [
   { id: 'cup-corner', labelKey: 'hinge.cupCorner', label: 'Zawias kątowy 165° (szafki narożne)' },
   { id: 'cup-push', labelKey: 'hinge.cupPush', label: 'Zawias puszkowy push-to-open' },
   { id: 'glass', labelKey: 'hinge.glass', label: 'Zawias do drzwi szklanych (zacisk)' },
+  { id: 'flap', labelKey: 'hinge.flap', label: 'Zawias klapowy (front uchylny, montaż w górze szafki)' },
   { id: 'butt', labelKey: 'hinge.butt', label: 'Zawias beczkowy (nakładany)' }
 ];
-export const HINGE_MODEL_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass', 'butt'];
+export const HINGE_MODEL_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass', 'flap', 'butt'];
+
+// Liczba zawiasów wg wysokości frontu (mm): <=900 -> 2, <=1400 -> 3, <=1900 -> 4, <=2300 -> 5, >2300 -> 6.
+export function hingeCountForHeight(h) {
+  const hh = Number(h) || 0;
+  if (hh <= 900) return 2;
+  if (hh <= 1400) return 3;
+  if (hh <= 1900) return 4;
+  if (hh <= 2300) return 5;
+  return 6;
+}
 
 const modelCache = new Map(); // 'type:part' -> THREE.Group (szablon)
 let modelsLoaded = false;

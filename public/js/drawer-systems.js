@@ -124,6 +124,40 @@ export function pickRunnerLength(sys, maxBoxDepth) {
   return best;
 }
 
+// Długość prowadnicy elementu (mm): el.runnerLength, wstecznie el.depth; 0 gdy brak.
+export function runnerLengthOf(el, fallback) {
+  const raw = el ? (el.runnerLength != null && el.runnerLength !== '' ? el.runnerLength : el.depth) : null;
+  const n = Number(raw);
+  if (Number.isFinite(n) && n > 0) return Math.round(n);
+  return fallback !== undefined ? fallback : 0;
+}
+
+// Czy długość jest standardową długością z katalogu systemu.
+export function isStandardRunnerLength(sys, len) {
+  const lens = (sys && Array.isArray(sys.lengths) && sys.lengths.length) ? sys.lengths : [];
+  if (!lens.length) return true;
+  return lens.indexOf(Math.round(Number(len) || 0)) >= 0;
+}
+
+// Normalizacja do standardowej długości z katalogu systemu: najdłuższa dostępna <= len
+// (dla wartości poniżej najkrótszej — najkrótsza dostępna; dla braku — 500 mm lub pierwsza).
+export function normalizeRunnerLength(sys, len) {
+  const lens = (sys && Array.isArray(sys.lengths) && sys.lengths.length) ? sys.lengths : [500];
+  const L = Math.round(Number(len) || 0);
+  if (!(L > 0)) return lens.indexOf(500) >= 0 ? 500 : lens[0];
+  let best = lens[0];
+  for (const x of lens) if (x <= L) best = x;
+  return best;
+}
+
+// System + długość prowadnicy do BOM/wyceny/listy zakupów (długość zawsze standardowa).
+export function runnerSpec(el) {
+  const sys = drawerSystemFor(el);
+  const raw = runnerLengthOf(el, 500);
+  const length = normalizeRunnerLength(sys, raw);
+  return { sys, raw, length, standard: raw === length };
+}
+
 // Wymiarówka szuflady: front + skrzynia (boki, tył, dno) wg stelaża.
 // el.width = szerokość frontu, el.height = wysokość frontu,
 // el.openingWidth = światło korpusu (wewnętrzna szerokość między bokami),

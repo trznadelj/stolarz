@@ -49,7 +49,7 @@ Widoki 3D: perspektywa, izometria (obracana prawym przyciskiem myszy — bryłę
 - Menu kontekstowe PPM: obrót, duplikuj, rozgrupuj, **usuń cały mebel**, usuń element.
 
 ### 3D, światło, render
-- Materiały: płyty meblowe (jednobarwne, drewnopodobne z usłojeniem), tekstury Kronospan, podłoga z desek, ściany z kolorem/pasem płytek/listwami przypodłogowymi.
+- Materiały: płyty meblowe (jednobarwne, drewnopodobne z usłojeniem) z proceduralnymi mapami PBR (kolor + normalna + roughness) dla drewna, laminatu i kamienia/betonu, tekstury Kronospan, podłoga z desek, ściany z kolorem/pasem płytek/listwami przypodłogowymi.
 - Słońce: pora dnia, dzień roku, północ (orientacja), cień dopasowany do pomieszczenia; tryb Foto (środowisko studyjne/HDRI) i Ray tracing (three-gpu-pathtracer) z odszumianiem.
 - Widok za oknem (sceneria), przekroje widoczności ścian, X-ray, podświetlenie krawędzi.
 - Pomieszczenie: wymiary, **kolor ścian, kolor i typ podłogi (deski/płytki)**, skosy (proste i łamane), okna (rama PVC + skrzydło uchylne na zawiasie wg szerokości otworu; klik otwiera), drzwi, **brama garażowa segmentowa** (5 paneli — klik otwiera: panele odrywają się kolejno od dołu, każdy jedzie w górę, w łuku obraca się o 90° i kładzie poziomo pod sufitem w głąb pomieszczenia; całość ~4–5 s), okna dachowe (obrotowe jak Fakro/Velux — obrót wokół poziomej osi przez środek skrzydła: górna połowa chowa się do wnętrza, dolna wychodzi na zewnątrz; połać domknięta po bokach okna), schody, nazwy pomieszczeń, widok za oknem.
@@ -71,8 +71,8 @@ Widoki 3D: perspektywa, izometria (obracana prawym przyciskiem myszy — bryłę
 - **DRC**: kolizje/nałożenia, **elementy wchodzące w ściany działowe z planu** (te same ściany uczestniczą też w kolizjach 3D — element w ścianie podświetla się na czerwono), **skrzydła drzwi wchodzące przy otwieraniu w meble**, otwory pod łączniki i wymiary łączników (mimośród, konfirmat), **plecy z płyty bez łączeń (konfirmat/mimośród — generatory wkręcają je automatycznie w boki)**, zawiasy wg wymiarów drzwi, zasłanianie okien/drzwi, elementy poza pomieszczeniem, szczeliny, stabilność (kotwienie wysokich mebli), półki > 900 mm, zdublowane łączniki, zły typ łączenia w szkle/lustrze i inne.
 - **BOM** (lista elementów): płyty i części szuflad (front/bok/tył/dno), okucia, stelaże, materiały z powierzchnią, marża i VAT, wycena, oferta do druku, eksport CSV.
 - **Zakres eksportu — tylko zaznaczenie**: w oknie BOM checkbox „Tylko zaznaczenie (całe meble)” ogranicza listę, wycenę, CSV, ofertę, rozkrój płyt i instrukcję składania do zaznaczonych elementów (z automatycznym doliczeniem całych ich zestawów po `groupId`; Ctrl+klik = wiele mebli).
-- **Rozkrój płyt**: automatyczne układanie na arkuszach (2800 × 2070), odpad per materiał, przeciąganie wykrojów (w tym między płytami, z autoprzewijaniem), wydruk, DXF, CSV.
-- **Instrukcja składania**: osobne okno z krokami (korpus, półki, plecy, drzwi/fronty, **szuflady — osobny krok**, nogi, wykończenie), diagramy izometryczne SVG, lista elementów, wydruk.
+- **Rozkrój płyt**: automatyczne układanie na arkuszach w standardowym formacie 2800 × 2070 mm (lub własnym), wybór kryterium (ułożenie idealne / najmniej cięć / minimalny odpad), obrót elementów bez usłojenia i opcja „usłojenie bez znaczenia”, docinanie krawędzi (trimmer) z cięciami formatującymi, pełna lista cięć gilotynowych (z odcinaniem odpadu), odpad per materiał, przeciąganie wykrojów (w tym między płytami, z autoprzewijaniem), wydruk, DXF, CSV.
+- **Instrukcja składania**: osobne okno z krokami (przygotowanie, korpus, półki, plecy, drzwi/fronty, **szuflady — osobny krok + krok na każdą szufladę**, nogi, wykończenie), rysunki izometryczne SVG (cieniowanie ścianek, bieżący krok bursztynowy, kontekst przygaszony, wymiarowanie gabarytowe, numery pozycji bez nakładania, punkty łączeń z wierceń, przełącznik widok złożony/rozstrzelony), legenda elementów kroku z wymiarami, lista elementów, wydruk (PL/EN).
 
 ### Pomoc i nauka
 - Samouczek (coach marks), Tryb nauki z zadaniami, podpowiedzi w dymkach (tooltip po najechaniu na sekcje i przyciski), animowane mini-instrukcje w Pomocy, linia komend (np. `tpl szafka`, `select panel 1`, `up 100`, `view iso`, `room 4000 2500 3500`, `help`).
@@ -82,7 +82,7 @@ Widoki 3D: perspektywa, izometria (obracana prawym przyciskiem myszy — bryłę
 
 - **Asysty wyświetlania (menu 🎚)**: X-ray, Krawędzie, Kolizje i Przyciąganie do krawędzi zebrane w jednym rozwijanym menu zamiast czterech osobnych przełączników; w Prezentacji zostaje tylko Krawędzie, w Rzucie grupa jest ukryta.
 - **Wymiary mebli (tryb Ustawianie)**: przełącznik „Wymiary mebli” w menu Asysty — w widokach izometrycznym, góra, przód i bok pokazuje niebieskie linie wymiarowe z wartościami (mm) dla każdego mebla w pomieszczeniu: izo = szer. × wys. × głęb., góra = szer. × głęb., przód = szer. × wys., bok = głęb. × wys. W perspektywie i widoku 4-kierunkowym wymiary są ukryte; zaznaczony element nadal ma swoje czerwone wymiary.
-- **Przykłady w osobnym oknie**: przycisk „Przykłady…” w hamburgerze otwiera okno z dużymi miniaturami z renderów w trybie normalnym (`icons/rooms/<slug>.png`): Salon, Sypialnia, Biuro, Przedpokój, Łazienka, Garaż, Poddasze, Kuchnia, Pralnia, Pokój nastolatka, Salon — wariant 2, Parter — dom, Mieszkanie w bloku.
+- **Przykłady w osobnym oknie**: przycisk „Przykłady…” w hamburgerze otwiera okno z dużymi miniaturami z renderów w trybie normalnym (`icons/rooms/<slug>.png`): Salon, Sypialnia, Biuro, Przedpokój, Łazienka, Garaż, Poddasze, Kuchnia, Pralnia, Pokój nastolatka, Salon — wariant 2, Parter — dom, Mieszkanie w bloku. Miniatury generuje `node scripts/render-room-icons.mjs` (widok 3/4, ściana i drzwi od strony kamery ukryte).
 - **Język w osobnym oknie wyboru**: „Język…” w hamburgerze otwiera okno z dwiema dużymi kartami (🇵🇱 Polski / 🇬🇧 English); wybór od razu zmienia język interfejsu.
 - **Menu główne pod hamburgerem ☰** (lewy górny róg, jak w Androidzie) — zastąpiło przycisk „Plik”; pozycje bez ikon (tekst): nowy, otwórz, zapisz, pobierz, FBX, import, **linia komend**, lista elementów, kontrola, przykłady, język, tryb nauki, pomoc i konto. Menu „Widok” zniknęło — wybór widoku jest pod ikoną 👁.
 - **Skróty klawiszowe**: `1–4` tryby zadań, `K` krawędzie, `C` kolizje, `G` siatka (cykl), `F` kadruj, `H` tryb kinowy (prezentacja), `R` obrót, `Ctrl+K` linia komend, `Esc` zamyka okno / wychodzi z trybu kinowego, `Del` usuwa; ściągawka w Pomocy.
@@ -104,7 +104,7 @@ Widoki 3D: perspektywa, izometria (obracana prawym przyciskiem myszy — bryłę
 - **Inteligentne wstawianie mebli** (Ustawianie): po przeciągnięciu mebel dociska się licem do ściany (luka 1–40 mm) albo staje na blacie innego mebla.
 - **Nowe szablony**: Szafka pod zlew 800 (bez blatu), Regał schodkowy (4 otwarte kolumny o rosnącej wysokości) i **Biurko narożne** (blat w L + 3 płyty wsporcze); ikony renderowane jak pozostałe.
 - **Rysunek techniczny** (przycisk 📐 na pasku kontekstowym zaznaczenia): okno z widokiem z przodu i z boku mebla, wymiarami gabarytowymi W×H×D (mm) i przyciskiem Drukuj/PDF.
-- **Etykiety części**: w oknie Listy elementów (BOM) przycisk 🏷 Etykiety części generuje arkusz etykiet (3 kolumny, numer P#, nazwa, wymiary, materiał, okleina, mebel) do druku/PDF.
+- **Raport produkcyjny i etykiety płyt**: w oknie Listy elementów (BOM) przycisk 📄 Raport produkcyjny otwiera raport dla warsztatu (podsumowanie: liczba elementów, powierzchnia płyt, metry okleiny, okucia; tabela elementów z numerem BOM, wymiarami, materiałem, okleiną, pozycją na arkuszu rozkroju i kodem; lista oklein, prowadnic, katalog okuć i rysunek złożeniowy) z przyciskami Drukuj/PDF i Pobierz CSV. Przycisk 🏷 Etykiety płyt generuje arkusz A4 (2 kolumny) z etykietami każdej płyty: numer P#, nazwa, wymiary, materiał, okleina, mebel, pozycja na arkuszu oraz kod kreskowy Code 128 — do druku/PDF; etykiety są też dostępne w instrukcji składania.
 - **Kopiuj/Wklej styl** w panelu właściwości: przenosi materiał, słój, okleinę, model uchwytu/zawiasu i system prowadnic z jednego mebla/elementu na drugi (eyedropper).
 - **DRC — Napraw automatycznie**: dodaje brakujące zawiasy (wg wysokości skrzydła) i konfirmaty pleców z płyty.
 - **Zrzut prezentacji PNG**: przycisk 📷 w pasku (tryb Prezentacja) zapisuje aktualny widok (też Foto/Ray tracing) do pliku `<projekt>_prezentacja.png`.
@@ -149,6 +149,7 @@ stolarz/
 │  │  ├─ cut.js           # model rozkroju (używany w testach/eksporcie)
 │  │  ├─ cut-standalone.js# rozkrój w oknie cut.html (przeciąganie, DXF, CSV)
 │  │  ├─ assembly-standalone.js # instrukcja składania (kroki, diagramy SVG)
+│  │  ├─ assembly-diagram.js # rysunki techniczne instrukcji (izometria, cieniowanie, wymiary, rozstrzelenie, punkty łączeń)
 │  │  ├─ drc.js           # kontrola poprawności projektu
 │  │  ├─ plan.js          # rzut 2D (ściany, otwory, schody, wymiary)
 │  │  ├─ hints.js         # samouczek, tryb nauki, pomoc, YOUTUBE_URL
@@ -156,12 +157,13 @@ stolarz/
 │  │  ├─ rooms-data.js   # dane pomieszczeń przykładowych (wymiary, umeblowanie, otwory, parter)
 │  │  ├─ wardrobe-wizard.js # kreator szafy przesuwnej (wnętrze sekcyjne + skos)
 │  │  ├─ nlp.js           # język naturalny: parser regułowy + rejestr providerów LLM (patrz docs/llm.md)
-│  │  ├─ raytrace.js, sun.js, materials.js, hinge.js, decorations.js, pricing.js, i18n.js, ui.js, api.js
+│  │  ├─ raytrace.js, sun.js, materials.js, pbr-textures.js, hinge.js, decorations.js, pricing.js, i18n.js, ui.js, api.js
 │  ├─ models/*.glb        # modele dekoracji i zawiasów
 │  └─ icons/*.png         # ikony szablonów i dekoracji
 ├─ scripts/
 │  ├─ smoke.mjs           # test dymny (headless Chrome)
 │  ├─ render-icons.mjs    # generowanie ikon z modeli 3D
+│  ├─ render-room-icons.mjs # miniatury pomieszczeń przykładowych (icons/rooms/*.png)
 │  └─ verify-*.mjs        # skrypty weryfikacyjne (łączniki, instrukcja)
 ├─ docs/
 │  ├─ llm.md              # warstwa językowa: intencje, provider LLM, modele poza gitem
@@ -179,7 +181,7 @@ node scripts/verify-connectors.mjs
 node scripts/verify-assembly.mjs
 ```
 
-Wymagany Chrome/Edge (ścieżka `BROWSER_PATH` lub domyślne lokalizacje). Ikony: `EDGE_PATH=... node scripts/render-icons.mjs` (generuje `public/icons/*.png` w trybie `?icon=kind`: ciemne tło + krawędzie).
+Wymagany Chrome/Edge (ścieżka `BROWSER_PATH` lub domyślne lokalizacje). Ikony: `EDGE_PATH=... node scripts/render-icons.mjs` (generuje `public/icons/*.png` w trybie `?icon=kind`: ciemne tło + krawędzie). Miniatury pomieszczeń: `node scripts/render-room-icons.mjs` (`public/icons/rooms/*.png`, 900×625, tryb `?room-icon=<slug>`).
 
 Narzędzia do filmów (poza repozytorium, katalog `.video_tools/`): `videos.mjs` (scenariusze), `recorder.mjs` (CDP screencast + lektor Edge neural `pl-PL-ZofiaNeural`/`pl-PL-MarekNeural` + ffmpeg), `node videos.mjs v1|v2|v3|v4` (wymaga `node server.js` na porcie 3000).
 

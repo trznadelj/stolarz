@@ -9,11 +9,39 @@ export const ROOM_PRESETS = [
   { name: 'Łazienka', w: 2500, h: 2500, d: 3000 },
   { name: 'Garaż', w: 5000, h: 2600, d: 6000 },
   { name: 'Poddasze', w: 4000, h: 2600, d: 3500, slope: 900 },
+  { name: 'Poddasze — szafa pod skos', w: 4000, h: 2500, d: 4200, slope: 1600, slopeAngle: 40 },
   { name: 'Kuchnia', w: 4000, h: 2500, d: 3500 },
   { name: 'Pralnia', w: 2000, h: 2500, d: 2300 },
   { name: 'Pokój nastolatka', w: 3600, h: 2500, d: 3200 },
   { name: 'Salon — wariant 2', w: 5000, h: 2500, d: 4000 }
 ];
+
+// Zapisane ciagi kuchenne (kreator 2D: public/js/kitchen.js) dla przykladowych pomieszczen.
+// Uklad: szafka wysoka 650, zlew, szuflady, piekarnik, szuflady, cargo 300 (dol, od lewej)
+// oraz szafki wiszace 560 / 600 / waska 300 (gora). Pozycje w mm wzgledem wewnetrznej krawedzi sciany.
+export const ROOM_KITCHEN_RUN = {
+  'Kuchnia': {
+    wall: 'back',
+    wallLength: 3960,
+    offset: 0,
+    upperOffset: 1870,
+    ceilingHeight: 2500,
+    bodyMaterial: 'm-white18',
+    topMaterial: 'm-sonoma18',
+    slope: { enabled: false, low: 1600, high: 2500, side: 'left', start: 0, len: 0 },
+    items: [
+      { id: 'k-ex-tall', type: 'tall', width: 650, height: 2500, depth: 560, doors: 2, drawers: 2, drawersBottom: true, shelfCount: 4 },
+      { id: 'k-ex-sink', type: 'sink', width: 600, height: 720, depth: 560, doors: 2, sinkDecor: true },
+      { id: 'k-ex-drawers-1', type: 'drawers', width: 600, height: 720, depth: 560, doors: 0, drawers: 4 },
+      { id: 'k-ex-oven', type: 'oven', width: 600, height: 720, depth: 560, agd: true },
+      { id: 'k-ex-drawers-2', type: 'drawers', width: 600, height: 720, depth: 560, doors: 0, drawers: 4 },
+      { id: 'k-ex-cargo', type: 'cargo', width: 300, height: 720, depth: 560, doors: 1 },
+      { id: 'k-ex-wall-560', type: 'wall-door', width: 560, height: 1050, depth: 320, doors: 2, shelfCount: 1 },
+      { id: 'k-ex-wall-600', type: 'wall-door', width: 600, height: 1050, depth: 320, doors: 2, shelfCount: 1 },
+      { id: 'k-ex-wall-300', type: 'wall-narrow-300', width: 300, height: 1050, depth: 320, doors: 1, shelfCount: 2, doorOpenDir: 'right' }
+    ]
+  }
+};
 
 // Umeblowanie przykładowych pomieszczeń (kind, x, z, obrót Y w stopniach).
 export const ROOM_FURNISH = {
@@ -33,7 +61,11 @@ export const ROOM_FURNISH = {
     { dec: 'wazon-kwiaty', x: 0, z: 1770, y: 880 },
     { dec: 'lampka', x: -300, z: 1770, y: 880 },
     { dec: 'lampa-sufitowa', x: 0, z: -400 },
-    { dec: 'sofa-3', x: -2005, z: -650, ry: 90 },
+    { dec: 'sofa-3', x: -1500, z: -400, ry: 90 },
+    { dec: 'kot', x: -150, z: -650, y: 25, ry: 90 },
+    // książki na półkach regału (półki 800×1800: górne powierzchnie 927 i 1377 mm)
+    { dec: 'ksiazki', x: -2250, z: -1830, y: 927 },
+    { dec: 'ksiazki', x: -1930, z: -1830, y: 1377 },
     { dec: 'gniazdko-podwojne', x: -900, z: -1984, y: 300 },
     { dec: 'gniazdko-podwojne', x: 900, z: -1984, y: 300 },
     { dec: 'gniazdko', x: -2484, z: 1200, y: 300, ry: 90 },
@@ -41,10 +73,21 @@ export const ROOM_FURNISH = {
   ],
   'Pralnia': [
     { dec: 'pralka', x: -560, z: -820, ry: 0 },
+    // szafki wiszące na wymiar: ciągły rząd od strony lewej ściany po prawy narożnik (dół 1200 mm)
+    // nad pralką — 1 skrzydło z zawiasami po prawej, żeby drzwi otwierały się w głąb pokoju, a nie na lewą ścianę
+    { kind: 'szafka-wiszaca', x: -560, z: -990, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 600, height: 500, depth: 320, doors: 1, doorOpenDir: 'right', shelfCount: 2 } },
+    // wąska otwarta wnęka między szafkami (środki piorące) — 230 mm na wymiar
+    { kind: 'szafka-wiszaca', x: -145, z: -1000, y: 1550, ry: 0, material: 'm-whitegloss18', overrides: { width: 230, height: 700, depth: 300, doors: 0, shelfCount: 2 } },
     { kind: 'szafka', x: 320, z: -820, ry: 0, material: 'm-whitegloss18', overrides: { width: 700, height: 850, depth: 520, doors: 2, shelfCount: 2 } },
-    { kind: 'szafka-wiszaca', x: 320, z: -990, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 700, height: 500, depth: 320, doors: 2, shelfCount: 1 } },
-    { kind: 'szafka', x: 810, z: 250, ry: -90, material: 'm-whitegloss18', overrides: { width: 480, height: 1900, depth: 350, doors: 1, shelfCount: 4 } },
-    { dec: 'dywanik', x: -100, z: 450 },
+    { kind: 'szafka-wiszaca', x: 320, z: -990, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 700, height: 500, depth: 320, doors: 2, shelfCount: 2 } },
+    // szafka w prawym narożniku (300 mm na wymiar)
+    { kind: 'szafka-wiszaca', x: 825, z: -990, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 300, height: 500, depth: 320, doors: 1, shelfCount: 1 } },
+    // szafka wisząca na lewej ścianie nad strefą prasowania (600 × 700 × 300)
+    { kind: 'szafka-wiszaca', x: -850, z: 150, y: 1550, ry: -90, material: 'm-whitegloss18', overrides: { width: 600, height: 700, depth: 300, doors: 2, shelfCount: 2 } },
+    { kind: 'szafka', x: 805, z: 250, ry: 90, material: 'm-whitegloss18', overrides: { width: 500, height: 1900, depth: 350, doors: 1, shelfCount: 4 } },
+    // suszarka przy prawej ścianie pod oknem — dostęp do drzwi pralki (front pralki na z=-520) wolny
+    { dec: 'suszarka-bebnowa', x: 680, z: 815, ry: 90 },
+    { dec: 'dywanik', x: -400, z: 900 },
     { dec: 'wazon-kwiaty', x: 320, z: -820, y: 850 },
     { dec: 'gniazdko', x: 320, z: -1116, y: 1100 },
     { dec: 'przelacznik', x: 600, z: 1116, y: 1050, ry: 180 },
@@ -54,7 +97,22 @@ export const ROOM_FURNISH = {
     { kind: 'lozko', x: -1000, z: -450, ry: 0, material: 'm-oak-natural18' },
     { kind: 'nocna', x: 75, z: -1350, ry: 0, material: 'm-oak-natural18' },
     { kind: 'biurko', x: 950, z: -1250, ry: 0, material: 'm-white18', overrides: { width: 1000 } },
-    { kind: 'regal-schodkowy', x: 1630, z: 400, ry: -90, material: 'm-white18', overrides: { width: 1000, height: 1500, depth: 300 } },
+    // szafa z kreatora mebla (mebel-generyczny): 1200×2000×600 przy prawej ścianie —
+    // lewy pion: drążek na ubrania + półka u góry, prawy pion: 3 półki + 2 szuflady wewnętrzne
+    {
+      kind: 'mebel-generyczny', x: 1480, z: 350, ry: 90,
+      cabinet: {
+        type: 'skrzydlowa', width: 1200, height: 2000, depth: 600, thickness: 18,
+        materialId: 'm-white18', plinth: { enabled: true, height: 80, type: 'board' },
+        back: { type: 'mdf' }, hangers: 4,
+        sections: [
+          { width: 520, modules: [{ type: 'space', height: 380 }, { type: 'shelf' }, { type: 'rod', height: 60 }, { type: 'space' }] },
+          { width: 644, modules: [{ type: 'space' }, { type: 'shelf' }, { type: 'space' }, { type: 'shelf' }, { type: 'space' }, { type: 'shelf' }, { type: 'drawer-inner', height: 160 }, { type: 'drawer-inner', height: 160 }] }
+        ],
+        doors: { perSection: [{ count: 1, rows: 1, splitH: 0 }, { count: 1, rows: 1, splitH: 0 }] }
+      }
+    },
+    { kind: 'regal-schodkowy', x: 1280, z: 1430, ry: 180, material: 'm-white18', overrides: { width: 1000, height: 1500, depth: 300 } },
     { dec: 'fotel-biurowy', x: 950, z: -650, ry: 180 },
     { dec: 'monitor', x: 950, z: -1330, y: 750 },
     { dec: 'klawiatura', x: 950, z: -1180, y: 750 },
@@ -63,7 +121,7 @@ export const ROOM_FURNISH = {
     { dec: 'dywan', x: -300, z: 650 },
     { dec: 'obraz', x: -1300, z: -1584, y: 1500 },
     { dec: 'gniazdko-podwojne', x: 950, z: -1584, y: 300 },
-    { dec: 'gniazdko', x: 1784, z: 1300, y: 300, ry: -90 },
+    { dec: 'gniazdko', x: 1784, z: 1100, y: 300, ry: -90 },
     { dec: 'przelacznik', x: 600, z: 1584, y: 1050, ry: 180 },
     { dec: 'lampa-sufitowa', x: 0, z: 0 }
   ],
@@ -79,7 +137,7 @@ export const ROOM_FURNISH = {
     { dec: 'lampa-sufitowa', x: 0, z: 0 },
     { dec: 'roleta', x: -2457, z: -800, y: 1400, ry: 90, w: 1300 },
     { dec: 'zaluzje', x: 2457, z: 800, y: 1400, ry: -90, w: 1300 },
-    { dec: 'wazon-kwiaty', x: 1650, z: -1750, y: 530 },
+    { dec: 'wazon-kwiaty', x: 600, z: -1750, y: 530 },
     { dec: 'gniazdko-podwojne', x: -900, z: -1984, y: 300 },
     { dec: 'gniazdko-podwojne', x: 900, z: -1984, y: 300 },
     { dec: 'gniazdko', x: -2484, z: 1200, y: 300, ry: 90 },
@@ -105,6 +163,9 @@ export const ROOM_FURNISH = {
     { kind: 'biurko', x: 0, z: -1180, ry: 0, material: 'm-oak-rustic18' },
     { kind: 'regal', x: -1080, z: -1330, ry: 0, material: 'm-sonoma18' },
     { kind: 'biurko', x: 0, z: 1180, ry: 180, material: 'm-oak-rustic18' },
+    // drugie biurko: różowy bieżnik z frędzlami na blacie + wazon z kwiatami obok
+    { dec: 'bieznik', x: -110, z: 1180, y: 750, w: 780, d: 420 },
+    { dec: 'wazon-kwiaty', x: 460, z: 1180, y: 750 },
     { kind: 'szafka', x: 1050, z: -1290, ry: 0, material: 'm-oak-rustic18', overrides: { width: 800, height: 740, depth: 420, doors: 1, shelfCount: 1 } },
     { kind: 'szafka-wiszaca', x: 0, z: 1330, ry: 180, material: 'm-oak-rustic18', y: 1600, overrides: { width: 900, height: 480, depth: 320, doors: 2, shelfCount: 1 } },
     { dec: 'monitor', x: 0, z: -1250, y: 750 },
@@ -112,7 +173,7 @@ export const ROOM_FURNISH = {
     { dec: 'myszka', x: 300, z: -1105, y: 750 },
     { dec: 'zaluzje', x: 0, z: -1457, y: 1400, w: 1300 },
     { dec: 'lampka', x: 430, z: -1180, y: 750 },
-    { dec: 'ksiazki', x: -1080, z: -1330, y: 900 },
+    { dec: 'ksiazki', x: -1080, z: -1330, y: 927 },
     { dec: 'drukarka', x: 1050, z: -1290, y: 740, ry: 0 },
     { dec: 'fotel-biurowy', x: 0, z: -500, ry: 180 },
     { dec: 'lampa-sufitowa', x: 0, z: 0 },
@@ -141,13 +202,19 @@ export const ROOM_FURNISH = {
     // szafka podblatowa wisząca (podwieszana na ścianie, bez nóżek — 480 mm prześwitu pod spodem)
     { kind: 'szafka', x: -700, z: -1240, y: 480, ry: 0, material: 'm-whitegloss18', overrides: { width: 800, height: 520, depth: 480, doors: 2, shelfCount: 1 } },
     { dec: 'zlew', x: -700, z: -1240, y: 1000 },
-    { kind: 'szafka-lustro', x: -700, z: -1400, y: 1100, ry: 0, material: 'm-whitegloss18', overrides: { width: 600, height: 700, depth: 170, doors: 2, shelfCount: 1 } },
+    { kind: 'szafka-lustro', x: -700, z: -1400, y: 1300, ry: 0, material: 'm-whitegloss18', overrides: { width: 600, height: 700, depth: 170, doors: 2, shelfCount: 1 } },
     { dec: 'roleta', x: -1207, z: -450, y: 1400, ry: 90, w: 780 },
     { dec: 'prysznic', x: 800, z: -1050, ry: 0 },
     { kind: 'szafka', x: 1065, z: 1325, ry: 90, material: 'm-whitegloss18', overrides: { width: 350, height: 2100, depth: 350, doors: 1, shelfCount: 5 } },
     { dec: 'pralka', x: -950, z: 650, ry: 90 },
     { dec: 'wc', x: 915, z: 700, ry: -90 },
     { dec: 'szczotka-wc', x: 560, z: 960 },
+    { dec: 'kosz-na-pranie', x: -350, z: 900, ry: 0 },
+    // wieszak z ręcznikami nad WC (prawa ściana) + kosz na śmieci przy wysokiej szafce
+    { dec: 'wieszak-reczniki', x: 1195, z: 700, y: 950, ry: -90, w: 600 },
+    { dec: 'kosz-na-smieci', x: 690, z: 1310 },
+    // mata łazienkowa przed szafką pod zlewem
+    { dec: 'dywanik', x: -700, z: -760 },
     { dec: 'gniazdko-podwojne', x: 50, z: -1484, y: 1100 },
     { dec: 'gniazdko', x: 1234, z: 300, y: 300, ry: -90 },
     { dec: 'przelacznik', x: 650, z: 1484, y: 1050, ry: 180 },
@@ -171,42 +238,59 @@ export const ROOM_FURNISH = {
     { dec: 'przelacznik', x: 1800, z: 2984, y: 1050, ry: 180 }
   ],
   'Poddasze': [
-    { kind: 'szafa', x: -1700, z: 1100, ry: -90, material: 'm-white18' },
-    { kind: 'lozko', x: 200, z: -750, ry: 0, material: 'm-oak-natural18' },
-    { kind: 'szafka-wiszaca', x: -900, z: -1590, ry: 0, material: 'm-oak-natural18', y: 320, overrides: { width: 400, height: 360, depth: 250, doors: 0, drawers: 2, shelfCount: 0 } },
-    { kind: 'szafka-wiszaca', x: 1300, z: -1590, ry: 0, material: 'm-oak-natural18', y: 320, overrides: { width: 400, height: 360, depth: 250, doors: 0, drawers: 2, shelfCount: 0 } },
-    { dec: 'dywan', x: 200, z: -750 },
-    { dec: 'lampka', x: -900, z: -1590, y: 680 },
-    { dec: 'lampa-sufitowa', x: -300, z: -300 },
+    // szafa przesuwna na ścianie z drzwiami (lewa strona drzwi, poza skosem — pełna wysokość sufitu)
+    // wnętrze: lewy pion — podwójny drążek (góra: koszule, dół: spodnie) + półka pod sufitem;
+    // prawy pion — 3 szuflady u dołu + 4 półki na stosy i kosze
+    { kind: 'szafa-przesuwna', x: -1215, z: 1430, ry: 180, material: 'm-white18', overrides: {
+      width: 1050, height: 2560, depth: 600, doors: 2, slideSystem: 'sevroll-frame-line',
+      interior: ['hanging', 'shelves'], hangingRail: true, trackShelf: false,
+      interiorModules: [
+        [{ type: 'rail', height: 570 }, { type: 'rail', height: 515 }, { type: 'shelf' }],
+        [{ type: 'drawer', count: 3, height: 450 }, { type: 'shelf' }, { type: 'shelf' }, { type: 'shelf' }, { type: 'shelf' }]
+      ]
+    } },
+    { kind: 'lozko', x: 125, z: -750, ry: 0, material: 'm-oak-natural18' },
+    { kind: 'nocna', x: -900, z: -1530, ry: 0, material: 'm-oak-natural18' },
+    // stolik nocny w miejscu dawnej szafy (po prawej stronie łóżka, przy ścianie ze skosem)
+    { kind: 'nocna', x: 1150, z: -1530, ry: 0, material: 'm-oak-natural18' },
+    { dec: 'dywan', x: 125, z: -750 },
+    { dec: 'lampka', x: -900, z: -1530, y: 500 },
+    { dec: 'lampka', x: 1150, z: -1530, y: 500 },
+    { dec: 'lampa-sufitowa', x: -400, z: -400 },
     { dec: 'gniazdko-podwojne', x: -900, z: -1734, y: 760 },
-    { dec: 'gniazdko-podwojne', x: 1300, z: -1734, y: 760 },
     { dec: 'gniazdko', x: -1984, z: 0, y: 300, ry: 90 },
     { dec: 'przelacznik', x: 700, z: 1734, y: 1050, ry: 180 }
   ],
+  'Poddasze — szafa pod skos': [
+    // szafa przesuwna 3-skrzydłowa zabudowana pod skosem łamanym: 2 skrzydła prostokątne do płaskiego sufitu,
+    // 1 skrzydło (od niskiej ściany) ścięte po linii skosu (dochodzi do skosu).
+    { kind: 'szafa-przesuwna', x: -525, z: -1790, ry: 0, material: 'm-whitegloss18', overrides: { width: 2900, height: 2488, depth: 600, thickness: 18, doors: 3, slideSystem: 'sevroll-frame-line', interior: ['hanging', 'shelves', 'hanging'], hangers: 10, interiorShelfCount: 3, interiorDrawerCount: 3, shelfCount: 0, builtIn: true, trackShelf: true, slopedTop: { low: 1780, high: 2488, side: 'right', cutDoors: 1 } } },
+    { kind: 'lozko', x: -980, z: 500, ry: -90, material: 'm-oak-natural18' },
+    { kind: 'nocna', x: -1780, z: -550, ry: -90, material: 'm-oak-natural18' },
+    { kind: 'nocna', x: -1780, z: 1550, ry: -90, material: 'm-oak-natural18' },
+    { dec: 'dywan', x: -350, z: 500 },
+    { dec: 'lampka', x: -1780, z: -550, y: 500 },
+    { dec: 'lampka', x: -1780, z: 1550, y: 500 },
+    { dec: 'lampa-sufitowa', x: -1200, z: 200 },
+    { dec: 'gniazdko-podwojne', x: -1984, z: -550, y: 300, ry: 90 },
+    { dec: 'gniazdko-podwojne', x: -1984, z: 1550, y: 300, ry: 90 },
+    { dec: 'gniazdko', x: -500, z: 2084, y: 300, ry: 180 },
+    { dec: 'przelacznik', x: -350, z: 2084, y: 1050, ry: 180 }
+  ],
   'Kuchnia': [
-    { kind: 'szafka-kuchenna', x: -1050, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szuflady-kuchnia', x: -450, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szafka-pod-piekarnik', x: 150, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szuflady-kuchnia', x: 750, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'szafka-cargo', x: 1200, z: -1420, ry: 0, material: 'm-white18' },
-    { kind: 'blat', x: 0, z: -1420, ry: 0, material: 'm-sonoma18', overrides: { width: 2700 } },
-    { kind: 'szafka-wiszaca', x: 750, z: -1540, ry: 0, material: 'm-white18', y: 1400, overrides: { height: 1100 } },
-    { kind: 'szafka-wiszaca', x: 150, z: -1540, ry: 0, material: 'm-white18', y: 1400, overrides: { width: 560, height: 1100 } },
-    { kind: 'szafka', x: -1675, z: -1420, ry: 0, material: 'm-white18', overrides: { width: 650, height: 2500, depth: 560, doors: 2, drawers: 2, drawersBottom: true, shelfCount: 4 } },
+    // ciag kuchenny budowany kreatorem 2D na podstawie ROOM_KITCHEN_RUN['Kuchnia']
+    { kitchenRun: true },
     { kind: 'stol', x: 1150, z: 1000, ry: 0, material: 'm-oak-natural18' },
     { kind: 'krzeslo', x: 1150, z: 420, ry: 0, material: 'm-oak-natural18' },
     { kind: 'krzeslo', x: 1150, z: 1500, ry: 180, material: 'm-oak-natural18' },
     { kind: 'krzeslo', x: 170, z: 1000, ry: -90, material: 'm-oak-natural18' },
-    { dec: 'mikrofalowka', x: -450, z: -1420, y: 759 },
+    { dec: 'mikrofalowka', x: 950, z: -1420, y: 859 },
     { dec: 'wazon-kwiaty', x: 900, z: 980, y: 750 },
     { dec: 'talerze', x: 1400, z: 1000, y: 750 },
-    { dec: 'stojak-noze', x: 530, z: -1440, y: 759 },
-    { dec: 'zaluzje', x: -740, z: -1707, y: 1400, w: 1260 },
+    { dec: 'stojak-noze', x: 530, z: -1440, y: 859 },
+    { dec: 'zaluzje', x: -740, z: -1707, y: 1400, w: 1200 },
     { dec: 'obraz', x: -1912, z: 900, y: 1500, ry: 90 },
-    { dec: 'kuchenka-indukcyjna', x: 150, z: -1420, y: 759 },
-    { dec: 'piekarnik', x: 150, z: -1135, y: 125 },
-    { dec: 'okap-podszafkowy', x: 150, z: -1510, y: 1230, w: 560 },
-    { dec: 'zlew', x: -1050, z: -1420, y: 759 },
+    { dec: 'okap-podszafkowy', x: 170, z: -1500, y: 1280, w: 560 },
     { dec: 'lodowka', x: 1700, z: -1390, ry: 0 },
     { dec: 'gniazdko-podwojne', x: 1200, z: -1734, y: 1100 },
     { dec: 'gniazdko', x: -680, z: -1734, y: 1100 },
@@ -330,6 +414,10 @@ export const ROOM_OPENINGS = {
     { type: 'window', wall: 'left', pos: 0.3 },
     { type: 'roof', wall: 'roof', pos: 0.5 }
   ],
+  'Poddasze — szafa pod skos': [
+    { type: 'door', wall: 'front', pos: 0.25 },
+    { type: 'roof', wall: 'roof', pos: 0.5 }
+  ],
   'Kuchnia': [
     { type: 'door', wall: 'front', pos: 0.25 },
     { type: 'window', wall: 'back', pos: 0.315, w: 1200 }
@@ -410,10 +498,10 @@ export function mieszkanieWallSegments() {
 // Umeblowanie mieszkania (współrzędne bezwzględne względem środka mieszkania).
 export const MIESZKANIE_FURNISH = [
   // ── Przedpokój (x -1640..840, z 560..2840) ──
-  { kind: 'szafka-przedpokoj', x: 610, z: 910, ry: 90, material: 'm-cream18', overrides: { width: 700, height: 2100, depth: 450, hangers: 2 } },
-  { kind: 'szafka', x: -1475, z: 960, ry: -90, material: 'm-cream18', overrides: { width: 800, height: 500, depth: 320, doors: 2, shelfCount: 1 } },
+  { kind: 'szafka-przedpokoj', x: 615, z: 1700, ry: 90, material: 'm-cream18', overrides: { width: 800, height: 2100, depth: 450, hangers: 2 } },
+  { kind: 'szafka', x: -1475, z: 960, ry: -90, material: 'm-cream18', overrides: { width: 600, height: 500, depth: 320, doors: 2, shelfCount: 1 } },
   { dec: 'lustro', x: -1626, z: 960, y: 800, ry: 90, w: 700, h: 1100 },
-  { dec: 'dywanik', x: -400, z: 2550, w: 650, d: 420 },
+  { dec: 'dywanik', x: -400, z: 2600, w: 650, d: 420 },
   { dec: 'przelacznik', x: 150, z: 2834, y: 1050, ry: 180 },
   { dec: 'lampa-sufitowa', x: -400, z: 1700 },
 
@@ -445,23 +533,29 @@ export const MIESZKANIE_FURNISH = [
   { dec: 'roleta', x: 2886, z: -2797, y: 1400, w: 1700 },
   { dec: 'gniazdko-podwojne', x: 900, z: -2834, y: 300 },
   { dec: 'monstera', x: 2400, z: -2560 },
+  // mały stolik kawowy + fotele (część wypoczynkowa salonu)
+  { kind: 'stol', x: 1500, z: -900, ry: 0, material: 'm-walnut18', overrides: { width: 800, height: 420, depth: 450 } },
+  { dec: 'fotel', x: 1550, z: -2000, ry: 0, h: 700 },
+  { dec: 'fotel', x: 1550, z: -180, ry: 180, h: 700 },
   { dec: 'gniazdko', x: -334, z: -1400, y: 300, ry: 90 },
   { dec: 'przelacznik', x: -100, z: 434, y: 1050, ry: 180 },
   // aneks kuchenny wzdłuż prawej ściany (x=3840), w części frontowej przy oknie — otwarty na pokój (bez ściany z=500 na x 900..3900)
   { kind: 'szafka-cargo', x: 3560, z: 2690, ry: 90, material: 'm-white18' },
+  { kind: 'szafka-cargo-wysoka', x: 1240, z: 2600, ry: -90, material: 'm-white18' },
   { kind: 'szafka-kuchenna', x: 3560, z: 2240, ry: 90, material: 'm-white18' },
   { kind: 'szafka-pod-piekarnik', x: 3560, z: 1640, ry: 90, material: 'm-white18' },
   { kind: 'szuflady-kuchnia', x: 3560, z: 1040, ry: 90, material: 'm-white18' },
-  { kind: 'blat', x: 3530, z: 1790, ry: 90, material: 'm-sonoma18', overrides: { width: 2100 } },
+  { kind: 'blat', x: 3530, z: 1790, ry: 90, material: 'm-sonoma18', overrides: { width: 2100, height: 840 } },
   { kind: 'szafka-wiszaca', x: 3680, z: 2240, ry: 90, material: 'm-white18', y: 1500, overrides: { width: 600, height: 1100 } },
-  { dec: 'zlew', x: 3560, z: 2240, y: 759, ry: -90 },
-  { dec: 'kuchenka-indukcyjna', x: 3560, z: 1640, y: 759, ry: -90 },
-  { dec: 'piekarnik', x: 3275, z: 1640, y: 125, ry: -90 },
+  { dec: 'zlew', x: 3560, z: 2240, y: 859, ry: -90 },
+  { dec: 'kuchenka-indukcyjna', x: 3560, z: 1640, y: 859, ry: -90 },
+  { dec: 'piekarnik', x: 3275, z: 1640, y: 225, ry: -90 },
   { kind: 'szafka-wiszaca', x: 3680, z: 1640, ry: 90, material: 'm-white18', y: 1500, overrides: { width: 560, height: 1100 } },
   { dec: 'okap-podszafkowy', x: 3560, z: 1640, y: 1330, ry: -90, w: 560 },
+  { kind: 'szafka-wiszaca', x: 3680, z: 1040, ry: 90, material: 'm-white18', y: 1500, overrides: { width: 600, height: 1100 } },
   { dec: 'lodowka', x: 3505, z: 430, ry: -90 },
   { dec: 'talerze', x: 2550, z: 2050, y: 750 },
-  { dec: 'stojak-noze', x: 3590, z: 820, y: 759 },
+  { dec: 'stojak-noze', x: 3590, z: 820, y: 859 },
   { dec: 'zaluzje', x: 2340, z: 2795, y: 1400, ry: 180, w: 1300 },
   { kind: 'stol', x: 2350, z: 2000, ry: 0, material: 'm-oak-natural18', overrides: { width: 1000, depth: 600 } },
   { kind: 'krzeslo', x: 2350, z: 1450, ry: 0, material: 'm-oak-natural18' },
@@ -469,12 +563,14 @@ export const MIESZKANIE_FURNISH = [
   { dec: 'gniazdko', x: 3834, z: 1900, y: 1200, ry: -90 },
 
   // ── Sypialnia (mniejsza; x -3840..-460, z -2840..440) ──
-  { kind: 'lozko', x: -2900, z: -1840, ry: 0, material: 'm-oak-natural18' },
-  { kind: 'szafa-przesuwna', x: -1400, z: -2510, ry: 0, material: 'm-whitegloss18', overrides: { width: 1400 } },
-  { dec: 'dywan', x: -1500, z: -1100 },
+  { kind: 'lozko', x: -2150, z: -1880, ry: 0, material: 'm-oak-natural18' },
+  // obraz nad łóżkiem na ścianie tylnej (lico ściany z=-2880 — jak obraz w „Pokoju nastolatka”)
+  { dec: 'obraz', x: -2150, z: -2884, y: 1500 },
+  { kind: 'szafa-przesuwna', x: -3020, z: 130, ry: 180, material: 'm-whitegloss18', overrides: { width: 1640, height: 2400, doors: 3, drawers: 2 } },
+  { dec: 'dywan', x: -2200, z: -1100 },
   { dec: 'roleta', x: -3797, z: -1160, y: 1400, ry: 90, w: 1500 },
-  { dec: 'lampa-sufitowa', x: -1800, z: -1200 },
-  { dec: 'gniazdko-podwojne', x: -2300, z: 434, y: 560, ry: 180 },
-  { dec: 'gniazdko', x: -3300, z: 434, y: 300, ry: 180 },
-  { dec: 'przelacznik', x: -1550, z: 434, y: 1050, ry: 180 }
+  { dec: 'lampa-sufitowa', x: -2200, z: -1300 },
+  { dec: 'gniazdko-podwojne', x: -466, z: -2200, y: 560, ry: -90 },
+  { dec: 'gniazdko', x: -466, z: -600, y: 300, ry: -90 },
+  { dec: 'przelacznik', x: -1200, z: 434, y: 1050, ry: 180 }
 ];

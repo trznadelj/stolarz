@@ -46,14 +46,35 @@ try {
     const polys = document.querySelectorAll('.step-diagram polygon');
     const texts = document.querySelectorAll('.step-diagram text');
     const steps = document.querySelectorAll('.step-no');
-    return { svgCount: svg.length, polyCount: polys.length, labelCount: texts.length, stepCount: steps.length };
+    const dimTexts = [...texts].filter((t) => / mm$/.test((t.textContent || '').trim())).length;
+    const stepLabels = [...svg].filter((s) => /(Krok|Step) \d+/.test(s.textContent || '')).length;
+    const toggles = document.querySelectorAll('.diag-view-btn').length;
+    const legends = document.querySelectorAll('.diag-legend .dleg').length;
+    const badges = document.querySelectorAll('.step-diagram rect[rx="4"]').length;
+    return { svgCount: svg.length, polyCount: polys.length, labelCount: texts.length, stepCount: steps.length, dimTexts, stepLabels, toggles, legends, badges, cards: document.querySelectorAll('.step-card').length };
+  });
+  // przelacznik widoku: zlozony -> rozstrzelony -> zlozony (bez bledow strony)
+  const expRes = await page.evaluate(() => {
+    const b = document.querySelector('.diag-view-btn[data-view="exploded"]');
+    if (!b) return null;
+    b.click();
+    const active = b.classList.contains('active');
+    const svgs = document.querySelectorAll('.step-diagram').length;
+    const guides = document.querySelectorAll('.step-diagram line[stroke-dasharray]').length;
+    const back = document.querySelector('.diag-view-btn[data-view="assembled"]');
+    if (back) back.click();
+    return { active, svgs, guides, backActive: back ? back.classList.contains('active') : false };
   });
   console.log('Diagramy (SVG):', res.svgCount);
   console.log('Wielokąty (ścianki):', res.polyCount);
   console.log('Etykiety nr:', res.labelCount);
   console.log('Kroki:', res.stepCount);
+  console.log('Wymiary (mm):', res.dimTexts, '| etykiety krokow:', res.stepLabels, '| plakietki pozycji:', res.badges);
+  console.log('Przelacznik widoku:', res.toggles, '| legenda:', res.legends, '| widok rozstrzelony:', expRes ? (expRes.active && expRes.guides > 0 && expRes.svgs === res.svgCount ? 'OK' : 'FAIL') : 'brak');
   console.log('Błędy strony:', errors.length ? errors.join(' | ') : 'brak');
-  const ok = res.svgCount > 0 && res.polyCount > 0 && res.labelCount > 0 && errors.length === 0;
+  const ok = res.svgCount > 0 && res.polyCount > 0 && res.labelCount > 0 && errors.length === 0 &&
+    res.dimTexts >= res.svgCount * 3 && res.stepLabels === res.svgCount && res.toggles > 0 && res.legends > 0 &&
+    !!expRes && expRes.active && expRes.guides > 0 && expRes.svgs === res.svgCount && expRes.backActive;
   console.log(ok ? 'ASSEMBLY: OK' : 'ASSEMBLY: FAIL');
 } finally {
   await browser.close();

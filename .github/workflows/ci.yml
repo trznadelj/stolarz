@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chrome
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Set browser paths (CHROME_PATH / BROWSER_PATH)
+        run: |
+          CHROME="${{ steps.setup-chrome.outputs.chrome-path }}"
+          if [ -z "$CHROME" ] || [ ! -x "$CHROME" ]; then
+            CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)"
+          fi
+          if [ -z "$CHROME" ]; then
+            echo "Nie znaleziono Chrome/Chromium"
+            exit 1
+          fi
+          echo "CHROME_PATH=$CHROME" >> "$GITHUB_ENV"
+          echo "BROWSER_PATH=$CHROME" >> "$GITHUB_ENV"
+          "$CHROME" --version
+
+      - name: Start server (node server.js)
+        run: |
+          node server.js > server.log 2>&1 &
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:3000/ >/dev/null 2>&1; then
+              echo "Serwer odpowiada na http://localhost:3000/"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Serwer nie odpowiedzial:"
+          cat server.log
+          exit 1
+
+      - name: Testy czyste (npm test)
+        run: npm test
+
+      - name: Smoke (npm run smoke)
+        run: npm run smoke
+
+      - name: E2E (npm run test:e2e)
+        run: npm run test:e2e

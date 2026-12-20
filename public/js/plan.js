@@ -1,9 +1,11 @@
 import * as store from './store.js';
+import * as render from './plan-render.js';
 
 let planTool = 'select';
 let wallDraft = null;
 const planCanvases = [];
-let planDims = true;      // wymiary ścian na rzucie (CAD)
+let planDims = true;      // wymiary na rzucie (CAD)
+let planGrid = true;      // siatka 1 m (kreskowana) na rzucie
 let wallThick = 120;      // grubość nowych ścian (mm)
 let onChangeCb = null;
 let activeCanvas = null;
@@ -21,6 +23,8 @@ export function redrawPlans() { redrawAll(); }
 const redrawAll = () => planCanvases.forEach((cv) => drawPlan(cv));
 export function setPlanDims(v) { planDims = !!v; redrawAll(); }
 export function getPlanDims() { return planDims; }
+export function setPlanGrid(v) { planGrid = !!v; redrawAll(); }
+export function getPlanGrid() { return planGrid; }
 export function setWallThickness(t) { wallThick = Math.max(60, Math.min(500, Number(t) || 120)); }
 export function getWallThickness() { return wallThick; }
 
@@ -76,113 +80,40 @@ export function setPlanTool(t) {
 export function getPlanTool() { return planTool; }
 export function cancelWallDraft() { wallDraft = null; planCanvases.forEach((cv) => drawPlan(cv)); }
 
-function openingLen(o) {
-  if (o.w) return o.w;
-  if (o.type === 'garage') return 2600;
-  if (o.type === 'window') return 1200;
-  return 900;
-}
-function openingColor(o) {
-  return o.type === 'window' ? '#7db9d8' : '#8a6a48';
-}
+const openingLen = render.openingLen;
 
-const PLAN_DEFAULT_ZOOM = 0.86; // start: rzut nieco dalej (z zapasem wokół pomieszczenia)
+const PLAN_DEFAULT_ZOOM = 1; // start: cały arkusz z wymiarami po 4 stronach
 let planZoom = PLAN_DEFAULT_ZOOM;
 let planCenter = { x: 0, z: 0 };
 let planPanned = false;
 
 export function resetPlanView() { planZoom = PLAN_DEFAULT_ZOOM; planPanned = false; planCanvases.forEach((cv) => drawPlan(cv)); }
 function planBounds() {
-  const w = store.room.width || 3000, d = store.room.depth || 3000;
-  let minX = -w / 2, maxX = w / 2, minZ = -d / 2, maxZ = d / 2;
+  const w = (store.room && store.room.width) || 3000, d = (store.room && store.room.depth) || 3000;
+  const b = { w, d, minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 };
   (store.planWalls || []).forEach((pw) => {
-    minX = Math.min(minX, pw.x1, pw.x2); maxX = Math.max(maxX, pw.x1, pw.x2);
-    minZ = Math.min(minZ, pw.z1, pw.z2); maxZ = Math.max(maxZ, pw.z1, pw.z2);
+    b.minX = Math.min(b.minX, pw.x1, pw.x2); b.maxX = Math.max(b.maxX, pw.x1, pw.x2);
+    b.minZ = Math.min(b.minZ, pw.z1, pw.z2); b.maxZ = Math.max(b.maxZ, pw.z1, pw.z2);
   });
-  (store.state && store.state.elements ? store.state.elements : []).forEach((el) => {
-    if (el.type !== 'door') return;
-    const t = el.transform || {}; const r = (el.width || 800) / 2;
-    minX = Math.min(minX, (t.x || 0) - r); maxX = Math.max(maxX, (t.x || 0) + r);
-    minZ = Math.min(minZ, (t.z || 0) - r); maxZ = Math.max(maxZ, (t.z || 0) + r);
+  (store.planStairs || []).forEach((st) => {
+    b.minX = Math.min(b.minX, st.x1, st.x2); b.maxX = Math.max(b.maxX, st.x1, st.x2);
+    b.minZ = Math.min(b.minZ, st.z1, st.z2); b.maxZ = Math.max(b.maxZ, st.z1, st.z2);
   });
-  return { w, d, minX, maxX, minZ, maxZ };
+  return b;
 }
 function view(canvas) {
   const b = planBounds();
-  const pad = 56;
-  const bw = Math.max(1, b.maxX - b.minX), bd = Math.max(1, b.maxZ - b.minZ);
+  const m = render.PLAN_MARGIN;
+  const minX = b.minX - m, maxX = b.maxX + m, minZ = b.minZ - m, maxZ = b.maxZ + m;
+  const pad = 24;
+  const bw = Math.max(1, maxX - minX), bd = Math.max(1, maxZ - minZ);
   const base = Math.min((canvas.width - 2 * pad) / bw, (canvas.height - 2 * pad) / bd);
   const s = base * planZoom;
-  const cxW = planPanned ? planCenter.x : (b.minX + b.maxX) / 2;
-  const czW = planPanned ? planCenter.z : (b.minZ + b.maxZ) / 2;
+  const cxW = planPanned ? planCenter.x : (minX + maxX) / 2;
+  const czW = planPanned ? planCenter.z : (minZ + maxZ) / 2;
   const px = (x) => canvas.width / 2 + (x - cxW) * s;
   const pz = (z) => canvas.height / 2 + (z - czW) * s;
   return { w: b.w, d: b.d, s, ox: px(-b.w / 2), oy: pz(-b.d / 2), cx: cxW, cz: czW, px, pz };
-}
-
-function fmt(v) { return Math.round(v) + ' mm'; }
-
-// Siatka 1 m × 1 m (tło rzutu).
-function drawGrid(ctx, v) {
-  const step = 1000;
-  ctx.strokeStyle = 'rgba(90,95,105,0.18)';
-  ctx.lineWidth = 1;
-  for (let x = -v.w / 2; x <= v.w / 2 + 0.5; x += step) {
-    const px = v.px(x);
-    ctx.beginPath();
-    ctx.moveTo(px, v.oy);
-    ctx.lineTo(px, v.oy + v.d * v.s);
-    ctx.stroke();
-  }
-  for (let z = -v.d / 2; z <= v.d / 2 + 0.5; z += step) {
-    const py = v.pz(z);
-    ctx.beginPath();
-    ctx.moveTo(v.ox, py);
-    ctx.lineTo(v.ox + v.w * v.s, py);
-    ctx.stroke();
-  }
-}
-
-// Wymiary pomieszczenia (szerokość + głębokość) oraz odległości otworów od narożnika.
-function drawDimensions(ctx, v) {
-  ctx.font = '11px sans-serif';
-  const dim = '#8a94a2';
-  const label = '#d4d9e0';
-  const tick = 4;
-
-  // szerokość (na dole)
-  const wy = v.oy + v.d * v.s + 16;
-  ctx.strokeStyle = dim;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(v.ox, wy);
-  ctx.lineTo(v.ox + v.w * v.s, wy);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(v.ox, wy - tick); ctx.lineTo(v.ox, wy + tick);
-  ctx.moveTo(v.ox + v.w * v.s, wy - tick); ctx.lineTo(v.ox + v.w * v.s, wy + tick);
-  ctx.stroke();
-  ctx.fillStyle = label;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(fmt(v.w), v.ox + v.w * v.s / 2, wy - 6);
-
-  // głębokość (po lewej, obrócona)
-  const lx = v.ox - 16;
-  ctx.beginPath();
-  ctx.moveTo(lx, v.oy);
-  ctx.lineTo(lx, v.oy + v.d * v.s);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(lx - tick, v.oy); ctx.lineTo(lx + tick, v.oy);
-  ctx.moveTo(lx - tick, v.oy + v.d * v.s); ctx.lineTo(lx + tick, v.oy + v.d * v.s);
-  ctx.stroke();
-  ctx.save();
-  ctx.translate(lx - 6, v.oy + v.d * v.s / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.textAlign = 'center';
-  ctx.fillText(fmt(v.d), 0, 0);
-  ctx.restore();
 }
 
 function openingSeg(v, o) {
@@ -201,43 +132,6 @@ function openingSeg(v, o) {
     wall = 'v';
   }
   return { o, x0, y0, x1, y1, wall };
-}
-
-// Wymiary ścian działowych na rzucie (jak w CAD): linia wymiarowa z odsunięciem, znaczniki końców, wartość w mm.
-function drawWallDims(ctx, v) {
-  if (!planDims) return;
-  ctx.save();
-  ctx.font = '600 10px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const cx0 = v.px(0), cy0 = v.pz(0);
-  (store.planWalls || []).forEach((w) => {
-    if (w.lintel) return;
-    const p1x = v.px(w.x1), p1y = v.pz(w.z1), p2x = v.px(w.x2), p2y = v.pz(w.z2);
-    const len = Math.hypot(w.x2 - w.x1, w.z2 - w.z1);
-    const lpx = Math.hypot(p2x - p1x, p2y - p1y);
-    if (len < 150 || lpx < 16) return;
-    let nx = -(p2y - p1y) / lpx, ny = (p2x - p1x) / lpx;
-    const mx = (p1x + p2x) / 2, my = (p1y + p2y) / 2;
-    if (nx * (mx - cx0) + ny * (my - cy0) < 0) { nx = -nx; ny = -ny; }
-    const off = 16;
-    const ax = p1x + nx * off, ay = p1y + ny * off, bx = p2x + nx * off, by = p2y + ny * off;
-    ctx.strokeStyle = 'rgba(75,85,99,0.8)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
-    ctx.moveTo(p1x + nx * (off - 4), p1y + ny * (off - 4)); ctx.lineTo(p1x + nx * (off + 4), p1y + ny * (off + 4));
-    ctx.moveTo(p2x + nx * (off - 4), p2y + ny * (off - 4)); ctx.lineTo(p2x + nx * (off + 4), p2y + ny * (off + 4));
-    ctx.stroke();
-    const label = Math.round(len).toString();
-    const tw = ctx.measureText(label).width + 8;
-    const tx = (ax + bx) / 2, ty = (ay + by) / 2;
-    ctx.fillStyle = 'rgba(242,239,232,0.94)';
-    ctx.fillRect(tx - tw / 2, ty - 7, tw, 14);
-    ctx.fillStyle = '#4b5563';
-    ctx.fillText(label, tx, ty + 0.5);
-  });
-  ctx.restore();
 }
 
 // Podgląd rysowanej ściany w stylu CAD: pas o grubości ściany, oś, węzły, wymiar z grotami, kąt, wpisywana długość.
@@ -341,24 +235,6 @@ function getBgImage(bg) {
   return (bgImg && bgImg.complete && bgImg.naturalWidth) ? bgImg : null;
 }
 
-function drawPlanBackground(ctx, v) {
-  const bg = store.planBg;
-  if (!bg || !bg.image || bg.visible === false) return;
-  const img = getBgImage(bg);
-  if (!img) return;
-  const sc = Number(bg.scale) || 1;
-  const wpx = (Number(bg.w) || img.naturalWidth) * sc * v.s;
-  const hpx = (Number(bg.h) || img.naturalHeight) * sc * v.s;
-  if (!(wpx > 0) || !(hpx > 0)) return;
-  const cx = v.px(Number(bg.cx) || 0), cy = v.pz(Number(bg.cz) || 0);
-  ctx.save();
-  ctx.globalAlpha = bg.opacity != null ? Math.max(0, Math.min(1, Number(bg.opacity))) : 0.6;
-  ctx.translate(cx, cy);
-  ctx.rotate((Number(bg.rot) || 0) * Math.PI / 180);
-  ctx.drawImage(img, -wpx / 2, -hpx / 2, wpx, hpx);
-  ctx.restore();
-}
-
 function drawBgCalib(ctx, v) {
   if (!bgCalib) return;
   ctx.save();
@@ -381,103 +257,53 @@ function drawBgCalib(ctx, v) {
 export function drawPlan(canvas) {
   const ctx = canvas.getContext('2d');
   const v = view(canvas);
+  const model = render.computePlanModel();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#f2efe8';
-  ctx.fillRect(v.ox, v.oy, v.w * v.s, v.d * v.s);
-  // tło rysunku (import JPG/PNG/SVG) pod siatką i ścianami
-  drawPlanBackground(ctx, v);
-  // siatka 1 m × 1 m
-  drawGrid(ctx, v);
-  // ściany pomieszczenia (prostokąt)
-  ctx.strokeStyle = '#55606e';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(v.ox, v.oy, v.w * v.s, v.d * v.s);
-  // ściany z planu (wielopokojowe mieszkanie)
-  ctx.lineCap = 'round';
-  (store.planWalls || []).forEach((w) => {
-    if (w.lintel) return; // nadproże nad drzwiami — tylko 3D, w rzucie drzwi bez linii ściany
-    const x1 = v.px(w.x1), y1 = v.pz(w.z1), x2 = v.px(w.x2), y2 = v.pz(w.z2);
-    const th = Math.max(3, (w.t || 120) * v.s);
-    ctx.strokeStyle = '#8b95a1';
-    ctx.lineWidth = th;
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.fillStyle = render.PLAN.paper;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const bg = store.planBg;
+  const prims = render.buildPlanPrimitives({
+    model, dims: planDims, grid: planGrid,
+    bg: bg || null, bgImg: getBgImage(bg), title: true
   });
-  // otwory (okna/drzwi) — wyraźne pasy na ścianach
-  ctx.save();
-  (store.openings || []).forEach((o) => {
-    if (o.type === 'roof') return;
-    const seg = openingSeg(v, o);
-    const isWin = o.type === 'window';
-    const len = Math.hypot(seg.x1 - seg.x0, seg.y1 - seg.y0) || 1;
-    const thick = Math.max(8, Math.min(16, 90 * v.s));
-    ctx.lineCap = 'butt';
-    ctx.strokeStyle = isWin ? '#1568a8' : '#8a4b12';
-    ctx.lineWidth = thick;
-    ctx.beginPath(); ctx.moveTo(seg.x0, seg.y0); ctx.lineTo(seg.x1, seg.y1); ctx.stroke();
-    if (isWin) {
-      ctx.strokeStyle = '#bfe4ff'; ctx.lineWidth = Math.max(2, thick * 0.42);
-      ctx.beginPath(); ctx.moveTo(seg.x0, seg.y0); ctx.lineTo(seg.x1, seg.y1); ctx.stroke();
-      ctx.strokeStyle = '#0f4f80'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(seg.x0, seg.y0); ctx.lineTo(seg.x1, seg.y1); ctx.stroke();
-    } else {
-      const ux = (seg.x1 - seg.x0) / len, uy = (seg.y1 - seg.y0) / len;
-      ctx.strokeStyle = '#5c2f08'; ctx.lineWidth = Math.max(2, thick * 0.28);
-      ctx.beginPath();
-      ctx.moveTo(seg.x1 - ux * thick * 0.6, seg.y1 - uy * thick * 0.6);
-      ctx.lineTo(seg.x1 - ux * thick * 0.6 - uy * thick * 0.9, seg.y1 - uy * thick * 0.6 + ux * thick * 0.9);
-      ctx.stroke();
-    }
-  });
-  ctx.restore();
-  // schody (klatka) — niesymetryczne: wąski krótki bieg od strony pokoju, długi bieg po prawej
-  (store.planStairs || []).forEach((st) => {
-    const xa = Math.min(st.x1, st.x2) + 40, xb = Math.max(st.x1, st.x2) - 40;
-    const za = Math.min(st.z1, st.z2) + 40, zb = Math.max(st.z1, st.z2) - 40;
-    const landing = Math.min(900, (zb - za) * 0.32);
-    const mid = xa + (xb - xa) * 0.38; // wąski bieg od strony pokoju
-    const step = 260;
-    const leftZones = 3;
-    const leftEnd = za + landing + step * leftZones;
-    const lw = 25 * v.s;
-    ctx.strokeStyle = '#5f6d7e';
-    ctx.lineWidth = Math.max(1, lw);
-    ctx.strokeRect(v.px(xa), v.pz(za), (xb - xa) * v.s, (zb - za) * v.s);
-    // podest na górze
-    ctx.beginPath(); ctx.moveTo(v.px(xa), v.pz(za + landing)); ctx.lineTo(v.px(xb), v.pz(za + landing)); ctx.stroke();
-    // krótki bieg od strony pokoju: tylko górna część + 3 stopnie
-    ctx.beginPath(); ctx.moveTo(v.px(mid), v.pz(za + landing)); ctx.lineTo(v.px(mid), v.pz(leftEnd)); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(v.px(xa), v.pz(leftEnd)); ctx.lineTo(v.px(mid), v.pz(leftEnd)); ctx.stroke();
-    for (let i = 1; i <= leftZones; i++) {
-      const z = za + landing + step * i;
-      ctx.beginPath(); ctx.moveTo(v.px(xa + 15), v.pz(z)); ctx.lineTo(v.px(mid - 20), v.pz(z)); ctx.stroke();
-    }
-    // długi bieg po prawej — pełna głębokość
-    for (let z = za + landing + step; z < zb - 20; z += step) {
-      ctx.beginPath(); ctx.moveTo(v.px(mid + 20), v.pz(z)); ctx.lineTo(v.px(xb - 15), v.pz(z)); ctx.stroke();
-    }
-    // strzałka „w górę” na prawym biegu
-    const ax = v.px((mid + xb) / 2), ay0 = v.pz(zb - 120), ay1 = v.pz(za + landing + 110);
-    ctx.beginPath(); ctx.moveTo(ax, ay0); ctx.lineTo(ax, ay1); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(ax - 7, ay1 + 12); ctx.lineTo(ax, ay1); ctx.lineTo(ax + 7, ay1 + 12); ctx.stroke();
-  });
-  // nazwy pomieszczeń
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  (store.planLabels || []).forEach((lb) => {
-    const fs = Math.max(11, Math.min(22, 190 * v.s));
-    ctx.font = '700 ' + fs.toFixed(0) + 'px system-ui, sans-serif';
-    ctx.fillStyle = '#3b4252';
-    ctx.fillText(lb.name, v.px(lb.x), v.pz(lb.z));
-  });
-  // podgląd rysowanej ściany (CAD: pas, wymiar roboczy, kąt, wpisywana długość)
+  render.drawPlanPrimitives(ctx, prims, v.s, v.px(0), v.pz(0));
+  // nakładki edycji (podgląd rysowanej ściany, kalibracja tła) w pikselach canvas
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawWallPreview(ctx, v);
-  // wymiary ścian działowych
-  drawWallDims(ctx, v);
-  // wymiary pomieszczenia
-  drawDimensions(ctx, v);
-  // znaczniki kalibracji skali tła
   drawBgCalib(ctx, v);
 }
+
+// Eksport SVG (wektor) i PNG — z tego samego renderera co widok na ekranie.
+export function exportSVGString() {
+  const model = render.computePlanModel();
+  return render.buildPlanSVG({ model, dims: planDims, grid: planGrid, bg: store.planBg || null, width: 1800 });
+}
+
+function svgDataURL(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
+
+export async function exportPNGDataURL(targetW) {
+  const svg = exportSVGString();
+  const m = svg.match(/viewBox="0 0 ([\d.\-]+) ([\d.\-]+) ([\d.]+) ([\d.]+)"/);
+  const vbW = m ? Math.abs(parseFloat(m[3])) : 1800;
+  const vbH = m ? Math.abs(parseFloat(m[4])) : 1200;
+  const Wd = targetW || 2200;
+  const Hd = Math.max(200, Math.round(Wd * vbH / vbW));
+  const img = new Image();
+  await new Promise((res, rej) => {
+    img.onload = () => res();
+    img.onerror = () => rej(new Error('svg load'));
+    img.src = svgDataURL(svg);
+  });
+  const cv = document.createElement('canvas');
+  cv.width = Wd; cv.height = Hd;
+  const cx = cv.getContext('2d');
+  cx.fillStyle = render.PLAN.paper; cx.fillRect(0, 0, Wd, Hd);
+  cx.drawImage(img, 0, 0, Wd, Hd);
+  return cv.toDataURL('image/png');
+}
+
+export { computePlanModel } from './plan-render.js';
 
 export function initPlan(canvas, onChange) {
   if (planCanvases.indexOf(canvas) < 0) planCanvases.push(canvas);

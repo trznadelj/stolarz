@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 const { DatabaseSync } = require('node:sqlite');
+const render = require('./server/render.js');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -47,20 +48,32 @@ function verifyPassword(password, stored) {
 function makeToken() { return crypto.randomBytes(32).toString('hex'); }
 function uuid() { return crypto.randomBytes(16).toString('hex'); }
 
+const MAX_BODY_BYTES = 100 * 1024 * 1024; // 100 MB — GLB całej sceny z teksturami (base64) bywa duży
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let done = false;
     const chunks = [];
     req.on('data', (c) => {
+      if (done) return;
       size += c.length;
-      if (size > 10 * 1024 * 1024) { reject(new Error('payload too large')); req.destroy(); return; }
+      if (size > MAX_BODY_BYTES) {
+        done = true;
+        const err = new Error('payload too large');
+        err.statusCode = 413;
+        reject(err);
+        return;
+      }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (done) return;
+      done = true;
       try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
-      catch (e) { reject(new Error('invalid json')); }
+      catch (e) { const err = new Error('invalid json'); err.statusCode = 400; reject(err); }
     });
-    req.on('error', reject);
+    req.on('error', (e) => { if (!done) { done = true; reject(e); } });
   });
 }
 
@@ -147,6 +160,35 @@ async function handleApi(req, res, url) {
     return json(res, 200, { username: user ? user.username : null });
   }
 
+  // Render offline (fotorealizm) przez Blendera (Cycles) — headless `blender -b`.
+  if (pathname === '/api/render' && method === 'POST') {
+    const b = await readBody(req);
+    const glb = String(b.glb || '');
+    if (!glb) return json(res, 400, { error: 'missing glb (base64)' });
+    let buf;
+    try { buf = Buffer.from(glb, 'base64'); } catch (e) { return json(res, 400, { error: 'invalid glb base64' }); }
+    if (buf.length < 12 || buf.readUInt32LE(0) !== 0x46546c67) return json(res, 400, { error: 'not a valid GLB' });
+    const tmpIn = path.join(os.tmpdir(), 'stolarz_render_' + Date.now() + '.glb');
+    fs.writeFileSync(tmpIn, buf);
+    try {
+      const result = await render.renderWithBlender({
+        input: tmpIn,
+        width: Number(b.width) || 1920,
+        height: Number(b.height) || 1080,
+        samples: Number(b.samples) || 256,
+        camera: b.camera || null,
+        post: b.post || null,
+        timeoutMs: Number(b.timeoutMs) || 300000
+      });
+      if (!result.ok) return json(res, 200, { ok: false, message: result.message });
+      const png = fs.readFileSync(result.output);
+      try { fs.unlinkSync(result.output); } catch (e) {}
+      return json(res, 200, { ok: true, png: png.toString('base64') });
+    } finally {
+      try { fs.unlinkSync(tmpIn); } catch (e) {}
+    }
+  }
+
   if (pathname === '/api/projects' && method === 'GET') {
     const rows = db.prepare('SELECT id, name, updated_at FROM projects WHERE user_id = ? ORDER BY updated_at DESC').all(uid);
     return json(res, 200, rows.map((r) => ({ id: r.id, name: r.name, updatedAt: r.updated_at })));
@@ -197,7 +239,8 @@ const server = http.createServer(async (req, res) => {
       serveStatic(req, res, url.pathname);
     }
   } catch (e) {
-    json(res, 500, { error: String(e && e.message ? e.message : e) });
+    const code = e && e.statusCode ? e.statusCode : 500;
+    json(res, code, { error: String(e && e.message ? e.message : e) });
   }
 });
 

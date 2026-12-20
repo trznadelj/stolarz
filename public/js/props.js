@@ -2,18 +2,25 @@ import * as store from './store.js';
 import { buildScene, setSelected, elementAnchor } from './scene.js';
 import { rotateSelected } from './interaction.js';
 import * as templates from './templates.js';
+import * as blatTpl from './templates/blat.js';
 import * as pricing from './pricing.js';
-import { HINGE_TYPES } from './hinge.js';
-import { DRAWER_SYSTEMS, drawerSystemFor, drawerDims } from './drawer-systems.js';
+import { HINGE_TYPES, hingeCountForHeight } from './hinge.js';
+import { DRAWER_SYSTEMS, drawerSystemFor, drawerDims, isStandardRunnerLength } from './drawer-systems.js';
+import { SYSTEM32_KINDS } from './drilling.js';
 import { SLIDING_SYSTEMS } from './sliding-systems.js';
 import { HANDLES } from './handles.js';
 import { t, getLang } from './i18n.js';
 import { pricingTotals } from './bom.js';
+import * as profiles from './profiles.js';
+import { ECCENTRIC_VARIANTS, THROUGH_VARIANTS, eccentricVariant, throughVariant, connectionName, isConnType, normalizeConnType, DEFAULT_ECCENTRIC_VARIANT, DEFAULT_THROUGH_VARIANT } from './connectors.js';
 
 const $ = store.$;
+const handleLabel = (h) => store.escapeHtml(h.labelKey ? t(h.labelKey) : h.name);
 const LEG_KINDS = ['szafka', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna']; // szablony z opcją nóżek
+const KITCHEN_LEG_KINDS = templates.KITCHEN_LEG_KINDS || ['szafka-kuchenna', 'szafka-pod-zlew', 'szuflady-kuchnia', 'szafka-pod-piekarnik', 'szafka-cargo']; // dolne szafki kuchenne - regulowane nóżki
 let elemParamsOpen = true;
 let advParamsOpen = false;
+const lastSlopedByGroup = {}; // ostatnie ustawienia skosu (low/high/side/cut) — przywracane po włączeniu "Pod skos"
 let copiedStyle = null;
 let assemblyOpen = false;
 let lastSelectionKey = null;
@@ -46,7 +53,7 @@ export function refreshProps() {
   if (!store.selectedId) { wrap.classList.add('hidden'); empty.classList.remove('hidden'); const has = store.state && store.state.elements && store.state.elements.length; empty.innerHTML = '<div>' + t('props.empty') + '</div>' + (has ? summaryHtml(null) : ''); return; }
   const el = store.getEl(store.selectedId);
   if (!el) { wrap.classList.add('hidden'); empty.classList.remove('hidden'); return; }
-  if (el.type === 'confirmat' || el.type === 'eccentric') { renderConnectionProps(wrap, el); return; }
+  if (isConnType(el.type)) { renderConnectionProps(wrap, el); return; }
   empty.classList.add('hidden');
   wrap.classList.remove('hidden');
 
@@ -70,7 +77,8 @@ export function refreshProps() {
     const lang = getLang() === 'en' ? 'en' : 'pl';
     const runnerOpts = DRAWER_SYSTEMS.map((s) => '<option value="' + s.id + '"' + (dsys.id === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('');
     const rlen = Math.round(el.runnerLength || el.depth || 500);
-    const rlenOpts = (dsys.lengths || [500]).map((L) => '<option value="' + L + '"' + (Math.abs(L - rlen) < 0.6 ? ' selected' : '') + '>' + L + ' mm</option>').join('');
+    let rlenOpts = (dsys.lengths || [500]).map((L) => '<option value="' + L + '"' + (Math.abs(L - rlen) < 0.6 ? ' selected' : '') + '>' + L + ' mm</option>').join('');
+    if (!isStandardRunnerLength(dsys, rlen)) rlenOpts = '<option value="' + rlen + '" selected>' + rlen + ' mm (' + t('p.runnerLenNonStd') + ')</option>' + rlenOpts;
     const dv = drawerDims(el);
     const dsum = dv.metal
       ? (dv.boxOuterW.toFixed(1) + ' × ' + dv.boxDepth + ' mm, bok ' + dv.sideH + ' mm (system)') 
@@ -86,11 +94,17 @@ export function refreshProps() {
   let grainHtml = '';
   if (isWood && (el.type === 'panel' || el.type === 'door')) {
     grainHtml = '<div class="props-field"><label>' + t('p.grain') + '</label><select id="p-grain"><option value="0"' + ((el.grain || 0) === 0 ? ' selected' : '') + '>' + t('p.grain.h') + '</option><option value="90"' + ((el.grain || 0) === 90 ? ' selected' : '') + '>' + t('p.grain.v') + '</option></select></div>';
+  } else if (isWood && el.type === 'drawer') {
+    const fg = store.drawerFrontGrain(el);
+    grainHtml = '<div class="props-field"><label>' + t('p.frontGrain') + '</label><select id="p-grain"><option value="0"' + (fg === 0 ? ' selected' : '') + '>' + t('p.grain.h') + '</option><option value="90"' + (fg === 90 ? ' selected' : '') + '>' + t('p.grain.v') + '</option></select></div>';
   }
 
   let hingeHtml = '';
-  if (el.type === 'door' && el.doorType !== 'sliding') {
-    hingeHtml = '<div class="props-row"><div class="props-field"><label>' + t('p.hinges') + '</label><input type="number" id="p-hinges" min="0"></div><div class="props-field"><label>' + t('p.hside') + '</label><select id="p-hside"><option value="left"' + (el.hingeSide === 'right' ? '' : ' selected') + '>' + t('p.left') + '</option><option value="right"' + (el.hingeSide === 'right' ? ' selected' : '') + '>' + t('p.right') + '</option></select></div></div>' +
+  if (el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout') {
+    const needH = hingeCountForHeight(el.height || 0);
+    hingeHtml = '<div class="props-field"><label>' + t('p.doorType') + '</label><select id="p-doortype"><option value="normal"' + (el.doorType === 'flap' ? '' : ' selected') + '>' + t('p.doorType.normal') + '</option><option value="flap"' + (el.doorType === 'flap' ? ' selected' : '') + '>' + t('p.doorType.flap') + '</option></select></div>' +
+      '<div class="props-row"><div class="props-field"><label>' + t('p.hinges') + '</label><input type="number" id="p-hinges" min="0"></div><div class="props-field"><label>' + t('p.hside') + '</label><select id="p-hside"><option value="left"' + (el.hingeSide === 'right' ? '' : ' selected') + '>' + t('p.left') + '</option><option value="right"' + (el.hingeSide === 'right' ? ' selected' : '') + '>' + t('p.right') + '</option></select></div></div>' +
+      '<div class="hint" id="p-hinges-hint">' + t('p.hingesHint') + ': <b>' + needH + '</b> (' + Math.round(el.height || 0) + ' mm) <button id="p-hinges-auto" type="button">' + t('p.hingesAuto') + ' (' + needH + ')</button></div>' +
       '<div class="props-field"><label>' + t('p.hmodel') + '</label><select id="p-hmodel">' + pricing.PRICES.hinges.map((m) => '<option value="' + m.id + '"' + ((el.hingeModel || 'blum-clip') === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + '</option>').join('') + '</select></div>' +
       '<div class="props-field"><label>' + t('p.htype') + '</label><select id="p-htype">' + HINGE_TYPES.map((h) => '<option value="' + h.id + '"' + ((el.hingeType || 'cup') === h.id ? ' selected' : '') + '>' + store.escapeHtml(h.labelKey ? t(h.labelKey) : h.label) + '</option>').join('') + '</select></div>' +
       '<div class="props-field"><label><input type="checkbox" id="p-handle"' + (el.handle ? ' checked' : '') + '> ' + t('p.handle') + '</label></div>';
@@ -125,7 +139,7 @@ export function refreshProps() {
       const isDesk = kind === 'biurko' || kind === 'biurko-sz';
       const isSliding = kind === 'szafa-przesuwna';
       const isWitryna = kind === 'witryna';
-      const isPlain = ['lozko', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca', 'lamele', 'szafka-przedpokoj'].indexOf(kind) >= 0;
+      const isPlain = ['lozko', 'lozko-pojemnik', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca', 'lamele', 'panel-tv', 'szafka-przedpokoj', 'cokol', 'blat', 'blenda', 'szafka-narozna', 'blat-narozny', 'szafka-kosz', 'obudowa-lodowki', 'garderoba', 'szafka-pod-skos', 'mebel-generyczny'].indexOf(kind) >= 0;
       const isCabinet = !isDesk && !isSliding && !isWitryna && !isPlain;
       const hasShelf = isCabinet || isSliding || isWitryna;
       const hasDrawers = isCabinet || kind === 'biurko-sz';
@@ -135,9 +149,19 @@ export function refreshProps() {
       const hasDoors = (isCabinet && kind !== 'regal') || isSliding;
       const hasDoorMount = isCabinet && kind !== 'regal';
       const asmMatOptions = store.state.materials.map((m) => '<option value="' + m.id + '"' + ((p.materialId || store.state.materials[0].id) === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + ' (' + m.thickness + ' mm)</option>').join('');
-      const connField = (sid, labelKey, val) => '<div class="props-field"><label>' + t(labelKey) + '</label><select id="as-connection-' + sid + '"><option value="confirmat"' + (val === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + (val === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div>';
+      const connField = (sid, labelKey, val) => { const cur = (val === 'eccentric' || val === 'through') ? val : 'confirmat'; return '<div class="props-field"><label>' + t(labelKey) + '</label><select id="as-connection-' + sid + '">' + [['confirmat', 'hw.confirmat'], ['eccentric', 'hw.eccentric'], ['through', 'hw.through']].map(([v, k]) => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + t(k) + '</option>').join('') + '</select></div>'; };
+      const isBlat = kind === 'blat';
+      const blatCutType = isBlat ? (p.cutType || 'none') : 'none';
+      const cutDef = blatTpl.cutoutDefaults(blatCutType) || { w: 500, h: 400, r: 10 };
+      const cutWv = Number(p.cutW) > 0 ? Number(p.cutW) : cutDef.w;
+      const cutDv = Number(p.cutD) > 0 ? Number(p.cutD) : cutDef.h;
+      const cutRv = (p.cutR === null || p.cutR === undefined || p.cutR === '') ? cutDef.r : Number(p.cutR);
+      const cutXv = (p.cutX !== null && p.cutX !== undefined && p.cutX !== '' && Number.isFinite(Number(p.cutX))) ? Number(p.cutX) : (Number(p.width) || 0) / 2;
+      const cutFrontv = (p.cutFront !== null && p.cutFront !== undefined && p.cutFront !== '' && Number.isFinite(Number(p.cutFront))) ? Number(p.cutFront) : 60;
+      const cutMargins = isBlat ? blatTpl.cutoutMargins({ width: p.width, depth: p.depth, cutType: blatCutType, cutW: cutWv, cutD: cutDv, cutR: cutRv, cutX: cutXv, cutFront: cutFrontv }) : null;
+      const cutErr = !!(cutMargins && cutMargins.min < 40 - 0.01);
       assemblyHtml = '<details class="asm-details" id="asm-params-details"' + (assemblyOpen ? ' open' : '') + '><summary>' + t('p.assembly') + ': ' + store.escapeHtml(grp.name) + '</summary><div style="padding:6px;border:1px solid var(--accent);border-radius:6px">' +
-        '<div class="props-field"><label>' + t('p.material') + '</label><select id="as-material">' + asmMatOptions + '</select></div>' +
+        '<div class="props-field"><label>' + t('p.material') + '</label><select id="as-material">' + asmMatOptions + '</select><button type="button" id="as-mat-pick" class="mat-pick-btn" data-mat-pick="as-material">❤ ' + t('mp.pick') + '</button></div>' +
         '<div class="props-field"><button id="btn-rot-asm" class="wide">↻ ' + t('p.rotate') + '</button></div>' +
         '<div class="props-row">' +
           (hasShelf ? '<div class="props-field"><button id="btn-add-shelf" class="wide">＋ ' + t('a.addShelf') + '</button></div>' : '') +
@@ -149,20 +173,60 @@ export function refreshProps() {
         '</div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="as-width" value="' + p.width + '"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="as-height" value="' + p.height + '"></div></div>' +
         '<div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="as-depth" value="' + p.depth + '"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="as-thickness" value="' + p.thickness + '"></div></div>' +
-        (LEG_KINDS.indexOf(kind) >= 0 ? '<div class="props-field"><label>' + t('a.legs') + '</label><input type="number" id="as-legs" value="' + (p.legs || 0) + '" min="0" max="400" step="10"></div>' : '') +
+        (kind === 'lozko-pojemnik' ? '<div class="props-row"><div class="props-field"><label>' + t('a.bedHeadboard') + '</label><input type="number" id="as-bed-headboard" value="' + (p.headboardHeight != null ? p.headboardHeight : 900) + '" min="400" step="10"></div><div class="props-field"><label>' + t('a.bedDrawers') + '</label><select id="as-bed-drawers">' + [0, 2].map((v) => '<option value="' + v + '"' + ((Number(p.drawers || 0) === v) ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div></div><div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-bed-lift"' + (p.liftUp !== false ? ' checked' : '') + '> ' + t('a.bedLift') + '</label></div><div class="props-field"><label>' + t('a.bedLegs') + '</label><input type="number" id="as-bed-legs" value="' + (p.legs != null ? p.legs : 60) + '" min="0" max="200" step="10"></div></div>' : '') +
+        (kind === 'panel-tv' ? '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-tv-shelf"' + (p.shelf !== false ? ' checked' : '') + '> ' + t('a.tvShelf') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-tv-led"' + (p.led !== false ? ' checked' : '') + '> ' + t('a.tvLed') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-tv-mount"' + (p.wallMount !== false ? ' checked' : '') + '> ' + t('a.tvWallMount') + '</label></div></div>' : '') +
+        (kind === 'szafka-wiszaca' ? '<div class="props-field"><label><input type="checkbox" id="as-underlight"' + (p.underLight !== false ? ' checked' : '') + '> ' + t('a.underLight') + '</label></div>' : '') +
+        (kind === 'garderoba' ? '<div class="props-row"><div class="props-field"><label>' + t('a.sections') + '</label><input type="number" id="as-g-sections" value="' + (p.sections != null ? p.sections : 3) + '" min="2" max="5" step="1"></div><div class="props-field"><label>' + t('a.walkShelves') + '</label><input type="number" id="as-g-shelves" value="' + (p.shelfCount != null ? p.shelfCount : 4) + '" min="0" max="10" step="1"></div><div class="props-field"><label>' + t('a.walkDrawers') + '</label><input type="number" id="as-g-drawers" value="' + (p.drawerCount != null ? p.drawerCount : 3) + '" min="1" max="8" step="1"></div></div><div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-g-doublerail"' + (p.doubleRail !== false ? ' checked' : '') + '> ' + t('a.doubleRail') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-g-mirror"' + (p.mirror ? ' checked' : '') + '> ' + t('a.mirror') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-g-doors"' + (Number(p.doors) ? ' checked' : '') + '> ' + t('a.withDoors') + '</label></div></div><div class="props-field"><label>' + t('a.hangers') + '</label><input type="number" id="as-g-hangers" value="' + (p.hangers != null ? p.hangers : 4) + '" min="0" max="10" step="1"></div>' : '') +
+        (kind === 'szafka-pod-skos' ? '<div class="props-row"><div class="props-field"><label>' + t('a.skLow') + '</label><input type="number" id="as-sk-low" value="' + (p.heightLow != null ? p.heightLow : 1400) + '" min="500" step="10"></div><div class="props-field"><label>' + t('a.skHigh') + '</label><input type="number" id="as-sk-high" value="' + (p.heightHigh != null ? p.heightHigh : 2200) + '" min="500" step="10"></div></div><div class="props-row"><div class="props-field"><label>' + t('a.skSide') + '</label><select id="as-sk-side"><option value="left"' + ((p.slopeSide || 'left') !== 'right' ? ' selected' : '') + '>' + t('a.skLeft') + '</option><option value="right"' + (p.slopeSide === 'right' ? ' selected' : '') + '>' + t('a.skRight') + '</option></select></div><div class="props-field"><label>' + t('a.doors') + '</label><select id="as-sk-doors">' + [0, 1, 2].map((v) => '<option value="' + v + '"' + ((Number(p.doors != null ? p.doors : 2) === v) ? ' selected' : '') + '>' + (v === 0 ? t('a.noDoors') : v) + '</option>').join('') + '</select></div></div><div class="props-row"><div class="props-field"><label>' + t('a.legs') + '</label><input type="number" id="as-sk-legs" value="' + (p.legs != null ? p.legs : 100) + '" min="0" max="300" step="10"></div><div class="props-field"><label>' + t('a.walkShelves') + '</label><input type="number" id="as-sk-shelves" value="' + (p.shelfCount != null ? p.shelfCount : 2) + '" min="0" max="10" step="1"></div><div class="props-field"><label><input type="checkbox" id="as-sk-rail"' + (p.hangingRail !== false ? ' checked' : '') + '> ' + t('a.hangingRail') + '</label></div></div>' : '') +
+        (kind === 'cokol' ? '<div class="props-field"><label>' + t('a.recess') + '</label><input type="number" id="as-recess" value="' + (p.recess != null ? p.recess : 50) + '" min="0" max="300" step="5"></div>' : '') +
+        ((kind === 'szafka-narozna' || kind === 'blat-narozny') ? '<div class="props-row"><div class="props-field"><label>' + t('a.armA') + '</label><input type="number" id="as-armA" value="' + (p.armA != null ? p.armA : (kind === 'blat-narozny' ? 2400 : 900)) + '" min="300" step="50"></div><div class="props-field"><label>' + t('a.armB') + '</label><input type="number" id="as-armB" value="' + (p.armB != null ? p.armB : (kind === 'blat-narozny' ? 1800 : 900)) + '" min="300" step="50"></div></div>' : '') +
+        (kind === 'szafka-pod-okap' ? '<div class="props-field"><label><input type="checkbox" id="as-hood"' + (p.hood === false ? '' : ' checked') + '> ' + t('a.hoodBuiltIn') + '</label></div>' : '') +
+        (kind === 'obudowa-lodowki' ? '<div class="props-row"><div class="props-field"><label>' + t('a.nicheHeight') + '</label><input type="number" id="as-nicheh" value="' + (p.nicheHeight != null ? p.nicheHeight : 1780) + '" min="1000" step="10"></div><div class="props-field"><label>' + t('a.nicheBottom') + '</label><input type="number" id="as-nicheb" value="' + (p.nicheBottom != null ? p.nicheBottom : 100) + '" min="0" max="300" step="10"></div></div>' : '') +
+        (isBlat
+          ? '<div class="props-field"><label>' + t('a.cutType') + '</label><select id="as-cuttype">' + [['none', 'a.cutNone'], ['sink', 'a.cutSink'], ['hob', 'a.cutHob'], ['custom', 'a.cutCustom']].map(([v, k]) => '<option value="' + v + '"' + (blatCutType === v ? ' selected' : '') + '>' + t(k) + '</option>').join('') + '</select></div>' +
+            (blatCutType !== 'none'
+              ? '<div class="cut-fields' + (cutErr ? ' cut-err' : '') + '"><div class="props-row"><div class="props-field"><label>' + t('a.cutW') + '</label><input type="number" id="as-cutw" value="' + cutWv + '" min="20" step="10"></div><div class="props-field"><label>' + t('a.cutD') + '</label><input type="number" id="as-cutd" value="' + cutDv + '" min="20" step="10"></div><div class="props-field"><label>' + t('a.cutR') + '</label><input type="number" id="as-cutr" value="' + cutRv + '" min="0" max="60" step="1"></div></div>' +
+                '<div class="props-row"><div class="props-field"><label>' + t('a.cutX') + '</label><input type="number" id="as-cutx" value="' + cutXv + '" step="10"></div><div class="props-field"><label>' + t('a.cutFront') + '</label><input type="number" id="as-cutfront" value="' + cutFrontv + '" min="0" step="5"></div></div>' +
+                (cutErr ? '<div class="hint" style="color:#ff6b6b">' + t('a.cutMarginHint') + ': ' + Math.round(cutMargins.min) + ' mm (min. 40 mm)</div>' : '') +
+              '</div>'
+              : '') +
+            '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-fartuch"' + (p.fartuch ? ' checked' : '') + '> ' + t('a.fartuch') + '</label></div><div class="props-field"><label>' + t('a.fartuchH') + '</label><input type="number" id="as-fartuchh" value="' + (p.fartuchH != null ? p.fartuchH : 80) + '" min="20" max="600" step="10"></div><div class="props-field"><label>' + t('a.fartuchT') + '</label><input type="number" id="as-fartucht" value="' + (p.fartuchT != null ? p.fartuchT : 18) + '" min="8" max="40" step="1"></div></div>'
+          : '') +
+        (KITCHEN_LEG_KINDS.indexOf(kind) >= 0
+          ? '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-legson"' + (p.legsOn === false ? '' : ' checked') + '> ' + t('a.legsOn') + '</label></div><div class="props-field"><label>' + t('a.legHeight') + '</label><input type="number" id="as-legs" value="' + templates.kitchenLegHeight(p) + '" min="80" max="150" step="5"></div></div>'
+          : (LEG_KINDS.indexOf(kind) >= 0 ? '<div class="props-field"><label>' + t('a.legs') + '</label><input type="number" id="as-legs" value="' + (p.legs || 0) + '" min="0" max="400" step="10"></div>' : '')) +
         '<div class="props-row"><div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="as-ox" value="' + o.x + '"></div><div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="as-oy" value="' + o.y + '"></div><div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="as-oz" value="' + o.z + '"></div></div>' +
         (hasShelf ? '<div class="props-field"><label>' + t('a.shelves') + '</label><input type="number" id="as-shelfcount" value="' + (p.shelfCount || 0) + '" min="0"></div>' : '') +
+        (SYSTEM32_KINDS.indexOf(kind) >= 0 ? '<div class="props-field"><label><input type="checkbox" id="as-system32"' + (p.system32 === false ? '' : ' checked') + '> ' + t('a.system32') + '</label></div>' : '') +
         (hasDrawers ? '<div class="props-field"><label>' + t('a.drawers') + '</label><input type="number" id="as-drawers" value="' + (p.drawers || 0) + '" min="0"></div>' : '') +
         (((p.drawers || 0) > 0 && (p.doors || 0) > 0 && templates.supportsDrawersBottom(kind)) ? '<div class="props-field"><label>' + t('a.drawersPos') + '</label><select id="as-drawerspos"><option value="top"' + (p.drawersBottom ? '' : ' selected') + '>' + t('a.drawersTop') + '</option><option value="bottom"' + (p.drawersBottom ? ' selected' : '') + '>' + t('a.drawersBottom') + '</option></select></div>' : '') +
-        ((isSliding || kind === 'szafa') ? '<div class="props-row"><div class="props-field"><label>' + t('a.hangingRail') + '</label><input type="checkbox" id="as-hangingrail"' + (p.hangingRail !== false ? ' checked' : '') + '></div>' + (isSliding ? '<div class="props-field"><label>' + t('a.interiorDrawers') + '</label><input type="number" id="as-interiordrawers" value="' + (p.interiorDrawers || 0) + '" min="0"></div>' : '') + '<div class="props-field"><label>' + t('a.hangers') + '</label><input type="number" id="as-hangers" value="' + (p.hangers != null ? p.hangers : 6) + '" min="0" max="12"></div></div>' + (isSliding ? '<div class="props-field"><label>' + t('a.topLight') + '</label><input type="checkbox" id="as-toplight"' + (p.topLight ? ' checked' : '') + '></div>' : '') : '') +
+        ((isSliding || kind === 'szafa') ? '<div class="props-row"><div class="props-field"><label>' + t('a.hangingRail') + '</label><input type="checkbox" id="as-hangingrail"' + (p.hangingRail !== false ? ' checked' : '') + '></div>' + (isSliding ? '<div class="props-field"><label>' + t('a.interiorDrawers') + '</label><input type="number" id="as-interiordrawers" value="' + (p.interiorDrawers || 0) + '" min="0"></div>' : '') + '<div class="props-field"><label>' + t('a.hangers') + '</label><input type="number" id="as-hangers" value="' + (p.hangers != null ? p.hangers : 6) + '" min="0" max="12"></div></div>' + (isSliding ? '<div class="props-row"><div class="props-field"><label>' + t('a.topLight') + '</label><input type="checkbox" id="as-toplight"' + (p.topLight ? ' checked' : '') + '></div><div class="props-field"><label>' + t('a.trackShelf') + '</label><input type="checkbox" id="as-trackshelf"' + (p.trackShelf !== false ? ' checked' : '') + '></div></div>' : '') : '') +
+        (isSliding ? (() => {
+          const sl = p.slopedTop && Number(p.slopedTop.high) - Number(p.slopedTop.low) > 1 ? p.slopedTop : null;
+          const slSaved = (!sl && el.groupId && lastSlopedByGroup[el.groupId]) ? lastSlopedByGroup[el.groupId] : null;
+          const slLow = sl ? Number(sl.low) : (slSaved ? slSaved.low : Math.max(300, Math.round((p.height || 2200) * 0.7)));
+          const slHigh = sl ? Number(sl.high) : (slSaved ? slSaved.high : (p.height || 2200));
+          const slSide = sl ? (sl.side === 'right' ? 'right' : 'left') : (slSaved ? slSaved.side : 'left');
+          const slCut = sl ? (Number(sl.cutDoors) > 0 ? '1' : '0') : (slSaved ? (slSaved.cutDoors ? '1' : '0') : '0');
+          const slStart = sl ? Math.max(0, Number(sl.start || sl.slopeStart) || 0) : (slSaved ? Math.max(0, Number(slSaved.start) || 0) : 0);
+          const slRun = sl ? (Number(sl.slopeRun) > 0 ? Number(sl.slopeRun) : 0) : (slSaved ? Math.max(0, Number(slSaved.slopeRun) || 0) : 0);
+          if (sl && el.groupId) lastSlopedByGroup[el.groupId] = { low: slLow, high: slHigh, side: slSide, cutDoors: slCut === '1' ? 1 : 0, start: slStart, slopeRun: slRun };
+          return '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-sloped"' + (sl ? ' checked' : '') + '> ' + t('a.underSlope') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-builtin"' + (p.builtIn !== false ? ' checked' : '') + '> ' + t('a.builtIn') + '</label></div></div>' +
+            '<div class="props-row"><div class="props-field"><label>' + t('a.slopeLow') + '</label><input type="number" id="as-slopelow" value="' + slLow + '" min="100" step="10"></div><div class="props-field"><label>' + t('a.slopeHigh') + '</label><input type="number" id="as-slopehigh" value="' + slHigh + '" min="100" step="10"></div></div>' +
+            '<div class="props-row"><div class="props-field"><label>' + t('a.slopeStart') + '</label><input type="number" id="as-slopestart" value="' + slStart + '" min="0" step="10"></div><div class="props-field"><label>' + t('a.slopeRun') + '</label><input type="number" id="as-slopelen" value="' + slRun + '" min="0" step="10"></div></div>' +
+            '<div class="props-field"><label>' + t('a.slopeSide') + '</label><select id="as-slopeside"><option value="left"' + (slSide === 'left' ? ' selected' : '') + '>' + t('a.slopeLeft') + '</option><option value="right"' + (slSide === 'right' ? ' selected' : '') + '>' + t('a.slopeRight') + '</option></select></div>' +
+            '<div class="props-field"><label>' + t('a.cutDoor') + '</label><select id="as-slopedcut"><option value="0"' + (slCut === '0' ? ' selected' : '') + '>' + t('a.cutDoor.none') + '</option><option value="1"' + (slCut === '1' ? ' selected' : '') + '>' + t('a.cutDoor.low') + '</option></select></div>' +
+            '<div class="hint">' + t('a.doorsCount') + ': <b>' + (p.doors || 2) + '</b>' + (sl ? ' · ' + t('a.slopeLow') + ': ' + slLow + ' mm · ' + t('a.slopeHigh') + ': ' + slHigh + ' mm' : '') + '</div>';
+        })() : '') +
         (hasDrawerTh ? '<div class="props-field"><label>' + t('a.drawerThickness') + '</label><select id="as-drawerthickness"><option value="14"' + ((p.drawerThickness || 18) === 14 ? ' selected' : '') + '>14 mm</option><option value="18"' + ((p.drawerThickness || 18) === 18 ? ' selected' : '') + '>18 mm</option></select></div>' : '') +
         (hasDrawers ? '<div class="props-field"><label>' + t('p.runner') + '</label><select id="as-runner">' + DRAWER_SYSTEMS.map((s) => '<option value="' + s.id + '"' + ((p.runner || 'lm-rolkowa') === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('') + '</select></div>' : '') +
         (hasDrawerTh ? '<div class="props-field"><label>' + t('a.drawerConnector') + '</label><select id="as-drawerconn"><option value="confirmat"' + ((p.drawerConnector || 'confirmat') === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + ((p.drawerConnector || 'confirmat') === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div>' : '') +
         (isSliding ? '<div class="props-field"><label>' + t('a.slideSystem') + '</label><select id="as-slidesys">' + SLIDING_SYSTEMS.map((s) => '<option value="' + s.id + '"' + ((p.slideSystem || 'sevroll-frame-line') === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('') + '</select></div>' : '') +
-        ((hasDrawers || hasDoors || isSliding) ? '<div class="props-field"><label>' + t('a.handleModel') + '</label><select id="as-handlemodel">' + HANDLES.map((h) => '<option value="' + h.id + '"' + ((p.handleModel || 'bar-128-black') === h.id ? ' selected' : '') + '>' + store.escapeHtml(h.name) + '</option>').join('') + '</select></div>' : '') +
+        ((hasDrawers || hasDoors || isSliding) ? '<div class="props-field"><label>' + t('a.handleModel') + '</label><select id="as-handlemodel">' + HANDLES.map((h) => '<option value="' + h.id + '"' + ((p.handleModel || 'bar-128-black') === h.id ? ' selected' : '') + '>' + handleLabel(h) + '</option>').join('') + '</select></div>' : '') +
         (isDesk
           ? '<div class="props-row">' + connField('top', 'a.connTop', p.connectionTop) + connField('rail', 'a.connRail', p.connectionRail) + (kind === 'biurko-sz' ? connField('bottom', 'a.connBottom', p.connectionBottom) : '') + '</div>'
           : ((isCabinet || isSliding || isWitryna) ? '<div class="props-row">' + connField('top', 'a.connTop', p.connectionTop) + connField('bottom', 'a.connBottom', p.connectionBottom) + '</div>' : '')) +
+        ((isDesk || isCabinet || isSliding || isWitryna) ? '<div class="props-field"><label>' + t('c.variant') + '</label><select id="as-connvariant">' + ECCENTRIC_VARIANTS.map((v) => '<option value="' + v.id + '"' + (eccentricVariant(p.connectionVariant).id === v.id ? ' selected' : '') + '>' + t('hw.eccentric') + ' Ø' + v.camDia + ' × ' + v.boltLen + ' mm</option>').join('') + '</select></div>' : '') +
         (hasOverlap ? '<div class="props-field"><label>' + t('a.construction') + '</label><select id="as-topoverlap"><option value="sides"' + (p.topOverlap === 'top' ? '' : ' selected') + '>' + t('a.sidesCover') + '</option><option value="top"' + (p.topOverlap === 'top' ? ' selected' : '') + '>' + t('a.topCovers') + '</option></select></div>' : '') +
         (hasBack ? '<div class="props-field"><label>' + t('a.backType') + '</label><select id="as-backtype"><option value="board"' + (p.backType === 'mdf' ? '' : ' selected') + '>' + t('a.back.board') + '</option><option value="mdf"' + (p.backType === 'mdf' ? ' selected' : '') + '>' + t('a.back.mdf') + '</option></select></div>' : '') +
         (hasBack ? '<div class="props-field"><label>' + t('a.backMount') + '</label><select id="as-backmount"><option value="rear"' + (p.backMount === 'groove' ? '' : ' selected') + '>' + t('a.back.rear') + '</option><option value="groove"' + (p.backMount === 'groove' ? ' selected' : '') + '>' + t('a.back.groove') + '</option></select></div>' : '') +
@@ -188,28 +252,48 @@ export function refreshProps() {
   if (el.type === 'door' || el.type === 'drawer') {
     doorOpenHtml = '<div class="props-field"><button id="btn-door-open" class="wide">' + (el.open ? t('p.closeDoor') : t('p.openDoor')) + '</button></div>';
   }
+  // Rolety / żaluzje: stopień otwarcia 0..100% (0 = zamknięte/opuszczone, 100 = podniesione).
+  let coverHtml = '';
+  const isBlindCover = el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds');
+  if (isBlindCover) {
+    const pct = Math.round(Math.max(0, Math.min(1, Number(el.open) || 0)) * 100);
+    coverHtml = '<div class="props-field cover-ctrl">' +
+      '<label>' + t('p.coverLevel') + ': <b id="p-cover-val">' + pct + '%</b></label>' +
+      '<div class="props-row"><button id="btn-cover-down" class="wide">⬇ ' + t('p.coverDown') + '</button><button id="btn-cover-up" class="wide">⬆ ' + t('p.coverUp') + '</button></div>' +
+      '<input type="range" id="p-cover-range" min="0" max="100" step="5" value="' + pct + '">' +
+      '</div>';
+  }
   let handleHtml = '';
   if (el.type === 'drawer' || (el.type === 'door' && el.doorType !== 'sliding')) {
     const curH = el.handle === false ? 'none' : (el.handleModel || 'bar-128-black');
-    handleHtml = '<div class="props-field"><label>' + t('p.handleType') + '</label><select id="p-handlemodel">' + HANDLES.map((h) => '<option value="' + h.id + '"' + (curH === h.id ? ' selected' : '') + '>' + store.escapeHtml(h.name) + '</option>').join('') + '</select></div>';
+    handleHtml = '<div class="props-field"><label>' + t('p.handleType') + '</label><select id="p-handlemodel">' + HANDLES.map((h) => '<option value="' + h.id + '"' + (curH === h.id ? ' selected' : '') + '>' + handleLabel(h) + '</option>').join('') + '</select></div>';
   }
 
   const scopeHint = el.groupId ? ('<div class="hint" style="margin:0 0 6px;border-left:3px solid var(--accent);padding-left:6px">' + t('p.scopeLabel') + ': <b>' + (store.pickedGroup ? t('p.scope.group') : t('p.scope.element')) + '</b> <span style="opacity:.6">' + t('p.scope.hint') + '</span></div>') : '';
+  const kGrpBtn = el.groupId ? store.getGroup(el.groupId) : null;
+  const kitchenEditBtn = (kGrpBtn && kGrpBtn.kitchenRun) ? '<button id="btn-edit-kitchen" class="wide" style="width:100%;margin:0 0 8px">🍳 ' + t('btn.kitchenResume') + '</button>' : '';
+  const wardrobeEditBtn = (kGrpBtn && kGrpBtn.assembly && kGrpBtn.assembly.kind === 'szafa-przesuwna') ? '<button id="btn-edit-wardrobe-2d" class="wide" style="width:100%;margin:0 0 8px">👔 ' + t('btn.wardrobeEdit') + '</button>' : '';
+  const cabinetEditBtn = (kGrpBtn && kGrpBtn.assembly && kGrpBtn.assembly.kind === 'mebel-generyczny') ? '<button id="btn-edit-cabinet" class="wide" style="width:100%;margin:0 0 8px">🗄️ ' + t('btn.cabinetEdit') + '</button>' : '';
   const scopeIds = groupScope ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [el.id];
   const selSummary = summaryHtml(scopeIds);
+  const showAdv = profiles.currentProfile().advanced !== false;
   wrap.innerHTML =
     '<div class="props-title"><span>' + store.escapeHtml(el.name) + '</span><span style="display:flex;gap:4px;align-items:center"><button id="btn-style-copy" title="Kopiuj materiał i wykończenie">' + t('p.styleCopy') + '</button><button id="btn-style-paste" title="Zastosuj skopiowany styl">' + t('p.stylePaste') + '</button><button id="btn-del">' + t('p.delete') + '</button></span></div>' +
     selSummary +
     scopeHint +
+    kitchenEditBtn +
+    wardrobeEditBtn +
+    cabinetEditBtn +
     assemblyHtml +
     groupHtml +
     '<details class="asm-details" id="elem-params-details"' + (elemParamsOpen ? ' open' : '') + '><summary>' + t('p.elementParams') + '</summary><div style="padding:2px">' +
     '<div class="props-field"><label>' + t('p.name') + '</label><input type="text" id="p-name"></div>' +
     dims +
-    '<div class="props-field"><label>' + t('p.material') + '</label><select id="p-mat">' + matOptions + '</select></div>' +
+    '<div class="props-field"><label>' + t('p.material') + '</label><select id="p-mat">' + matOptions + '</select><button type="button" id="p-mat-pick" class="mat-pick-btn" data-mat-pick="p-mat">❤ ' + t('mp.pick') + '</button></div>' +
+    coverHtml +
     handleHtml +
     '</div></details>' +
-    '<details class="asm-details" id="adv-params-details"' + (advParamsOpen ? ' open' : '') + '><summary>' + t('p.advanced') + '</summary><div style="padding:2px">' +
+    '<details class="asm-details' + (showAdv ? '' : ' profile-hidden') + '" id="adv-params-details"' + (advParamsOpen ? ' open' : '') + '><summary>' + t('p.advanced') + '</summary><div style="padding:2px">' +
     posHtml + rotHtml + grainHtml + ebHtml + hingeHtml + doorOpenHtml +
     '</div></details>';
 
@@ -237,7 +321,7 @@ export function refreshProps() {
     const isSolid = (x) => ['panel', 'door', 'drawer', 'frame'].indexOf(x.type) >= 0;
     const src = isSolid(el) ? el : (groupScope ? store.state.elements.find((x) => x.groupId === el.groupId && isSolid(x)) : null);
     if (!src) return;
-    copiedStyle = { materialId: src.materialId, grain: src.grain || 0, edgeBanding: src.edgeBanding ? Object.assign({}, src.edgeBanding) : null, handleModel: src.handleModel || null, hingeModel: src.hingeModel || null, runner: src.runner || null, connector: src.connector || null };
+    copiedStyle = { materialId: src.materialId, grain: src.grain || 0, frontGrain: src.type === 'drawer' ? store.drawerFrontGrain(src) : null, edgeBanding: src.edgeBanding ? Object.assign({}, src.edgeBanding) : null, handleModel: src.handleModel || null, hingeModel: src.hingeModel || null, runner: src.runner || null, connector: src.connector || null };
     styleCopyBtn.textContent = '✓';
     setTimeout(() => { const b = $('btn-style-copy'); if (b) b.textContent = t('p.styleCopy'); }, 900);
   };
@@ -251,6 +335,7 @@ export function refreshProps() {
       if (['panel', 'door', 'drawer', 'frame'].indexOf(x.type) < 0) return;
       if (copiedStyle.materialId && store.materialDef(copiedStyle.materialId)) x.materialId = copiedStyle.materialId;
       if (copiedStyle.grain != null) x.grain = copiedStyle.grain;
+      if (copiedStyle.frontGrain != null && x.type === 'drawer') x.frontGrain = copiedStyle.frontGrain;
       if (copiedStyle.edgeBanding && x.edgeBanding) x.edgeBanding = Object.assign({}, copiedStyle.edgeBanding);
       if (copiedStyle.handleModel && (x.type === 'door' || x.type === 'drawer')) x.handleModel = copiedStyle.handleModel;
       if (copiedStyle.hingeModel && x.type === 'door') x.hingeModel = copiedStyle.hingeModel;
@@ -276,7 +361,17 @@ export function refreshProps() {
       if (a2) { el.transform.x = corner.x + a2.offset.x; el.transform.y = corner.y + a2.offset.y; el.transform.z = corner.z + a2.offset.z; buildScene(); }
     }
   };
-  if ($('p-w')) { $('p-w').oninput = resizeAnchored('width'); $('p-h').oninput = resizeAnchored('height'); }
+  if ($('p-w')) { $('p-w').oninput = resizeAnchored('width'); }
+  if ($('p-h')) {
+    const resizeH = resizeAnchored('height');
+    $('p-h').oninput = (e) => {
+      resizeH(e);
+      if (el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout' && (el.hingeCount || 0) > 0) {
+        const need = hingeCountForHeight(el.height || 0);
+        if (el.hingeCount !== need) { el.hingeCount = need; const hi = $('p-hinges'); if (hi) hi.value = need; const hh = $('p-hinges-hint'); if (hh) { hh.innerHTML = t('p.hingesHint') + ': <b>' + need + '</b> (' + Math.round(el.height || 0) + ' mm) <button id="p-hinges-auto" type="button">' + t('p.hingesAuto') + ' (' + need + ')</button>'; const ab = $('p-hinges-auto'); if (ab) ab.onclick = () => { el.hingeCount = hingeCountForHeight(el.height || 0); buildScene(); refreshProps(); }; } }
+      }
+    };
+  }
   if (el.type === 'panel' || el.type === 'door') { $('p-t').oninput = resizeAnchored('thickness'); }
   else if (el.type === 'drawer') {
     $('p-t').oninput = resizeAnchored('depth');
@@ -300,11 +395,14 @@ export function refreshProps() {
     buildScene();
   };
   if (isWood && (el.type === 'panel' || el.type === 'door')) { $('p-grain').onchange = (e) => { el.grain = Number(e.target.value); buildScene(); }; }
-  if (el.type === 'door' && el.doorType !== 'sliding') {
+  else if (isWood && el.type === 'drawer') { $('p-grain').onchange = (e) => { el.frontGrain = Number(e.target.value) === 90 ? 90 : 0; buildScene(); }; }
+  if (el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout') {
     $('p-hinges').oninput = (e) => { el.hingeCount = Math.max(0, Number(e.target.value) || 0); buildScene(); };
+    if ($('p-hinges-auto')) $('p-hinges-auto').onclick = () => { el.hingeCount = hingeCountForHeight(el.height || 0); buildScene(); refreshProps(); };
     $('p-hside').onchange = (e) => { el.hingeSide = e.target.value; buildScene(); };
     $('p-hmodel').onchange = (e) => { el.hingeModel = e.target.value; refreshProps(); };
     $('p-htype').onchange = (e) => { el.hingeType = e.target.value; buildScene(); };
+    if ($('p-doortype')) $('p-doortype').onchange = (e) => { if (e.target.value === 'flap') { el.doorType = 'flap'; if ((el.hingeCount || 0) < 2) el.hingeCount = Math.max(2, hingeCountForHeight(el.height || 0)); } else { delete el.doorType; } buildScene(); refreshProps(); };
     $('p-handle').onchange = (e) => { el.handle = e.target.checked; buildScene(); };
   }
   if ($('p-handlemodel')) $('p-handlemodel').onchange = (e) => { el.handleModel = e.target.value; el.handle = e.target.value !== 'none'; buildScene(); refreshProps(); };
@@ -317,40 +415,101 @@ export function refreshProps() {
   }
   if (el.groupId) {
     const grpId = el.groupId;
+    const bek = $('btn-edit-kitchen');
+    if (bek) bek.onclick = () => { if (store.hooks && store.hooks.openKitchen) store.hooks.openKitchen(); };
+    const bwe = $('btn-edit-wardrobe-2d');
+    if (bwe) bwe.onclick = () => { if (store.hooks && store.hooks.openWardrobeGroup) store.hooks.openWardrobeGroup(grpId); };
+    const bce = $('btn-edit-cabinet');
+    if (bce) bce.onclick = () => { if (store.hooks && store.hooks.openCabinetGroup) store.hooks.openCabinetGroup(grpId); };
     wrap.querySelectorAll('.member-btn').forEach((b) => { b.onclick = () => { store.setPickedGroup(false); setSelected(b.dataset.mid); }; });
     const ug = $('btn-ungroup');
     if (ug) ug.onclick = () => store.hooks.ungroup(grpId);
     const grp = store.getGroup(el.groupId);
     if (grp && grp.assembly) {
       const applyParams = () => {
+        const prevP = grp.assembly.params || {};
+        const newW = Number($('as-width').value) || 0;
+        const cutXField = $('as-cutx');
+        let cutXval = cutXField ? Number(cutXField.value) : prevP.cutX;
+        if (cutXField && grp.assembly.kind === 'blat' && (prevP.cutX === null || prevP.cutX === undefined || prevP.cutX === '')) cutXval = newW / 2;
+        const slopedOn = $('as-sloped') ? $('as-sloped').checked : !!prevP.slopedTop;
+        let slopedTopNew = null;
+        if (slopedOn) {
+          const slLowPrev = prevP.slopedTop && Number(prevP.slopedTop.low) > 0 ? Number(prevP.slopedTop.low) : 1500;
+          const slHighPrev = prevP.slopedTop && Number(prevP.slopedTop.high) > 0 ? Number(prevP.slopedTop.high) : (Number(prevP.height) || 2200);
+          const slLowV = Math.max(100, Number($('as-slopelow') ? $('as-slopelow').value : slLowPrev) || slLowPrev);
+          const slHighV = Math.max(slLowV + 50, Number($('as-slopehigh') ? $('as-slopehigh').value : slHighPrev) || slHighPrev);
+          const slCutPrev = prevP.slopedTop && Number(prevP.slopedTop.cutDoors) > 0 ? 1 : 0;
+          const slCutV = $('as-slopedcut') ? (Number($('as-slopedcut').value) || 0) : slCutPrev;
+          const slStartPrev = prevP.slopedTop ? Math.max(0, Number(prevP.slopedTop.start || prevP.slopedTop.slopeStart) || 0) : 0;
+          const slStartV = $('as-slopestart') ? Math.max(0, Number($('as-slopestart').value) || 0) : slStartPrev;
+          const slRunPrev = prevP.slopedTop && Number(prevP.slopedTop.slopeRun) > 0 ? Number(prevP.slopedTop.slopeRun) : 0;
+          const slRunV = $('as-slopelen') ? Math.max(0, Number($('as-slopelen').value) || 0) : slRunPrev;
+          slopedTopNew = Object.assign({}, prevP.slopedTop || {}, { low: slLowV, high: slHighV, side: $('as-slopeside') ? $('as-slopeside').value : ((prevP.slopedTop && prevP.slopedTop.side) || 'left'), cutDoors: slCutV, start: slStartV, slopeRun: slRunV });
+          if (el.groupId) lastSlopedByGroup[el.groupId] = { low: slLowV, high: slHighV, side: slopedTopNew.side, cutDoors: slCutV, start: slStartV, slopeRun: slRunV };
+        }
         templates.updateAssemblyParams(el.groupId, {
-          width: Number($('as-width').value) || 0,
-          height: Number($('as-height').value) || 0,
+          width: newW,
+          height: grp.assembly.kind === 'szafka-pod-skos' ? Math.max($('as-sk-low') ? Math.max(500, Number($('as-sk-low').value) || 1400) : (prevP.heightLow || 1400), $('as-sk-high') ? Math.max(500, Number($('as-sk-high').value) || 2200) : (prevP.heightHigh || 2200)) : (slopedOn ? Math.max(slopedTopNew.low, slopedTopNew.high) : (Number($('as-height').value) || 0)),
+          slopedTop: slopedTopNew,
+          builtIn: $('as-builtin') ? $('as-builtin').checked : (prevP.builtIn !== false),
           depth: Number($('as-depth').value) || 0,
           thickness: Number($('as-thickness').value) || 18,
-          shelfCount: $('as-shelfcount') ? Math.max(0, Number($('as-shelfcount').value) || 0) : grp.assembly.params.shelfCount,
-          drawers: $('as-drawers') ? Math.max(0, Number($('as-drawers').value) || 0) : grp.assembly.params.drawers,
+          shelfCount: $('as-shelfcount') ? Math.max(0, Number($('as-shelfcount').value) || 0) : ($('as-g-shelves') ? Math.max(0, Math.min(10, Number($('as-g-shelves').value) || 0)) : ($('as-sk-shelves') ? Math.max(0, Math.min(10, Number($('as-sk-shelves').value) || 0)) : grp.assembly.params.shelfCount)),
+          system32: $('as-system32') ? $('as-system32').checked : (grp.assembly.params.system32 !== false),
+          drawers: $('as-drawers') ? Math.max(0, Number($('as-drawers').value) || 0) : ($('as-bed-drawers') ? (Number($('as-bed-drawers').value) || 0) : grp.assembly.params.drawers),
           drawersBottom: $('as-drawerspos') ? $('as-drawerspos').value === 'bottom' : !!grp.assembly.params.drawersBottom,
           drawerThickness: $('as-drawerthickness') ? Number($('as-drawerthickness').value) : (grp.assembly.params.drawerThickness || 18),
           runner: $('as-runner') ? $('as-runner').value : grp.assembly.params.runner,
           drawerConnector: $('as-drawerconn') ? $('as-drawerconn').value : grp.assembly.params.drawerConnector,
           slideSystem: $('as-slidesys') ? $('as-slidesys').value : grp.assembly.params.slideSystem,
-          hangers: $('as-hangers') ? Math.max(0, Math.min(12, Number($('as-hangers').value) || 0)) : grp.assembly.params.hangers,
+          hangers: $('as-hangers') ? Math.max(0, Math.min(12, Number($('as-hangers').value) || 0)) : ($('as-g-hangers') ? Math.max(0, Math.min(10, Number($('as-g-hangers').value) || 0)) : grp.assembly.params.hangers),
           handleModel: $('as-handlemodel') ? $('as-handlemodel').value : grp.assembly.params.handleModel,
-          doors: $('as-doors') ? Number($('as-doors').value) : grp.assembly.params.doors,
+          doors: $('as-doors') ? Number($('as-doors').value) : ($('as-g-doors') ? ($('as-g-doors').checked ? 2 : 0) : ($('as-sk-doors') ? Number($('as-sk-doors').value) : grp.assembly.params.doors)),
           connectionTop: $('as-connection-top') ? $('as-connection-top').value : grp.assembly.params.connectionTop,
           connectionBottom: $('as-connection-bottom') ? $('as-connection-bottom').value : grp.assembly.params.connectionBottom,
           connectionRail: $('as-connection-rail') ? $('as-connection-rail').value : grp.assembly.params.connectionRail,
+          connectionVariant: $('as-connvariant') ? $('as-connvariant').value : grp.assembly.params.connectionVariant,
           topOverlap: $('as-topoverlap') ? $('as-topoverlap').value : grp.assembly.params.topOverlap,
           backType: $('as-backtype') ? $('as-backtype').value : grp.assembly.params.backType,
           backMount: $('as-backmount') ? $('as-backmount').value : grp.assembly.params.backMount,
           materialId: $('as-material').value,
           doorMount: $('as-doormount') ? $('as-doormount').value : grp.assembly.params.doorMount,
           doorOpenDir: $('as-dooropen') ? $('as-dooropen').value : grp.assembly.params.doorOpenDir,
-          hangingRail: $('as-hangingrail') ? $('as-hangingrail').checked : grp.assembly.params.hangingRail,
+          hangingRail: $('as-hangingrail') ? $('as-hangingrail').checked : ($('as-sk-rail') ? $('as-sk-rail').checked : grp.assembly.params.hangingRail),
           interiorDrawers: $('as-interiordrawers') ? Math.max(0, Number($('as-interiordrawers').value) || 0) : grp.assembly.params.interiorDrawers,
           topLight: $('as-toplight') ? $('as-toplight').checked : grp.assembly.params.topLight,
-          legs: $('as-legs') ? Math.max(0, Math.min(400, Number($('as-legs').value) || 0)) : grp.assembly.params.legs
+          underLight: $('as-underlight') ? $('as-underlight').checked : (grp.assembly.params.underLight !== false),
+        trackShelf: $('as-trackshelf') ? $('as-trackshelf').checked : (grp.assembly.params.trackShelf !== false),
+          legsOn: $('as-legson') ? $('as-legson').checked : (grp.assembly.params.legsOn !== false),
+          legs: $('as-legs') ? (KITCHEN_LEG_KINDS.indexOf(grp.assembly.kind) >= 0 ? Math.max(80, Math.min(150, Number($('as-legs').value) || 100)) : Math.max(0, Math.min(400, Number($('as-legs').value) || 0))) : ($('as-bed-legs') ? Math.max(0, Math.min(200, Number($('as-bed-legs').value) || 0)) : ($('as-sk-legs') ? Math.max(0, Math.min(300, Number($('as-sk-legs').value) || 0)) : grp.assembly.params.legs)),
+          recess: $('as-recess') ? Math.max(0, Math.min(300, Number($('as-recess').value) || 0)) : grp.assembly.params.recess,
+          cutType: $('as-cuttype') ? $('as-cuttype').value : grp.assembly.params.cutType,
+          cutW: $('as-cutw') ? Math.max(20, Number($('as-cutw').value) || 0) : grp.assembly.params.cutW,
+          cutD: $('as-cutd') ? Math.max(20, Number($('as-cutd').value) || 0) : grp.assembly.params.cutD,
+          cutR: $('as-cutr') ? Math.max(0, Number($('as-cutr').value) || 0) : grp.assembly.params.cutR,
+          cutX: cutXval,
+          cutFront: $('as-cutfront') ? Math.max(0, Number($('as-cutfront').value) || 0) : grp.assembly.params.cutFront,
+          fartuch: $('as-fartuch') ? $('as-fartuch').checked : !!grp.assembly.params.fartuch,
+          fartuchH: $('as-fartuchh') ? Math.max(20, Number($('as-fartuchh').value) || 80) : grp.assembly.params.fartuchH,
+          fartuchT: $('as-fartucht') ? Math.max(8, Number($('as-fartucht').value) || 18) : grp.assembly.params.fartuchT,
+          armA: $('as-armA') ? Math.max(300, Number($('as-armA').value) || 0) : grp.assembly.params.armA,
+          armB: $('as-armB') ? Math.max(300, Number($('as-armB').value) || 0) : grp.assembly.params.armB,
+          hood: $('as-hood') ? $('as-hood').checked : (grp.assembly.params.hood !== false),
+          nicheHeight: $('as-nicheh') ? Math.max(1000, Number($('as-nicheh').value) || 1780) : grp.assembly.params.nicheHeight,
+          nicheBottom: $('as-nicheb') ? Math.max(0, Math.min(300, Number($('as-nicheb').value) || 0)) : grp.assembly.params.nicheBottom,
+          headboardHeight: $('as-bed-headboard') ? Math.max(400, Number($('as-bed-headboard').value) || 900) : grp.assembly.params.headboardHeight,
+          liftUp: $('as-bed-lift') ? $('as-bed-lift').checked : (grp.assembly.params.liftUp !== false),
+          shelf: $('as-tv-shelf') ? $('as-tv-shelf').checked : (grp.assembly.params.shelf !== false),
+          led: $('as-tv-led') ? $('as-tv-led').checked : (grp.assembly.params.led !== false),
+          wallMount: $('as-tv-mount') ? $('as-tv-mount').checked : (grp.assembly.params.wallMount !== false),
+          sections: $('as-g-sections') ? Math.max(2, Math.min(5, Number($('as-g-sections').value) || 3)) : grp.assembly.params.sections,
+          drawerCount: $('as-g-drawers') ? Math.max(1, Math.min(8, Number($('as-g-drawers').value) || 3)) : grp.assembly.params.drawerCount,
+          doubleRail: $('as-g-doublerail') ? $('as-g-doublerail').checked : (grp.assembly.params.doubleRail !== false),
+          mirror: $('as-g-mirror') ? $('as-g-mirror').checked : !!grp.assembly.params.mirror,
+          heightLow: $('as-sk-low') ? Math.max(500, Number($('as-sk-low').value) || 1400) : grp.assembly.params.heightLow,
+          heightHigh: $('as-sk-high') ? Math.max(500, Number($('as-sk-high').value) || 2200) : grp.assembly.params.heightHigh,
+          slopeSide: $('as-sk-side') ? $('as-sk-side').value : (grp.assembly.params.slopeSide || 'left')
         });
       };
       $('as-width').onchange = applyParams;
@@ -359,6 +518,7 @@ export function refreshProps() {
       $('as-thickness').onchange = applyParams;
       $('as-material').onchange = applyParams;
       if ($('as-shelfcount')) $('as-shelfcount').onchange = applyParams;
+      if ($('as-system32')) $('as-system32').onchange = applyParams;
       if ($('as-drawers')) $('as-drawers').onchange = applyParams;
       if ($('as-drawerspos')) $('as-drawerspos').onchange = applyParams;
       if ($('as-drawerthickness')) $('as-drawerthickness').onchange = applyParams;
@@ -379,7 +539,29 @@ export function refreshProps() {
       if ($('as-hangingrail')) $('as-hangingrail').onchange = applyParams;
       if ($('as-interiordrawers')) $('as-interiordrawers').onchange = applyParams;
       if ($('as-toplight')) $('as-toplight').onchange = applyParams;
+      if ($('as-underlight')) $('as-underlight').onchange = applyParams;
+    if ($('as-trackshelf')) $('as-trackshelf').onchange = applyParams;
+      if ($('as-sloped')) $('as-sloped').onchange = applyParams;
+      if ($('as-slopelow')) $('as-slopelow').onchange = applyParams;
+      if ($('as-slopehigh')) $('as-slopehigh').onchange = applyParams;
+      if ($('as-slopestart')) $('as-slopestart').onchange = applyParams;
+      if ($('as-slopelen')) $('as-slopelen').onchange = applyParams;
+      if ($('as-slopeside')) $('as-slopeside').onchange = applyParams;
+      if ($('as-slopedcut')) $('as-slopedcut').onchange = applyParams;
+      if ($('as-builtin')) $('as-builtin').onchange = applyParams;
       if ($('as-legs')) $('as-legs').onchange = applyParams;
+      if ($('as-legson')) $('as-legson').onchange = applyParams;
+      if ($('as-recess')) $('as-recess').onchange = applyParams;
+      if ($('as-cuttype')) $('as-cuttype').onchange = (e) => {
+        const v = e.target.value;
+        const d = blatTpl.cutoutDefaults(v);
+        const patch = { cutType: v, cutouts: [] };
+        if (v !== 'none' && d) { patch.cutW = d.w; patch.cutD = d.h; patch.cutR = d.r; }
+        templates.updateAssemblyParams(el.groupId, patch);
+      };
+      ['as-cutw', 'as-cutd', 'as-cutr', 'as-cutx', 'as-cutfront', 'as-fartuchh', 'as-fartucht'].forEach((id) => { if ($(id)) $(id).onchange = applyParams; });
+      if ($('as-fartuch')) $('as-fartuch').onchange = applyParams;
+      ['as-armA', 'as-armB', 'as-hood', 'as-nicheh', 'as-nicheb', 'as-bed-headboard', 'as-bed-drawers', 'as-bed-lift', 'as-bed-legs', 'as-tv-shelf', 'as-tv-led', 'as-tv-mount', 'as-g-sections', 'as-g-shelves', 'as-g-drawers', 'as-g-doublerail', 'as-g-mirror', 'as-g-doors', 'as-g-hangers', 'as-sk-low', 'as-sk-high', 'as-sk-side', 'as-sk-doors', 'as-sk-legs', 'as-sk-shelves', 'as-sk-rail'].forEach((id) => { if ($(id)) $(id).onchange = applyParams; });
       const applyPos = () => {
         const nx = Number($('as-ox').value) || 0;
         const ny = Number($('as-oy').value) || 0;
@@ -414,6 +596,17 @@ export function refreshProps() {
     }
   }
   if (el.type === 'door' || el.type === 'drawer') { $('btn-door-open').onclick = () => { el.open = el.open ? 0 : 1; refreshProps(); }; }
+  if (isBlindCover) {
+    const setCover = (v) => {
+      el.open = Math.max(0, Math.min(1, Number(v) || 0));
+      const pct = Math.round(el.open * 100);
+      const val = $('p-cover-val'); if (val) val.textContent = pct + '%';
+      const rng = $('p-cover-range'); if (rng && Number(rng.value) !== pct) rng.value = String(pct);
+    };
+    if ($('p-cover-range')) $('p-cover-range').oninput = (e) => setCover((Number(e.target.value) || 0) / 100);
+    if ($('btn-cover-up')) $('btn-cover-up').onclick = () => setCover(1);
+    if ($('btn-cover-down')) $('btn-cover-down').onclick = () => setCover(0);
+  }
   $('rot-x').onclick = () => rotateSelected('x');
   $('rot-y').onclick = () => rotateSelected('y');
   $('rot-z').onclick = () => rotateSelected('z');
@@ -425,9 +618,24 @@ export function refreshProps() {
 function renderConnectionProps(wrap, el) {
   $('props-empty').classList.add('hidden');
   wrap.classList.remove('hidden');
+  const typeOpts = [['confirmat', 'hw.confirmat'], ['eccentric', 'hw.eccentric'], ['through', 'hw.through']]
+    .map(([v, k]) => '<option value="' + v + '"' + (el.type === v ? ' selected' : '') + '>' + t(k) + '</option>').join('');
+  let variantHtml = '';
+  if (el.type === 'eccentric') {
+    const cur = eccentricVariant(el.variant).id;
+    variantHtml = '<div class="props-field"><label>' + t('c.variant') + '</label><select id="c-variant">' +
+      ECCENTRIC_VARIANTS.map((v) => '<option value="' + v.id + '"' + (cur === v.id ? ' selected' : '') + '>Ø' + v.camDia + ' × ' + v.boltLen + ' mm</option>').join('') +
+      '</select></div>';
+  } else if (el.type === 'through') {
+    const cur = throughVariant(el.variant).id;
+    variantHtml = '<div class="props-field"><label>' + t('c.variant') + '</label><select id="c-variant">' +
+      THROUGH_VARIANTS.map((v) => '<option value="' + v.id + '"' + (cur === v.id ? ' selected' : '') + '>M' + v.boltDia + ' × ' + v.length + ' mm</option>').join('') +
+      '</select></div>';
+  }
   wrap.innerHTML =
     '<div class="props-title"><span>' + store.escapeHtml(el.name) + '</span><button id="btn-del">' + t('p.delete') + '</button></div>' +
-    '<div class="props-field"><label>' + t('c.type') + '</label><div>' + (el.type === 'confirmat' ? t('c.confirmat') : t('c.eccentric')) + '</div></div>' +
+    '<div class="props-field"><label>' + t('c.type') + '</label><select id="c-type">' + typeOpts + '</select></div>' +
+    variantHtml +
     '<div class="props-field"><label>' + t('p.rotate') + '</label><div class="props-row"><button id="rot-x">↻ X</button><button id="rot-y">↻ Y</button><button id="rot-z">↻ Z</button></div></div>' +
     '<div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="p-x" step="1"></div>' +
     '<div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="p-y" step="1"></div>' +
@@ -443,4 +651,22 @@ function renderConnectionProps(wrap, el) {
   $('p-x').oninput = (e) => { el.transform.x = Number(e.target.value) || 0; buildScene(); };
   $('p-y').oninput = (e) => { el.transform.y = Number(e.target.value) || 0; buildScene(); };
   $('p-z').oninput = (e) => { el.transform.z = Number(e.target.value) || 0; buildScene(); };
+  $('c-type').onchange = (e) => {
+    const nt = normalizeConnType(e.target.value);
+    store.pushUndo('Zmiana typu połączenia');
+    el.type = nt;
+    if (nt === 'eccentric') el.variant = (el.variant && ECCENTRIC_VARIANTS.some((v) => v.id === el.variant)) ? el.variant : DEFAULT_ECCENTRIC_VARIANT;
+    else if (nt === 'through') el.variant = (el.variant && THROUGH_VARIANTS.some((v) => v.id === el.variant)) ? el.variant : DEFAULT_THROUGH_VARIANT;
+    else delete el.variant;
+    el.name = connectionName(nt, el.variant);
+    buildScene();
+    refreshProps();
+  };
+  if ($('c-variant')) $('c-variant').onchange = (e) => {
+    store.pushUndo('Zmiana rozmiaru połączenia');
+    el.variant = e.target.value;
+    el.name = connectionName(el.type, el.variant);
+    buildScene();
+    refreshProps();
+  };
 }

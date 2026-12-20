@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as store from './store.js';
 import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, setHoverElement, scene as threeScene } from './scene.js';
 import { rotateAssembly, rotateGroup } from './templates.js';
+import { t as i18nText } from './i18n.js';
 
 let axisLock = 'dominant';
 let drag = null;
@@ -10,6 +11,8 @@ let pencil = null;
 let pencilPreview = null;
 let pencilMark = null;
 let typedHint = null;
+let snapGuide = null;
+let snapGuideLabel = null;
 let measure = null;
 let measureVis = null;
 let measureLabelEl = null;
@@ -141,7 +144,7 @@ function resumeOrbit() { if (controls) controls.enabled = true; }
 function selectScope(targetId) {
   const target = store.getEl(targetId);
   if (!target) return false;
-  const isConn = target.type === 'confirmat' || target.type === 'eccentric';
+  const isConn = target.type === 'confirmat' || target.type === 'eccentric' || target.type === 'through';
   if (isConn) return false;
   if (!target.groupId) return false;
   const cur = store.getEl(store.selectedId);
@@ -152,7 +155,7 @@ function selectScope(targetId) {
 function dragMembers(targetId) {
   const el = store.getEl(targetId);
   if (!el) return [];
-  const isConn = el.type === 'confirmat' || el.type === 'eccentric';
+  const isConn = el.type === 'confirmat' || el.type === 'eccentric' || el.type === 'through';
   if (isConn || !el.groupId) return [el];
   const cur = store.getEl(store.selectedId);
   if (cur && cur.groupId === el.groupId) {
@@ -195,9 +198,9 @@ function setPointer(e) {
   pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 }
 
-export function pick(e) {
-  const { cam } = quadView(e);
-  setPointer(e);
+function pickHitAt(clientX, clientY, cam, rect) {
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, cam);
   const hits = raycaster.intersectObjects(raycasterMeshes, false);
   for (const hit of hits) {
@@ -209,9 +212,109 @@ export function pick(e) {
     const lid = store.layerOfElement(el);
     const lcfg = store.layers && store.layers[lid];
     if (lcfg && (lcfg.visible === false || lcfg.selectable === false)) continue;
-    return { elId: o.userData.elId, point: hit.point, normal: hit.face ? hit.face.normal.clone().transformDirection(o.matrixWorld) : null };
+    return hit;
   }
   return null;
+}
+
+function isTouchPick(e) {
+  if (e && (e.pointerType === 'touch' || e.pointerType === 'pen')) return true;
+  if (e && e.pointerType === 'mouse') return false;
+  try {
+    return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  } catch (err) {
+    return false;
+  }
+}
+
+function elementScreenInfo(elId, cam, rect) {
+  const g = elementGroups.get(elId);
+  if (!g) return null;
+  const box = new THREE.Box3().setFromObject(g);
+  if (box.isEmpty()) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < 8; i++) {
+    v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(cam);
+    if (!isFinite(v.x) || !isFinite(v.y)) continue;
+    const sx = rect.left + ((v.x + 1) / 2) * rect.width;
+    const sy = rect.top + ((1 - v.y) / 2) * rect.height;
+    if (sx < minX) minX = sx; if (sx > maxX) maxX = sx;
+    if (sy < minY) minY = sy; if (sy > maxY) maxY = sy;
+  }
+  if (!isFinite(minX) || !isFinite(minY)) return null;
+  const w = Math.max(0, maxX - minX), h = Math.max(0, maxY - minY);
+  return { area: w * h, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+}
+
+// Wybór dotykiem / rysikiem: zbieramy trafienia w promieniu ~22 px od palca i wybieramy
+// element zajmujacy najwiecej miejsca pod palcem (z lekkim preferowaniem duzych plyt,
+// a nie drobnicy typu konfirmaty), zamiast pierwszego trafionego piksela.
+function pickTouch(e, cam, rect) {
+  const radius = 22;
+  const samples = [[0, 0, 3.2]];
+  const rings = [[7, 8, 1.65], [14, 8, 1.0], [22, 12, 0.4]];
+  rings.forEach(([r, n, w]) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      samples.push([Math.cos(a) * r, Math.sin(a) * r, w]);
+    }
+  });
+  const cx = e.clientX, cy = e.clientY;
+  const cands = new Map();
+  for (const [dx, dy, w] of samples) {
+    const x = cx + dx, y = cy + dy;
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+    const hit = pickHitAt(x, y, cam, rect);
+    if (!hit || !hit.object.userData.elId) continue;
+    const elId = hit.object.userData.elId;
+    const dist = Math.hypot(dx, dy);
+    let c = cands.get(elId);
+    if (!c) { c = { elId, score: 0, bestDist: Infinity, bestWeight: -1, hit, el: store.getEl(elId) }; cands.set(elId, c); }
+    c.score += w;
+    if (dist < c.bestDist || (dist === c.bestDist && w > c.bestWeight)) { c.bestDist = dist; c.bestWeight = w; c.hit = hit; }
+  }
+  if (!cands.size) return null;
+  let best = null, bestScore = -Infinity;
+  cands.forEach((c) => {
+    const el = c.el;
+    let score = c.score;
+    if (!el) return;
+    // konfirmaty / mimośrody: nie zabieraj wyboru płytom, chyba że faktycznie celujemy w okucie
+    const tiny = (el.type === 'confirmat' || el.type === 'eccentric' || el.type === 'through');
+    if (tiny && !e.altKey) score *= 0.35;
+    const info = elementScreenInfo(c.elId, cam, rect);
+    if (info) {
+      score += Math.min(1.8, Math.max(0, Math.log10(1 + info.area / 900) * 0.35)); // wiekszy element = lekkie preferowanie
+      score -= Math.min(0.5, Math.hypot(info.cx - cx, info.cy - cy) / 600); // blizej srodka elementu = lepiej
+    }
+    if (score > bestScore) { bestScore = score; best = c; }
+  });
+  if (!best) return null;
+  const o = best.hit.object;
+  return { elId: best.elId, point: best.hit.point, normal: best.hit.face ? best.hit.face.normal.clone().transformDirection(o.matrixWorld) : null };
+}
+
+export function pick(e) {
+  const { cam } = quadView(e);
+  if (isQuadView() || !isTouchPick(e)) {
+    setPointer(e);
+    raycaster.setFromCamera(pointer, cam);
+    const hits = raycaster.intersectObjects(raycasterMeshes, false);
+    for (const hit of hits) {
+      const o = hit.object;
+      if (o.visible === false) continue;
+      if (o.userData.isGround) return null;
+      const el = store.getEl(o.userData.elId);
+      if (!el) continue;
+      const lid = store.layerOfElement(el);
+      const lcfg = store.layers && store.layers[lid];
+      if (lcfg && (lcfg.visible === false || lcfg.selectable === false)) continue;
+      return { elId: o.userData.elId, point: hit.point, normal: hit.face ? hit.face.normal.clone().transformDirection(o.matrixWorld) : null };
+    }
+    return null;
+  }
+  return pickTouch(e, cam, store.$('canvas').getBoundingClientRect());
 }
 
 function pickConnection(e) {
@@ -357,6 +460,7 @@ export function onPointerDown(e) {
   if (e.target !== store.$('canvas') || e.button !== 0) return;
   const v = quadView(e);
   if (store.tool !== 'measure' && measure) clearMeasure();
+  hideSnapGuide();
   // Narzędzie Metr: pierwszy klik = punkt A, drugi = punkt B, trzeci = nowy pomiar
   if (store.tool === 'measure') {
     setPointer(e);
@@ -364,6 +468,7 @@ export function onPointerDown(e) {
     const hits = raycaster.intersectObjects(raycasterMeshes, false);
     let pt = null;
     if (hits.length) {
+      pauseOrbit(); // na obiekcie: bez przesuwania kamery (LPM = pan tylko na pustym tle)
       pt = hits[0].point.clone();
       const elId = hits[0].object.userData.elId;
       if (elId) { const sn = snapMeasurePoint(pt, elId); if (sn) pt = sn; }
@@ -382,7 +487,7 @@ export function onPointerDown(e) {
   setPointer(e);
   raycaster.setFromCamera(pointer, v.cam);
   const opId = pickOpening(raycaster);
-  if (opId) { toggleOpening(opId); return; }
+  if (opId) { pauseOrbit(); toggleOpening(opId); return; }
   // Tryb Prezentacja: tylko oglądanie (bez zaznaczania, uchwytów skalowania i przesuwania mebli)
   if (store.workMode === 'presentation') return;
   const handle = (v.view === 'persp') ? pickHandle(e) : null;
@@ -431,7 +536,7 @@ export function onPointerDown(e) {
   const hit = e.altKey ? (pickConnection(e) || pick(e)) : pick(e);
   const target = hit && hit.elId ? hit.elId : null;
   const el = target ? store.getEl(target) : null;
-  const isConn = el ? (el.type === 'confirmat' || el.type === 'eccentric') : false;
+  const isConn = el ? (el.type === 'confirmat' || el.type === 'eccentric' || el.type === 'through') : false;
   // Kliknięcie w środek ściany płyty → rozciąganie (zmiana wymiaru wzdłuż dominującej osi, jak uchwyty);
   // chwyt przy krawędzi → przesuwanie. Nie wymaga wcześniejszego zaznaczenia.
   if (store.tool === 'resize' && hit && el && !isConn && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0) {
@@ -469,6 +574,11 @@ export function onPointerDown(e) {
   const scope = target ? selectScope(target) : false;
   const members = target ? dragMembers(target) : [];
   const dp = dragPlane(v.view, el || { transform: { x: 0, y: 0, z: 0 } });
+  // W perspektywie prowadź po płaszczyźnie przez punkt chwytu (nie przez origin mebla) —
+  // chwycony punkt podąża za kursorem 1:1, łatwiej trafić w ścianę i narożnik.
+  if (el && hit && hit.point && v.cam && v.cam.isPerspectiveCamera && dp.axes[0] === 'x' && dp.axes[1] === 'z') {
+    dp.offset = -hit.point.y;
+  }
   const plane = new THREE.Plane(dp.normal, dp.offset);
   const p = new THREE.Vector3();
   setPointer(e);
@@ -479,7 +589,9 @@ export function onPointerDown(e) {
   const asmOrigin = (grp && grp.assembly && grp.assembly.origin && !isConn && isGroupDrag) ? { x: grp.assembly.origin.x, y: grp.assembly.origin.y, z: grp.assembly.origin.z } : null;
   const mapped = members.map((m) => ({ id: m.id, origX: m.transform.x, origY: m.transform.y, origZ: m.transform.z }));
   const startColliding = mapped.some((m) => { const mem = store.getEl(m.id); return !!(mem && (mem.colliding || mem.outOfRoom)); });
-  drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, cam: v.cam, view: v.view, planeNormal: dp.normal, planeOffset: dp.offset, axes: dp.axes, startA1: p[dp.axes[0]], startA2: p[dp.axes[1]], startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
+  const boxIds = members.filter(isSnapSolid).map((m) => m.id);
+  const startBox = (members.length > 1 && boxIds.length) ? memberBodyBox(boxIds) : null;
+  drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, cam: v.cam, view: v.view, planeNormal: dp.normal, planeOffset: dp.offset, axes: dp.axes, startA1: p[dp.axes[0]], startA2: p[dp.axes[1]], startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, startBox, roomSnap: null, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
   if (target) pauseOrbit();
 }
 
@@ -598,7 +710,7 @@ function updateResizeHover(e) {
 export function onPointerMove(e) {
   if (store.workMode === 'presentation') return;
   // Podswietlenie calego mebla pod kursorem w trybie Ustawianie (delikatny niebieski)
-  if (!drag && !stretch && !pencil && store.workMode === 'furniture') {
+  if (!drag && !stretch && !pencil && store.workMode === 'furniture' && (!e.pointerType || e.pointerType === 'mouse')) {
     if (e.target === store.$('canvas')) {
       const hit = pick(e);
       const hEl = hit && hit.elId ? store.getEl(hit.elId) : null;
@@ -669,9 +781,35 @@ export function onPointerMove(e) {
     return g > 0 ? (Math.round((orig + dv) / g) * g - orig) : dv;
   };
   const anchorMember = drag.members[0] || { origX: 0, origY: 0, origZ: 0 };
-  const sdx = alignToGrid(delta.x, anchorMember.origX || 0);
-  const sdy = alignToGrid(delta.y, anchorMember.origY || 0);
-  const sdz = alignToGrid(delta.z, anchorMember.origZ || 0);
+  let sdx = alignToGrid(delta.x, anchorMember.origX || 0);
+  let sdy = alignToGrid(delta.y, anchorMember.origY || 0);
+  let sdz = alignToGrid(delta.z, anchorMember.origZ || 0);
+
+  // przyciąganie na żywo do ścian pokoju i narożnika (widok perspektywy / góra / quad)
+  let roomSnap = null;
+  if (store.snapEnabled && !verticalY && ax1 === 'x' && ax2 === 'z' && canRoomSnapDrag(drag) &&
+      !e.shiftKey && axisLock !== 'x' && axisLock !== 'z' && axisLock !== 'dominant') {
+    if (drag.startBox) {
+      const anchorPos = new THREE.Vector3(anchorMember.origX || 0, anchorMember.origY || 0, anchorMember.origZ || 0);
+      const threshold = roomSnapThreshold(drag.cam, anchorPos, 14);
+      const candBox = drag.startBox.clone().translate(new THREE.Vector3(sdx, sdy, sdz));
+      const rs = roomSnapForBox(candBox, threshold, drag.roomSnap);
+      if (rs) {
+        sdx += rs.dx;
+        sdz += rs.dz;
+        drag.roomSnap = {
+          x: rs.x ? { side: rs.x.side, t: rs.x.t || threshold } : null,
+          z: rs.z ? { side: rs.z.side, t: rs.z.t || threshold } : null
+        };
+        roomSnap = rs;
+      } else {
+        drag.roomSnap = null;
+      }
+    }
+  } else {
+    drag.roomSnap = null;
+  }
+
   const applyMovement = (t) => {
     drag.members.forEach((m) => {
       const mem = store.getEl(m.id);
@@ -703,6 +841,7 @@ export function onPointerMove(e) {
     tFinal = lo;
     applyMovement(tFinal);
   }
+  if (roomSnap && tFinal < 0.999) roomSnap = null; // kolizja nie pozwoliła dojechać do ściany
 
   if (drag.asmOrigin) {
     const g = store.getGroup(el.groupId);
@@ -718,42 +857,196 @@ export function onPointerMove(e) {
     const first = store.getEl(m0.id);
     if (first) showDragArrow({ x: m0.origX, y: m0.origY, z: m0.origZ }, { x: first.transform.x, y: first.transform.y, z: first.transform.z });
   }
+  if (roomSnap) updateSnapGuide(roomSnap, e);
+  else hideSnapGuide();
   updateDimensions();
   store.hooks.refreshProps();
 }
 
-// Inteligentne wstawianie mebli (tryb Ustawianie): po przeciągnięciu mebel dociska się licem do ściany
-// (luka 1..40 mm) albo staje na blacie innego mebla (luka w pionie 1..40 mm).
-function smartSnapDrag(d) {
-  if (!d || !d.moved || store.workMode !== 'furniture') return;
-  const el = store.getEl(d.elId);
-  if (!el || !el.groupId || !d.scope) return;
-  const gid = el.groupId;
-  const members = store.state.elements.filter((x) => x.groupId === gid);
+const SNAP_SOLID_TYPES = ['panel', 'door', 'drawer', 'frame', 'model'];
+
+function isSnapSolid(el) {
+  return !!el && SNAP_SOLID_TYPES.indexOf(el.type) >= 0 && !(el.type === 'model' && el.flat) && !el.noCollide;
+}
+
+// Bryła mebla bez okuć (jak w detekcji kolizji) — do przyciągania licem do ściany.
+function memberBodyBox(ids) {
   const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
   let any = false;
-  members.forEach((m) => {
-    if (['panel', 'door', 'drawer', 'frame'].indexOf(m.type) < 0) return;
-    const g = elementGroups.get(m.id);
+  (ids || []).forEach((id) => {
+    const g = elementGroups.get(id);
     if (!g) return;
-    box.union(new THREE.Box3().setFromObject(g));
-    any = true;
+    g.updateMatrixWorld(true);
+    g.traverse((o) => {
+      if (!o.isMesh || o.userData.isHardware || o.userData.noCollide) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      box.union(tmp);
+      any = true;
+    });
   });
-  if (!any || box.isEmpty()) return;
+  return any && !box.isEmpty() ? box : null;
+}
+
+// Próg przyciągania do ścian: stały kątowo (px), więc w perspektywie z oddali jest łaskawszy,
+// a z bliska precyzyjny. Zwraca milimetry.
+function roomSnapThreshold(cam, anchorPos, px) {
+  const wpp = worldUnitsPerPixel(cam, anchorPos);
+  const th = wpp > 0 ? wpp * (px || 14) : 60;
+  return Math.max(36, Math.min(120, th));
+}
+
+function wallCandidate(min, max, half, limit) {
+  const cands = [
+    { side: 'min', wall: -half, gap: min + half },
+    { side: 'max', wall: half, gap: half - max }
+  ];
+  let best = null;
+  for (const c of cands) {
+    if (c.gap < -2 || c.gap > limit) continue;
+    if (!best || Math.abs(c.gap) < Math.abs(best.gap)) best = c;
+  }
+  return best;
+}
+
+function heldWallCandidate(min, max, half, lock) {
+  if (!lock) return null;
+  const gap = lock.side === 'min' ? min + half : half - max;
+  if (gap > lock.t * 1.05) return null; // odjechaliśmy od ściany — puść
+  return { side: lock.side, wall: lock.side === 'min' ? -half : half, gap, t: lock.t };
+}
+
+// Zwraca poprawkę {dx,dz} dokującą mebel do ścian lub narożnika pokoju.
+// prev = poprzednie przyciągnięcie (histereza — nie „drga” przy drobnym ruchu).
+function roomSnapForBox(box, threshold, prev) {
   const room = store.room || {};
   const hw = (room.width || 0) / 2, hd = (room.depth || 0) / 2;
-  let dx = 0, dz = 0, dy = 0;
-  if (hw > 0 && hd > 0) {
-    const cands = [];
-    const gl = box.min.x + hw; if (gl > 0.5 && gl <= 40) cands.push({ gap: gl, axis: 'x', mv: -gl });
-    const gr = hw - box.max.x; if (gr > 0.5 && gr <= 40) cands.push({ gap: gr, axis: 'x', mv: gr });
-    const gb = box.min.z + hd; if (gb > 0.5 && gb <= 40) cands.push({ gap: gb, axis: 'z', mv: -gb });
-    const gf = hd - box.max.z; if (gf > 0.5 && gf <= 40) cands.push({ gap: gf, axis: 'z', mv: gf });
-    if (cands.length) {
-      cands.sort((a, b) => a.gap - b.gap);
-      if (cands[0].axis === 'x') dx = cands[0].mv; else dz = cands[0].mv;
+  if (!box || !(hw > 0 && hd > 0)) return null;
+  let cx = heldWallCandidate(box.min.x, box.max.x, hw, prev && prev.x);
+  let cz = heldWallCandidate(box.min.z, box.max.z, hd, prev && prev.z);
+  if (!cx && !cz) {
+    // narożnik: obie osie blisko ścian → dociągnij obie naraz (z lekkim zapasem progu)
+    const bx = wallCandidate(box.min.x, box.max.x, hw, threshold * 1.5);
+    const bz = wallCandidate(box.min.z, box.max.z, hd, threshold * 1.5);
+    if (bx && bz) {
+      cx = Object.assign({ t: threshold * 1.5 }, bx);
+      cz = Object.assign({ t: threshold * 1.5 }, bz);
+      return { dx: -cx.gap, dz: -cz.gap, x: cx, z: cz, corner: true, xWall: cx.wall, zWall: cz.wall };
     }
+    cx = wallCandidate(box.min.x, box.max.x, hw, threshold);
+    if (cx) cx.t = threshold;
+    cz = wallCandidate(box.min.z, box.max.z, hd, threshold);
+    if (cz) cz.t = threshold;
+  } else {
+    if (!cx) { cx = wallCandidate(box.min.x, box.max.x, hw, threshold); if (cx) cx.t = threshold; }
+    if (!cz) { cz = wallCandidate(box.min.z, box.max.z, hd, threshold); if (cz) cz.t = threshold; }
   }
+  if (!cx && !cz) return null;
+  return { dx: cx ? -cx.gap : 0, dz: cz ? -cz.gap : 0, x: cx, z: cz, corner: !!(cx && cz), xWall: cx ? cx.wall : null, zWall: cz ? cz.wall : null };
+}
+
+function ensureSnapGuide() {
+  if (snapGuide) return snapGuide;
+  const g = new THREE.Group();
+  g.renderOrder = 1990;
+  const mkLine = () => {
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+    line.renderOrder = 1991;
+    line.visible = false;
+    g.add(line);
+    return line;
+  };
+  const lineX = mkLine(); // ściana przy stałym X (linia wzdłuż Z)
+  const lineZ = mkLine(); // ściana przy stałym Z (linia wzdłuż X)
+  const ring = new THREE.Mesh(new THREE.RingGeometry(58, 78, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.renderOrder = 1992;
+  ring.visible = false;
+  g.add(ring);
+  g.userData = { lineX, lineZ, ring };
+  g.visible = false;
+  threeScene.add(g);
+  snapGuide = g;
+  return g;
+}
+
+function updateSnapGuide(snap, e) {
+  if (!snap) { hideSnapGuide(); return; }
+  const g = ensureSnapGuide();
+  const room = store.room || {};
+  const hw = (room.width || 0) / 2, hd = (room.depth || 0) / 2;
+  const y = 3;
+  const { lineX, lineZ, ring } = g.userData;
+  if (snap.xWall != null) {
+    lineX.geometry.setFromPoints([new THREE.Vector3(snap.xWall, y, -hd), new THREE.Vector3(snap.xWall, y, hd)]);
+    lineX.visible = true;
+  } else lineX.visible = false;
+  if (snap.zWall != null) {
+    lineZ.geometry.setFromPoints([new THREE.Vector3(-hw, y, snap.zWall), new THREE.Vector3(hw, y, snap.zWall)]);
+    lineZ.visible = true;
+  } else lineZ.visible = false;
+  if (snap.corner) {
+    ring.position.set(snap.xWall, y + 1, snap.zWall);
+    ring.visible = true;
+  } else ring.visible = false;
+  g.visible = true;
+  if (!snapGuideLabel && typeof document !== 'undefined') {
+    snapGuideLabel = document.createElement('div');
+    snapGuideLabel.id = 'snap-guide-label';
+    snapGuideLabel.style.cssText = 'position:absolute;z-index:9998;pointer-events:none;background:rgba(16,17,21,.9);color:#4fc3f7;border:1px solid rgba(79,195,247,.55);border-radius:6px;padding:3px 8px;font:600 12px system-ui;white-space:nowrap;transform:translate(-50%,150%)';
+    const wrap = store.$('viewport-wrap');
+    if (wrap) wrap.appendChild(snapGuideLabel);
+  }
+  if (snapGuideLabel) {
+    snapGuideLabel.textContent = i18nText(snap.corner ? 'snap.roomCorner' : 'snap.wall');
+    snapGuideLabel.style.color = snap.corner ? '#ffd166' : '#4fc3f7';
+    snapGuideLabel.style.borderColor = snap.corner ? 'rgba(255,209,102,.55)' : 'rgba(79,195,247,.55)';
+    const wrap = store.$('viewport-wrap');
+    const r = wrap ? wrap.getBoundingClientRect() : { left: 0, top: 0 };
+    if (e) {
+      snapGuideLabel.style.left = (e.clientX - r.left) + 'px';
+      snapGuideLabel.style.top = (e.clientY - r.top) + 'px';
+    }
+    snapGuideLabel.style.display = 'block';
+  }
+}
+
+function hideSnapGuide() {
+  if (snapGuide) snapGuide.visible = false;
+  if (snapGuideLabel && snapGuideLabel.style.display !== 'none') snapGuideLabel.style.display = 'none';
+}
+
+function canRoomSnapDrag(d) {
+  if (!d || !d.elId || !(d.members && d.members.length > 1)) return false;
+  if (store.workMode !== 'furniture' && store.workMode !== 'construction') return false;
+  const el = store.getEl(d.elId);
+  if (!el || !el.groupId) return false;
+  if (el.type === 'confirmat' || el.type === 'eccentric') return false;
+  return true;
+}
+
+// Inteligentne wstawianie mebli: po przeciągnięciu mebel dociska się licem do ściany
+// (także w narożniku - obie osie) albo staje na blacie innego mebla.
+function smartSnapDrag(d) {
+  if (!d || !d.moved || (store.workMode !== 'furniture' && store.workMode !== 'construction')) return;
+  const el = store.getEl(d.elId);
+  if (!el || !el.groupId) return;
+  if (!d.members || d.members.length <= 1) return; // tylko cały mebel, nie pojedyncza płyta
+  const gid = el.groupId;
+  const memberIds = new Set(d.members.map((m) => m.id));
+  const members = store.state.elements.filter((x) => memberIds.has(x.id));
+  const boxIds = members.filter(isSnapSolid).map((m) => m.id);
+  const box = memberBodyBox(boxIds);
+  if (!box) return;
+  let dx = 0, dz = 0, dy = 0;
+  // ściany i narożnik pokoju (ten sam próg i logika co przyciąganie na żywo)
+  const anchor = d.members[0] || { origX: 0, origY: 0, origZ: 0 };
+  const threshold = roomSnapThreshold(d.cam, new THREE.Vector3(anchor.origX || 0, anchor.origY || 0, anchor.origZ || 0), 16);
+  const rs = roomSnapForBox(box, threshold, null);
+  if (rs) { dx = rs.dx; dz = rs.dz; }
   if (!dx && !dz) {
     // stanie na innym meblu (np. szafka na blacie)
     const ogids = new Set();
@@ -782,10 +1075,16 @@ function smartSnapDrag(d) {
   }
   if (!dx && !dz && !dy) return;
   members.forEach((m) => {
-    m.transform.x = (m.transform.x || 0) + dx;
-    m.transform.y = (m.transform.y || 0) + dy;
-    m.transform.z = (m.transform.z || 0) + dz;
+    m.transform.x = store.round((m.transform.x || 0) + dx, 1);
+    m.transform.y = store.round((m.transform.y || 0) + dy, 1);
+    m.transform.z = store.round((m.transform.z || 0) + dz, 1);
   });
+  const grpSnap = store.getGroup(gid);
+  if (grpSnap && grpSnap.assembly && grpSnap.assembly.origin) {
+    grpSnap.assembly.origin.x = store.round(grpSnap.assembly.origin.x + dx, 1);
+    grpSnap.assembly.origin.y = store.round(grpSnap.assembly.origin.y + dy, 1);
+    grpSnap.assembly.origin.z = store.round(grpSnap.assembly.origin.z + dz, 1);
+  }
   buildScene();
   applyHighlight();
   updateDimensions();
@@ -796,6 +1095,7 @@ export function onPointerUp() {
   resumeOrbit();
   if (pencil) { finishPencil(); return; }
   hideDragArrow();
+  hideSnapGuide();
   hideFaceHighlight();
   if (stretch) {
     showTypedHint('');
@@ -851,6 +1151,11 @@ export function onDoubleClick(e) {
     store.hooks.refreshProps();
     return;
   }
+  if (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds')) {
+    el.open = (Number(el.open) || 0) >= 0.5 ? 0 : 1;
+    store.hooks.refreshProps();
+    return;
+  }
   if (el.type !== 'door' && el.type !== 'drawer') return;
   el.open = el.open ? 0 : 1;
   store.hooks.refreshProps();
@@ -873,15 +1178,17 @@ function dominantAxis(el, screenDx, screenDy) {
 
 function snapDrag(elId) {
   const dragged = store.getEl(elId);
-  if (!dragged || dragged.type === 'confirmat' || dragged.type === 'eccentric') return { dx: 0, dz: 0 };
+  if (!dragged || dragged.type === 'confirmat' || dragged.type === 'eccentric' || dragged.type === 'through') return { dx: 0, dz: 0 };
   const g = elementGroups.get(elId);
   if (!g) return { dx: 0, dz: 0 };
   const box = new THREE.Box3().setFromObject(g);
   const thresh = 10;
+  const draggedGroup = dragged.groupId || null;
   let bestX = 0, bestZ = 0;
   store.state.elements.forEach((o) => {
     if (o.id === elId) return;
-    if (o.type === 'confirmat' || o.type === 'eccentric') return;
+    if (draggedGroup && o.groupId === draggedGroup) return; // nie przyciągaj mebla do własnych płyt
+    if (o.type === 'confirmat' || o.type === 'eccentric' || o.type === 'through') return;
     const og = elementGroups.get(o.id);
     if (!og) return;
     const ob = new THREE.Box3().setFromObject(og);
@@ -913,5 +1220,5 @@ export function rotateSelected(axis) {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('pointercancel', () => { resumeOrbit(); }, true);
+  window.addEventListener('pointercancel', () => { resumeOrbit(); hideSnapGuide(); }, true);
 }

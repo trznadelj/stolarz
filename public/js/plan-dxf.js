@@ -1,6 +1,7 @@
 // Eksport rzutu 2D do DXF (R12-style: LINE / LWPOLYLINE / CIRCLE / TEXT), jednostki mm.
 // Warstwy: WALLS, OPENINGS (drzwi/okna), FURNITURE, LABELS, DIMS, GRID.
 import * as store from './store.js';
+import { windowDims } from './window-types.js';
 
 const DXF_LAYERS = [
   ['WALLS', 7], ['OPENINGS', 4], ['FURNITURE', 3], ['LABELS', 2], ['DIMS', 8], ['GRID', 9]
@@ -35,7 +36,7 @@ function dxfText(layer, x, y, h, str) {
 function openingLen(o) {
   if (o.w) return Number(o.w) || 900;
   if (o.type === 'garage') return 2600;
-  if (o.type === 'window') return 1200;
+  if (o.type === 'window') return windowDims(o).w;
   return 900;
 }
 function openingRect(o, w, d) {
@@ -139,6 +140,40 @@ export function planDXF() {
     out += dxfLine('DIMS', x1 + nx * off, z1 + nz * off, x2 + nx * off, z2 + nz * off);
     out += dxfText('DIMS', mx + nx * (off + 60), mz + nz * (off + 60), 90, Math.round(len) + ' mm');
   });
+  // DIMS — dodatkowo łańcuch wymiarów otworów na każdej ścianie (od narożnika + szerokość)
+  const dimChainDxf = (wall) => {
+    const L = (wall === 'front' || wall === 'back') ? w : d;
+    const ivs = [];
+    (store.openings || []).forEach((o) => {
+      if (!o || o.type === 'roof' || (o.wall || 'front') !== wall) return;
+      const len = openingLen(o), c = ((Number(o.pos) || 0.5) - 0.5) * L;
+      ivs.push([c - len / 2 + L / 2, c + len / 2 + L / 2]);
+    });
+    ivs.sort((a, b) => a[0] - b[0]);
+    if (!ivs.length) return;
+    let cur = 0; const segs = [];
+    ivs.forEach(([a, b]) => { a = Math.max(0, a); b = Math.min(L, b); if (a > cur + 1) segs.push([cur, a]); if (b > a + 1) segs.push([a, b]); cur = Math.max(cur, b); });
+    if (L > cur + 1) segs.push([cur, L]);
+    const isH = wall === 'front' || wall === 'back';
+    const offOut = 520;
+    segs.forEach(([a, b]) => {
+      const mid = (a + b) / 2, len = b - a;
+      if (isH) {
+        const z = wall === 'front' ? d / 2 + offOut : -d / 2 - offOut;
+        out += dxfLine('DIMS', -w / 2 + a, z, -w / 2 + b, z);
+        out += dxfLine('DIMS', -w / 2 + a, z - 70, -w / 2 + a, z + 70);
+        out += dxfLine('DIMS', -w / 2 + b, z - 70, -w / 2 + b, z + 70);
+        out += dxfText('DIMS', -w / 2 + mid, z + 50, 90, Math.round(len) + ' mm');
+      } else {
+        const x = wall === 'left' ? -w / 2 - offOut : w / 2 + offOut;
+        out += dxfLine('DIMS', x, -d / 2 + a, x, -d / 2 + b);
+        out += dxfLine('DIMS', x - 70, -d / 2 + a, x + 70, -d / 2 + a);
+        out += dxfLine('DIMS', x - 70, -d / 2 + b, x + 70, -d / 2 + b);
+        out += dxfText('DIMS', x + 50, -d / 2 + mid, 90, Math.round(len) + ' mm');
+      }
+    });
+  };
+  ['front', 'back', 'left', 'right'].forEach(dimChainDxf);
   out += '0\nENDSEC\n0\nEOF\n';
   return out;
 }
