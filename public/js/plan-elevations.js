@@ -183,8 +183,8 @@ export function buildElevationsSVG(modelArg) {
     line(vx, Y(0), vx, Y(maxY), PLAN.dim, 8);
     line(vx - 26, Y(0) + 26, vx + 26, Y(0) - 26, PLAN.dim, 8);
     line(vx - 26, Y(maxY) + 26, vx + 26, Y(maxY) - 26, PLAN.dim, 8);
-    line(X(0), Y(maxY), vx - 35, Y(maxY), PLAN.ext, 4, '55 45');
-    line(X(0), Y(0), vx - 35, Y(0), PLAN.ext, 4, '55 45');
+    line(X(0) - 8, Y(maxY), vx - 35, Y(maxY), PLAN.ext, 4, '55 45');
+    line(X(0) - 8, Y(0), vx - 35, Y(0), PLAN.ext, 4, '55 45');
     txt(vx - 70, (Y(0) + Y(maxY)) / 2, fmt(maxY), 72, { rot: -90, weight: 700, fill: PLAN.dimText });
 
     // otwory (okna/drzwi/bramy) z wymiarami pionowymi
@@ -207,8 +207,15 @@ export function buildElevationsSVG(modelArg) {
       const oyLabel = (Y(o.y1) - 70 > Y(wall.topAt((o.a0 + o.a1) / 2)) + 30) ? Y(o.y1) - 70 : Y(o.y1) + 84;
       txt(X((o.a0 + o.a1) / 2), oyLabel, nm + ' ' + fmt(o.w) + ' × ' + fmt(o.h), 50, { weight: 600, fill: '#334155' });
       // wymiary pionowe: od podłogi do dołu otworu i wysokość otworu
-      const dx = (X(o.a0) - 48 > X(0) + 40) ? X(o.a0) - 48 : X(o.a0) + 48;
+      const dxLeft = X(o.a0) - 48 > X(0) + 40;
+      const dx = dxLeft ? X(o.a0) - 48 : X(o.a0) + o.w + 48;
       const tickV = (yy) => line(dx - 22, Y(yy) + 22, dx + 22, Y(yy) - 22, PLAN.dim, 7);
+      // linie pomocnicze od krawędzi otworu do linii wymiarowej (z odstępem i przedłużeniem)
+      const exFrom = dxLeft ? X(o.a0) - 8 : X(o.a0) + o.w + 8;
+      const exTo = dxLeft ? dx - 35 : dx + 35;
+      line(exFrom, Y(0), exTo, Y(0), PLAN.ext, 4, '55 45');
+      line(exFrom, Y(o.y1), exTo, Y(o.y1), PLAN.ext, 4, '55 45');
+      if (o.y0 > 10) line(exFrom, Y(o.y0), exTo, Y(o.y0), PLAN.ext, 4, '55 45');
       line(dx, Y(0), dx, Y(o.y1), PLAN.dim, 5);
       tickV(0); tickV(o.y1);
       if (o.y0 > 10) {
@@ -268,8 +275,11 @@ export function buildElevationsSVG(modelArg) {
         txt(X((s.a + s.b) / 2), chainY - 56, lbl, narrow ? 48 : 62, { fill: PLAN.dimText, weight: 600 });
       }
       for (const b of boundSet) {
-        const by = Y(wall.topAt(b));
-        line(X(b), by - 12, X(b), chainY - 30, PLAN.ext, 4, '55 45');
+        let topEdge = wall.topAt(b);
+        for (const o of wall.openings) {
+          if (Math.abs(o.a0 - b) < 1 || Math.abs(o.a1 - b) < 1) topEdge = Math.max(topEdge, o.y1);
+        }
+        line(X(b), Y(topEdge) - 8, X(b), chainY - 30, PLAN.ext, 4, '55 45');
       }
     }
     // wymiar całkowity długości ściany (nad łańcuchem)
@@ -290,7 +300,16 @@ export function buildElevationsSVG(modelArg) {
       line(X(0), cy, X(L), cy, PLAN.dim, 6);
       for (const b of arr) {
         line(X(b) - 22, cy + 22, X(b) + 22, cy - 22, PLAN.dim, 7);
-        line(X(b), floorY + 14, X(b), cy + 34, PLAN.ext, 4, '55 45');
+        // linia pomocnicza od dolnej krawędzi mebla (lub podłogi) do linii wymiarowej i za nią
+        let yBottom = null;
+        wall.items.forEach((it) => {
+          if (Math.abs(it.a0 - b) < 1 || Math.abs(it.a1 - b) < 1) {
+            const yb = Y(it.y0);
+            yBottom = yBottom == null ? yb : Math.max(yBottom, yb);
+          }
+        });
+        if (yBottom == null) yBottom = floorY;
+        line(X(b), yBottom + 8, X(b), cy + 34, PLAN.ext, 4, '55 45');
       }
       for (let i = 0; i < arr.length - 1; i++) {
         const a = arr[i], b = arr[i + 1], len = b - a;

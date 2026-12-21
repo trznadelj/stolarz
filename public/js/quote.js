@@ -13,6 +13,43 @@ function money(n) {
 }
 function num(n) { return String(r2(n).toFixed(2)).replace('.', ','); }
 
+// Kwoty brutto per mebel (tylko kwota): udział kosztu bezpośredniego × współczynnik marży/rabatu/VAT.
+// Wiersze + wspólne sumują się co do grosza do sumy brutto wyceny.
+function buildPerFurniture(scope, p, tt) {
+  let fb;
+  try { fb = bom.furnitureBreakdown(scope, p); } catch (e) { fb = { rows: [], common: 0 }; }
+  const direct = Number(p.direct) || 0;
+  const gross = Number(tt.gross) || 0;
+  const factor = direct > 0 ? gross / direct : 0;
+  const entries = (fb.rows || []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    common: false,
+    cents: Math.round((Number(r.direct) || 0) * factor * 100)
+  }));
+  const commonDirect = Number(fb.common) || 0;
+  const commonCents = Math.round(commonDirect * factor * 100);
+  const showCommon = commonDirect > 1e-6 || commonCents !== 0;
+  if (showCommon) entries.push({ id: null, name: t('quote.perFurniture.common'), common: true, cents: commonCents });
+  const totalCents = Math.round(gross * 100);
+  const sumCents = entries.reduce((s, e) => s + e.cents, 0);
+  const delta = totalCents - sumCents;
+  if (delta && entries.length) {
+    // Różnica zaokrągleń (grosz) — korygujemy największą pozycję, żeby suma się zgadzała.
+    let idx = 0;
+    for (let i = 1; i < entries.length; i++) if (entries[i].cents > entries[idx].cents) idx = i;
+    entries[idx].cents += delta;
+  }
+  const rows = entries.filter((e) => !e.common).map((e) => ({ id: e.id, name: e.name, gross: r2(e.cents / 100) }));
+  const commonEntry = entries.find((e) => e.common);
+  return {
+    rows,
+    common: commonEntry ? r2(commonEntry.cents / 100) : 0,
+    hasCommon: !!commonEntry,
+    total: r2(gross)
+  };
+}
+
 // Kompletna wycena projektu: pozycje wg BOM + podsumowanie (marża / rabat / VAT).
 export function computeQuote(scope) {
   const p = bom.pricingTotals(scope);
@@ -59,7 +96,8 @@ export function computeQuote(scope) {
     sheets: p.sheets,
     holes: p.holes
   };
-  return { sections, totals, hasItems: sections.length > 0 && (p.panelCount > 0 || p.matCost > 0 || p.fittingCost > 0) };
+  const perFurniture = buildPerFurniture(scope, p, totals);
+  return { sections, totals, perFurniture, hasItems: sections.length > 0 && (p.panelCount > 0 || p.matCost > 0 || p.fittingCost > 0) };
 }
 
 function itemRow(it) {
@@ -70,6 +108,28 @@ function itemRow(it) {
     '<td class="quote-unit">' + esc(it.unit) + '</td>' +
     '<td class="quote-num">' + esc(money(it.unitPrice)) + '</td>' +
     '<td class="quote-num"><b>' + esc(money(it.amount)) + '</b></td></tr>';
+}
+
+function perFurnitureHtml(pf) {
+  if (!pf) return '';
+  const lines = (pf.rows || []).map((r) => ({ id: r.id, name: r.name, gross: r.gross, common: false }));
+  if (pf.hasCommon) lines.push({ id: null, name: t('quote.perFurniture.common'), gross: pf.common, common: true });
+  if (!lines.length) return '';
+  let html = '<section class="quote-section quote-per-furniture" data-section="per-furniture">';
+  html += '<div class="quote-section-head"><h3 class="quote-section-title">' + esc(t('quote.perFurniture.title')) + '</h3>' +
+    '<span class="quote-section-total">' + esc(money(pf.total)) + '</span></div>';
+  html += '<table class="quote-table quote-furniture-table"><thead><tr>' +
+    '<th>' + esc(t('quote.perFurniture.item')) + '</th>' +
+    '<th class="quote-num">' + esc(t('quote.perFurniture.amount')) + '</th>' +
+    '</tr></thead><tbody>';
+  lines.forEach((ln) => {
+    const attrs = ln.common ? ' class="quote-common" data-common="1"' : (' data-furniture-id="' + esc(ln.id) + '"');
+    html += '<tr' + attrs + '><td class="quote-name">' + esc(ln.name) + '</td>' +
+      '<td class="quote-num"><b>' + esc(money(ln.gross)) + '</b></td></tr>';
+  });
+  html += '</tbody><tfoot><tr class="quote-subtotal"><td>' + esc(t('quote.perFurniture.total')) + '</td>' +
+    '<td class="quote-num"><b>' + esc(money(pf.total)) + '</b></td></tr></tfoot></table></section>';
+  return html;
 }
 
 function sectionHtml(sec) {
@@ -103,7 +163,7 @@ export function quoteHTML(scope) {
     '<span><b>' + esc(t('quote.meta.hours')) + ':</b> ' + esc(qtyFmt(tt.hours)) + ' h</span>' +
     '<span><b>' + esc(t('quote.meta.items')) + ':</b> ' + esc(String(tt.panelCount)) + '</span>' +
     '</div>';
-  html += '<div class="quote-items">' + q.sections.map(sectionHtml).join('') + '</div>';
+  html += '<div class="quote-items">' + q.sections.map(sectionHtml).join('') + perFurnitureHtml(q.perFurniture) + '</div>';
   html += '<div class="quote-summary">';
   html += '<div class="quote-card"><div class="quote-card-label">' + esc(t('price.direct')) + '</div>' +
     '<div class="quote-card-value">' + esc(money(tt.direct)) + '</div></div>';
@@ -139,6 +199,15 @@ export function quoteCSV(scope) {
     });
     L.push([sec.label, t('quote.sum.subtotal'), '', '', '', num(sec.total)].join(';'));
   });
+  const pf = q.perFurniture;
+  if (pf) {
+    const cell = (v) => String(v == null ? '' : v).replace(/;/g, ',');
+    L.push('');
+    L.push(t('quote.perFurniture.title') + ';' + t('quote.perFurniture.amount'));
+    (pf.rows || []).forEach((r) => L.push(cell(r.name) + ';' + num(r.gross)));
+    if (pf.hasCommon) L.push(cell(t('quote.perFurniture.common')) + ';' + num(pf.common));
+    L.push(cell(t('quote.perFurniture.total')) + ';' + num(pf.total));
+  }
   const tt = q.totals;
   L.push('');
   L.push(t('quote.csv.summary') + ';' + t('quote.col.amount'));

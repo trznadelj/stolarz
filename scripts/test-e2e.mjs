@@ -330,7 +330,7 @@ try {
     };
   });
   check(nastCard.found && nast.cabinet && nast.elements > 50, 'Pokój nastolatka: szafa z kreatora (mebel-generyczny) wczytana (' + nast.elements + ' elem.)');
-  check(nast.w === 1200 && nast.h === 2000 && nast.d === 600 && nast.doors === 2 && nast.rail === 1 && nast.drawers === 2 && nast.shelves >= 4, 'Pokój nastolatka: szafa 1200×2000×600, 2 drzwi, drążek, półki i 2 szuflady (' + JSON.stringify({ doors: nast.doors, shelves: nast.shelves, rail: nast.rail, drawers: nast.drawers }) + ')');
+  check(nast.w === 1400 && nast.h === 2500 && nast.d === 620 && nast.doors === 2 && nast.rail === 2 && nast.drawers === 2 && nast.shelves >= 5, 'Pokój nastolatka: szafa przesuwna 1400×2500×620, 2 skrzydła, 2 drążki, półki i 2 szuflady (' + JSON.stringify({ doors: nast.doors, shelves: nast.shelves, rail: nast.rail, drawers: nast.drawers }) + ')');
   check(nast.drcErrors === 0, 'Pokój nastolatka: DRC 0 błędów' + (nast.drcErrors ? ': ' + nast.drcErr.join(' | ') : ' (łącznie ' + nast.drcTotal + ' uwag)'));
 
   // 7) Nowe pomieszczenie (kreator wymiarów)

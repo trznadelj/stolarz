@@ -1,7 +1,7 @@
 import * as store from './store.js';
 import { t } from './i18n.js';
 
-// S29: Okno wyboru materiału — ulubione (localStorage), kategorie, duże kafle, mało opcji naraz.
+// Okno wyboru materiału — ulubione (localStorage), kategorie, duże kafle, mało opcji naraz.
 export const FAV_KEY = 'stolarz_fav_materials';
 export const PAGE_SIZE = 6;
 

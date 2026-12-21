@@ -31,7 +31,7 @@ export const KITCHEN_TYPES = [
   { key: 'corner', zone: 'base', kind: 'szafka-narozna', w: 900, h: 720, d: 560, icon: '◢', labelKey: 'kt.type.corner', shortKey: 'kt.short.corner', params: {}, front: 'corner' },
   { key: 'waste', zone: 'base', kind: 'szafka-kosz', w: 450, h: 720, d: 560, icon: '⌫', labelKey: 'kt.type.waste', shortKey: 'kt.short.waste', params: {}, front: 'pullout' },
   { key: 'countertop', zone: 'base', kind: 'blat', w: 600, h: 38, d: 620, icon: '▭', labelKey: 'kt.type.countertop', shortKey: 'kt.short.countertop', params: {}, front: 'countertop', counterOnly: true },
-  { key: 'tall', zone: 'base', kind: 'szafka', w: 600, h: 2100, d: 560, icon: '▮', labelKey: 'kt.type.tall', shortKey: 'kt.short.tall', params: { doors: 2, drawers: 0, shelfCount: 4, legs: 0 }, front: 'tall', tall: true },
+  { key: 'tall', zone: 'base', kind: 'szafka', w: 600, h: 2100, d: 560, icon: '▮', labelKey: 'kt.type.tall', shortKey: 'kt.short.tall', params: { doors: 1, drawers: 0, shelfCount: 5, legs: 0 }, front: 'tall', tall: true },
   { key: 'wall-door', zone: 'wall', kind: 'szafka-wiszaca', w: 600, h: 700, d: 320, icon: '▯', labelKey: 'kt.type.wallDoor', shortKey: 'kt.short.wallDoor', params: { doors: 2, drawers: 0, shelfCount: 1, connectionTop: 'confirmat' }, front: 'doors' },
   { key: 'wall-drawers', zone: 'wall', kind: 'szafka-wiszaca', w: 600, h: 700, d: 320, icon: '≡', labelKey: 'kt.type.wallDrawers', shortKey: 'kt.short.wallDrawers', params: { doors: 0, drawers: 2, shelfCount: 0, connectionTop: 'confirmat' }, front: 'drawers' },
   { key: 'hood', zone: 'wall', kind: 'szafka-pod-okap', w: 600, h: 360, d: 300, icon: '⌂', labelKey: 'kt.type.hood', shortKey: 'kt.short.hood', params: { doors: 2, connectionTop: 'confirmat' }, front: 'hood' },
@@ -110,6 +110,30 @@ export function ensureKitchenRun() {
 }
 
 export function getKitchenRun() { return ensureKitchenRun(); }
+
+// Liczba półek w szafce wysokiej wg wysokości (2100 mm → 5, 2500 mm → 6; sensowne odstępy ~300-360 mm).
+export function tallShelfCount(h) {
+  const H = Number(h) || 2100;
+  return Math.max(4, Math.min(8, Math.round((H - 200) / 380)));
+}
+
+// Sugerowane (standardowe) wysokości w ciągu kuchennym — znormalizowane do sufitu pomieszczenia.
+// Zwraca mm: blat (top) 853-859, szafki górne 600-900 (do sufitu = ceiling - 1450), wysokie 2100-2200 (do sufitu = ceiling).
+export function suggestedHeights(runArg) {
+  const run = runArg || ensureKitchenRun();
+  const room = store.room || {};
+  const ceiling = Math.max(1800, Math.round(Number(run && run.ceilingHeight) || Number(room.height) || 2500));
+  const baseCarcass = 720;
+  const counterTop = PLINTH_H + baseCarcass + TOP_THICK; // 100 + 720 + 38 = 858
+  const wallToCeiling = Math.max(150, ceiling - WALL_BASE_Y);
+  const tallToCeiling = Math.max(900, ceiling);
+  return {
+    ceiling, plinth: PLINTH_H, baseCarcass, counterThickness: TOP_THICK, counterTop,
+    counterMin: 850, counterMax: 900,
+    wall: { min: 600, max: 900, baseY: WALL_BASE_Y, toCeiling: wallToCeiling, suggested: Math.max(600, Math.min(900, wallToCeiling)) },
+    tall: { min: 2100, max: 2200, toCeiling: tallToCeiling, suggested: Math.max(2100, Math.min(2200, tallToCeiling)) }
+  };
+}
 
 function makeItem(typeKey) {
   const tp = TYPE_MAP[typeKey];
@@ -735,7 +759,7 @@ function buildParamsFor(tp, dims, run, item) {
   }
   if (tp.key === 'tall') {
     base.legs = 0;
-    base.drawers = 0; base.shelfCount = 4;
+    base.drawers = 0; base.shelfCount = tallShelfCount(dims.h);
   }
   if (item) {
     if (item.doors != null && item.doors !== '') base.doors = Math.max(0, Math.min(2, Math.round(Number(item.doors))));
@@ -1001,10 +1025,18 @@ function sideHTML(run, lay) {
     s += '<div class="kd-prop-head"><span class="kt-num">K' + sel.num + '</span> <b>' + esc(T(tp.labelKey)) + '</b></div>';
     s += '<div class="kd-fields">';
     s += fieldRow(T('kt.width'), 'kt-sel-w', sel.width, 100, 2400, 10, 'mm');
+    const sg = suggestedHeights(run);
     if (!tp.counterOnly) {
       const maxH = tp.tall ? Math.max(900, lay.roomH) : (tp.key === 'dishwasher' ? 820 : (tp.zone === 'wall' ? Math.max(200, lay.roomH - WALL_BASE_Y) : BASE_MAX_H));
       s += fieldRow(T('kt.height'), 'kt-sel-h', sel.height, tp.tall ? 900 : (tp.key === 'dishwasher' ? 600 : (tp.zone === 'wall' ? 150 : 300)), maxH, 10, 'mm');
       s += fieldRow(T('kt.depth'), 'kt-sel-d', sel.depth, 150, 900, 10, 'mm');
+      // Podpowiedź: sugerowana wysokość (nie wymusza zmiany — tylko podaje sensowny zakres)
+      if (tp.tall) s += '<div class="kd-note kt-hint" style="grid-column:1/-1">' + esc(tt('kt.hint.tall', { min: sg.tall.min, max: sg.tall.max, top: sg.tall.toCeiling })) + '</div>';
+      else if (tp.key === 'dishwasher') s += '<div class="kd-note kt-hint" style="grid-column:1/-1">' + esc(tt('kt.hint.base', { top: sg.counterTop })) + '</div>';
+      else if (tp.zone === 'wall') s += '<div class="kd-note kt-hint" style="grid-column:1/-1">' + esc(tt('kt.hint.wall', { min: sg.wall.min, max: sg.wall.max, top: sg.wall.toCeiling })) + '</div>';
+      else s += '<div class="kd-note kt-hint" style="grid-column:1/-1">' + esc(tt('kt.hint.base', { top: sg.counterTop })) + '</div>';
+    } else {
+      s += '<div class="kd-note kt-hint">' + esc(tt('kt.hint.countertop', { top: sg.counterTop })) + '</div>';
     }
     const doorsCapable = !tp.counterOnly && (tp.front === 'doors' || tp.front === 'hood' || tp.front === 'sink' || tp.front === 'tall');
     if (doorsCapable) {
@@ -1031,6 +1063,16 @@ function sideHTML(run, lay) {
       '</div><div class="kd-btn-row">' +
       '<button type="button" data-act="dup" data-id="' + esc(sel.item.id) + '">⧉ ' + esc(T('kt.duplicate')) + '</button>' +
       '<button type="button" data-act="del" data-id="' + esc(sel.item.id) + '" class="danger">✕ ' + esc(T('kt.delete')) + '</button>' +
+      '</div>';
+  }
+  // Sugerowane wysokości (znormalizowane pod sufit pomieszczenia) — podpowiedź, nie wymuszenie.
+  {
+    const sg = suggestedHeights(run);
+    s += '<div class="kd-sec-title">' + esc(T('kt.suggestTitle')) + '</div>';
+    s += '<div class="kd-note kt-suggest">' +
+      '<div>' + esc(tt('kt.suggestBase', { h: sg.baseCarcass, plinth: sg.plinth, top: sg.counterThickness, counter: sg.counterTop })) + '</div>' +
+      '<div>' + esc(tt('kt.suggestWall', { min: sg.wall.min, max: sg.wall.max, base: sg.wall.baseY, ceil: sg.ceiling, top: sg.wall.toCeiling })) + '</div>' +
+      '<div>' + esc(tt('kt.suggestTall', { min: sg.tall.min, max: sg.tall.max, ceil: sg.ceiling, top: sg.tall.toCeiling })) + '</div>' +
       '</div>';
   }
   s += '<div class="kd-sec-title">' + esc(T('kt.settings')) + '</div>';

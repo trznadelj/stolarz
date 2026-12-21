@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import * as i18n from './i18n.js';
 const $ = store.$;
 
 export async function api(path, opts) {
@@ -13,8 +14,11 @@ export async function api(path, opts) {
 }
 
 export function openAuth(mode) {
-  $('auth-title').textContent = mode === 'register' ? 'Rejestracja' : 'Logowanie';
-  $('auth-submit').textContent = mode === 'register' ? 'Utwórz konto' : 'Zaloguj';
+  const title = $('auth-title'), submit = $('auth-submit');
+  title.textContent = i18n.t(mode === 'register' ? 'auth.register' : 'auth.login');
+  title.dataset.i18n = mode === 'register' ? 'auth.register' : 'auth.login';
+  submit.textContent = i18n.t(mode === 'register' ? 'auth.createAccount' : 'auth.login');
+  submit.dataset.i18n = mode === 'register' ? 'auth.createAccount' : 'auth.login';
   $('auth-form').dataset.mode = mode;
   $('auth-error').classList.add('hidden');
   $('auth-user').value = ''; $('auth-pass').value = '';
@@ -49,7 +53,7 @@ export async function saveProject() {
   const name = $('project-name').value.trim() || 'Bez nazwy';
   store.state.name = name;
   if (store.DEMO) { downloadProject(); return; }
-  if (!store.token) { openAuth('login'); alert('Zaloguj się, aby zapisywać projekty na serwerze.'); return; }
+  if (!store.token) { openAuth('login'); alert(i18n.t('auth.needLogin')); return; }
   try {
     const body = { name, data: store.serializeProject() };
     if (store.state._serverId) await api('/api/project/' + store.state._serverId, { method: 'PUT', body });

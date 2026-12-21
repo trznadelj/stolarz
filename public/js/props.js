@@ -1,5 +1,8 @@
 import * as store from './store.js';
-import { buildScene, setSelected, elementAnchor } from './scene.js';
+import { buildScene, setSelected, elementAnchor, toggleLamp, toggleCurtain } from './scene.js';
+import { isLampElement, isCurtainElement } from './decorations.js';
+import { PAINTING_STYLES, PAINTING_FRAMES, fileToPaintingDataURL } from './paintings.js';
+import { CURTAIN_COLORS } from './appliances.js';
 import { rotateSelected } from './interaction.js';
 import * as templates from './templates.js';
 import * as blatTpl from './templates/blat.js';
@@ -222,6 +225,7 @@ export function refreshProps() {
         (hasDrawers ? '<div class="props-field"><label>' + t('p.runner') + '</label><select id="as-runner">' + DRAWER_SYSTEMS.map((s) => '<option value="' + s.id + '"' + ((p.runner || 'lm-rolkowa') === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('') + '</select></div>' : '') +
         (hasDrawerTh ? '<div class="props-field"><label>' + t('a.drawerConnector') + '</label><select id="as-drawerconn"><option value="confirmat"' + ((p.drawerConnector || 'confirmat') === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + ((p.drawerConnector || 'confirmat') === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div>' : '') +
         (isSliding ? '<div class="props-field"><label>' + t('a.slideSystem') + '</label><select id="as-slidesys">' + SLIDING_SYSTEMS.map((s) => '<option value="' + s.id + '"' + ((p.slideSystem || 'sevroll-frame-line') === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('') + '</select></div>' : '') +
+        (isSliding ? '<div class="props-field"><label>' + t('a.mirrorLeaf') + '</label><select id="as-mirrorleaf">' + [0, 1, 2, 3, 4].map((n) => '<option value="' + n + '"' + ((Number(p.mirrorLeaf) || 0) === n ? ' selected' : '') + '>' + (n === 0 ? t('cb.slidingMirrorNone') : t('cb.mirrorLeafN').replace('{n}', String(n))) + '</option>').join('') + '</select></div>' : '') +
         ((hasDrawers || hasDoors || isSliding) ? '<div class="props-field"><label>' + t('a.handleModel') + '</label><select id="as-handlemodel">' + HANDLES.map((h) => '<option value="' + h.id + '"' + ((p.handleModel || 'bar-128-black') === h.id ? ' selected' : '') + '>' + handleLabel(h) + '</option>').join('') + '</select></div>' : '') +
         (isDesk
           ? '<div class="props-row">' + connField('top', 'a.connTop', p.connectionTop) + connField('rail', 'a.connRail', p.connectionRail) + (kind === 'biurko-sz' ? connField('bottom', 'a.connBottom', p.connectionBottom) : '') + '</div>'
@@ -263,6 +267,29 @@ export function refreshProps() {
       '<input type="range" id="p-cover-range" min="0" max="100" step="5" value="' + pct + '">' +
       '</div>';
   }
+  // Dekoracje: obraz (wariant / własne zdjęcie / ramka / passe-partout), zasłony (kolor), lampa (włącznik światła)
+  let decorHtml = '';
+  if (el.type === 'appliance' && el.appliance === 'painting') {
+    const curStyle = el.image ? 'custom' : (PAINTING_STYLES.indexOf(el.art) >= 0 ? el.art : 'abstract');
+    const curFrame = PAINTING_FRAMES.indexOf(el.frame) >= 0 ? el.frame : 'wood';
+    const styleOpts = PAINTING_STYLES.map((s) => '<option value="' + s + '"' + (curStyle === s ? ' selected' : '') + '>' + t('art.' + s) + '</option>').join('') + (el.image ? '<option value="custom"' + (curStyle === 'custom' ? ' selected' : '') + '>' + t('art.custom') + '</option>' : '');
+    const frameOpts = PAINTING_FRAMES.map((f) => '<option value="' + f + '"' + (curFrame === f ? ' selected' : '') + '>' + t('frame.' + f) + '</option>').join('');
+    decorHtml = '<div class="props-field"><label>' + t('p.paintingStyle') + '</label><select id="p-art">' + styleOpts + '</select></div>' +
+      '<div class="props-field"><label>' + t('p.frame') + '</label><select id="p-frame">' + frameOpts + '</select></div>' +
+      '<div class="props-field"><label><input type="checkbox" id="p-matte"' + (el.matte !== false ? ' checked' : '') + '> ' + t('p.matte') + '</label></div>' +
+      '<div class="props-field"><button type="button" id="btn-art-upload" class="wide">🖼️ ' + t('p.changeImage') + '</button>' +
+      (el.image ? '<button type="button" id="btn-art-clear" class="wide">🗑 ' + t('p.removeImage') + '</button>' : '') +
+      '<input type="file" id="p-art-file" accept="image/jpeg,image/png,image/webp" class="hidden"></div>' +
+      (el.image ? '<div class="hint" style="margin:2px 0 6px">' + t('p.imageInfo') + '</div>' : '');
+  } else if (el.type === 'appliance' && el.appliance === 'curtains') {
+    const curCol = CURTAIN_COLORS[el.color] != null ? el.color : 'linen';
+    const colOpts = Object.keys(CURTAIN_COLORS).map((c) => '<option value="' + c + '"' + (curCol === c ? ' selected' : '') + '>' + t('col.' + c) + '</option>').join('');
+    decorHtml = '<div class="props-field"><label>' + t('p.curtainColor') + '</label><select id="p-curtain-color">' + colOpts + '</select></div>' +
+      '<div class="props-field"><button type="button" id="btn-curtain-toggle" class="wide">' + (el.curtainOpen ? '↔ ' + t('p.curtainClose') : '↔ ' + t('p.curtainOpen')) + '</button></div>';
+  }
+  if (isLampElement(el)) {
+    decorHtml += '<div class="props-field"><button type="button" id="btn-lamp-toggle" class="wide">' + (el.lightOn === false ? '💡 ' + t('p.lampOn') : '🌙 ' + t('p.lampOff')) + '</button></div>';
+  }
   let handleHtml = '';
   if (el.type === 'drawer' || (el.type === 'door' && el.doorType !== 'sliding')) {
     const curH = el.handle === false ? 'none' : (el.handleModel || 'bar-128-black');
@@ -291,6 +318,7 @@ export function refreshProps() {
     dims +
     '<div class="props-field"><label>' + t('p.material') + '</label><select id="p-mat">' + matOptions + '</select><button type="button" id="p-mat-pick" class="mat-pick-btn" data-mat-pick="p-mat">❤ ' + t('mp.pick') + '</button></div>' +
     coverHtml +
+    decorHtml +
     handleHtml +
     '</div></details>' +
     '<details class="asm-details' + (showAdv ? '' : ' profile-hidden') + '" id="adv-params-details"' + (advParamsOpen ? ' open' : '') + '><summary>' + t('p.advanced') + '</summary><div style="padding:2px">' +
@@ -481,6 +509,7 @@ export function refreshProps() {
           topLight: $('as-toplight') ? $('as-toplight').checked : grp.assembly.params.topLight,
           underLight: $('as-underlight') ? $('as-underlight').checked : (grp.assembly.params.underLight !== false),
         trackShelf: $('as-trackshelf') ? $('as-trackshelf').checked : (grp.assembly.params.trackShelf !== false),
+        mirrorLeaf: $('as-mirrorleaf') ? Math.max(0, Math.min(4, Number($('as-mirrorleaf').value) || 0)) : (Number(grp.assembly.params.mirrorLeaf) || 0),
           legsOn: $('as-legson') ? $('as-legson').checked : (grp.assembly.params.legsOn !== false),
           legs: $('as-legs') ? (KITCHEN_LEG_KINDS.indexOf(grp.assembly.kind) >= 0 ? Math.max(80, Math.min(150, Number($('as-legs').value) || 100)) : Math.max(0, Math.min(400, Number($('as-legs').value) || 0))) : ($('as-bed-legs') ? Math.max(0, Math.min(200, Number($('as-bed-legs').value) || 0)) : ($('as-sk-legs') ? Math.max(0, Math.min(300, Number($('as-sk-legs').value) || 0)) : grp.assembly.params.legs)),
           recess: $('as-recess') ? Math.max(0, Math.min(300, Number($('as-recess').value) || 0)) : grp.assembly.params.recess,
@@ -525,6 +554,7 @@ export function refreshProps() {
       if ($('as-runner')) $('as-runner').onchange = applyParams;
       if ($('as-drawerconn')) $('as-drawerconn').onchange = applyParams;
       if ($('as-slidesys')) $('as-slidesys').onchange = applyParams;
+      if ($('as-mirrorleaf')) $('as-mirrorleaf').onchange = applyParams;
       if ($('as-hangers')) $('as-hangers').onchange = applyParams;
       if ($('as-handlemodel')) $('as-handlemodel').onchange = applyParams;
       if ($('as-connection-top')) $('as-connection-top').onchange = applyParams;
@@ -606,6 +636,43 @@ export function refreshProps() {
     if ($('p-cover-range')) $('p-cover-range').oninput = (e) => setCover((Number(e.target.value) || 0) / 100);
     if ($('btn-cover-up')) $('btn-cover-up').onclick = () => setCover(1);
     if ($('btn-cover-down')) $('btn-cover-down').onclick = () => setCover(0);
+  }
+  if ($('p-art')) {
+    $('p-art').onchange = (e) => {
+      store.pushUndo('Obraz');
+      const val = e.target.value;
+      if (val === 'custom' && el.image) el.art = 'custom';
+      else if (val !== 'custom') { el.art = val; el.image = null; }
+      buildScene();
+      refreshProps();
+    };
+    $('p-frame').onchange = (e) => { el.frame = e.target.value; buildScene(); };
+    $('p-matte').onchange = (e) => { el.matte = !!e.target.checked; buildScene(); };
+    $('btn-art-upload').onclick = () => { const f = $('p-art-file'); if (f) f.click(); };
+    $('p-art-file').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      fileToPaintingDataURL(file, (dataUrl, err, aspect) => {
+        if (!dataUrl || err) return;
+        store.pushUndo('Zdjęcie obrazu');
+        el.image = dataUrl;
+        el.art = 'custom';
+        el.imageAspect = aspect || 0.8;
+        buildScene();
+        refreshProps();
+        try { if (store.hooks.afterStateChange) store.hooks.afterStateChange(); } catch (err2) {}
+      });
+    };
+    if ($('btn-art-clear')) $('btn-art-clear').onclick = () => { store.pushUndo('Usunięcie zdjęcia'); el.image = null; el.imageAspect = null; el.art = PAINTING_STYLES.indexOf(el.art) >= 0 ? el.art : 'abstract'; buildScene(); refreshProps(); };
+  }
+  if ($('p-curtain-color')) {
+    $('p-curtain-color').onchange = (e) => { el.color = e.target.value; buildScene(); };
+  }
+  if ($('btn-lamp-toggle')) {
+    $('btn-lamp-toggle').onclick = () => { toggleLamp(el.id); };
+  }
+  if ($('btn-curtain-toggle')) {
+    $('btn-curtain-toggle').onclick = () => { toggleCurtain(el.id); };
   }
   $('rot-x').onclick = () => rotateSelected('x');
   $('rot-y').onclick = () => rotateSelected('y');

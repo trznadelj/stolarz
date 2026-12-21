@@ -56,6 +56,7 @@ export function initWardrobeWizard() {
       width: W, height: H, depth: D,
       doors: Number($('wiz-doors').value) || 2,
       slideSystem: $('wiz-system') ? $('wiz-system').value : undefined,
+      mirrorLeaf: Math.max(0, Math.min(4, Number($('wiz-mirror') ? $('wiz-mirror').value : 0) || 0)),
       interior,
       hangers: Math.max(2, Math.min(12, Math.round(W / 350))),
       shelfCount: 0, interiorShelfCount: 4, interiorDrawerCount: 3

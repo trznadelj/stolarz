@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Generuje lokalny certyfikat TLS dla Stolarza: localhost, 127.0.0.1 i wykryte LAN IPv4.
-// Preferuje mkcert (zaufany lokalny CA). Gdy brak mkcert — pobiera mkcert.exe (Windows amd64)
-// do C:\openclaw\tools\mkcert.exe i uruchamia "mkcert -install"; jeśli to się nie uda, wypisuje
+// Preferuje mkcert (zaufany lokalny CA): najpierw MKCERT_PATH, potem mkcert z PATH.
+// Gdy brak mkcert — pobiera mkcert.exe (Windows amd64) do katalogu narzędzi repo `.tools/`
+// (lub STOLARZ_TOOLS_DIR) i uruchamia "mkcert -install"; jeśli to się nie uda, wypisuje
 // instrukcję ręczną. Fallback: openssl (self-signed, z ostrzeżeniem).
 // Użycie: npm run cert
 
@@ -17,8 +18,9 @@ const CERT_FILE = path.join(CERT_DIR, 'cert.pem');
 const KEY_FILE = path.join(CERT_DIR, 'key.pem');
 const IS_WIN = process.platform === 'win32';
 const MKCERT_VERSION = 'v1.4.4';
-const MKCERT_PATH_WIN = 'C:\\openclaw\\tools\\mkcert.exe';
-const defaultMkcertPath = IS_WIN ? MKCERT_PATH_WIN : path.join(os.homedir(), '.local', 'bin', 'mkcert');
+const TOOLS_DIR = process.env.STOLARZ_TOOLS_DIR || path.join(ROOT, '.tools');
+const LOCAL_MKCERT_PATH = path.join(TOOLS_DIR, IS_WIN ? 'mkcert.exe' : 'mkcert');
+const ENV_MKCERT_PATH = process.env.MKCERT_PATH || '';
 
 function run(cmd, args, opts) {
   return spawnSync(cmd, args, Object.assign({ encoding: 'utf8' }, opts || {}));
@@ -48,17 +50,17 @@ function mkcertAsset() {
 }
 
 async function downloadMkcert() {
-  fs.mkdirSync(path.dirname(defaultMkcertPath), { recursive: true });
+  fs.mkdirSync(path.dirname(LOCAL_MKCERT_PATH), { recursive: true });
   const url = 'https://github.com/FiloSottile/mkcert/releases/download/' + MKCERT_VERSION + '/' + mkcertAsset();
   console.log('Pobieram mkcert: ' + url);
   const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'stolarz-gen-cert' }, signal: AbortSignal.timeout(60000) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length < 100000) throw new Error('pobrany plik jest za mały (' + buf.length + ' B)');
-  fs.writeFileSync(defaultMkcertPath, buf);
-  if (!IS_WIN) fs.chmodSync(defaultMkcertPath, 0o755);
-  console.log('Zapisano mkcert: ' + defaultMkcertPath + ' (' + (Math.round((buf.length / 1048576) * 10) / 10) + ' MB)');
-  return defaultMkcertPath;
+  fs.writeFileSync(LOCAL_MKCERT_PATH, buf);
+  if (!IS_WIN) fs.chmodSync(LOCAL_MKCERT_PATH, 0o755);
+  console.log('Zapisano mkcert: ' + LOCAL_MKCERT_PATH + ' (' + (Math.round((buf.length / 1048576) * 10) / 10) + ' MB)');
+  return LOCAL_MKCERT_PATH;
 }
 
 function installCa(mk) {
@@ -131,8 +133,12 @@ async function main() {
   const lan = lanIps();
   const hosts = ['localhost', '127.0.0.1'].concat(lan);
   let mk = null;
-  if (fs.existsSync(defaultMkcertPath)) mk = defaultMkcertPath;
+  if (ENV_MKCERT_PATH) {
+    if (fs.existsSync(ENV_MKCERT_PATH)) mk = ENV_MKCERT_PATH;
+    else console.warn('[!] MKCERT_PATH wskazuje na nieistniejący plik: ' + ENV_MKCERT_PATH);
+  }
   if (!mk) mk = findOnPath();
+  if (!mk && fs.existsSync(LOCAL_MKCERT_PATH)) mk = LOCAL_MKCERT_PATH;
   if (!mk) {
     try { mk = await downloadMkcert(); }
     catch (e) { console.warn('Nie udało się pobrać mkcert: ' + ((e && e.message) || e)); }
@@ -152,7 +158,7 @@ async function main() {
     return;
   }
   console.error('Nie znaleziono mkcert ani openssl. Zainstaluj mkcert (https://github.com/FiloSottile/mkcert/releases)');
-  console.error('lub openssl, albo wygeneruj ręcznie .certs/cert.pem i .certs/key.pem dla: ' + hosts.join(', '));
+  console.error('lub openssl, ustaw MKCERT_PATH, albo wygeneruj ręcznie .certs/cert.pem i .certs/key.pem dla: ' + hosts.join(', '));
   process.exitCode = 1;
 }
 

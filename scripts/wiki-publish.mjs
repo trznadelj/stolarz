@@ -2,7 +2,7 @@
 // Publikacja stron wiki z docs/wiki/*.md do repozytorium GitHub Wiki.
 // Skrypt tylko klonuje repo wiki do katalogu tymczasowego i kopiuje strony — NIE robi pusha.
 // Uzycie: node scripts/wiki-publish.mjs [--out <katalog>]
-// Zmienne: GIT_BIN (sciezka do git), WIKI_URL (domyslnie https://github.com/trznadelj/stolarz.wiki.git)
+// Zmienne: GIT_PATH lub GIT_BIN (sciezka do git), WIKI_URL (domyslnie https://github.com/trznadelj/stolarz.wiki.git)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,11 +21,8 @@ function argValue(flag) {
 const outDir = path.resolve(argValue('--out') || path.join(os.tmpdir(), 'stolarz-wiki'));
 
 function gitExecutable() {
+  if (process.env.GIT_PATH) return process.env.GIT_PATH;
   if (process.env.GIT_BIN) return process.env.GIT_BIN;
-  if (process.platform === 'win32') {
-    const bundled = 'C:/openclaw/tools/git/cmd/git.exe';
-    if (fs.existsSync(bundled)) return bundled;
-  }
   return 'git';
 }
 const GIT = gitExecutable();

@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { connectionName, isConnType, DEFAULT_ECCENTRIC_VARIANT, DEFAULT_THROUGH_VARIANT } from './connectors.js';
+import { normalizeCeilingLight } from './ceiling-light.js';
 // Wspólny stan, narzędzia, fabryki elementów, undo/redo.
 export const UNITS = 'mm';
 // Tryb demo: ustawiane na true przez workflow GitHub Pages (statyczna wersja).
@@ -154,6 +155,9 @@ export let undoStack = [];
 export let redoStack = [];
 let undoLabels = [];
 let redoLabels = [];
+// Równoległe migawki otworów (pokój/okna/drzwi) dla undo/redo — stan mebli jest w undoStack/redoStack.
+let undoOpenings = [];
+let redoOpenings = [];
 export let multiSelect = [];
 export let xray = false;
 export let gridSize = 1;
@@ -201,6 +205,7 @@ export let floorColor = '#b07a45'; // kolor podłogi (deski lub płytki)
 export let floorType = 'planks'; // 'planks' | 'tiles' | 'microcement'
 export let wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
 export let baseboard = { enabled: true, height: 80, color: '#e8e2d6' }; // listwy przypodłogowe (domyślnie włączone)
+export let ceilingLight = { enabled: false, variant: 'perimeter', color: 'warm', brightness: 75 }; // oświetlenie sufitowe LED (cove/halo) — domyślnie wyłączone
 export let slope = 0; // skos sufitu (spadek w mm od jednej ściany do drugiej)
 export let slopeAngle = 40; // kąt skosu (stopnie) — dla skosu łamanego (poddasze)
 export let sun = { enabled: true, north: 0, hour: 12, day: 172 };
@@ -209,7 +214,7 @@ export let lampBrightness = 1; // globalna jasność lampek/źródeł światła 
 export let token = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_token')) || null;
 export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
 
-export const hooks = { afterStateChange: () => {}, afterProjectLoad: () => {}, refreshProps: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {} };
+export const hooks = { afterStateChange: () => {}, afterProjectLoad: () => {}, refreshProps: () => {}, draftSoon: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {} };
 
 export function getEl(id) { return state && state.elements ? state.elements.find((e) => e.id === id) || null : null; }
 export function getGroup(id) { return state && state.groups ? state.groups.find((g) => g.id === id) || null : null; }
@@ -334,29 +339,41 @@ export function wallHit(box, eps) {
 
 export function pushUndo(label) {
   undoStack.push(clone(state));
+  undoOpenings.push(clone(openings));
   undoLabels.push(label || '');
-  if (undoStack.length > 120) { undoStack.shift(); undoLabels.shift(); }
+  if (undoStack.length > 120) { undoStack.shift(); undoOpenings.shift(); undoLabels.shift(); }
   redoStack = [];
+  redoOpenings = [];
   redoLabels = [];
   updateUndoButtons();
+}
+function afterUndoRedo() {
+  hooks.afterStateChange();
+  if (typeof hooks.afterOpeningChange === 'function') hooks.afterOpeningChange();
 }
 export function undo() {
   if (!undoStack.length) return;
   redoStack.push(clone(state));
+  redoOpenings.push(clone(openings));
   redoLabels.push(undoLabels.length ? undoLabels[undoLabels.length - 1] : '');
   state = undoStack.pop();
+  const opSnap = undoOpenings.pop();
+  if (opSnap) openings = opSnap;
   if (undoLabels.length) undoLabels.pop();
   selectedId = null;
-  hooks.afterStateChange();
+  afterUndoRedo();
 }
 export function redo() {
   if (!redoStack.length) return;
   undoStack.push(clone(state));
+  undoOpenings.push(clone(openings));
   undoLabels.push(redoLabels.length ? redoLabels[redoLabels.length - 1] : '');
   state = redoStack.pop();
+  const opSnap = redoOpenings.pop();
+  if (opSnap) openings = opSnap;
   if (redoLabels.length) redoLabels.pop();
   selectedId = null;
-  hooks.afterStateChange();
+  afterUndoRedo();
 }
 export function updateUndoButtons() {
   const bu = $('btn-undo'), br = $('btn-redo');
@@ -373,7 +390,7 @@ export function updateUndoButtons() {
 }
 export function setState(s) { state = s; }
 export function setSelectedId(id) { selectedId = id; }
-export function clearHistory() { undoStack = []; redoStack = []; undoLabels = []; redoLabels = []; }
+export function clearHistory() { undoStack = []; redoStack = []; undoLabels = []; redoLabels = []; undoOpenings = []; redoOpenings = []; }
 export function setMultiSelect(arr) { multiSelect = arr; }
 export function setXray(v) { xray = v; }
 export function setGridSize(v) { gridSize = v; }
@@ -393,6 +410,7 @@ export function setFloorColor(v) { floorColor = v; }
 export function setFloorType(v) { floorType = v === 'tiles' ? 'tiles' : (v === 'microcement' ? 'microcement' : 'planks'); }
 export function setWallBand(v) { wallBand = v; }
 export function setBaseboard(v) { baseboard = v; }
+export function setCeilingLight(v) { ceilingLight = normalizeCeilingLight(v); }
 // Ściany rysowane w rzucie (wielopokojowe mieszkanie): odcinki w mm [x1,z1,x2,z2,grubość, wysokość].
 export let planWalls = [];
 export function addPlanWall(w) { planWalls.push(w); }
@@ -420,6 +438,23 @@ export function setLampBrightness(v) {
 
 export let openings = [];
 export function addOpening(type, wall, pos, w, opts) { const o = { id: newId('o'), type, wall, pos: pos || 0.5, open: 0 }; if (w) o.w = w; if (opts) Object.keys(opts).forEach((k) => { if (opts[k] !== undefined && opts[k] !== null) o[k] = opts[k]; }); openings.push(o); return o; }
+export function getOpening(id) { return (openings || []).find((o) => o && o.id === id) || null; }
+// Aktualizacja otworu w stanie (pos, w, h, sill, winType, wall...). Wartość undefined usuwa pole (np. powrót do wymiarów typu okna).
+export function updateOpening(id, patch) {
+  const o = getOpening(id);
+  if (!o) return null;
+  Object.keys(patch || {}).forEach((k) => {
+    if (k === 'id') return;
+    if (patch[k] === undefined) delete o[k]; else o[k] = patch[k];
+  });
+  return o;
+}
+export function removeOpening(id) {
+  const i = (openings || []).findIndex((o) => o && o.id === id);
+  if (i < 0) return null;
+  return openings.splice(i, 1)[0];
+}
+export function setOpenings(list) { openings = Array.isArray(list) ? list : []; }
 export function clearOpenings() { openings = []; }
 
 // Pełny zapis projektu: elementy + ustawienia pomieszczenia, otwory i dane rzutu 2D.
@@ -433,6 +468,7 @@ export function serializeProject() {
   data.floorType = floorType;
   data.wallBand = clone(wallBand);
   data.baseboard = clone(baseboard);
+  data.ceilingLight = clone(ceilingLight);
   data.slope = slope;
   data.slopeAngle = slopeAngle;
   data.sun = clone(sun);
@@ -453,6 +489,7 @@ export function resetProjectDefaults() {
   floorType = 'planks';
   wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
   baseboard = { enabled: true, height: 80, color: '#e8e2d6' };
+  ceilingLight = normalizeCeilingLight();
   slope = 0;
   slopeAngle = 40;
   sun = { enabled: true, north: 0, hour: 12, day: 172 };
@@ -473,6 +510,7 @@ export function applyProjectData(data) {
   if (data.floorType === 'tiles' || data.floorType === 'planks' || data.floorType === 'microcement') floorType = data.floorType;
   if (data.wallBand && typeof data.wallBand === 'object') wallBand = clone(data.wallBand);
   if (data.baseboard && typeof data.baseboard === 'object') baseboard = clone(data.baseboard);
+  ceilingLight = normalizeCeilingLight(data.ceilingLight);
   if (typeof data.slope === 'number') slope = data.slope;
   if (typeof data.slopeAngle === 'number') slopeAngle = data.slopeAngle;
   if (data.sun && typeof data.sun === 'object') sun = clone(data.sun);

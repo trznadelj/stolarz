@@ -1,6 +1,25 @@
 // appliances.js — geometria dekoracji proceduralnych (AGD, elektryka, meble tapicerowane, warsztat, łazienka itd.).
 // Wydzielone z scene.js: funkcja applianceGroup(el, g) dodaje siatki do grupy THREE.Group.
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { materialFor } from './materials.js';
+import { PAINTING_STYLES, paintingTexture, customImageTexture, fitTextureCover } from './paintings.js';
+
+// Warianty kolorystyczne zasłon (id → kolor tkaniny).
+export const CURTAIN_COLORS = {
+  linen: 0xd9cbb0,
+  sage: 0x8f9d80,
+  terracotta: 0xb7654b,
+  navy: 0x33415c,
+  grey: 0x9aa1a8
+};
+// Kolory ram obrazów.
+export const PAINTING_FRAME_COLORS = {
+  wood: { color: 0x6b4a2f, metalness: 0.05, roughness: 0.55 },
+  black: { color: 0x1c1c1f, metalness: 0.25, roughness: 0.45 },
+  gold: { color: 0xc9a24a, metalness: 0.85, roughness: 0.32 },
+  white: { color: 0xece8e0, metalness: 0.02, roughness: 0.6 }
+};
 
 // Osłony okien (rolety/żaluzje): stan otwarcia 0..1 (0 = zamknięte/opuszczone, 1 = podniesione).
 export function clampCover(v) {
@@ -8,9 +27,37 @@ export function clampCover(v) {
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
 }
 
+// Zasłony: rozsuwanie na boki (a=0 spięte u dołu, a=1 zebrane przy krawędziach karnisza).
+// Siatki połówek są parametryczne (u,v) — przy każdej zmianie a przeliczamy wierzchołki.
+export function applyCurtainParts(parts, open) {
+  if (!parts || parts.kind !== 'curtains') return;
+  const a = clampCover(open);
+  if (parts._a === a) return;
+  parts._a = a;
+  for (const p of parts.panels) {
+    const pos = p.geo.attributes.position;
+    const arr = pos.array;
+    for (let j = 0; j <= p.NV; j++) {
+      const v = j / p.NV;
+      for (let i = 0; i <= p.NU; i++) {
+        const u = (i / p.NU) * 2 - 1;
+        const q = parts.surf(u, v, p.side, a);
+        const k = (j * (p.NU + 1) + i) * 3;
+        arr[k] = q[0]; arr[k + 1] = q[1]; arr[k + 2] = q[2];
+      }
+    }
+    pos.needsUpdate = true;
+    p.geo.computeVertexNormals();
+    p.geo.computeBoundingBox();
+    p.geo.computeBoundingSphere();
+  }
+  for (const b of parts.bands) b.visible = a < 0.4;
+}
+
 export function applyCoverParts(parts, open) {
   if (!parts) return;
   const a = clampCover(open);
+  if (parts.kind === 'curtains') { applyCurtainParts(parts, a); return; }
   if (parts.kind === 'roller') {
     const visible = parts.fh * (1 - a);
     parts.fabric.visible = visible > 1;
@@ -32,6 +79,41 @@ export function applyCoverParts(parts, open) {
       c.position.y = bottomY + len / 2;
     }
   }
+}
+
+// Miękki box (tapicerowane kanapy/fotele): zaokrąglone krawędzie i narożniki (RoundedBox-style).
+// Wymiary gabarytowe (AABB) bez zmian: x w [-w/2, w/2], y w [-h/2, h/2], z w [-d/2, d/2].
+// Promień r (mm): narożniki w planie mają promień ~r, krawędzie góra/dół ~0.55*r.
+export function roundedBoxGeometry(w, h, d, radius = 36, segments = 4) {
+  const W = Math.max(1, Number(w) || 1), H = Math.max(1, Number(h) || 1), D = Math.max(1, Number(d) || 1);
+  const R = Math.max(0.5, Math.min(Number(radius) || 0, W * 0.45, H * 0.45, D * 0.45));
+  if (R < 1) return new THREE.BoxGeometry(W, H, D);
+  const b = Math.max(0.5, Math.min(R * 0.55, D * 0.45));
+  const rc = Math.max(0.01, Math.min(R - b, (W - 2 * b) / 2 - 0.02, (H - 2 * b) / 2 - 0.02));
+  const iw = W - 2 * b, ih = H - 2 * b, depth = Math.max(0.5, D - 2 * b);
+  const x0 = -iw / 2, x1 = iw / 2, y0 = -ih / 2, y1 = ih / 2;
+  const seg = Math.max(2, Math.round(segments));
+  const shape = new THREE.Shape();
+  shape.moveTo(x0 + rc, y0);
+  shape.lineTo(x1 - rc, y0); shape.absarc(x1 - rc, y0 + rc, rc, -Math.PI / 2, 0, false);
+  shape.lineTo(x1, y1 - rc); shape.absarc(x1 - rc, y1 - rc, rc, 0, Math.PI / 2, false);
+  shape.lineTo(x0 + rc, y1); shape.absarc(x0 + rc, y1 - rc, rc, Math.PI / 2, Math.PI, false);
+  shape.lineTo(x0, y0 + rc); shape.absarc(x0 + rc, y0 + rc, rc, Math.PI, Math.PI * 1.5, false);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth, steps: 1, curveSegments: seg,
+    bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: seg
+  });
+  geo.translate(0, 0, -depth / 2);
+  // gładkie cieniowanie: scal wierzchołki po pozycji i przelicz normalne (tkaniny są jednolite — UV zbędne)
+  geo.deleteAttribute('uv');
+  geo.deleteAttribute('normal');
+  let out = mergeVertices(geo, 1e-3);
+  if (out !== geo) geo.dispose();
+  out.clearGroups();
+  out.computeVertexNormals();
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
 }
 
 // Sprzęt AGD (dekoracje proceduralne): płyta indukcyjna, zlew, lodówka.
@@ -133,25 +215,31 @@ export function applianceGroup(el, g) {
     const legH = 120, baseH = 190, armW = Math.min(190, w * 0.12), backD = Math.min(230, d * 0.24);
     const seatTop = legH + baseH + 175;
     const totalH = 850;
+    const rbox = (bw, bh, bd, r, mat, x, y, z) => {
+      const m = new THREE.Mesh(roundedBoxGeometry(bw, bh, bd, r, 4), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true; m.receiveShadow = true;
+      return m;
+    };
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       g.add(cyl(14, legH, woodLeg, sx * (w / 2 - 90), legH / 2, sz * (d / 2 - 90), 'y'));
     }
-    g.add(mk(w, baseH, d, fabricDark, 0, legH + baseH / 2, 0)); // podstawa
-    g.add(mk(w, totalH - legH - baseH, backD, fabric, 0, legH + baseH + (totalH - legH - baseH) / 2, -d / 2 + backD / 2)); // oparcie (panel)
-    for (const sx of [-1, 1]) g.add(mk(armW, 540, d, fabric, sx * (w / 2 - armW / 2), legH + 270, 0)); // podłokietniki
+    g.add(rbox(w, baseH, d, 34, fabricDark, 0, legH + baseH / 2, 0)); // podstawa (zaokrąglone krawędzie)
+    g.add(rbox(w, totalH - legH - baseH, backD, 40, fabric, 0, legH + baseH + (totalH - legH - baseH) / 2, -d / 2 + backD / 2)); // oparcie (panel)
+    for (const sx of [-1, 1]) g.add(rbox(armW, 540, d, 40, fabric, sx * (w / 2 - armW / 2), legH + 270, 0)); // podłokietniki
     const innerW = w - 2 * armW;
     const gap = 10;
     const cw = (innerW - gap * (nSeats - 1) - 20) / nSeats;
     const cd = d - backD - 10;
     for (let i = 0; i < nSeats; i++) {
       const cx = -innerW / 2 + 10 + cw / 2 + i * (cw + gap);
-      g.add(mk(cw, 175, cd, fabric, cx, legH + baseH + 87, backD / 2 + 10)); // siedzisko
-      g.add(mk(cw, 340, 150, fabric, cx, seatTop + 170, -d / 2 + backD + 70)); // poduszka oparcia
+      g.add(rbox(cw, 175, cd, 44, fabric, cx, legH + baseH + 87, backD / 2 + 10)); // siedzisko
+      g.add(rbox(cw, 340, 150, 44, fabric, cx, seatTop + 170, -d / 2 + backD + 70)); // poduszka oparcia
     }
     // poduszki dekoracyjne na bokach (dla sofy)
     if (nSeats > 1) {
-      g.add(mk(260, 260, 90, new THREE.MeshStandardMaterial({ color: 0xd9cfc0, roughness: 0.95 }), -innerW / 2 + armW * 0.4, seatTop + 140, -d / 2 + backD + 160));
-      g.add(mk(260, 260, 90, new THREE.MeshStandardMaterial({ color: 0x5d6470, roughness: 0.95 }), innerW / 2 - armW * 0.4, seatTop + 140, -d / 2 + backD + 160));
+      g.add(rbox(260, 260, 90, 44, new THREE.MeshStandardMaterial({ color: 0xd9cfc0, roughness: 0.95 }), -innerW / 2 + armW * 0.4, seatTop + 140, -d / 2 + backD + 160));
+      g.add(rbox(260, 260, 90, 44, new THREE.MeshStandardMaterial({ color: 0x5d6470, roughness: 0.95 }), innerW / 2 - armW * 0.4, seatTop + 140, -d / 2 + backD + 160));
     }
   } else if (el.appliance === 'toilet' || el.appliance === 'washer' || el.appliance === 'dryer' || el.appliance === 'mirror') {
     const cer = white;
@@ -262,12 +350,19 @@ export function applianceGroup(el, g) {
     g.add(mk(fw, 34, 30, darkSteel, w / 2 - fw / 2, trayH + 14, gz));
     g.add(mk(fw, 30, 30, darkSteel, w / 2 - fw / 2, trayH + gh - 14, gz));
     g.add(mk(30, gh, 30, darkSteel, w / 2 - 15, trayH + gh / 2, gz));
-    // słup prysznicowy, deszczownia, bateria
+    // słup prysznicowy, deszczownia, bateria — słup od brodzika aż do ramienia deszczowni, mocowany do ściany tylnej
     const colZ = -d / 2 + 70;
-    g.add(cyl(14, gh * 0.72, steel, 0, trayH + gh * 0.36 + 60, colZ, 'y'));
-    g.add(cyl(10, 120, steel, 0, trayH + gh * 0.92, colZ + 60, 'z'));
-    g.add(mk(280, 16, 210, steel, 0, trayH + gh * 0.92, colZ + 130));
-    g.add(mk(250, 8, 180, darkSteel, 0, trayH + gh * 0.92 - 10, colZ + 130));
+    const armY = trayH + gh * 0.92;
+    const colBot = trayH + 8, colTop = armY + 22;
+    g.add(cyl(14, colTop - colBot, steel, 0, (colBot + colTop) / 2, colZ, 'y'));
+    // uchwyty ścienne: łączą słup z tylną ścianą kabiny (z = -d/2)
+    const brD = colZ + d / 2 + 14, brZ = -d / 2 + brD / 2;
+    g.add(mk(46, 86, brD, darkSteel, 0, trayH + gh * 0.4, brZ));
+    g.add(mk(46, 86, brD, darkSteel, 0, armY - 140, brZ));
+    // ramię deszczowni (od słupa w głąb kabiny), deszczownia i bateria
+    g.add(cyl(10, 120, steel, 0, armY, colZ + 60, 'z'));
+    g.add(mk(280, 16, 210, steel, 0, armY, colZ + 130));
+    g.add(mk(250, 8, 180, darkSteel, 0, armY - 10, colZ + 130));
     g.add(cyl(28, 60, steel, 0, trayH + gh * 0.45, colZ + 14, 'y'));
     g.add(cyl(13, 110, steel, 46, trayH + gh * 0.45 + 30, colZ + 60, 'z'));
   } else if (el.appliance === 'drill') {
@@ -715,11 +810,179 @@ export function applianceGroup(el, g) {
         g.add(cyl(rodR, w - 60, metal, 0, y, z, 'x'));
       }
     }
+  } else if (el.appliance === 'lift-frame') {
+    // Rama stelaża podnoszonego (metal): 2 belki wzdłużne, 2 poprzeczki, żebro środkowe i zawiasy przy zagłówku.
+    const frameMetal = new THREE.MeshStandardMaterial({ color: 0x33373d, metalness: 0.75, roughness: 0.4 });
+    const hingeMetal = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.85, roughness: 0.3 });
+    const railT = 30;
+    g.add(mk(railT, h, d, frameMetal, -(w / 2 - railT / 2), 0, 0)); // belka lewa (wzdłuż Z)
+    g.add(mk(railT, h, d, frameMetal, (w / 2 - railT / 2), 0, 0)); // belka prawa
+    for (const sz of [-1, 1]) g.add(mk(Math.max(40, w - 2 * railT), h * 0.82, railT, frameMetal, 0, 0, sz * (d / 2 - railT / 2))); // poprzeczki
+    g.add(mk(Math.max(24, railT * 0.8), h * 0.82, Math.max(40, d - 2 * railT), frameMetal, 0, 0, 0)); // żebro środkowe
+    for (const sx of [-1, 1]) {
+      g.add(cyl(11, 130, hingeMetal, sx * (w / 2 - 150), 0, -d / 2 + 12, 'x')); // zawias przy zagłówku (oś X)
+      g.add(mk(54, h + 8, 70, hingeMetal, sx * (w / 2 - railT / 2), 0, -d / 2 + 48)); // wspornik zawiasu
+    }
+  } else if (el.appliance === 'gas-lift') {
+    // Siłownik gazowy stelaża podnoszonego: geometria jednostkowa 0..1 wzdłuż Y — scene.js skaluje i orientuje
+    // grupę między punktem stałym (rama łóżka) a punktem na ruchomej ramie stelaża.
+    const tubeM = new THREE.MeshStandardMaterial({ color: 0x1f2226, metalness: 0.55, roughness: 0.35 });
+    const rodM = new THREE.MeshStandardMaterial({ color: 0xc6ccd3, metalness: 0.92, roughness: 0.18 });
+    const eyeM = new THREE.MeshStandardMaterial({ color: 0x2a2d31, metalness: 0.6, roughness: 0.4 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 0.58, 14), tubeM); // promień w mm, wysokość 0..1 (skalowana w scene.js)
+    body.position.y = 0.31;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(20, 16, 0.06, 14), tubeM);
+    neck.position.y = 0.6;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 0.4, 10), rodM);
+    rod.position.y = 0.78;
+    g.add(body, neck, rod);
+    for (const ey of [0.015, 0.985]) {
+      // oczko mocujące: płaski walec (oś Y = oś siłownika); wymiary X/Z w mm, wysokość w ułamku długości
+      const eyeDisk = new THREE.Mesh(new THREE.CylinderGeometry(23, 23, 0.03, 16), eyeM);
+      eyeDisk.position.y = ey;
+      g.add(eyeDisk);
+    }
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.isHardware = true; } });
+  } else if (el.appliance === 'ironing-board') {
+    // Deska do prasowania (złożona, stoi pionowo pod ścianą): deska w pokrowcu z zaokrąglonym końcem,
+    // złożone nogi z rurek, poprzeczka i stopki.
+    const cover = new THREE.MeshStandardMaterial({ color: 0xd7dde2, roughness: 0.9, metalness: 0.0 });
+    const coverEdge = new THREE.MeshStandardMaterial({ color: 0xb3bec6, roughness: 0.9, metalness: 0.0 });
+    const tubeM = new THREE.MeshStandardMaterial({ color: 0xcfd4d9, metalness: 0.75, roughness: 0.35 });
+    const footM = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.6, metalness: 0.2 });
+    const bw = Math.min(w * 0.9, 320);
+    const bh = Math.min(h * 0.86, 1300);
+    const y0 = Math.max(40, h - bh - 70);
+    const rad = bw / 2;
+    const topY = y0 + bh;
+    const capCy = topY - rad;
+    const zB = -d * 0.1;
+    g.add(mk(bw, bh - rad, 28, cover, 0, y0 + (bh - rad) / 2, zB)); // deska
+    g.add(cyl(rad, 28, cover, 0, capCy, zB, 'z')); // zaokrąglony koniec
+    g.add(mk(bw * 0.84, (bh - rad) * 0.88, 6, coverEdge, 0, y0 + (bh - rad) * 0.46, zB + 16)); // pokrowiec (jaśniejsza płachta)
+    for (const sx of [-1, 1]) {
+      g.add(mk(20, bh * 0.72, 20, tubeM, sx * bw * 0.25, y0 + bh * 0.36, zB - 26)); // złożone nogi
+    }
+    g.add(mk(bw * 0.62, 18, 24, tubeM, 0, y0 + bh * 0.05, zB - 26)); // poprzeczka nóg
+    g.add(mk(bw * 0.78, 24, 90, footM, 0, 14, zB - 4)); // stopki
+    g.add(mk(bw * 0.34, 16, 34, footM, 0, topY - 8, zB - 12)); // uchwyt
+  } else if (el.appliance === 'tire-rack') {
+    // Stojak drabinkowy na opony z 4 oponami; rama z materiału mebla (el.materialId — spójna z regałem w garażu).
+    const frameMat = materialFor(el);
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.92, metalness: 0.02 });
+    const rimM = new THREE.MeshStandardMaterial({ color: 0xb3b8bd, metalness: 0.85, roughness: 0.3 });
+    const hubM = new THREE.MeshStandardMaterial({ color: 0x555b62, metalness: 0.7, roughness: 0.4 });
+    const postT = 56;
+    for (const sx of [-1, 1]) {
+      g.add(mk(postT, h, 70, frameMat, sx * (w / 2 - postT / 2), h / 2, 0)); // pion ramy
+      g.add(mk(postT, 40, d, frameMat, sx * (w / 2 - postT / 2), 20, 0)); // stopa (wzdłuż Z)
+    }
+    for (const sy of [20, h - 20]) for (const sz of [-1, 1]) g.add(mk(w - 2 * postT, 40, postT, frameMat, 0, sy, sz * (d / 2 - postT / 2))); // poprzeczki
+    g.add(mk(w - 2 * postT, 24, d - 2 * postT, frameMat, 0, 60, 0)); // podstawa pod opony
+    const R = Math.min(185, (w - 2 * postT) * 0.4);
+    const tubeR = Math.min(75, (d - 2 * postT) * 0.2);
+    const step = tubeR * 2 + 70;
+    const yFirst = 60 + 12 + tubeR + 4;
+    for (let i = 0; i < 4; i++) {
+      const ty = yFirst + i * step;
+      const tor = new THREE.Mesh(new THREE.TorusGeometry(R, tubeR, 14, 30), rubber);
+      tor.rotation.x = Math.PI / 2;
+      tor.position.set(0, ty, 0);
+      tor.castShadow = true; tor.receiveShadow = true;
+      g.add(tor);
+      g.add(cyl(R * 0.62, tubeR * 0.72, rimM, 0, ty, 0, 'y')); // felga
+      g.add(cyl(R * 0.26, tubeR * 0.92, hubM, 0, ty, 0, 'y')); // piasta
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        g.add(cyl(R * 0.07, tubeR * 1.0, hubM, Math.cos(a) * R * 0.42, ty, Math.sin(a) * R * 0.42, 'y')); // śruby
+      }
+    }
+  } else if (el.appliance === 'toys') {
+    // Zabawki na podłodze: kolorowe klocki, piłka i wieża z krążków (w granicach w×d×h, dół w y=0)
+    const s = Math.max(0.45, Math.min(w / 700, d / 500, h / 320));
+    const cols = [0xd9534f, 0x3d7dd8, 0xf0b429, 0x4caf6a, 0xe58fb3, 0x8e6bd1];
+    const mats = cols.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.0 }));
+    const block = (bw, bh, bd, mat, x, y, z, ry) => {
+      const m = mk(bw * s, bh * s, bd * s, mat, x * s, y * s, z * s);
+      if (ry) m.rotation.y = ry;
+      g.add(m);
+      return m;
+    };
+    block(120, 120, 120, mats[0], -230, 60, 60, 0.25);
+    block(100, 100, 100, mats[1], -120, 50, -110, -0.35);
+    block(90, 90, 90, mats[2], -190, 165, 10, 0.5);
+    block(110, 110, 110, mats[3], 40, 55, -120, 0.15);
+    block(80, 80, 80, mats[1], 90, 125, -80, -0.2);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(92 * s, 22, 16), mats[4]);
+    ball.position.set(205 * s, 94 * s, 95 * s); ball.castShadow = true; ball.receiveShadow = true; g.add(ball);
+    // wieża z krążków (od największego do najmniejszego) + kulka na czubku
+    const stackX = -10, stackZ = 140;
+    const rings = [[95, 30, mats[2]], [76, 28, mats[0]], [57, 26, mats[1]], [38, 24, mats[3]]];
+    let ry = 0;
+    rings.forEach(([rr, rrH, mat]) => {
+      g.add(cyl(rr * s, rrH * s, mat, stackX * s, (ry + rrH / 2) * s, stackZ * s, 'y'));
+      ry += rrH;
+    });
+    const topBall = new THREE.Mesh(new THREE.SphereGeometry(28 * s, 18, 14), mats[5]);
+    topBall.position.set(stackX * s, (ry + 22) * s, stackZ * s); topBall.castShadow = true; topBall.receiveShadow = true; g.add(topBall);
+  } else if (el.appliance === 'kidsboard') {
+    // Tablica dla dzieci na ścianę (przód +Z): drewniana rama, zielona tablica, kredowe rysunki i półka na kredę
+    const frameM = new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.6, metalness: 0.0 });
+    const boardM = new THREE.MeshStandardMaterial({ color: 0x2f5145, roughness: 0.9, metalness: 0.0 });
+    const chalkW = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.9 });
+    const chalkP = new THREE.MeshStandardMaterial({ color: 0xf2a7bd, roughness: 0.9 });
+    const chalkY = new THREE.MeshStandardMaterial({ color: 0xf5cf5b, roughness: 0.9 });
+    const chalkB = new THREE.MeshStandardMaterial({ color: 0x8fc7e8, roughness: 0.9 });
+    const bw = w, bh = h, bd = Math.max(50, d), f = 56, fs = 30;
+    const zFrame = -bd / 2 + fs / 2; // rama przy ścianie, przód ramy w stronę wnętrza
+    g.add(mk(bw - 2 * f, bh - 2 * f, 8, boardM, 0, bh / 2, zFrame));
+    g.add(mk(bw, f, fs, frameM, 0, bh - f / 2, zFrame));
+    g.add(mk(bw, f, fs, frameM, 0, f / 2, zFrame));
+    g.add(mk(f, bh - 2 * f, fs, frameM, -bw / 2 + f / 2, bh / 2, zFrame));
+    g.add(mk(f, bh - 2 * f, fs, frameM, bw / 2 - f / 2, bh / 2, zFrame));
+    const zc = zFrame + 5;
+    const stroke = (sw, sh, mat, x, y, rz) => { const m = mk(sw, sh, 6, mat, x, y, zc); if (rz) m.rotation.z = rz; g.add(m); return m; };
+    // słońce
+    const sun = new THREE.Mesh(new THREE.CylinderGeometry(52, 52, 6, 24), chalkY);
+    sun.rotation.x = Math.PI / 2; sun.position.set(-bw * 0.27, bh * 0.70, zc); g.add(sun);
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      stroke(10, 46, chalkY, -bw * 0.27 + Math.cos(a) * 78, bh * 0.70 + Math.sin(a) * 78, -a + Math.PI / 2);
+    }
+    // domek: ściany, dach, drzwi
+    stroke(170, 12, chalkW, bw * 0.08, bh * 0.34, Math.PI / 2);
+    stroke(170, 12, chalkW, bw * 0.28, bh * 0.34, Math.PI / 2);
+    stroke(180, 12, chalkW, bw * 0.18, bh * 0.52, 0);
+    stroke(120, 12, chalkP, bw * 0.18, bh * 0.60, 0.72);
+    stroke(120, 12, chalkP, bw * 0.18, bh * 0.60, -0.72);
+    stroke(46, 70, chalkB, bw * 0.18, bh * 0.27, Math.PI / 2);
+    // kwiatki / bazgroły
+    stroke(90, 10, chalkB, bw * 0.36, bh * 0.24, 0.2);
+    stroke(90, 10, chalkP, bw * 0.36, bh * 0.30, -0.35);
+    // półka na kredę (wystaje do przodu, w granicach deklarowanej głębokości)
+    g.add(mk(bw * 0.5, 26, 50, frameM, 0, f * 0.42, bd / 2 - 25));
+    g.add(mk(46, 12, 12, chalkW, -70, f * 0.42 + 20, bd / 2 - 20));
+    g.add(mk(38, 12, 12, chalkP, -10, f * 0.42 + 20, bd / 2 - 20));
+    g.add(mk(38, 12, 12, chalkY, 46, f * 0.42 + 20, bd / 2 - 20));
+  } else if (el.appliance === 'changingpad') {
+    // Przewijak na komodzie: miękka mata z podniesionymi burtami i wkładem (dół w y=0)
+    const pad = new THREE.MeshStandardMaterial({ color: 0xece5da, roughness: 0.9 });
+    const padEdge = new THREE.MeshStandardMaterial({ color: 0xd8cbb8, roughness: 0.9 });
+    const liner = new THREE.MeshStandardMaterial({ color: 0xd7c6e6, roughness: 0.95 });
+    const baseH = Math.max(24, h * 0.42);
+    const wallH = Math.max(24, h - baseH);
+    g.add(mk(w - 24, baseH, d - 24, pad, 0, baseH / 2, 0));
+    g.add(mk(w - 110, 8, d - 110, liner, 0, baseH + 4, 0));
+    const rim = 46;
+    g.add(mk(w, wallH, rim, padEdge, 0, baseH + wallH / 2 - 2, -d / 2 + rim / 2));
+    g.add(mk(w, wallH, rim, padEdge, 0, baseH + wallH / 2 - 2, d / 2 - rim / 2));
+    g.add(mk(rim, wallH, d - 2 * rim, padEdge, -w / 2 + rim / 2, baseH + wallH / 2 - 2, 0));
+    g.add(mk(rim, wallH, d - 2 * rim, padEdge, w / 2 - rim / 2, baseH + wallH / 2 - 2, 0));
   } else if (el.appliance === 'ceiling-plafond') {
     // Plafon (lampa sufitowa przysufitowa): kopuła + obręcz; lokalnie y=0 to sufit, geometria w dół.
     const shade = new THREE.MeshStandardMaterial({ color: 0xf2f3f4, roughness: 0.4, metalness: 0.05 });
     const rimM = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.7, roughness: 0.4 });
-    const glow = new THREE.MeshStandardMaterial({ color: 0xffe9c4, emissive: 0x3a270f, roughness: 0.4 });
+    const glow = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.4 });
     const r = Math.min(w, d) / 2;
     const drop = Math.max(40, h || 130);
     g.add(cyl(r * 0.22, 12, rimM, 0, -6, 0, 'y')); // uchwyt sufitowy
@@ -727,12 +990,14 @@ export function applianceGroup(el, g) {
     dome.scale.set(1, drop / r, 1);
     dome.position.y = -drop; dome.castShadow = true; dome.receiveShadow = true; g.add(dome);
     g.add(cyl(r, 12, rimM, 0, -drop - 4, 0, 'y')); // obręcz dolna
-    g.add(cyl(r * 0.7, 8, glow, 0, -drop - 2, 0, 'y')); // klosz świecący
+    const glowMesh = cyl(r * 0.7, 8, glow, 0, -drop - 2, 0, 'y'); // klosz świecący
+    glowMesh.userData.isLampGlow = true;
+    g.add(glowMesh);
   } else if (el.appliance === 'ceiling-pendant') {
     // Lampa wisząca (spot): przewód + stożkowy klosz + żarówka; lokalnie y=0 to sufit.
     const cordM = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.7 });
     const shade = new THREE.MeshStandardMaterial({ color: 0x3a3e45, roughness: 0.5, metalness: 0.3 });
-    const bulbM = new THREE.MeshStandardMaterial({ color: 0xffe9c4, emissive: 0x6b4414, roughness: 0.3 });
+    const bulbM = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.3 });
     const drop = Math.max(200, h || 700);
     const shadeR = Math.min(w, d) / 2;
     const shadeH = drop * 0.32;
@@ -742,7 +1007,7 @@ export function applianceGroup(el, g) {
     const cone = new THREE.Mesh(new THREE.CylinderGeometry(shadeR * 0.4, shadeR, shadeH, 24), shade);
     cone.position.y = -cordLen - shadeH / 2; cone.castShadow = true; cone.receiveShadow = true; g.add(cone);
     const bl = new THREE.Mesh(new THREE.SphereGeometry(shadeR * 0.34, 16, 12), bulbM);
-    bl.position.y = -cordLen - shadeH + shadeR * 0.3; bl.castShadow = true; g.add(bl);
+    bl.position.y = -cordLen - shadeH + shadeR * 0.3; bl.castShadow = true; bl.userData.isLampGlow = true; g.add(bl);
   } else if (el.appliance === 'faucet') {
     // Bateria (kran) stojąca: podstawa, korpus, dziób, dźwignia
     const baseR = Math.min(34, w * 0.22, d * 0.22);
@@ -892,7 +1157,7 @@ export function applianceGroup(el, g) {
     // Żyrandol: centralny trzon, ramiona z żarówkami, dolny element ozdobny; lokalnie y=0 to sufit.
     const gold = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.85, roughness: 0.3 });
     const crystal = new THREE.MeshStandardMaterial({ color: 0xe8dcc0, metalness: 0.1, roughness: 0.2 });
-    const bulbM = new THREE.MeshStandardMaterial({ color: 0xffe9c4, emissive: 0x55330f, roughness: 0.3 });
+    const bulbM = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.3 });
     const drop = Math.max(260, h || 560);
     const R = Math.min(w, d) / 2;
     const hubY = -drop * 0.3;
@@ -910,12 +1175,296 @@ export function applianceGroup(el, g) {
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(10, 15, 36, 12), gold);
       cup.position.set(tip.x, hubY - 22, tip.z); cup.castShadow = true; g.add(cup);
       const bl = new THREE.Mesh(new THREE.SphereGeometry(11, 12, 10), bulbM);
-      bl.position.set(tip.x, hubY - 4, tip.z); bl.castShadow = true; g.add(bl);
+      bl.position.set(tip.x, hubY - 4, tip.z); bl.castShadow = true; bl.userData.isLampGlow = true; g.add(bl);
     }
     g.add(cyl(14, drop * 0.3, gold, 0, hubY - drop * 0.3, 0, 'y')); // trzon dolny
     const fin = new THREE.Mesh(new THREE.SphereGeometry(20, 16, 12), crystal);
     fin.position.y = hubY - drop * 0.44; fin.castShadow = true; g.add(fin);
+  } else if (el.appliance === 'painting') {
+    // Obraz w ramie z passe-partout: rama (drewniana/czarna/złota/biała), tło, mat i grafika (domyślna lub własne zdjęcie).
+    const W = Math.max(160, w || 600), H = Math.max(200, h || 780), D = Math.max(24, d || 42);
+    const fc = PAINTING_FRAME_COLORS[el.frame] || PAINTING_FRAME_COLORS.wood;
+    const frameMat = new THREE.MeshStandardMaterial({ color: fc.color, metalness: fc.metalness, roughness: fc.roughness });
+    const backMat = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9, metalness: 0 });
+    const matteMat = new THREE.MeshStandardMaterial({ color: 0xf5f0e4, roughness: 0.95, metalness: 0 });
+    const fw = Math.max(18, Math.min(W, H) * 0.052);
+    const zF = D / 2;
+    g.add(mk(W, fw, D, frameMat, 0, H - fw / 2, 0));
+    g.add(mk(W, fw, D, frameMat, 0, fw / 2, 0));
+    g.add(mk(fw, Math.max(10, H - 2 * fw), D, frameMat, -(W / 2 - fw / 2), H / 2, 0));
+    g.add(mk(fw, Math.max(10, H - 2 * fw), D, frameMat, W / 2 - fw / 2, H / 2, 0));
+    const innerW = Math.max(20, W - 2 * fw), innerH = Math.max(20, H - 2 * fw);
+    g.add(mk(innerW, innerH, Math.max(8, D * 0.4), backMat, 0, H / 2, -D / 2 + D * 0.2));
+    const hasMatte = el.matte !== false;
+    const matW = hasMatte ? Math.min(innerW, innerH) * 0.085 : 3;
+    const matPlane = new THREE.Mesh(new THREE.PlaneGeometry(innerW - 6, innerH - 6), matteMat);
+    matPlane.position.set(0, H / 2, zF - 18);
+    matPlane.receiveShadow = true;
+    g.add(matPlane);
+    const artW = Math.max(10, innerW - 2 * matW), artH = Math.max(10, innerH - 2 * matW);
+    const useCustom = !!el.image;
+    const style = PAINTING_STYLES.indexOf(el.art) >= 0 ? el.art : 'abstract';
+    const tex = useCustom ? customImageTexture(el.image) : paintingTexture(style);
+    const baseAspect = useCustom ? (Number(el.imageAspect) > 0 ? Number(el.imageAspect) : 0.8) : 0.8;
+    if (tex) fitTextureCover(tex, baseAspect, artW / artH);
+    const artMat = new THREE.MeshStandardMaterial({ map: tex || null, color: tex ? 0xffffff : 0xcdbfa8, roughness: 0.92, metalness: 0 });
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(artW, artH), artMat);
+    art.position.set(0, H / 2, zF - 15);
+    art.userData.noCollide = true;
+    g.add(art);
+    // ramka wewnętrzna (cień pod matem) — cienki pasek wokół grafiki
+    const lipMat = new THREE.MeshStandardMaterial({ color: 0x1f1b17, roughness: 0.8 });
+    const lip = 4;
+    g.add(mk(artW + 2 * lip, lip, 4, lipMat, 0, H / 2 + artH / 2 + lip / 2, zF - 16));
+    g.add(mk(artW + 2 * lip, lip, 4, lipMat, 0, H / 2 - artH / 2 - lip / 2, zF - 16));
+    g.add(mk(lip, artH, 4, lipMat, -(artW / 2 + lip / 2), H / 2, zF - 16));
+    g.add(mk(lip, artH, 4, lipMat, artW / 2 + lip / 2, H / 2, zF - 16));
+  } else if (el.appliance === 'bathtub') {
+    // Wolnostojąca wanna owalna (akryl biały): zewnętrzna skorupa (extrude z otworem, zaokrąglona),
+    // dno misy, odpływ, bateria podłogowa z wylewką i deszczownicą w narożniku wanny.
+    const W = Math.max(1400, w || 1700), D = Math.max(650, d || 750), H = Math.max(480, h || 580);
+    const acrylic = new THREE.MeshStandardMaterial({ color: 0xf7f9fa, roughness: 0.16, metalness: 0.03 });
+    const basinMat = new THREE.MeshStandardMaterial({ color: 0xe9eef1, roughness: 0.22, metalness: 0.03, side: THREE.DoubleSide });
+    const chromeB = new THREE.MeshStandardMaterial({ color: 0xc8ced4, metalness: 0.92, roughness: 0.2 });
+    const darkChromeB = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.85, roughness: 0.3 });
+    const bevel = 14, wallT = 68;
+    const rrect = (sw, sd, rr) => {
+      const s = new THREE.Shape();
+      const x = -sw / 2, y = -sd / 2, r = Math.max(20, Math.min(rr, sw / 2 - 1, sd / 2 - 1));
+      s.moveTo(x + r, y);
+      s.lineTo(x + sw - r, y); s.quadraticCurveTo(x + sw, y, x + sw, y + r);
+      s.lineTo(x + sw, y + sd - r); s.quadraticCurveTo(x + sw, y + sd, x + sw - r, y + sd);
+      s.lineTo(x + r, y + sd); s.quadraticCurveTo(x, y + sd, x, y + sd - r);
+      s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+      return s;
+    };
+    const innerW = Math.max(300, W - 2 * (bevel + wallT)), innerD = Math.max(200, D - 2 * (bevel + wallT));
+    const outerS = rrect(W - 2 * bevel, D - 2 * bevel, Math.min(W, D) * 0.40);
+    const innerS = rrect(innerW, innerD, Math.min(W, D) * 0.40 - wallT * 0.55);
+    outerS.holes.push(new THREE.Path(innerS.getPoints(64)));
+    const shellH = Math.max(120, H - 2 * bevel);
+    const shellGeo = new THREE.ExtrudeGeometry(outerS, { depth: shellH, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 30 });
+    shellGeo.rotateX(-Math.PI / 2);
+    const shell = new THREE.Mesh(shellGeo, acrylic);
+    shell.position.y = bevel; // [0, H]
+    shell.castShadow = true; shell.receiveShadow = true;
+    g.add(shell);
+    // dno misy (wnętrze wanny) + odpływ
+    const floorY = Math.max(70, H * 0.20);
+    const basinGeo = new THREE.ShapeGeometry(rrect(innerW + 12, innerD + 12, Math.min(W, D) * 0.40 - wallT * 0.55), 28);
+    basinGeo.rotateX(-Math.PI / 2);
+    const basin = new THREE.Mesh(basinGeo, basinMat);
+    basin.position.y = floorY;
+    basin.receiveShadow = true;
+    g.add(basin);
+    const drainX = W * 0.30;
+    g.add(cyl(30, 4, chromeB, drainX, floorY + 3, 0, 'y'));
+    g.add(cyl(17, 5, darkChromeB, drainX, floorY + 4, 0, 'y'));
+    // bateria podłogowa (narożnik przy ścianie, wewnątrz obrysu wanny) + wylewka + deszczownica
+    const fx = W / 2 - 110, fz = -D / 2 + 45;
+    g.add(cyl(36, 12, chromeB, fx, 6, fz, 'y'));
+    g.add(cyl(16, 820, chromeB, fx, 410 + 8, fz, 'y'));
+    const bar = (p1, p2, r, mat) => {
+      const a = new THREE.Vector3(p1[0], p1[1], p1[2]), b = new THREE.Vector3(p2[0], p2[1], p2[2]);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 16), mat);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      m.castShadow = true; m.receiveShadow = true; g.add(m);
+      return m;
+    };
+    const mx = fx - 185, mz = fz + 240; // wylewka nad misą (ukośnie w głąb wanny)
+    bar([fx, 636, fz], [mx, 606, mz], 12, chromeB);
+    g.add(cyl(14, 18, chromeB, mx, 596, mz, 'y'));
+    g.add(cyl(15, 34, chromeB, fx, 610, fz + 16, 'z')); // pokrętło mieszacza
+    // deszczownica: ramię nad misę + kwadratowa głowica
+    const rx = fx - 235, rz = fz + 300;
+    bar([fx, 814, fz], [rx, 814, rz], 11, chromeB);
+    g.add(mk(240, 12, 220, chromeB, rx, 808, rz));
+    g.add(mk(220, 5, 200, darkChromeB, rx, 800, rz));
+    // uchwyt ręcznej słuchawki na kolumnie
+    g.add(cyl(9, 120, chromeB, fx + 26, 520, fz + 6, 'y'));
+    g.add(mk(30, 40, 22, chromeB, fx + 26, 590, fz + 6));
+  } else if (el.appliance === 'mosaic') {
+    // Mozaika szklana na ścianę: płyta fugowa + siatka drobnych płytek (kolory w wierzchołkach — jedna geometria).
+    const W = Math.max(300, w || 1200), H = Math.max(300, h || 1200), D = Math.max(8, d || 16);
+    const groutM = new THREE.MeshStandardMaterial({ color: 0x8fa3a6, roughness: 0.85, metalness: 0 });
+    g.add(mk(W, H, Math.max(4, D - 2), groutM, 0, H / 2, -1)); // płyta pod fugę (tył w z=-D/2)
+    const cols = Math.max(4, Math.round(W / 50)), rows = Math.max(4, Math.round(H / 50));
+    const tw = W / cols, th = H / rows, gap = Math.max(2, Math.min(6, tw * 0.12));
+    const palette = [0x2f6f76, 0x4f9497, 0x69a7a8, 0x9cc7c4, 0xd8c9a3, 0x264653];
+    const pos = [], colA = [], nrm = [], idx = [];
+    const tmpC = new THREE.Color();
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      let hsh = Math.sin((c + 1) * 12.9898 + (r + 1) * 78.233) * 43758.5453;
+      hsh = hsh - Math.floor(hsh);
+      const wave = 0.5 + 0.5 * Math.sin(c * 0.55 + r * 0.35);
+      let pick = hsh < 0.28 ? (wave > 0.55 ? 4 : 1) : (hsh > 0.86 ? 5 : (wave > 0.5 ? 0 : 2));
+      if (hsh > 0.55 && hsh < 0.62) pick = 3;
+      tmpC.setHex(palette[pick]);
+      const x0 = -W / 2 + c * tw + gap / 2, x1 = x0 + tw - gap;
+      const y0 = r * th + gap / 2, y1 = y0 + th - gap;
+      const zf = D / 2 - 1;
+      const base = pos.length / 3;
+      pos.push(x0, y0, zf, x1, y0, zf, x1, y1, zf, x0, y1, zf);
+      for (let k = 0; k < 4; k++) { colA.push(tmpC.r, tmpC.g, tmpC.b); nrm.push(0, 0, 1); }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setIndex(idx);
+    const tileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.08, side: THREE.DoubleSide });
+    const tiles = new THREE.Mesh(geo, tileMat);
+    tiles.receiveShadow = true;
+    g.add(tiles);
+  } else if (el.appliance === 'cosmetics') {
+    // Kosmetyki łazienkowe na blat: mydelniczka z mydłem, butelki, dozownik z pompką i słoiczek (osadzone na y=0).
+    const W = Math.max(160, w || 260), D = Math.max(60, d || 120), H = Math.max(120, h || 200);
+    const amber = new THREE.MeshStandardMaterial({ color: 0xb9772f, roughness: 0.18, metalness: 0.05 });
+    const creamC = new THREE.MeshStandardMaterial({ color: 0xf2ede2, roughness: 0.35, metalness: 0.02 });
+    const mintC = new THREE.MeshStandardMaterial({ color: 0x9dc3b4, roughness: 0.28, metalness: 0.02 });
+    const darkC = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.45, metalness: 0.1 });
+    const chromeC = new THREE.MeshStandardMaterial({ color: 0xc8ced4, metalness: 0.9, roughness: 0.22 });
+    const soapC = new THREE.MeshStandardMaterial({ color: 0xf1dfc2, roughness: 0.78 });
+    const S = Math.min(W / 260, D / 120, H / 200);
+    const mkS = (bw, bh, bd, mat, x, y, z) => g.add(mk(bw * S, bh * S, bd * S, mat, x * S, y * S, z * S));
+    const cylS = (r, hh, mat, x, y, z) => g.add(cyl(r * S, hh * S, mat, x * S, y * S, z * S, 'y'));
+    // mydelniczka + mydło
+    mkS(100, 14, 74, creamC, -78, 7, 6);
+    mkS(78, 26, 54, soapC, -78, 27, 6);
+    // wysoka butelka bursztynowa z etykietą
+    cylS(24, 150, amber, -30, 75, -8);
+    cylS(25, 40, creamC, -30, 78, -8);
+    cylS(13, 20, darkC, -30, 160, -8);
+    // butelka miętowa z chromowanym korkiem
+    cylS(20, 110, mintC, 18, 55, 12);
+    cylS(11, 18, chromeC, 18, 119, 12);
+    // dozownik z pompką (wylewka w bok)
+    cylS(22, 130, creamC, 66, 65, -6);
+    cylS(10, 30, chromeC, 66, 145, -6);
+    mkS(44, 10, 12, chromeC, 78, 158, -6);
+    // słoiczek z nakrętką
+    cylS(26, 52, mintC, 98, 26, 30);
+    cylS(27, 12, chromeC, 98, 58, 30);
+  } else if (el.appliance === 'curtains') {
+    // Zasłony: dwie połówki z falowanymi fałdami, zebrane w pasie (tieback) w dolnej części,
+    // karnisz z uchwytami i kółkami, lekka szyfonowa zasłonka pod spodem.
+    const H = Math.max(1200, h || 2400), W = Math.max(800, w || 2000), D = Math.max(70, d || 160);
+    const colHex = CURTAIN_COLORS[el.color] != null ? CURTAIN_COLORS[el.color] : CURTAIN_COLORS.linen;
+    const fabric = new THREE.MeshStandardMaterial({ color: colHex, roughness: 0.94, metalness: 0, side: THREE.DoubleSide });
+    const sheerM = new THREE.MeshStandardMaterial({ color: 0xf8f3e9, roughness: 0.95, metalness: 0, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false });
+    const rodM = new THREE.MeshStandardMaterial({ color: 0x8a6a45, metalness: 0.65, roughness: 0.36 });
+    const ringM = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.75, roughness: 0.3 });
+    const tieM = new THREE.MeshStandardMaterial({ color: 0xc7a76a, metalness: 0.35, roughness: 0.55 });
+    const rodR = Math.max(10, W * 0.0055);
+    const rodY = H - rodR - 8;
+    const rodZ = -D * 0.5 + 58;
+    const rodLen = W + 280;
+    const rod = cyl(rodR, rodLen, rodM, 0, rodY, rodZ, 'x');
+    g.add(rod);
+    for (const sx of [-1, 1]) {
+      const fin = new THREE.Mesh(new THREE.SphereGeometry(rodR * 1.85, 14, 10), rodM);
+      fin.position.set(sx * (rodLen / 2 + rodR * 1.2), rodY, rodZ); fin.castShadow = true; g.add(fin);
+      const bx = sx * (W * 0.44);
+      g.add(cyl(rodR * 0.55, Math.abs(rodZ + D * 0.5) + 8, rodM, bx, rodY, (-D * 0.5 + rodZ) / 2 - 4, 'z'));
+      g.add(cyl(rodR * 1.5, 6, rodM, bx, rodY, -D * 0.5 + 4, 'z'));
+    }
+    const topY = rodY - rodR - 4, botY = 8;
+    const vT = 0.64, hw0 = W * 0.245, folds = 3.2, A = Math.max(16, D * 0.26);
+    // a = 0: zasłony spięte w pasie (zakrywają okno); a = 1: zsunięte na boki, zebrane przy karniszu.
+    const surfZ = (u, v, side, aIn) => {
+      const a = Math.max(0, Math.min(1, aIn || 0));
+      const gauss = Math.exp(-Math.pow((v - vT) / 0.14, 2));
+      const gaussB = Math.exp(-Math.pow((v - vT) / 0.2, 2));
+      const below = Math.max(0, v - vT) / (1 - vT);
+      const ws = 1 - 0.36 * gauss * (1 - 0.85 * a) - 0.035 * v - 0.10 * below * (1 - 0.6 * a);
+      const narrow = 1 - 0.78 * a;
+      const cx = side * (hw0 + W * 0.055 * gauss + a * W * 0.145);
+      const x = cx + u * hw0 * ws * narrow;
+      const y = topY - v * (topY - botY);
+      const amp = A * (0.72 + 0.28 * v) * (1 - 0.22 * gauss) * (1 + 0.18 * a);
+      const fold = Math.cos(u * Math.PI * folds * (1 + 1.1 * a) + (side < 0 ? 0.6 : 2.2));
+      const z = rodZ + 16 + amp * fold + D * 0.16 * gaussB * (1 - 0.85 * a);
+      return [x, y, z, ws, cx, gauss];
+    };
+    const panelParts = [], bandParts = [];
+    const buildPanel = (side) => {
+      const NU = 56, NV = 44;
+      const pos = new Float32Array((NU + 1) * (NV + 1) * 3);
+      const idx = [];
+      for (let j = 0; j <= NV; j++) {
+        const v = j / NV;
+        for (let i = 0; i <= NU; i++) {
+          const u = (i / NU) * 2 - 1;
+          const p = surfZ(u, v, side, 0);
+          const k = (j * (NU + 1) + i) * 3;
+          pos[k] = p[0]; pos[k + 1] = p[1]; pos[k + 2] = p[2];
+        }
+      }
+      for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+        const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d2 = c + 1;
+        idx.push(a, c, b, b, c, d2);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, fabric);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      g.add(mesh);
+      panelParts.push({ geo, side, NU, NV });
+      // opaska (przewiązanie) w pasie
+      const t = surfZ(0, vT, side, 0);
+      const yT = t[1];
+      const rX = hw0 * t[3] + 14, rZ = A * 0.72 + 14, zT = rodZ + 16 + D * 0.16;
+      const pts = [];
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        pts.push(new THREE.Vector3(t[4] + Math.cos(a) * rX, yT + Math.sin(a) * rZ, zT));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts, true);
+      const band = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, Math.max(9, rodR * 0.75), 8, true), tieM);
+      band.castShadow = true; g.add(band);
+      bandParts.push(band);
+      // kółka na karniszu
+      const nRings = 10;
+      for (let i = 0; i < nRings; i++) {
+        const u = -0.9 + (1.8 * i) / (nRings - 1);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(rodR * 1.75, rodR * 0.28, 6, 16), ringM);
+        ring.rotation.y = Math.PI / 2;
+        ring.position.set(side * hw0 + u * hw0, rodY, rodZ);
+        ring.castShadow = true; g.add(ring);
+      }
+    };
+    buildPanel(-1); buildPanel(1);
+    coverParts = { kind: 'curtains', panels: panelParts, bands: bandParts, surf: surfZ, _a: null };
+    // szyfon pod spodem (delikatna falowana płachta za zasłonami)
+    {
+      const NU = 40, NV = 8, pos = new Float32Array((NU + 1) * (NV + 1) * 3), idx = [];
+      for (let j = 0; j <= NV; j++) {
+        const v = j / NV;
+        for (let i = 0; i <= NU; i++) {
+          const u = (i / NU) * 2 - 1;
+          const k = (j * (NU + 1) + i) * 3;
+          pos[k] = u * W * 0.44;
+          pos[k + 1] = topY - v * (topY - botY);
+          pos[k + 2] = rodZ - 4 + 10 * Math.cos(u * Math.PI * 5);
+        }
+      }
+      for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+        const a = j * (NU + 1) + i, b = a + 1, c = a + NU + 1, d2 = c + 1;
+        idx.push(a, c, b, b, c, d2);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setIndex(idx); geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, sheerM);
+      mesh.userData.noCollide = true;
+      g.add(mesh);
+    }
   }
-  if (coverParts) applyCoverParts(coverParts, el.open);
+  if (coverParts) applyCoverParts(coverParts, coverParts.kind === 'curtains' ? (el.curtainOpen ? 1 : 0) : el.open);
   return coverParts;
 }

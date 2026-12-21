@@ -2,12 +2,19 @@
 // eksporty PNG/SVG/DXF, cofanie ścian i nazw. Wydzielone z app.js bez zmian zachowania (te same id/eventy).
 import * as store from './store.js';
 import * as plan from './plan.js';
+import * as openingGeom from './plan-openings.js';
+import * as windowTypes from './window-types.js';
 import { planDXF } from './plan-dxf.js';
 import { dxfWalls } from './plan-dxf-import.js';
 import * as i18n from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const PLAN_BG_KEY = 'stolarz_plan_bg';
+const tf = (key, vars) => {
+  let s = i18n.t(key);
+  Object.keys(vars || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
+  return s;
+};
 
 export function drawPlanFull() {
   const wrap = $('plan-full'), cv = $('plan-full-canvas');
@@ -63,6 +70,7 @@ export function refreshPlanAfterLoad() {
   syncPlanBgUI(true);
   savePlanBg();
   plan.redrawPlans();
+  if (plan.validatePlanOpeningSelection) plan.validatePlanOpeningSelection();
 }
 
 export function initPlanUI(deps) {
@@ -157,9 +165,148 @@ export function initPlanUI(deps) {
   };
   loadPlanBgFromStorage();
 
+  // Panel zaznaczonego otworu w rzucie: pozycja w mm od początku ściany + rozmiar (szerokość, wysokość, parapet) + typ okna.
+  const openingPanel = $('plan-opening-panel');
+  const openingMsgEl = $('opening-msg');
+  const openingWinType = $('opening-win-type');
+  if (openingWinType) {
+    openingWinType.innerHTML = windowTypes.WINDOW_TYPES.map((wt) => '<option value="' + wt.id + '">' + i18n.t(wt.labelKey) + '</option>').join('');
+  }
+  let openingMsg = '';
+  let openingMsgVars = null;
+  const setOpeningMsg = (key, vars) => {
+    openingMsg = key || '';
+    openingMsgVars = vars || null;
+    if (openingMsgEl) openingMsgEl.textContent = openingMsg ? tf(openingMsg, openingMsgVars) : '';
+  };
+  const notifyOpeningChange = () => {
+    if (store.hooks && typeof store.hooks.afterOpeningChange === 'function') store.hooks.afterOpeningChange();
+    else { onRoomDirty(); if (store.workMode === 'plan') drawPlanFull(); }
+  };
+  const openingErrorText = (res) => {
+    const code = (res && res.errors && res.errors[0]) || 'num';
+    return openingGeom.OPENING_ERROR_KEYS[code] || 'opening.err.num';
+  };
+  const syncOpeningPanel = (force) => {
+    if (!openingPanel) return;
+    const o = plan.getSelectedOpening ? plan.getSelectedOpening() : null;
+    if (!o) {
+      openingPanel.classList.add('hidden');
+      setOpeningMsg('');
+      return;
+    }
+    openingPanel.classList.remove('hidden');
+    const isWin = o.type === 'window';
+    const isGarage = o.type === 'garage';
+    const titleKey = isWin ? 'room.window' : (isGarage ? 'room.garage' : (o.type === 'roof' ? 'room.roofWindow' : 'room.door'));
+    if ($('opening-panel-title')) $('opening-panel-title').textContent = i18n.t(titleKey);
+    if ($('opening-win-type-row')) $('opening-win-type-row').classList.toggle('hidden', !isWin);
+    if ($('opening-h-field')) $('opening-h-field').classList.toggle('hidden', !isWin);
+    if ($('opening-sill-field')) $('opening-sill-field').classList.toggle('hidden', !isWin);
+    const dims = isWin ? windowTypes.windowDims(o) : { w: openingGeom.openingWidth(o), h: isGarage ? 2200 : 2000, sill: 0 };
+    if (openingWinType && isWin) openingWinType.value = windowTypes.windowTypeById(o.winType).id;
+    const setField = (id, v) => {
+      const el = $(id);
+      if (el && (force || document.activeElement !== el)) el.value = String(Math.round(v));
+    };
+    setField('opening-w', dims.w);
+    setField('opening-h', dims.h);
+    setField('opening-sill', dims.sill);
+    setField('opening-pos-mm', openingGeom.openingCenterMm(o, store.room));
+    const L = openingGeom.wallLen(o.wall, store.room);
+    const w = openingGeom.openingWidth(o);
+    const info = $('opening-range');
+    if (info) info.textContent = tf('opening.wallLen', { len: Math.round(L) }) + ' · ' + tf('opening.range', { min: Math.round(w / 2), max: Math.round(L - w / 2) });
+    if (openingMsgEl) openingMsgEl.textContent = openingMsg ? tf(openingMsg, openingMsgVars) : '';
+  };
+  plan.setPlanOpeningSelectCb(() => { openingMsg = ''; openingMsgVars = null; syncOpeningPanel(true); });
+  if ($('opening-panel-close')) $('opening-panel-close').onclick = () => { plan.selectPlanOpening(null); };
+
+  const applyOpeningSizeFromPanel = () => {
+    const o = plan.getSelectedOpening();
+    if (!o) return;
+    const patch = { w: Number(($('opening-w') || {}).value) };
+    if (o.type === 'window') {
+      patch.h = Number(($('opening-h') || {}).value);
+      patch.sill = Number(($('opening-sill') || {}).value);
+    }
+    const res = openingGeom.validateOpeningSize(o, patch, store.room, store.openings);
+    if (!res.ok) {
+      setOpeningMsg(openingErrorText(res));
+      syncOpeningPanel(true);
+      drawPlanFull();
+      return;
+    }
+    const curCenter = openingGeom.openingCenterMm(o, store.room);
+    const nextPatch = {};
+    if (o.type === 'window') { nextPatch.w = res.values.w; nextPatch.h = res.values.h; nextPatch.sill = res.values.sill; }
+    else nextPatch.w = res.values.w;
+    if (res.center != null && Math.abs(res.center - curCenter) > 0.01) nextPatch.pos = openingGeom.posFromCenter(res.center, o.wall, store.room);
+    store.pushUndo(i18n.t('opening.undoSize'));
+    store.updateOpening(o.id, nextPatch);
+    setOpeningMsg('');
+    notifyOpeningChange();
+    syncOpeningPanel(true);
+  };
+  ['opening-w', 'opening-h', 'opening-sill'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('change', applyOpeningSizeFromPanel);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
+  });
+  if (openingWinType) openingWinType.addEventListener('change', () => {
+    const o = plan.getSelectedOpening();
+    if (!o || o.type !== 'window') return;
+    const wt = windowTypes.windowTypeById(openingWinType.value);
+    const res = openingGeom.validateOpeningSize(o, { winType: wt.id, w: wt.w, h: wt.h, sill: wt.sill }, store.room, store.openings);
+    if (!res.ok) {
+      setOpeningMsg(openingErrorText(res));
+      syncOpeningPanel(true);
+      return;
+    }
+    const curCenter = openingGeom.openingCenterMm(o, store.room);
+    const patch = { winType: wt.id, w: undefined, h: undefined, sill: undefined };
+    if (res.center != null && Math.abs(res.center - curCenter) > 0.01) patch.pos = openingGeom.posFromCenter(res.center, o.wall, store.room);
+    store.pushUndo(i18n.t('opening.undoType'));
+    store.updateOpening(o.id, patch);
+    setOpeningMsg('');
+    notifyOpeningChange();
+    syncOpeningPanel(true);
+  });
+  const posInput = $('opening-pos-mm');
+  if (posInput) {
+    const applyPos = () => {
+      const o = plan.getSelectedOpening();
+      if (!o) return;
+      if (posInput.value === '') { setOpeningMsg('opening.err.num'); syncOpeningPanel(true); return; }
+      const raw = Number(posInput.value);
+      if (!isFinite(raw)) { setOpeningMsg('opening.err.num'); syncOpeningPanel(true); return; }
+      const res = openingGeom.resolveOpeningCenter(o, raw, store.room, store.openings, { snap: false });
+      if (!res.ok) {
+        setOpeningMsg(res.reason === 'overlap' || res.reason === 'width' ? 'opening.err.wOverlap' : 'opening.err.num');
+        syncOpeningPanel(true);
+        drawPlanFull();
+        return;
+      }
+      const cur = openingGeom.openingCenterMm(o, store.room);
+      if (Math.abs(res.center - cur) > 0.01) {
+        store.pushUndo(i18n.t('opening.undoMove'));
+        store.updateOpening(o.id, { pos: res.pos });
+        setOpeningMsg(res.clamped ? 'opening.posClamped' : '', { mm: Math.round(res.center) });
+        notifyOpeningChange();
+      } else {
+        setOpeningMsg(res.clamped ? 'opening.posClamped' : '', { mm: Math.round(res.center) });
+      }
+      syncOpeningPanel(true);
+      drawPlanFull();
+    };
+    posInput.addEventListener('change', applyPos);
+    posInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); posInput.blur(); } });
+  }
+
   // Interakcja na kanwach rzutu (mały plan w oknie + pełnoekranowy).
-  plan.initPlan($('plan-canvas'), () => { onRoomDirty(); if (store.workMode === 'plan') drawPlanFull(); });
-  plan.initPlan($('plan-full-canvas'), () => { onRoomDirty(); });
+  plan.initPlan($('plan-canvas'), () => { onRoomDirty(); if (store.workMode === 'plan') drawPlanFull(); syncOpeningPanel(); });
+  plan.initPlan($('plan-full-canvas'), () => { onRoomDirty(); syncOpeningPanel(); });
 
   $('btn-plan').onclick = () => applyWorkMode('plan');
   if ($('plan-tool-select')) $('plan-tool-select').onclick = () => planSetToolUI('select');

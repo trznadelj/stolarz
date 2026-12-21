@@ -295,11 +295,52 @@ function buildBlenderCommand(blenderBin, opts) {
 
 // Renderuje model w Blenderze (headless). Zwraca Promise<{ ok, output?, message?, code? }>.
 // Resolve (nie reject) w przypadku braku Blendera — zwraca ok:false z czytelnym komunikatem.
+function findOnPath(names) {
+  const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      try { if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate; } catch (e) {}
+    }
+  }
+  return null;
+}
+
+function findBlenderInstall() {
+  if (process.platform === 'win32') {
+    const bases = [
+      process.env.ProgramFiles || 'C:\\Program Files',
+      process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)'
+    ];
+    for (const base of bases) {
+      const root = path.join(base, 'Blender Foundation');
+      let entries = [];
+      try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch (e) { continue; }
+      const versions = entries
+        .filter((d) => d.isDirectory() && /^Blender\s+/i.test(d.name))
+        .map((d) => d.name)
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+      for (const name of versions) {
+        const exe = path.join(root, name, 'blender.exe');
+        if (fs.existsSync(exe)) return exe;
+      }
+    }
+  } else if (process.platform === 'darwin') {
+    const app = '/Applications/Blender.app/Contents/MacOS/Blender';
+    if (fs.existsSync(app)) return app;
+  }
+  return null;
+}
+
 function resolveBlenderBin(explicit) {
   if (explicit) return explicit;
+  if (process.env.BLENDER_PATH) return process.env.BLENDER_PATH;
   if (process.env.BLENDER_BIN) return process.env.BLENDER_BIN;
-  const portable = 'C:\\openclaw\\tools\\blender-4.4.0-windows-x64\\blender.exe';
-  if (fs.existsSync(portable)) return portable;
+  const names = process.platform === 'win32' ? ['blender.exe', 'blender'] : ['blender'];
+  const fromPath = findOnPath(names);
+  if (fromPath) return fromPath;
+  const installed = findBlenderInstall();
+  if (installed) return installed;
   return 'blender';
 }
 
@@ -339,7 +380,7 @@ function renderWithBlender(opts) {
     const cleanup = () => { try { fs.unlinkSync(tmp); } catch (e) {} };
 
     child.on('error', (err) => {
-      if (err && err.code === 'ENOENT') finish({ ok: false, message: 'Blender nie jest zainstalowany (nie znaleziono: ' + bin + '). Zainstaluj Blendera i dodaj do PATH lub ustaw BLENDER_BIN.' });
+      if (err && err.code === 'ENOENT') finish({ ok: false, message: 'Blender nie jest zainstalowany (nie znaleziono: ' + bin + '). Zainstaluj Blendera i dodaj do PATH lub ustaw BLENDER_PATH.' });
       else finish({ ok: false, message: 'Błąd uruchomienia Blendera: ' + (err && err.message ? err.message : err) });
     });
     child.on('close', (code) => {
@@ -351,4 +392,4 @@ function renderWithBlender(opts) {
   });
 }
 
-module.exports = { buildBlenderScript, buildBlenderCommand, renderWithBlender, normalizePost, lightEulerForDirection, SUN_DIRECTION, DEFAULT_POST };
+module.exports = { buildBlenderScript, buildBlenderCommand, renderWithBlender, resolveBlenderBin, normalizePost, lightEulerForDirection, SUN_DIRECTION, DEFAULT_POST };

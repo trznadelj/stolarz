@@ -124,6 +124,7 @@ export function computeBOM(scope) {
     }
     if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) cargoGroups.add(el.groupId);
     if (el.type === 'appliance' && el.appliance === 'waste-bin' && el.groupId) wasteGroups.add(el.groupId);
+    if (el.type === 'appliance' && el.appliance === 'gas-lift') hardware.gasLift += 1; // siłownik gazowy stelaża podnoszonego (łóżko)
     if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) {
       const hs = handleById(el.handleModel);
       if (hs.type !== 'none') handleMap.set(hs.id, (handleMap.get(hs.id) || 0) + 1);
@@ -302,18 +303,22 @@ export function pricingTotals(scope) {
     it.amount += area * priceM2;
   };
   const eccCnt = new Map();
-  const addEcc = (cnt, vid) => {
+  const addEcc = (cnt, vid, gid) => {
     const v = eccentricVariant(vid);
     hw.eccentric += cnt;
-    eccentricCost += cnt * pricing.eccentricPrice(v.id);
+    const amt = cnt * pricing.eccentricPrice(v.id);
+    eccentricCost += amt;
+    addGroupCost(gid, amt);
     eccCnt.set(v.id, (eccCnt.get(v.id) || 0) + cnt);
   };
   const throughCnt = new Map();
-  const addThrough = (cnt, vid) => {
+  const addThrough = (cnt, vid, gid) => {
     const v = throughVariant(vid);
     hw.through += cnt;
     throughElCount += cnt;
-    throughCost += cnt * pricing.throughPrice(v.id);
+    const amt = cnt * pricing.throughPrice(v.id);
+    throughCost += amt;
+    addGroupCost(gid, amt);
     throughCnt.set(v.id, (throughCnt.get(v.id) || 0) + cnt);
   };
   const hingeCnt = new Map();
@@ -323,6 +328,26 @@ export function pricingTotals(scope) {
   const runnerMapP = new Map();
   const cargoGroupsP = new Set();
   const wasteGroupsP = new Set();
+  // Koszt bezpośredni per mebel (klucz: groupId; '' = luźne elementy/wspólne).
+  const groupCost = new Map();
+  const addGroupCost = (gid, amount) => {
+    const v = Number(amount) || 0;
+    if (!v) return;
+    const key = gid || '';
+    groupCost.set(key, (groupCost.get(key) || 0) + v);
+  };
+  const panelByGroup = new Map();
+  const addPanel = (gid, n) => {
+    const key = gid || '';
+    panelByGroup.set(key, (panelByGroup.get(key) || 0) + (Number(n) || 0));
+  };
+  const edgeByGroup = new Map();
+  const addEdge = (gid, mm) => {
+    const v = Number(mm) || 0;
+    if (!v) return;
+    const key = gid || '';
+    edgeByGroup.set(key, (edgeByGroup.get(key) || 0) + v);
+  };
   let panelCount = 0;
   let edgeMm = 0;
   store.state.elements.forEach((el) => {
@@ -330,33 +355,42 @@ export function pricingTotals(scope) {
     const md = store.materialDef(el.materialId);
     if (md && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0 && !el.light) {
       const area = ((el.width || 0) * (el.height || 0)) / 1e6;
-      matCost += area * pricing.boardPriceM2(md);
+      const matAmt = area * pricing.boardPriceM2(md);
+      matCost += matAmt;
+      addGroupCost(el.groupId, matAmt);
       addMatItem(md, el.type === 'drawer' ? (el.frontThickness || md.thickness) : (el.thickness || md.thickness), area);
       panelCount++;
-      edgeMm += edgeLenMm(el);
+      addPanel(el.groupId, 1);
+      const elEdge = edgeLenMm(el);
+      edgeMm += elEdge;
+      addEdge(el.groupId, elEdge);
     }
     if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) cargoGroupsP.add(el.groupId);
     if (el.type === 'appliance' && el.appliance === 'waste-bin' && el.groupId) wasteGroupsP.add(el.groupId);
+    if (el.type === 'appliance' && el.appliance === 'gas-lift') { hw.gasLift += 1; addGroupCost(el.groupId, pricing.PRICES.hardware.gasLift || 0); } // siłownik gazowy stelaża podnoszonego (łóżko)
     if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) {
       const hs = handleById(el.handleModel);
-      handleCost += pricing.handlePrice(hs) || 0;
+      const handleAmt = pricing.handlePrice(hs) || 0;
+      handleCost += handleAmt;
+      addGroupCost(el.groupId, handleAmt);
       handleCnt.set(hs.id, (handleCnt.get(hs.id) || 0) + 1);
     }
-    if (el.type === 'confirmat') hw.confirmat++;
-    else if (el.type === 'eccentric') addEcc(1, el.variant);
-    else if (el.type === 'through') addThrough(1, el.variant);
-    else if (el.type === 'leg') hw.legs++; 
+    if (el.type === 'confirmat') { hw.confirmat++; addGroupCost(el.groupId, pricing.PRICES.hardware.confirmat || 0); }
+    else if (el.type === 'eccentric') addEcc(1, el.variant, el.groupId);
+    else if (el.type === 'through') addThrough(1, el.variant, el.groupId);
+    else if (el.type === 'leg') { hw.legs++; addGroupCost(el.groupId, pricing.PRICES.hardware.legs || 0); }
     else if (el.type === 'drawer') {
       const specP = runnerSpec(el);
       const dsysP = specP.sys;
       const rPriceP = pricing.runnerPrice(dsysP, specP.length) || 0;
       runnerCost += rPriceP;
+      addGroupCost(el.groupId, rPriceP);
       const rKeyP = dsysP.id + '|' + specP.length;
       const rEntryP = runnerMapP.get(rKeyP);
       if (rEntryP) rEntryP.count++;
       else runnerMapP.set(rKeyP, { id: dsysP.id, length: specP.length, count: 1, unitPrice: rPriceP });
       runnerCnt.set(dsysP.id, (runnerCnt.get(dsysP.id) || 0) + 1);
-      if (el.dimsV === 2 && !dsysP.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; if (ck === 'eccentric') addEcc(12, el.connectorVariant); else hw.confirmat += 12; }
+      if (el.dimsV === 2 && !dsysP.metal) { const ck = el.connector === 'eccentric' ? 'eccentric' : 'confirmat'; if (ck === 'eccentric') addEcc(12, el.connectorVariant, el.groupId); else { hw.confirmat += 12; addGroupCost(el.groupId, 12 * (pricing.PRICES.hardware.confirmat || 0)); } }
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
         let extraArea = 0, extraCount = 0;
@@ -368,28 +402,43 @@ export function pricingTotals(scope) {
         const bottomArea = dv.bottomW * dv.bottomD;
         extraArea += bottomArea; extraCount += 1;
         if (md) {
-          matCost += (extraArea / 1e6) * pricing.boardPriceM2(md);
+          const extraAmt = (extraArea / 1e6) * pricing.boardPriceM2(md);
+          matCost += extraAmt;
+          addGroupCost(el.groupId, extraAmt);
           addMatItem(md, dv.bottomT, bottomArea / 1e6);
         }
         panelCount += extraCount;
+        addPanel(el.groupId, extraCount);
       }
     }
     else if (el.type === 'door') {
       const model = pricing.hingeModel(el.hingeModel);
       const hcnt = Number(el.hingeCount) || 0;
-      hingeCost += hcnt * pricing.hingePrice(model);
+      const hingeAmt = hcnt * pricing.hingePrice(model);
+      hingeCost += hingeAmt;
+      addGroupCost(el.groupId, hingeAmt);
       if (hcnt > 0) hingeCnt.set(model.id, (hingeCnt.get(model.id) || 0) + hcnt);
-      if (el.doorType === 'flap' || el.hingeType === 'flap') hw.gasLift += 2;
+      if (el.doorType === 'flap' || el.hingeType === 'flap') { hw.gasLift += 2; addGroupCost(el.groupId, 2 * (pricing.PRICES.hardware.gasLift || 0)); }
       if (el.doorType === 'sliding') {
         const ss = slidingSystemById(el.slideSystem);
-        slidingCost += pricing.slidingPrice(ss) || 0;
+        const slAmt = pricing.slidingPrice(ss) || 0;
+        slidingCost += slAmt;
+        addGroupCost(el.groupId, slAmt);
         slidingCnt.set(ss.id, (slidingCnt.get(ss.id) || 0) + 1);
       }
     }
   });
   if (!scopeSet) store.state.hardware.forEach((h) => { if (h.type === 'eccentric') addEcc(h.count, null); else hw[h.type] = (hw[h.type] || 0) + h.count; });
-  if (cargoGroupsP.size) hw.cargo = (hw.cargo || 0) + cargoGroupsP.size;
-  if (wasteGroupsP.size) hw.waste = (hw.waste || 0) + wasteGroupsP.size;
+  if (cargoGroupsP.size) {
+    hw.cargo = (hw.cargo || 0) + cargoGroupsP.size;
+    const cargoUnit = pricing.PRICES.hardware.cargo || 0;
+    cargoGroupsP.forEach((gid) => addGroupCost(gid, cargoUnit));
+  }
+  if (wasteGroupsP.size) {
+    hw.waste = (hw.waste || 0) + wasteGroupsP.size;
+    const wasteUnit = pricing.PRICES.hardware.waste || 0;
+    wasteGroupsP.forEach((gid) => addGroupCost(gid, wasteUnit));
+  }
   const legacyThrough = Math.max(0, hw.through - throughElCount);
   let fittingCost = hingeCost + runnerCost + slidingCost + handleCost + throughCost;
   Object.keys(hw).forEach((k) => { if (k === 'eccentric' || k === 'through') return; fittingCost += hw[k] * ((pricing.PRICES.hardware[k]) || 0); });
@@ -450,10 +499,33 @@ export function pricingTotals(scope) {
     sheets = Math.max(1, Math.ceil(areaM2 / ((cut.DEFAULT_BOARD_W * cut.DEFAULT_BOARD_H) / 1e6)));
   }
   let holes = 0;
+  let drillMapP = null;
   try {
-    const dm = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups });
-    holes = countDrillHoles(dm);
+    drillMapP = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups });
+    holes = countDrillHoles(drillMapP);
   } catch (e) {}
+  const holesByGroup = new Map();
+  if (drillMapP) {
+    Object.keys(drillMapP).forEach((id) => {
+      const d = drillMapP[id];
+      if (!d) return;
+      let n = 0;
+      if (d.drawer) ['front', 'side1', 'side2', 'back', 'bottom'].forEach((k) => { if (Array.isArray(d.drawer[k])) n += d.drawer[k].length; });
+      else if (Array.isArray(d.whole)) n += d.whole.length;
+      if (!n) return;
+      const e = store.getEl ? store.getEl(id) : null;
+      const key = (e && e.groupId) || '';
+      holesByGroup.set(key, (holesByGroup.get(key) || 0) + n);
+    });
+  }
+  const allocate = (weights, totalAmt) => {
+    const amt = Number(totalAmt) || 0;
+    if (!(amt > 0) || !weights || !weights.size) return;
+    let sum = 0;
+    weights.forEach((w) => { if (w > 0) sum += w; });
+    if (!(sum > 0)) return;
+    weights.forEach((w, key) => { if (w > 0) addGroupCost(key, amt * w / sum); });
+  };
   const edgeM = edgeMm / 1000;
   const lab = pricing.PRICES.labor;
   const laborItems = [];
@@ -473,10 +545,16 @@ export function pricingTotals(scope) {
     addItem('assembly', panelCount, 'szt.', Number(lab.assemblyPerItem) || 0, Number(lab.assemblyHoursPerItem) || 0);
     hours = Math.max(0.1, Math.round(hours * 10) / 10);
     laborCost = Math.round(laborCost * 100) / 100;
+    const itemAmt = (key) => { const it = laborItems.find((x) => x.key === key); return it ? it.amount : 0; };
+    allocate(edgeByGroup, itemAmt('edge'));
+    allocate(panelByGroup, itemAmt('cut'));
+    allocate(holesByGroup, itemAmt('drill'));
+    allocate(panelByGroup, itemAmt('assembly'));
   } else {
     // tryb wsteczny: jedna stawka godzinowa × czas na element
     hours = Math.max(0.5, Math.round(panelCount * pricing.PRICES.laborPerPanel * 10) / 10);
     laborCost = hours * pricing.PRICES.laborRate;
+    allocate(panelByGroup, laborCost);
   }
   const direct = matCost + fittingCost + laborCost;
   const marginPct = Number(pricing.PRICES.marginPct) || 0;
@@ -490,7 +568,42 @@ export function pricingTotals(scope) {
   const gross = net + vat;
   const matItems = Array.from(matItemsMap.values()).map((it) => ({ key: it.key, name: it.name, thickness: it.thickness, qty: it.qty, unit: it.unit, unitPrice: it.unitPrice, amount: Math.round(it.amount * 100) / 100 }));
   const runners = sortRunners(Array.from(runnerMapP.values())).map((x) => Object.assign({}, x, { total: Math.round(x.count * x.unitPrice * 100) / 100 }));
-  return { matCost, fittingCost, laborCost, hours, direct, marginPct, discountPct, vatPct, margin, netBeforeDiscount, discount, net, vat, gross, panelCount, laborItems, matItems, fitItems, runners, edgeM, sheets, holes, laborRate: pricing.PRICES.laborRate, laborPerPanel: pricing.PRICES.laborPerPanel };
+  return { matCost, fittingCost, laborCost, hours, direct, marginPct, discountPct, vatPct, margin, netBeforeDiscount, discount, net, vat, gross, panelCount, laborItems, matItems, fitItems, runners, edgeM, sheets, holes, laborRate: pricing.PRICES.laborRate, laborPerPanel: pricing.PRICES.laborPerPanel, byGroup: groupCost };
+}
+
+// Koszt bezpośredni per mebel/grupa (bez marży, rabatu i VAT).
+// Zwraca wiersze w kolejności grup projektu + wspólne (luźne elementy, okucia globalne, reszta zaokrągleń).
+// Suma direct wierszy + common === totals.direct (z pricingTotals).
+export function furnitureBreakdown(scope, totals) {
+  const p = totals || pricingTotals(scope);
+  const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
+  const tracked = (p && p.byGroup) || new Map();
+  const getDirect = (gid) => Number(tracked.get(gid) || 0) || 0;
+  const groups = (store.state && Array.isArray(store.state.groups)) ? store.state.groups : [];
+  const elements = (store.state && Array.isArray(store.state.elements)) ? store.state.elements : [];
+  const groupEls = new Set();
+  elements.forEach((el) => {
+    if (scopeSet && !scopeSet.has(el.id)) return;
+    if (el && el.groupId) groupEls.add(el.groupId);
+  });
+  const rows = [];
+  const seen = new Set();
+  const unnamed = t('quote.perFurniture.unnamed');
+  groups.forEach((g) => {
+    if (!g || !g.id) return;
+    if (scopeSet && !groupEls.has(g.id)) return;
+    seen.add(g.id);
+    rows.push({ id: g.id, name: g.name || unnamed, direct: getDirect(g.id) });
+  });
+  groupEls.forEach((gid) => {
+    if (seen.has(gid)) return;
+    seen.add(gid);
+    rows.push({ id: gid, name: unnamed, direct: getDirect(gid) });
+  });
+  const sumRows = rows.reduce((s, r) => s + r.direct, 0);
+  let common = (Number(p.direct) || 0) - sumRows;
+  if (Math.abs(common) < 1e-6) common = 0;
+  return { rows, common };
 }
 export function getPricingSettings() { return { marginPct: pricing.PRICES.marginPct, discountPct: pricing.PRICES.discountPct, vatPct: pricing.PRICES.vatPct }; }
 export function setPricingSettings(marginPct, vatPct, discountPct) {

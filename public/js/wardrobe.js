@@ -148,17 +148,6 @@ export function ensureWardrobeRun() {
 
 export function getWardrobeRun() { return ensureWardrobeRun(); }
 
-function drawerRects(cx, dw, y0, zoneH, count) {
-  const gap = 3;
-  const dh = (zoneH - (count + 1) * gap) / count;
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const yc = y0 + gap + dh / 2 + i * (dh + gap);
-    out.push({ x0: cx - dw / 2, x1: cx + dw / 2, y0: yc - dh / 2, y1: yc + dh / 2, dh });
-  }
-  return out;
-}
-
 // Układ szafy: geometria skosu (prosty / lamany), skrzydła (wg systemu), sekcje wnętrza, półka pod stelaż.
 export function computeLayout(runArg) {
   const run = runArg || ensureWardrobeRun();
@@ -281,7 +270,7 @@ export function computeLayout(runArg) {
     const mods = moduleSets[i];
     const type = secTypes[i];
     const ml = templates.layoutInteriorModules(mods, yBotInt, yTopInt, t);
-    const sec = { i, x0, x1, w: secW, cx, type, modules: mods, rails: ml.railYs.slice(), railY: null, railW: 0, hangers: 0, shelves: ml.shelfYs.slice(), drawers: [], shelfBar: null };
+    const sec = { i, x0, x1, w: secW, cx, type, modules: mods, rails: ml.railYs.slice(), railY: null, railW: 0, hangers: 0, shelves: ml.shelfYs.concat(ml.topShelves || []), drawers: [], shelfBar: null };
     if (sec.rails.length) {
       sec.railY = sec.rails[sec.rails.length - 1];
       sec.railW = Math.max(100, secW - 30);

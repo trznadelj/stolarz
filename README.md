@@ -22,6 +22,16 @@ Stolarz to polska aplikacja webowa (PWA) do projektowania mebli na wymiar i aran
 | Parter domu | Mieszkanie w bloku | Biuro | Przedpokój |
 | ![Parter domu](public/icons/rooms/parter.png) | ![Mieszkanie w bloku](public/icons/rooms/mieszkanie.png) | ![Biuro](public/icons/rooms/biuro.png) | ![Przedpokój](public/icons/rooms/przedpokoj.png) |
 
+| Salon boho | Sypialnia hotelowa | Kuchnia z wyspą |
+|---|---|---|
+| ![Salon boho](public/icons/rooms/salon-boho.png) | ![Sypialnia hotelowa](public/icons/rooms/sypialnia-hotelowa.png) | ![Kuchnia z wyspą](public/icons/rooms/kuchnia-z-wyspa.png) |
+
+### Linki do demo (deep link)
+
+`?demo=kuchnia&mode=prezentacja` otwiera wybrany przykład od razu w podanym trybie (prezentacja włącza czysty widok kinowy). Dostępne slugi: `kuchnia`, `salon`, `sypialnia`, `lazienka`, `biuro`, `przedpokoj`, `garaz`, `poddasze`, `poddasze-szafa`, `pralnia`, `pokoj-nastolatka` (alias `nastolatek`), `salon-wariant-2` (alias `salon2`), `salon-boho`, `sypialnia-hotelowa`, `kuchnia-z-wyspa`, `parter`, `mieszkanie-blok` (alias `mieszkanie`). Tryby: `prezentacja`, `konstrukcja`, `ustawianie`, `rzut` (akceptowane też nazwy EN: `presentation`, `construction`, `furniture`, `plan`); opcjonalnie `view=persp|iso|quad|top|front|side`. W menu Przykłady jest przycisk „Kopiuj link do demo”.
+
+`?share=<id>` (np. `?share=kuchnia`, `?share=biuro`, `?share=kuchnia-z-wyspa`) otwiera pomieszczenie z oświetleniem wygenerowanym offline: pobiera `share/<id>/manifest.json`, wczytuje przykład z pola `demo` w trybie prezentacja, ustawia HDRI (`hdri.hdr`) jako środowisko sceny (tryb Foto, `PMREMGenerator`) i pokazuje badge „Oświetlenie: offline HDRI” oraz przycisk „Zobacz zdjęcia (3)” z galerią renderów. Gdy manifest ma `night: true` (`?share=kuchnia-z-wyspa`), HDRI jest nocny (ciemne niebo za oknami + ciepłe lampy), aplikacja przechodzi w tryb nocny (godzina 22:00, światło lamp), a badge brzmi „Oświetlenie: offline HDRI (noc)”. Wyniki leżą w `public/share/<id>/` (`manifest.json`, `hdri.hdr`, `photo-*.jpg`); pipeline, który je generuje (eksport GLB → HDRI → fotki → manifest), jest w osobnym, prywatnym repo `stolarz-offline`. Brak manifestu lub HDRI → zwykłe oświetlenie i komunikat w konsoli (bez błędu w UI).
+
 ## Dlaczego Stolarz
 
 - **Zero instalacji** — wystarczy przeglądarka; na telefonie i komputerze działa jako instalowalna PWA offline, bez CDN przy starcie.
@@ -42,7 +52,7 @@ Stolarz to polska aplikacja webowa (PWA) do projektowania mebli na wymiar i aran
 
 - **Modelowanie 3D i rzut 2D (CAD)** — płyty, drzwi, szuflady, ramy i dekoracje; przesuwanie z kolizjami i przyciąganiem, ołówek, metr, warstwy, cofnij/ponów, widoki perspektywa/izometria/góra/przód/bok/4 widoki oraz pełnoekranowy rzut 2D ze ścianami, oknami, drzwiami i schodami.
 - **Szablony i katalogi** — szafki, szafy (w tym przesuwne i pod skosem), komody, regały, biurka, łóżka, stoły, krzesła, kuchnia i cargo; kreator korpusu, kreator szafy przesuwnej, stelaże szuflad (Leroy Merlin, Häfele, Blum, Hettich, Grass i inne), systemy przesuwne Sevroll, uchwyty, drążki i wieszaki.
-- **Pomieszczenia i dekoracje** — gotowe przykłady (Kuchnia, Salon, Sypialnia, Łazienka, Przedpokój, Biuro, Garaż, Poddasze, Parter domu, Mieszkanie w bloku i inne), proceduralny sprzęt AGD, meble tapicerowane i narzędzia warsztatowe, modele GLB, tekstury PBR i dekoracje Kronospan.
+- **Pomieszczenia i dekoracje** — gotowe przykłady (Kuchnia, Salon, Sypialnia, Łazienka, Przedpokój, Biuro, Garaż, Poddasze, Parter domu, Mieszkanie w bloku i inne), proceduralny sprzęt AGD, meble tapicerowane i narzędzia warsztatowe, modele GLB (m.in. deska do krojenia, ekspresy, kwiaty, owoce, butelka, czajnik, talerze), tekstury PBR i dekoracje Kronospan. Dekoracje mogą mieć wariant live i render (np. kwiatek, wazon z kwiatami) — wariant render włącza się w trybie Foto/ray tracing, przy eksporcie GLB/FBX/OBJ oraz pod adresem ?render=1 (dla eksportu do Blendera).
 - **Dokumenty warsztatowe** — BOM i wycena z marżą/VAT, oferta do druku, rozkrój płyt (arkusze 2800 × 2070 mm lub własne, DXF/CSV/wydruk), instrukcja składania z rysunkami izometrycznymi SVG, raport produkcyjny i etykiety płyt z kodami Code 128.
 - **Prezentacja, PWA i VR** — tryby renderu Normalny/Foto/Ray tracing, dzień/noc, tryb kinowy, zrzuty PNG, eksport FBX i rzutu do PNG/SVG, PWA na Android i WebXR na Meta Quest.
 
@@ -59,10 +69,13 @@ Pełny opis funkcji, trybów i interfejsu: **[docs/wiki/Funkcje.md](docs/wiki/Fu
 
 ```bash
 npm install
-npm start        # http://localhost:3000
-npm test         # testy jednostkowe
-npm run smoke    # test dymny (headless Chrome)
+npm start            # http://localhost:3000
+npm test             # fast: lekkie testy jednostkowe (czysta logika) - w trakcie pracy / podagenty
+npm run test:batch   # batch: wszystkie testy node (three.js, rooms, serwer, spawn) - przed commitem
+npm run test:daily   # daily: batch + smoke (headless Chrome) + e2e - przed squash/push do GitHuba
 ```
+
+Testy mają trzy poziomy: **fast** (`npm test`) to szybkie testy czystej logiki (m.in. rozkrój, wycena, BOM, NLP, plan, i18n) do częstego uruchamiania w trakcie pracy i przez podagentów; **batch** (`npm run test:batch`) uruchamia wszystkie pliki `scripts/tests/*.test.mjs` (także testy three.js, pomieszczeń i serwera) przed commitem; **daily** (`npm run test:daily`, alias `test:all`) dokłada `smoke` i e2e i służy do uruchamiania przed squash/push do GitHuba. Nowe testy dopisuj do fast, jeśli testują czystą logikę i nie wymagają three.js/przeglądarki/serwera — nie przesadzaj z ich liczbą: najpierw sprawdź, czy istniejący test już nie pokrywa przypadku.
 
 Zmienne środowiskowe: `PORT` (domyślnie 3000), `HOST` (domyślnie 0.0.0.0). Frontend z `public/` można też hostować na dowolnym serwerze statycznym (np. GitHub Pages); konto i zapis projektów na serwerze wymagają backendu `server.js`. Szczegóły: [docs/wiki/Instalacja.md](docs/wiki/Instalacja.md) i [docs/ANDROID.md](docs/ANDROID.md).
 
@@ -77,6 +90,7 @@ Zmienne środowiskowe: `PORT` (domyślnie 3000), `HOST` (domyślnie 0.0.0.0). Fr
 | [docs/ANDROID.md](docs/ANDROID.md) | PWA, TWA do Google Play, VR / Meta Quest |
 | [docs/llm.md](docs/llm.md) | Warstwa językowa i podłączanie modeli LLM |
 | [docs/ai-interface.md](docs/ai-interface.md) | Interfejs AI |
+| [docs/design-checklist.md](docs/design-checklist.md) | Checklista jakości wnętrza: dostęp od drzwi, ergonomia, feng-shui, światło, zasady AI |
 | [docs/photo-quote-experiment.md](docs/photo-quote-experiment.md) | Eksperymentalna wycena kuchni ze zdjęcia |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Status, znane ograniczenia, plan rozwoju i szczegóły techniczne |
 

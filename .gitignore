@@ -22,3 +22,4 @@ public/models-llm/
 scripts/eval/failures.jsonl
 BACKLOG.md
 .openclaw/
+.tools/

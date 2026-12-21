@@ -4,7 +4,7 @@ $map = [ordered]@{
   'm-sonoma18'='3025'; 'm-oak-natural18'='8431'; 'm-oak-rustic18'='5194'; 'm-oak-sherwood18'='8921';
   'm-buk18'='0381'; 'm-ash18'='1715'; 'm-walnut18'='0729'; 'm-wenge18'='0854'
 }
-$outDir = 'C:\openclaw\stolarz\public\icons'
+$outDir = Join-Path $PSScriptRoot '..\public\icons'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $size = 128
 foreach($id in $map.Keys){

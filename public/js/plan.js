@@ -1,8 +1,12 @@
 import * as store from './store.js';
 import * as render from './plan-render.js';
+import * as openingGeom from './plan-openings.js';
+import * as i18n from './i18n.js';
 
 let planTool = 'select';
 let wallDraft = null;
+let selectedOpeningId = null; // zaznaczony otwór (okno/drzwi) w rzucie
+let openingSelectCb = null;
 const planCanvases = [];
 let planDims = true;      // wymiary na rzucie (CAD)
 let planGrid = true;      // siatka 1 m (kreskowana) na rzucie
@@ -27,6 +31,33 @@ export function setPlanGrid(v) { planGrid = !!v; redrawAll(); }
 export function getPlanGrid() { return planGrid; }
 export function setWallThickness(t) { wallThick = Math.max(60, Math.min(500, Number(t) || 120)); }
 export function getWallThickness() { return wallThick; }
+
+// Zaznaczenie otworu w rzucie (panel właściwości okna/drzwi).
+export function setPlanOpeningSelectCb(cb) { openingSelectCb = cb; }
+export function getSelectedOpeningId() { return selectedOpeningId; }
+export function getSelectedOpening() {
+  if (!selectedOpeningId) return null;
+  return (store.openings || []).find((o) => o && o.id === selectedOpeningId && o.type !== 'roof') || null;
+}
+export function selectPlanOpening(id) {
+  const next = id && (store.openings || []).some((o) => o && o.id === id && o.type !== 'roof') ? id : null;
+  if (next === selectedOpeningId) return;
+  selectedOpeningId = next;
+  if (openingSelectCb) openingSelectCb(next);
+  redrawAll();
+}
+export function validatePlanOpeningSelection() {
+  if (selectedOpeningId && !(store.openings || []).some((o) => o && o.id === selectedOpeningId && o.type !== 'roof')) {
+    selectedOpeningId = null;
+    if (openingSelectCb) openingSelectCb(null);
+  }
+}
+export function clearPlanOpeningSelection() {
+  if (!selectedOpeningId) return;
+  selectedOpeningId = null;
+  if (openingSelectCb) openingSelectCb(null);
+  redrawAll();
+}
 
 function applyTypedLength() {
   if (!wallDraft || !wallDraft.pts.length) return false;
@@ -75,6 +106,10 @@ function installWallKeys() {
 export function setPlanTool(t) {
   planTool = (t === 'wall' || t === 'label') ? t : 'select';
   wallDraft = null;
+  if (planTool !== 'select' && selectedOpeningId) {
+    selectedOpeningId = null;
+    if (openingSelectCb) openingSelectCb(null);
+  }
   planCanvases.forEach((cv) => drawPlan(cv));
 }
 export function getPlanTool() { return planTool; }
@@ -180,6 +215,10 @@ function drawWallPreview(ctx, v) {
       ctx.strokeStyle = '#b45309';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
+      // linie pomocnicze od ściany (mały odstęp) do linii wymiarowej i trochę za nią
+      const gapPx = 5, overPx = 7, halfT = thickPx / 2;
+      ctx.moveTo(p1x + nx * (halfT + gapPx), p1y + ny * (halfT + gapPx)); ctx.lineTo(ax + nx * overPx, ay + ny * overPx);
+      ctx.moveTo(p2x + nx * (halfT + gapPx), p2y + ny * (halfT + gapPx)); ctx.lineTo(bx + nx * overPx, by + ny * overPx);
       ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
       ctx.moveTo(p1x + nx * (off - 5), p1y + ny * (off - 5)); ctx.lineTo(p1x + nx * (off + 5), p1y + ny * (off + 5));
       ctx.moveTo(p2x + nx * (off - 5), p2y + ny * (off - 5)); ctx.lineTo(p2x + nx * (off + 5), p2y + ny * (off + 5));
@@ -254,6 +293,56 @@ function drawBgCalib(ctx, v) {
   ctx.restore();
 }
 
+// Nakładka zaznaczonego otworu: podświetlenie na ścianie + etykieta z pozycją środka i szerokością (mm).
+function drawOpeningOverlay(ctx, v) {
+  const o = getSelectedOpening();
+  if (!o) return;
+  const seg = openingSeg(v, o);
+  const center = openingGeom.openingCenterMm(o, store.room);
+  const width = openingGeom.openingWidth(o);
+  const halfT = Math.max(9, (render.WALL_T || 120) * v.s / 2 + 4);
+  ctx.save();
+  ctx.fillStyle = 'rgba(37,99,235,0.16)';
+  ctx.strokeStyle = '#2563eb';
+  ctx.lineWidth = 2;
+  const pad = 5;
+  let lx, ly;
+  if (seg.wall === 'h') {
+    const x0 = Math.min(seg.x0, seg.x1), x1 = Math.max(seg.x0, seg.x1);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x0 - pad, seg.y0 - halfT, x1 - x0 + 2 * pad, 2 * halfT, 6); else ctx.rect(x0 - pad, seg.y0 - halfT, x1 - x0 + 2 * pad, 2 * halfT);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2563eb';
+    [x0, x1].forEach((x) => { ctx.beginPath(); ctx.arc(x, seg.y0, 4, 0, Math.PI * 2); ctx.fill(); });
+    ly = o.wall === 'front' ? seg.y0 - halfT - 24 : seg.y0 + halfT + 24;
+    lx = (x0 + x1) / 2;
+  } else {
+    const y0 = Math.min(seg.y0, seg.y1), y1 = Math.max(seg.y0, seg.y1);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(seg.x0 - halfT, y0 - pad, 2 * halfT, y1 - y0 + 2 * pad, 6); else ctx.rect(seg.x0 - halfT, y0 - pad, 2 * halfT, y1 - y0 + 2 * pad);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2563eb';
+    [y0, y1].forEach((y) => { ctx.beginPath(); ctx.arc(seg.x0, y, 4, 0, Math.PI * 2); ctx.fill(); });
+    lx = o.wall === 'left' ? seg.x0 + halfT + 120 : seg.x0 - halfT - 120;
+    ly = (y0 + y1) / 2;
+  }
+  const label = 'środek ' + Math.round(center) + ' mm · szer. ' + Math.round(width) + ' mm';
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(label).width + 16;
+  const bx = lx - tw / 2, by = ly - 11;
+  ctx.fillStyle = 'rgba(30,31,36,0.94)';
+  ctx.strokeStyle = '#2563eb';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, tw, 22, 5); else ctx.rect(bx, by, tw, 22);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e8f0ff';
+  ctx.fillText(label, lx, ly + 1);
+  ctx.restore();
+}
+
 export function drawPlan(canvas) {
   const ctx = canvas.getContext('2d');
   const v = view(canvas);
@@ -271,6 +360,7 @@ export function drawPlan(canvas) {
   // nakładki edycji (podgląd rysowanej ściany, kalibracja tła) w pikselach canvas
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawWallPreview(ctx, v);
+  drawOpeningOverlay(ctx, v);
   drawBgCalib(ctx, v);
 }
 
@@ -309,6 +399,8 @@ export function initPlan(canvas, onChange) {
   if (planCanvases.indexOf(canvas) < 0) planCanvases.push(canvas);
   onChangeCb = onChange || onChangeCb;
   let drag = null;
+  let bgDrag = null;
+  let pan = null;
   const toCanvas = (e) => {
     const rect = canvas.getBoundingClientRect();
     return [(e.clientX - rect.left) * (canvas.width / rect.width), (e.clientY - rect.top) * (canvas.height / rect.height)];
@@ -318,7 +410,6 @@ export function initPlan(canvas, onChange) {
     const v = view(canvas);
     return [(mx - v.ox) / v.s - v.w / 2, (my - v.oy) / v.s - v.d / 2];
   };
-  let bgDrag = null;
   const toWorld = (e) => {
     const [mx, my] = toCanvas(e);
     const v = view(canvas);
@@ -333,15 +424,36 @@ export function initPlan(canvas, onChange) {
     });
     return [x, z];
   };
+  // Hit-test otworu: odległość od odcinka na ścianie (nie tylko od środka — działa też na końcach okna).
   const hit = (mx, my) => {
     const v = view(canvas);
-    const segs = (store.openings || []).filter((o) => o.type !== 'roof').map((o) => openingSeg(v, o));
+    const tol = 24;
+    const segs = (store.openings || []).filter((o) => o && o.type !== 'roof').map((o) => openingSeg(v, o));
+    let best = null, bd = Infinity;
     for (let i = segs.length - 1; i >= 0; i--) {
       const seg = segs[i];
-      const dx = mx - (seg.x0 + seg.x1) / 2, dy = my - (seg.y0 + seg.y1) / 2;
-      if (Math.abs(dx) < 30 && Math.abs(dy) < 30) return seg.o;
+      let d;
+      if (seg.wall === 'h') {
+        const lo = Math.min(seg.x0, seg.x1), hi = Math.max(seg.x0, seg.x1);
+        const dx = mx < lo ? lo - mx : (mx > hi ? mx - hi : 0);
+        d = Math.hypot(dx, my - seg.y0);
+      } else {
+        const lo = Math.min(seg.y0, seg.y1), hi = Math.max(seg.y0, seg.y1);
+        const dy = my < lo ? lo - my : (my > hi ? my - hi : 0);
+        d = Math.hypot(mx - seg.x0, dy);
+      }
+      if (d <= tol && d < bd) { bd = d; best = seg.o; }
     }
-    return null;
+    return best;
+  };
+  const startOpeningDrag = (e, op) => {
+    const v = view(canvas);
+    const p = rawWorld(e);
+    const horizontal = openingGeom.isHorizontalWall(op.wall);
+    const along = horizontal ? p[0] + v.w / 2 : p[1] + v.d / 2;
+    const c0 = openingGeom.openingCenterMm(op, store.room);
+    selectPlanOpening(op.id);
+    drag = { o: op, horizontal, grab: along - c0, pushed: false, moved: false };
   };
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -357,7 +469,6 @@ export function initPlan(canvas, onChange) {
     planCenter.z = wz - (my - canvas.height / 2) / v2.s;
     planCanvases.forEach((cv) => drawPlan(cv));
   }, { passive: false });
-  let pan = null;
   // Snap do ścian w stylu CAD: końce istniejących ścian, siatka, kąty 45° (Shift wymusza)
   const snapWallPoint = (e) => {
     const p = toWorld(e);
@@ -382,7 +493,7 @@ export function initPlan(canvas, onChange) {
     if (e.shiftKey || diff <= (7 * Math.PI / 180)) ang = near;
     return [Math.round(last[0] + Math.cos(ang) * len), Math.round(last[1] + Math.sin(ang) * len)];
   };
-  canvas.addEventListener('mousedown', (e) => {
+  const handleDown = (e) => {
     activeCanvas = canvas;
     if (bgCalib && e.button === 0) {
       const p = rawWorld(e);
@@ -423,7 +534,7 @@ export function initPlan(canvas, onChange) {
       planPanned = true;
       planCenter.x = v0.cx; planCenter.z = v0.cz;
       pan = { x: e.clientX, y: e.clientY, cx: planCenter.x, cz: planCenter.z };
-      e.preventDefault();
+      if (e.preventDefault) e.preventDefault();
       return;
     }
     if (planTool === 'wall') {
@@ -456,33 +567,23 @@ export function initPlan(canvas, onChange) {
       return;
     }
     if (e.button === 0 && planTool === 'select') {
-      const bg = store.planBg;
-      if (bg && bg.image && bg.visible !== false) {
-        const [mx, my] = toCanvas(e);
-        const op = hit(mx, my);
-        if (op) { drag = op; return; }
-        const p = rawWorld(e);
-        bgDrag = { sx: p[0], sz: p[1], cx: Number(bg.cx) || 0, cz: Number(bg.cz) || 0, moved: false };
-        e.preventDefault();
+      const [mx, my] = toCanvas(e);
+      const op = hit(mx, my);
+      if (op) {
+        startOpeningDrag(e, op);
+        if (e.preventDefault) e.preventDefault();
         return;
       }
+      if (selectedOpeningId) selectPlanOpening(null);
+      const bg = store.planBg;
+      if (bg && bg.image && bg.visible !== false) {
+        const p = rawWorld(e);
+        bgDrag = { sx: p[0], sz: p[1], cx: Number(bg.cx) || 0, cz: Number(bg.cz) || 0, moved: false };
+        if (e.preventDefault) e.preventDefault();
+      }
     }
-    const [mx, my] = toCanvas(e);
-    drag = hit(mx, my);
-  });
-  canvas.addEventListener('mousemove', (e) => {
-    if (planTool === 'wall' && wallDraft) {
-      wallDraft.cur = snapWallPoint(e);
-      redrawAll();
-    }
-  });
-  canvas.addEventListener('dblclick', () => {
-    if (planTool === 'wall') { wallDraft = null; redrawAll(); }
-  });
-  canvas.addEventListener('contextmenu', (e) => {
-    if (planTool === 'wall') { e.preventDefault(); wallDraft = null; redrawAll(); }
-  });
-  window.addEventListener('mousemove', (e) => {
+  };
+  const handleMove = (e) => {
     if (pan) {
       const rect = canvas.getBoundingClientRect();
       const v = view(canvas);
@@ -503,15 +604,81 @@ export function initPlan(canvas, onChange) {
       if (bgChangeCb) bgChangeCb('move');
       return;
     }
-    if (!drag) return;
-    const [mx, my] = toCanvas(e);
-    const v = view(canvas);
-    let pos;
-    if (drag.wall === 'front' || drag.wall === 'back') pos = ((mx - v.ox) / v.s - v.w / 2) / v.w + 0.5;
-    else pos = ((my - v.oy) / v.s - v.d / 2) / v.d + 0.5;
-    drag.pos = Math.max(0.02, Math.min(0.98, pos));
-    drawPlan(canvas);
-    if (onChange) onChange();
+    if (drag) {
+      if (!drag.o) { drag = null; return; }
+      const [mx, my] = toCanvas(e);
+      const v = view(canvas);
+      // odległość kursora od początku ściany w mm (wzdłuż ściany)
+      const along = drag.horizontal ? (mx - v.ox) / v.s : (my - v.oy) / v.s;
+      const want = along - drag.grab;
+      const res = openingGeom.resolveOpeningCenter(drag.o, want, store.room, store.openings, {
+        drag: true, snap: !e.altKey, step: openingGeom.OPENING_POS_SNAP_MM
+      });
+      if (!res.ok) return;
+      const cur = openingGeom.openingCenterMm(drag.o, store.room);
+      if (Math.abs(res.center - cur) > 0.01) {
+        if (!drag.pushed) { store.pushUndo(i18n.t('opening.undoMove')); drag.pushed = true; }
+        store.updateOpening(drag.o.id, { pos: res.pos });
+        drag.moved = true;
+        redrawAll();
+        if (onChange) onChange();
+      }
+      return;
+    }
+    if (planTool === 'wall' && wallDraft) {
+      wallDraft.cur = snapWallPoint(e);
+      redrawAll();
+    }
+  };
+  const handleUp = (e) => {
+    if (e && e.button === 1) pan = null;
+    drag = null;
+    bgDrag = null;
+  };
+  canvas.addEventListener('mousedown', handleDown);
+  canvas.addEventListener('mousemove', (e) => {
+    if (planTool === 'wall' && wallDraft) {
+      wallDraft.cur = snapWallPoint(e);
+      redrawAll();
+    }
   });
-  window.addEventListener('mouseup', (e) => { if (e.button === 1) pan = null; drag = null; bgDrag = null; });
+  canvas.addEventListener('dblclick', () => {
+    if (planTool === 'wall') { wallDraft = null; redrawAll(); }
+  });
+  canvas.addEventListener('contextmenu', (e) => {
+    if (planTool === 'wall') { e.preventDefault(); wallDraft = null; redrawAll(); }
+  });
+  window.addEventListener('mousemove', handleMove);
+  window.addEventListener('mouseup', handleUp);
+  // Dotyk: te same gesty co mysz (przeciąganie otworu wzdłuż ściany, rysowanie ścian, tło).
+  const touchEvent = (e, end) => {
+    const list = end ? (e.changedTouches || []) : (e.touches || []);
+    const t = list[0] || (e.changedTouches && e.changedTouches[0]);
+    if (!t) return null;
+    const src = e;
+    return {
+      clientX: t.clientX, clientY: t.clientY, button: 0, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
+      preventDefault() { if (src && src.cancelable) src.preventDefault(); }
+    };
+  };
+  canvas.addEventListener('touchstart', (e) => {
+    const t = touchEvent(e);
+    if (!t) return;
+    handleDown(t);
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    const t = touchEvent(e);
+    if (!t) return;
+    handleMove(t);
+    if (drag || bgDrag || pan || wallDraft) { if (e.cancelable) e.preventDefault(); }
+  }, { passive: false });
+  canvas.addEventListener('touchend', (e) => {
+    const t = touchEvent(e, true);
+    if (t) handleUp(t);
+  }, { passive: true });
+  canvas.addEventListener('touchcancel', (e) => {
+    const t = touchEvent(e, true);
+    if (t) handleUp(t);
+  }, { passive: true });
 }

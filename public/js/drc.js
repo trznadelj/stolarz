@@ -66,6 +66,268 @@ export function decorFurnitureClashes(decorBoxes, furniBoxes) {
   return out;
 }
 
+// ── Pomocnicze funkcje reguł DRC (czyste — testowane jednostkowo) ──
+
+// Szuflada przy drzwiach przesuwnych: zwraca, ile mm szerokości szuflady pozostaje zasłonięte
+// przy najlepszym (niezależnym) ustawieniu każdego skrzydła w jego zakresie suwu.
+// drawerRange: [x0, x1] wzdłuż kierunku suwu; leaves: [{ x0, x1, slideDir, slideTravel }].
+export function slidingDrawerCovered(drawerRange, leaves) {
+  const d0 = Math.min(drawerRange[0], drawerRange[1]), d1 = Math.max(drawerRange[0], drawerRange[1]);
+  let covered = 0;
+  (leaves || []).forEach((lf) => {
+    const a = Math.min(lf.x0, lf.x1), b = Math.max(lf.x0, lf.x1);
+    const shift = (lf.slideDir || 1) * (lf.slideTravel || 0);
+    const inter = (sh) => Math.max(0, Math.min(b + sh, d1) - Math.max(a + sh, d0));
+    covered += Math.min(inter(0), inter(shift));
+  });
+  return { covered, width: d1 - d0 };
+}
+
+// Czy w pionie (lista modułów od góry do dołu — bottomToTop=false, albo od dołu do góry — true)
+// nad górną szufladą jest bezpośrednio półka. Brak szuflad = OK. Szuflady pod samym blatem (bez modułu nad nimi) = OK.
+export function modulesHaveShelfAboveDrawers(mods, bottomToTop) {
+  const list = Array.isArray(mods) ? mods : [];
+  const isDrawer = (m) => m && (m.type === 'drawer' || m.type === 'drawer-inner');
+  const isShelf = (m) => m && (m.type === 'shelf' || m.type === 'shelf-half');
+  let top = -1;
+  for (let i = 0; i < list.length; i++) {
+    if (!isDrawer(list[i])) continue;
+    if (bottomToTop) top = i; else if (top < 0) top = i;
+  }
+  if (top < 0) return true;
+  const aboveIdx = bottomToTop ? top + 1 : top - 1;
+  if (aboveIdx < 0 || aboveIdx >= list.length) return true; // nad szufladami nie ma już miejsca (sam blat)
+  return isShelf(list[aboveIdx]);
+}
+
+// Geometria: górna szuflada w kolumnie musi mieć bezpośrednio nad sobą poziomy panel (blat/półkę).
+// drawers: [{ id, groupId, b }], panels: [{ id, groupId, b }] — b = AABB { min:{x,y,z}, max:{x,y,z} }.
+// Zwraca listę id szuflad (górnych w kolumnie), nad którymi brakuje płyty w odległości <= gapMax.
+export function drawersWithoutTop(drawers, panels, opts) {
+  const gapMax = (opts && opts.gapMax != null) ? opts.gapMax : 45;
+  const covMin = (opts && opts.coverage != null) ? opts.coverage : 0.6;
+  const overlaps = (a, b) => {
+    const ox = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x);
+    const oz = Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z);
+    const hx = Math.min(a.max.x - a.min.x, b.max.x - b.min.x);
+    const hz = Math.min(a.max.z - a.min.z, b.max.z - b.min.z);
+    return hx > 1 && hz > 1 && ox >= covMin * hx && oz >= covMin * hz;
+  };
+  const out = [];
+  const list = Array.isArray(drawers) ? drawers : [];
+  const plist = Array.isArray(panels) ? panels : [];
+  list.forEach((d) => {
+    if (!d || !d.b) return;
+    const cx = (d.b.min.x + d.b.max.x) / 2, cz = (d.b.min.z + d.b.max.z) / 2;
+    const hasAbove = list.some((o) => {
+      if (!o || o === d || !o.b) return false;
+      if ((o.groupId || null) !== (d.groupId || null)) return false;
+      const ocx = (o.b.min.x + o.b.max.x) / 2, ocz = (o.b.min.z + o.b.max.z) / 2;
+      return Math.hypot(ocx - cx, ocz - cz) < 120 && o.b.min.y > d.b.min.y + 1 && overlaps(d.b, o.b);
+    });
+    if (hasAbove) return;
+    const hasBoard = plist.some((p) => {
+      if (!p || !p.b) return false;
+      if ((p.groupId || null) !== (d.groupId || null)) return false;
+      const th = p.b.max.y - p.b.min.y;
+      if (th > 45) return false; // tylko pozioma płyta (blat/półka)
+      const gap = p.b.min.y - d.b.max.y;
+      if (gap < -2 || gap > gapMax) return false;
+      return overlaps(d.b, p.b);
+    });
+    if (!hasBoard) out.push(d.id);
+  });
+  return out;
+}
+
+// Kąt otwarcia skrzydła drzwi szafki, przy którym skrzydło dotyka przeszkody (w planie, AABB).
+// door: { x, z, width, thickness, ry, hingeSide }; obstacles: [{ minX, maxX, minZ, maxZ, label }].
+// Zwraca { blocked, angle, obstacle } — angle to pierwszy kąt (co 5°) z kolizją lub maxAngle.
+export function doorSwingLimit(door, obstacles, opts) {
+  const w = Number(door && door.width) || 0;
+  if (w <= 0) return { blocked: false, angle: 90, obstacle: null };
+  const thk = Number(door.thickness) || 18;
+  const eul = new THREE.Euler(Number(door.rx) || 0, Number(door.ry) || 0, Number(door.rz) || 0, 'XYZ');
+  const axV = new THREE.Vector3(1, 0, 0).applyEuler(eul);
+  const azV = new THREE.Vector3(0, 0, 1).applyEuler(eul);
+  const axx = axV.x, axz = axV.z, azx = azV.x, azz = azV.z;
+  const sign = door.hingeSide === 'right' ? 1 : -1;
+  const hx = sign * (w / 2);
+  const maxAngle = (opts && opts.maxAngle) || 90;
+  const step = (opts && opts.step) || 5;
+  const fxList = [-0.5, -0.35, -0.2, 0, 0.2, 0.35, 0.5];
+  const fzList = [-0.5, 0.5];
+  for (let deg = step; deg <= maxAngle; deg += step) {
+    const ang = sign * deg * Math.PI / 180;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    for (let fi = 0; fi < fxList.length; fi++) {
+      for (let zi = 0; zi < fzList.length; zi++) {
+        const x = fxList[fi] * w, z = fzList[zi] * thk;
+        const dx = x - hx, dz = z;
+        const rx = dx * ca + dz * sa + hx;
+        const rz = -dx * sa + dz * ca;
+        const wx = (door.x || 0) + rx * axx + rz * azx;
+        const wz = (door.z || 0) + rx * axz + rz * azz;
+        for (let oi = 0; oi < (obstacles || []).length; oi++) {
+          const ob = obstacles[oi];
+          if (wx > ob.minX && wx < ob.maxX && wz > ob.minZ && wz < ob.maxZ) {
+            return { blocked: true, angle: deg, obstacle: ob };
+          }
+        }
+      }
+    }
+  }
+  return { blocked: false, angle: maxAngle, obstacle: null };
+}
+
+// Czy gniazdko/przełącznik (obwiednia 3D b) leży na otworze drzwiowym (skrzydło drzwi pokoju: os, pozycja, wymiary).
+export function electricalBoxOnDoor(b, door) {
+  if (!b || !door) return false;
+  const w = door.width || 0, h = door.height || 0;
+  if (!w || !h) return false;
+  const ry = door.ry || 0;
+  const alongX = Math.abs(Math.cos(ry)) >= 0.7; // ściana wzdłuż X (ry ~ 0 / 180)
+  const dx = door.x || 0, dz = door.z || 0, dy = door.y || 0;
+  const uC = alongX ? dx : dz, vC = alongX ? dz : dx;
+  const u0 = uC - w / 2, u1 = uC + w / 2;
+  const y0 = dy - h / 2, y1 = dy + h / 2;
+  const th = door.thickness || 40;
+  const bu0 = alongX ? b.min.x : b.min.z, bu1 = alongX ? b.max.x : b.max.z;
+  const bv0 = alongX ? b.min.z : b.min.x, bv1 = alongX ? b.max.z : b.max.x;
+  if (Math.min(bu1, u1) - Math.max(bu0, u0) <= 8) return false;
+  const distV = Math.min(Math.abs(bv0 - vC), Math.abs(bv1 - vC), Math.abs((bv0 + bv1) / 2 - vC));
+  if (distV > th / 2 + 100) return false;
+  return Math.min(b.max.y, y1) - Math.max(b.min.y, y0) > 30;
+}
+
+// ── Dostęp od drzwi (plan 2D, siatka + BFS) ───────────────────────────────────────────────
+// Sprawdza, czy z pól startowych (strefy wejścia przy drzwiach) da się dojść swobodnie
+// (min. przejście ~passage mm) do strefy dostępu przed każdym dużym meblem.
+// Wejście: { width, depth, obstacles:[{minX,maxX,minZ,maxZ}], targets:[{...,frontX,frontZ}],
+//            entrances:[{minX,maxX,minZ,maxZ,along:'x'|'z'}], opts:{cell,passage,access,wall} }
+// Zwraca { reachable:[], unreachable:[], starts, free }.
+export function planReachability(input) {
+  const o = input || {};
+  const width = Number(o.width) || 0;
+  const depth = Number(o.depth) || 0;
+  const opts = o.opts || {};
+  const cell = Math.max(20, Number(opts.cell) || 100);
+  const passage = Math.max(cell, Number(opts.passage) || 700);
+  const access = Math.max(0, opts.access == null ? 700 : Number(opts.access));
+  const wall = Math.max(0, opts.wall == null ? 20 : Number(opts.wall));
+  const targets = Array.isArray(o.targets) ? o.targets : [];
+  const out = { reachable: [], unreachable: [], starts: 0, free: 0 };
+  if (!(width > 0) || !(depth > 0)) {
+    out.unreachable = targets.slice();
+    return out;
+  }
+  // Zapas na siatkę: próg ~passage mm (dokładnie 2*clr + cell - 2).
+  const clr = Math.max(0, passage / 2 - cell / 2 - 1);
+  const xmin = -width / 2 + wall + clr;
+  const xmax = width / 2 - wall - clr;
+  const zmin = -depth / 2 + wall + clr;
+  const zmax = depth / 2 - wall - clr;
+  if (xmax < xmin || zmax < zmin) {
+    out.unreachable = targets.slice();
+    return out;
+  }
+  const nx = Math.floor((xmax - xmin) / cell) + 1;
+  const nz = Math.floor((zmax - zmin) / cell) + 1;
+  const xs = (i) => xmin + i * cell;
+  const zs = (j) => zmin + j * cell;
+  const blocked = new Uint8Array(nx * nz);
+  const obs = Array.isArray(o.obstacles) ? o.obstacles : [];
+  for (let q = 0; q < obs.length; q++) {
+    const ob = obs[q];
+    if (!ob) continue;
+    const x0 = ob.minX - clr, x1 = ob.maxX + clr, z0 = ob.minZ - clr, z1 = ob.maxZ + clr;
+    if (x1 < xmin || x0 > xmax || z1 < zmin || z0 > zmax) continue;
+    const i0 = Math.max(0, Math.ceil((x0 - xmin) / cell - 1e-9));
+    const i1 = Math.min(nx - 1, Math.floor((x1 - xmin) / cell + 1e-9));
+    const j0 = Math.max(0, Math.ceil((z0 - zmin) / cell - 1e-9));
+    const j1 = Math.min(nz - 1, Math.floor((z1 - zmin) / cell + 1e-9));
+    for (let j = j0; j <= j1; j++) {
+      const z = zs(j);
+      if (!(z > z0 + 1e-6 && z < z1 - 1e-6)) continue;
+      for (let i = i0; i <= i1; i++) {
+        const x = xs(i);
+        if (x > x0 + 1e-6 && x < x1 - 1e-6) blocked[j * nx + i] = 1;
+      }
+    }
+  }
+  const visited = new Uint8Array(nx * nz);
+  const queue = new Int32Array(nx * nz);
+  let qh = 0, qt = 0;
+  const addStart = (rect, along) => {
+    if (!rect) return;
+    let rx0 = rect.minX, rx1 = rect.maxX, rz0 = rect.minZ, rz1 = rect.maxZ;
+    if (along === 'x') { rx0 += clr; rx1 -= clr; }
+    else if (along === 'z') { rz0 += clr; rz1 -= clr; }
+    if (rx1 < rx0 || rz1 < rz0) return;
+    if (rx1 < xmin || rx0 > xmax || rz1 < zmin || rz0 > zmax) return;
+    const i0 = Math.max(0, Math.ceil((rx0 - xmin) / cell - 1e-9));
+    const i1 = Math.min(nx - 1, Math.floor((rx1 - xmin) / cell + 1e-9));
+    const j0 = Math.max(0, Math.ceil((rz0 - zmin) / cell - 1e-9));
+    const j1 = Math.min(nz - 1, Math.floor((rz1 - zmin) / cell + 1e-9));
+    for (let j = j0; j <= j1; j++) {
+      const z = zs(j);
+      if (z < rz0 - 1e-6 || z > rz1 + 1e-6) continue;
+      for (let i = i0; i <= i1; i++) {
+        const x = xs(i);
+        if (x < rx0 - 1e-6 || x > rx1 + 1e-6) continue;
+        const k = j * nx + i;
+        if (blocked[k] || visited[k]) continue;
+        visited[k] = 1;
+        queue[qt++] = k;
+      }
+    }
+  };
+  (Array.isArray(o.entrances) ? o.entrances : []).forEach((e) => { if (e) addStart(e, e.along || 'x'); });
+  out.starts = qt;
+  while (qh < qt) {
+    const k = queue[qh++];
+    const i = k % nx, j = (k - i) / nx;
+    if (i > 0 && !blocked[k - 1] && !visited[k - 1]) { visited[k - 1] = 1; queue[qt++] = k - 1; }
+    if (i < nx - 1 && !blocked[k + 1] && !visited[k + 1]) { visited[k + 1] = 1; queue[qt++] = k + 1; }
+    if (j > 0 && !blocked[k - nx] && !visited[k - nx]) { visited[k - nx] = 1; queue[qt++] = k - nx; }
+    if (j < nz - 1 && !blocked[k + nx] && !visited[k + nx]) { visited[k + nx] = 1; queue[qt++] = k + nx; }
+  }
+  out.free = qt;
+  const zoneReached = (x0, x1, z0, z1) => {
+    const i0 = Math.max(0, Math.ceil((x0 - xmin) / cell - 1e-9));
+    const i1 = Math.min(nx - 1, Math.floor((x1 - xmin) / cell + 1e-9));
+    const j0 = Math.max(0, Math.ceil((z0 - zmin) / cell - 1e-9));
+    const j1 = Math.min(nz - 1, Math.floor((z1 - zmin) / cell + 1e-9));
+    for (let j = j0; j <= j1; j++) {
+      const z = zs(j);
+      if (z < z0 - 1e-6 || z > z1 + 1e-6) continue;
+      for (let i = i0; i <= i1; i++) {
+        const x = xs(i);
+        if (x < x0 - 1e-6 || x > x1 + 1e-6) continue;
+        if (visited[j * nx + i]) return true;
+      }
+    }
+    return false;
+  };
+  targets.forEach((tg) => {
+    if (!tg) return;
+    const fx = Number(tg.frontX) || 0, fz = Number(tg.frontZ) || 0;
+    const sideReached = (sx, sz) => {
+      if (Math.abs(sx) >= Math.abs(sz)) {
+        if (sx >= 0) return zoneReached(tg.maxX, tg.maxX + access, tg.minZ, tg.maxZ);
+        return zoneReached(tg.minX - access, tg.minX, tg.minZ, tg.maxZ);
+      }
+      if (sz >= 0) return zoneReached(tg.minX, tg.maxX, tg.maxZ, tg.maxZ + access);
+      return zoneReached(tg.minX, tg.maxX, tg.minZ - access, tg.minZ);
+    };
+    let ok = false;
+    if (tg.anySide) ok = sideReached(1, 0) || sideReached(-1, 0) || sideReached(0, 1) || sideReached(0, -1);
+    else ok = sideReached(fx, fz);
+    if (ok) out.reachable.push(tg); else out.unreachable.push(tg);
+  });
+  return out;
+}
+
 export function runDRC() {
   const issues = [];
   const solidTypes = ['panel', 'door', 'drawer', 'frame'];
@@ -95,6 +357,87 @@ export function runDRC() {
       issues.push({ kind: 'warning', elId: el.id, text: t('drc.runnerLen') + ': „' + el.name + '” (' + rl + ' mm; ' + sys.name + ': ' + sys.lengths.join('/') + ') — ' + t('drc.runnerLenStd') + ': ' + std + ' mm' });
     }
   });
+
+  // 0c) Szuflady za skrzydłami drzwi przesuwnych: skrzydło musi dać się odsunąć poza szerokość szuflady
+  {
+    const doorsByGroup = new Map();
+    store.state.elements.forEach((el) => {
+      if (el.type !== 'door' || el.doorType !== 'sliding' || !el.groupId) return;
+      if (!doorsByGroup.has(el.groupId)) doorsByGroup.set(el.groupId, []);
+      doorsByGroup.get(el.groupId).push(el);
+    });
+    if (doorsByGroup.size) {
+      store.state.elements.forEach((el) => {
+        if (el.type !== 'drawer' || !el.groupId) return;
+        const leaves = doorsByGroup.get(el.groupId);
+        if (!leaves || !leaves.length) return;
+        const d0 = leaves[0];
+        // lokalna oś X zestawu w świecie (pełny obrót Euler — grupy obrócone o 180° mają rx/rz = pi)
+        const axV = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(d0.transform.rx || 0, d0.transform.ry || 0, d0.transform.rz || 0, 'XYZ'));
+        const ax = axV.x, az = axV.z;
+        const along = (px, pz) => px * ax + pz * az;
+        const dc = along(el.transform.x || 0, el.transform.z || 0);
+        const dw = el.width || 0;
+        if (!dw) return;
+        const dRange = [dc - dw / 2, dc + dw / 2];
+        const lvs = leaves.map((lt) => {
+          const c = along(lt.transform.x || 0, lt.transform.z || 0);
+          const lw = lt.width || 0;
+          const travel = lt.slideTravel != null ? lt.slideTravel : lw * 0.75;
+          return { x0: c - lw / 2, x1: c + lw / 2, slideDir: lt.slideDir || 1, slideTravel: travel };
+        });
+        const cov = slidingDrawerCovered(dRange, lvs);
+        const tol = Math.max(30, cov.width * 0.05);
+        if (cov.covered > tol) {
+          issues.push({ kind: 'warning', elId: el.id, text: t('drc.slideDrawerBlocked') + ': „' + el.name + '” (' + Math.round(cov.covered) + ' mm)' });
+        }
+      });
+    }
+  }
+
+  // 0d) Nad szufladami w szafach powinna być półka (standard wykonania)
+  {
+    (store.state.groups || []).forEach((g) => {
+      const kind = g.assembly && g.assembly.kind;
+      const p = g.assembly && g.assembly.params;
+      if (!p) return;
+      if (kind === 'mebel-generyczny') {
+        (p.sections || []).forEach((sec, i) => {
+          if (!modulesHaveShelfAboveDrawers(sec.modules, false)) {
+            issues.push({ kind: 'warning', groupId: g.id, text: t('drc.shelfOverDrawers') + ': „' + (g.name || kind) + '” (' + t('drc.section') + ' ' + (i + 1) + ')' });
+          }
+        });
+      } else if (kind === 'szafa-przesuwna') {
+        if (Array.isArray(p.interiorModules) && p.interiorModules.length) {
+          p.interiorModules.forEach((mods, i) => {
+            if (!modulesHaveShelfAboveDrawers(mods, true)) {
+              issues.push({ kind: 'warning', groupId: g.id, text: t('drc.shelfOverDrawers') + ': „' + (g.name || kind) + '” (' + t('drc.section') + ' ' + (i + 1) + ')' });
+            }
+          });
+        } else if (Array.isArray(p.interior) && p.interior.length) {
+          p.interior.forEach((tp, i) => {
+            if (tp === 'drawers') issues.push({ kind: 'warning', groupId: g.id, text: t('drc.shelfOverDrawers') + ': „' + (g.name || kind) + '” (' + t('drc.section') + ' ' + (i + 1) + ')' });
+          });
+        }
+      }
+    });
+    // 0d-geometria: niezależnie od listy modułów sprawdzamy wygenerowane płyty — nad górną szufladą
+    // w kolumnie musi leżeć poziomy panel (blat/półka). Wykrywa np. szuflady bez blatu w szafie pod skosem.
+    {
+      const gk = new Map((store.state.groups || []).map((g) => [g.id, g.assembly && g.assembly.kind]));
+      const isWard = (id) => id && (gk.get(id) === 'mebel-generyczny' || gk.get(id) === 'szafa-przesuwna');
+      const drawers = boxes.filter((x) => x.el.type === 'drawer' && isWard(x.el.groupId)).map((x) => ({ id: x.el.id, groupId: x.el.groupId, b: x.b, el: x.el }));
+      const panels = boxes.filter((x) => x.el.type === 'panel' && isWard(x.el.groupId)).map((x) => ({ id: x.el.id, groupId: x.el.groupId, b: x.b, el: x.el }));
+      if (drawers.length) {
+        const missing = new Set(drawersWithoutTop(drawers, panels));
+        drawers.forEach((d) => {
+          if (!missing.has(d.id)) return;
+          const g = (store.state.groups || []).find((x) => x.id === d.groupId);
+          issues.push({ kind: 'warning', elId: d.id, groupId: d.groupId, text: t('drc.shelfOverDrawers') + ': „' + ((g && g.name) || gk.get(d.groupId) || '') + '” — „' + (d.el.name || '') + '”' });
+        });
+      }
+    }
+  }
 
   // 1) Nakładanie się płytek
   for (let i = 0; i < boxes.length; i++) {
@@ -389,6 +732,7 @@ export function runDRC() {
     const gw = b.max.x - b.min.x, gd = b.max.z - b.min.z, gh = b.max.y - b.min.y;
     if (gw < 500 && gd < 500) return; // małe sprzęty (krzesła, lampki) pomijamy
     if (gh < 500) return;
+    if (b.min.y > 1000) return; // szafki wiszące / dekoracje nad blatem nie zwężają przejścia w planie
     gBoxes.push({ g, b });
   });
   for (let i = 0; i < gBoxes.length; i++) {
@@ -408,6 +752,133 @@ export function runDRC() {
       if (gap != null) {
         const nm = (x) => (x.g.name || (x.g.assembly && x.g.assembly.kind) || 'meble');
         issues.push({ kind: 'warning', groupId: gBoxes[i].g.id, text: t('drc.passage') + ': „' + nm(gBoxes[i]) + '” ↔ „' + nm(gBoxes[j]) + '” (' + Math.round(gap) + ' mm)' });
+      }
+    }
+  }
+
+  // 3c) Droga od drzwi: czy z wejścia da się dojść do przodu każdego dużego mebla
+  // (siatka 10 cm, BFS, przeszkody = bryły na podłodze, min. przejście ~70 cm).
+  if (store.room && store.room.width > 0 && store.room.depth > 0) {
+    const rwR = store.room.width, rdR = store.room.depth;
+    const OPEN_ZONE = 900;
+    const entrances = [];
+    (store.openings || []).forEach((o) => {
+      if (o.type !== 'door' && o.type !== 'garage') return;
+      if (o.wall === 'roof') return;
+      const pos = o.pos || 0.5;
+      const alongX = o.wall === 'front' || o.wall === 'back';
+      const len = alongX ? rwR : rdR;
+      const c = (pos - 0.5) * len;
+      const wDoor = Number(o.w) || (o.type === 'garage' ? 2600 : 900);
+      if (o.wall === 'front') entrances.push({ minX: c - wDoor / 2, maxX: c + wDoor / 2, minZ: rdR / 2 - OPEN_ZONE, maxZ: rdR / 2, along: 'x' });
+      else if (o.wall === 'back') entrances.push({ minX: c - wDoor / 2, maxX: c + wDoor / 2, minZ: -rdR / 2, maxZ: -rdR / 2 + OPEN_ZONE, along: 'x' });
+      else if (o.wall === 'left') entrances.push({ minX: -rwR / 2, maxX: -rwR / 2 + OPEN_ZONE, minZ: c - wDoor / 2, maxZ: c + wDoor / 2, along: 'z' });
+      else if (o.wall === 'right') entrances.push({ minX: rwR / 2 - OPEN_ZONE, maxX: rwR / 2, minZ: c - wDoor / 2, maxZ: c + wDoor / 2, along: 'z' });
+    });
+    // Drzwi pomieszczeń (skrzydła bez grupy) — strefa wejścia po obu stronach otworu.
+    store.state.elements.forEach((el) => {
+      if (el.type !== 'door' || el.groupId) return;
+      const rx = (el.transform && el.transform.x) || 0, rz = (el.transform && el.transform.z) || 0;
+      const ry = (el.transform && el.transform.ry) || 0;
+      const w = Number(el.width) || 0;
+      if (!w) return;
+      if (Math.abs(Math.cos(ry)) >= 0.7) entrances.push({ minX: rx - w / 2, maxX: rx + w / 2, minZ: rz - 450, maxZ: rz + 450, along: 'x' });
+      else entrances.push({ minX: rx - 450, maxX: rx + 450, minZ: rz - w / 2, maxZ: rz + w / 2, along: 'z' });
+    });
+    if (entrances.length) {
+      const floorMap = new Map();
+      const addFloor = (key, b, extra) => {
+        const it = floorMap.get(key);
+        if (!it) {
+          floorMap.set(key, { minX: b.min.x, maxX: b.max.x, minY: b.min.y, maxY: b.max.y, minZ: b.min.z, maxZ: b.max.z, extra });
+        } else {
+          it.minX = Math.min(it.minX, b.min.x); it.maxX = Math.max(it.maxX, b.max.x);
+          it.minY = Math.min(it.minY, b.min.y); it.maxY = Math.max(it.maxY, b.max.y);
+          it.minZ = Math.min(it.minZ, b.min.z); it.maxZ = Math.max(it.maxZ, b.max.z);
+        }
+      };
+      store.state.elements.forEach((el) => {
+        if (isConnType(el.type)) return;
+        if (el.type === 'door' && !el.groupId) return; // skrzydło drzwi pomieszczenia (nie mebel)
+        if (el.flat || el.hanging || el.noCollide) return;
+        if (el.type === 'appliance') {
+          if (WALL_ELECTRIC_APPLIANCES.indexOf(el.appliance) >= 0) return;
+          if (INTERNAL_APPLIANCES.indexOf(el.appliance) >= 0) return;
+          if (el.appliance === 'roller' || el.appliance === 'blinds' || el.appliance === 'curtains') return;
+        }
+        const b = box(el.id);
+        if (!b) return;
+        const bh = b.max.y - b.min.y;
+        if (b.min.y > 200 || bh < 200) return; // wiszące / na blacie / dywany nie blokują podłogi
+        if (el.groupId) addFloor(el.groupId, b, null);
+        else addFloor('e:' + el.id, b, el);
+      });
+      const reachObstacles = [];
+      floorMap.forEach((b, key) => {
+        const ow = b.maxX - b.minX, od = b.maxZ - b.minZ;
+        // Małe meble (krzesła, szafki nocne) nie tworzą ścian — jak w regule drc.passage.
+        if (key.indexOf('e:') !== 0 && ow < 500 && od < 500) return;
+        if (ow < 300 && od < 300) return;
+        if (key.indexOf('e:') === 0) {
+          const el = b.extra;
+          const nm = String((el && (el.name || el.model || el.appliance)) || '');
+          // Ruchome krzesła/fotele (dekoracje) nie zamykają przejścia.
+          if (/fotel|krzes|chair|seat|siedz/i.test(nm) && Math.max(ow, od) < 1200) return;
+        }
+        reachObstacles.push({ minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ });
+      });
+      (store.planWalls || []).forEach((pw) => {
+        if (pw.lintel) return;
+        const wt = (pw.t || 120) / 2;
+        reachObstacles.push({
+          minX: Math.min(pw.x1, pw.x2) - wt, maxX: Math.max(pw.x1, pw.x2) + wt,
+          minZ: Math.min(pw.z1, pw.z2) - wt, maxZ: Math.max(pw.z1, pw.z2) + wt
+        });
+      });
+      const gById = new Map();
+      (store.state.groups || []).forEach((g) => gById.set(g.id, g));
+      const NO_ACCESS_KINDS = ['lamele', 'panel-tv', 'blat', 'blat-narozny', 'polka-wiszaca', 'szafka-wiszaca'];
+      const ANY_SIDE_KINDS = ['stol'];
+      const targets = [];
+      floorMap.forEach((b, key) => {
+        const bw = b.maxX - b.minX, bd = b.maxZ - b.minZ, bhh = b.maxY - b.minY;
+        if (key.indexOf('e:') === 0) {
+          const el = b.extra;
+          if (!el) return;
+          if (Math.max(bw, bd) < 1200) return; // duże samodzielne dekoracje (np. kanapa, fotel XL)
+          if (bhh < 400) return;
+          const ry = (el.transform && el.transform.ry) || 0;
+          targets.push({ key, label: el.name || el.model || el.appliance || 'dekoracja', elId: el.id, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, frontX: Math.sin(ry), frontZ: Math.cos(ry) });
+          return;
+        }
+        const g = gById.get(key);
+        const kind = g && g.assembly && g.assembly.kind;
+        if (NO_ACCESS_KINDS.indexOf(kind) >= 0) return;
+        if (Math.max(bw, bd) < 600) return;
+        if (bhh < 400) return;
+        const rot = g && g.assembly && Number.isFinite(Number(g.assembly.rotation)) ? Number(g.assembly.rotation) : null;
+        let fx, fz;
+        if (rot != null) {
+          const a = rot * Math.PI / 180;
+          fx = -Math.sin(a); fz = Math.cos(a);
+        } else {
+          const dWalls = [
+            { d: b.minX + rwR / 2, fx: 1, fz: 0 },
+            { d: rwR / 2 - b.maxX, fx: -1, fz: 0 },
+            { d: b.minZ + rdR / 2, fx: 0, fz: 1 },
+            { d: rdR / 2 - b.maxZ, fx: 0, fz: -1 }
+          ].sort((p, q) => p.d - q.d);
+          fx = dWalls[0].fx; fz = dWalls[0].fz;
+        }
+        targets.push({ key, label: (g && g.name) || kind || 'meble', groupId: key, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, frontX: fx, frontZ: fz, anySide: ANY_SIDE_KINDS.indexOf(kind) >= 0 });
+      });
+      if (targets.length) {
+        const rr = planReachability({ width: rwR, depth: rdR, obstacles: reachObstacles, entrances, targets, opts: { cell: 100, passage: 700, access: 700, wall: 20 } });
+        rr.unreachable.forEach((tg) => {
+          const issue = { kind: 'warning', text: t('drc.noAccess') + ': „' + tg.label + '”' };
+          if (tg.groupId) issue.groupId = tg.groupId; else if (tg.elId) issue.elId = tg.elId;
+          issues.push(issue);
+        });
       }
     }
   }
@@ -459,7 +930,7 @@ export function runDRC() {
     store.state.elements.forEach((el) => {
       if (isConnType(el.type)) return;
       if (el.type === 'door') return; // skrzydła drzwi należą do otworu
-      if (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds')) return; // rolety/żaluzje mają zasłaniać okna
+      if (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds' || el.appliance === 'curtains')) return; // rolety/żaluzje/zasłony mają zasłaniać okna
       const b = box(el.id);
       if (b) allBoxes.push({ el, b });
     });
@@ -528,6 +999,27 @@ export function runDRC() {
         issues.push({ kind: 'warning', elId: el.id, text: t('drc.socketOnOpening') + ': „' + el.name + '” — ' + label });
       });
     });
+  }
+
+  // 5d) Gniazdka / przełączniki nie mogą być na drzwiach pomieszczenia (skrzydło drzwi = otwór drzwiowy)
+  {
+    const elec2 = [];
+    store.state.elements.forEach((el) => {
+      if (el.type === 'appliance' && ['socket', 'socket2', 'switch', 'switch2'].indexOf(el.appliance) >= 0) {
+        const b = box(el.id);
+        if (b) elec2.push({ el, b });
+      }
+    });
+    if (elec2.length) {
+      store.state.elements.forEach((d) => {
+        if (d.type !== 'door' || d.groupId) return; // drzwi pomieszczenia (nie meblowe)
+        const doorObj = { x: d.transform.x || 0, z: d.transform.z || 0, y: d.transform.y || 0, width: d.width || 0, height: d.height || 0, thickness: d.thickness || 40, ry: d.transform.ry || 0 };
+        elec2.forEach(({ el, b }) => {
+          if (!electricalBoxOnDoor(b, doorObj)) return;
+          issues.push({ kind: 'warning', elId: el.id, text: t('drc.socketOnDoor') + ': „' + el.name + '” — ' + t('room.door') + ' „' + d.name + '”' });
+        });
+      });
+    }
   }
 
   // 6) Szerokie drzwi (długie ramię — ryzyko zwisania, zalecane 3 zawiasy)
@@ -684,6 +1176,63 @@ export function runDRC() {
         const names = namesByDecor.get(el.id);
         if (names && names.length) {
           issues.push({ kind: 'error', elId: el.id, text: t('drc.decorHits') + ': „' + el.name + '” × „' + names.join('”, „') + '”' });
+        }
+      });
+    }
+  }
+
+  // 11c) Otwieranie drzwi szafek: skrzydło nie może uderzać w ścianę / inny mebel (kąt otwarcia)
+  {
+    const swingDoors = store.state.elements.filter((el) => el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout' && el.doorType !== 'flap' && (el.hingeCount || 0) > 0);
+    if (swingDoors.length) {
+      const baseObstacles = [];
+      if (store.room && store.room.width > 0 && store.room.depth > 0) {
+        const hw = store.room.width / 2, hd = store.room.depth / 2, wt = 20;
+        // Ściany bryły: lico wewnętrzne + solidna strefa poza pomieszczeniem (bez tego skrzydło
+        // wbite w ścianę „uciekało” na zewnątrz i nie było wykrywane przez doorSwingLimit).
+        const OUT = 10000, WTOL = 8; // 8 mm tolerancji na montaż przy lica ściany
+        baseObstacles.push({ minX: -hw - OUT, maxX: -hw + wt - WTOL, minZ: -hd - OUT, maxZ: hd + OUT, label: t('room.wall.left') });
+        baseObstacles.push({ minX: hw - wt + WTOL, maxX: hw + OUT, minZ: -hd - OUT, maxZ: hd + OUT, label: t('room.wall.right') });
+        baseObstacles.push({ minX: -hw - OUT, maxX: hw + OUT, minZ: -hd - OUT, maxZ: -hd + wt - WTOL, label: t('room.wall.back') });
+        baseObstacles.push({ minX: -hw - OUT, maxX: hw + OUT, minZ: hd - wt + WTOL, maxZ: hd + OUT, label: t('room.wall.front') });
+      }
+      (store.planWalls || []).forEach((pw) => {
+        if (pw.lintel) return;
+        const wt = (pw.t || 120) / 2;
+        baseObstacles.push({ minX: Math.min(pw.x1, pw.x2) - wt, maxX: Math.max(pw.x1, pw.x2) + wt, minZ: Math.min(pw.z1, pw.z2) - wt, maxZ: Math.max(pw.z1, pw.z2) + wt, label: t('drc.partition') });
+      });
+      // Przeszkody ruchome z dekoracji/AGD (np. lodówka, kanapa, fotel, duża roślina) — bryły z rzeczywistą wysokością.
+      const swingDecor = [];
+      store.state.elements.forEach((e) => {
+        if (!isDecorationElement(e) || e.noCollide) return;
+        const b = box(e.id);
+        if (!b) return;
+        const bh = b.max.y - b.min.y;
+        if (b.min.y <= 1 && bh <= 40) return; // dywan / wycieraczka
+        swingDecor.push({ el: e, b });
+      });
+      swingDoors.forEach((el) => {
+        const w = el.width || 0, h = el.height || 0;
+        if (!w || !h) return;
+        const cy = el.transform.y || 0;
+        const yLo = cy - h / 2, yHi = cy + h / 2;
+        const obs = baseObstacles.slice();
+        boxes.forEach((ob) => {
+          if (ob.el.id === el.id) return;
+          if (!ob.el.groupId) return;
+          if (el.groupId && ob.el.groupId === el.groupId) return;
+          if (Math.min(yHi, ob.b.max.y) - Math.max(yLo, ob.b.min.y) <= 20) return;
+          obs.push({ minX: ob.b.min.x, maxX: ob.b.max.x, minZ: ob.b.min.z, maxZ: ob.b.max.z, label: elemLabelFor(ob) });
+        });
+        swingDecor.forEach((ob) => {
+          if (ob.el.id === el.id) return;
+          if (el.groupId && ob.el.groupId && ob.el.groupId === el.groupId) return;
+          if (Math.min(yHi, ob.b.max.y) - Math.max(yLo, ob.b.min.y) <= 20) return;
+          obs.push({ minX: ob.b.min.x, maxX: ob.b.max.x, minZ: ob.b.min.z, maxZ: ob.b.max.z, label: ob.el.name || 'dekoracja' });
+        });
+        const res = doorSwingLimit({ x: el.transform.x || 0, z: el.transform.z || 0, width: w, thickness: el.thickness || 18, rx: el.transform.rx || 0, ry: el.transform.ry || 0, rz: el.transform.rz || 0, hingeSide: el.hingeSide }, obs, { maxAngle: 90, step: 5 });
+        if (res.blocked && res.angle < 85) {
+          issues.push({ kind: 'warning', elId: el.id, text: t('drc.doorSwingBlocked') + ': „' + el.name + '” (' + res.angle + '° — ' + (res.obstacle && res.obstacle.label ? res.obstacle.label : '') + ')' });
         }
       });
     }

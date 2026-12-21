@@ -8,6 +8,7 @@ Dokument zbiera szczegóły techniczne przeniesione z README (landing page): zna
 - Mimośrody/konfirmaty szuflad są liczone w BOM i wycenie (bez otworów w 3D).
 - Brak symulacji obciążenia i pełnej kinematyki okuć; ray tracing wymaga WebGL2.
 - Filmy instruktażowe: głos Edge neural jest do zmiany na mniej „AI”, rozdzielczość 720p wystarcza na potrzeby testów.
+- Oświetlenie offline (`?share=<id>`): HDRI-probe i fotki są generowane offline (Blender Cycles, pipeline w prywatnym repo `stolarz-offline`) i publikowane jako wyniki w `public/share/<id>/`. Dostępne warianty: `?share=kuchnia`, `?share=biuro` (dzień) oraz `?share=kuchnia-z-wyspa` (noc, `night: true` — nocny HDRI z ciepłymi lampami, aplikacja przechodzi w tryb nocny 22:00 i badge „Oświetlenie: offline HDRI (noc)”). W przeglądarce HDRI jest tylko środowiskiem obrazowym PBR (bez odbić lustrzanych z prawdziwego ray tracingu), a fotki to statyczne JPEG-i. Duże pliki `share/` (HDRI/fotki) nie są w precache service workera — trafiają do cache przy pierwszym pobraniu.
 
 ## Struktura projektu
 
@@ -60,8 +61,19 @@ stolarz/
 
 ## Testy i narzędzia
 
+Testy są podzielone na trzy poziomy:
+
+- **fast** — `npm test`: lekkie testy jednostkowe czystej logiki (bez three.js, przeglądarki i serwera): `cut`, `drilling`, `pricing`, `quote`, `quote-variants`, `bom`, `i18n`, `cnc`, `production`, `assembly`, `standards`, `selection-delete`, `working-drawing`, `nlp`, `nlp-geometry`, `demo-link`, `quality`, `analytics`, `photo-quote`, `ai-designer`, `furniture-detail`, `plan-dxf-import`, `plan-render`. Uruchamiaj w trakcie pracy i w podagentach (cel: kilkanaście sekund).
+- **batch** — `npm run test:batch`: wszystkie testy node z `scripts/tests/*.test.mjs`, w tym cięższe i integracyjne (three.js: `decorations`, `drc`, `geometry-sofa`, `gltf-export`, `lift-pose`, `obj-export`, `openings`, `pbr-textures`, `rooms`; eksporty: `gltf`; serwer/TLS: `mime`, `https`; procesy potomne: `eval`; biblioteki/integracje: `fitting-skus`, `llm-browser`, `module-library`, `share-manifest`, `user-library`, `render`). Uruchamiaj przed commitem.
+- **daily** — `npm run test:daily` (alias `npm run test:all`): `test:batch` + `smoke` (headless Chrome) + `test:e2e`. Uruchamiaj przed squash/push do GitHuba.
+
+Nowe testy dopisuj do fast, jeśli testują czystą logikę i nie wymagają three.js/przeglądarki/serwera; cięższe i integracyjne zostają w batch (glob `scripts/tests/*.test.mjs` obejmuje je automatycznie). Nie przesadzaj z liczbą testów — zanim dodasz nowy plik, sprawdź, czy istniejący test już nie pokrywa przypadku.
+
 ```bash
 npm install                # puppeteer-core (dev)
+npm test                   # fast: czysta logika, w trakcie pracy / podagenty
+npm run test:batch         # batch: wszystkie scripts/tests/*.test.mjs, przed commitem
+npm run test:daily         # daily: batch + smoke + e2e, przed squash/push do GitHuba
 npm run smoke              # test dymny: start strony, próbka Kuchnia, komendy, ołówek, kreator
 node scripts/verify-connectors.mjs
 node scripts/verify-assembly.mjs
@@ -74,6 +86,22 @@ Narzędzia do filmów (poza repozytorium, katalog `.video_tools/`): `videos.mjs`
 ## Format pliku
 
 Projekty zapisywane są jako czytelny JSON (`.stolarz.json`) — elementy, grupy/zestawy z parametrami, otwory, ściany i nazwy rzutu, pomieszczenie, ustawienia słońca, materiały. Autoszkic trafia do `localStorage` (menu Plik → Przywróć szkic).
+
+## Wygląd prezentacji w dzień (2026-12-21)
+
+Tryb Prezentacji (dzień, bez `?share`) dostrojony pod render Cycles/AgX:
+- tonemapping `AgXToneMapping` + ekspozycja 1.24, po `OutputPass` lekki grade (kontrast 1.42, nasycenie 1.28, ciepły balans) tylko w prezentacji;
+- mniej płaskiego wypełnienia: hemi 0.28 (ciepłe), ambient 0.05, dir 0.5 (ciepły), światła z okien ×0.42 i cieplejsze, słońce ×1.65;
+- środowisko studyjne przyciemnione przy budowie PMREM (×0.28) — vendored three r160 nie obsługuje `scene.environmentIntensity`;
+- tło stonowane (`#8f8c87`) zamiast błękitu; tryby edycji, noc (lampy), raytrace/Foto i `?share` bez zmian.
+- Efekt (demo Kuchnia, 1280×720): średnia jasność 190.3 → 166.9 (photo-1.jpg: 165.1); kolor R/G/B 174/166/153 vs 168/165/155; bez przepaleń >250.
+
+## Jakość obrazu i FPS w prezentacji (2026-12-21)
+
+- Antyaliasing: `EffectComposer` dostaje docelowy target z MSAA (WebGL2, `HalfFloatType`, `samples: 4` / 2 w Niskiej) — wcześniej render szedł przez compositor bez próbek, więc `antialias: true` renderera nie działał (schodki). Fallback dla słabszych GPU: FXAA (pass na końcu łańcucha, włączany w Niskiej lub gdy MSAA niedostępne).
+- Cienie: `renderer.shadowMap.autoUpdate = false` + `needsUpdate` tylko po zmianach sceny, światła, widoczności ścian lub animacji (statyczna prezentacja nie przelicza mapy co klatkę). Mapa słońca 2048² (Auto po adaptacji / Niska: 1024).
+- Jakość: menu Tryb renderowania → Auto (adaptacyjna) / Wysoka / Niska (`localStorage stolarz_quality`, domyślnie Auto). Auto w prezentacji mierzy FPS (~1,5 s, histereza) i schodzi stopniowo: DPR min(dpr×1.5, 2) → 1.5 → 1.0 → 0.75 → bez SSAO → cienie 1024; przy >50 FPS wraca. W edycji Auto ma DPR ≤ 1.5 i bez adaptacji; Wysoka = MSAA 4× + DPR max 2 + SSAO + cienie 2048; Niska = DPR 1.0 + MSAA 2×/FXAA + bez SSAO + cienie 1024.
+- Podgląd/testy: `window.__renderStats` (profil, dpr, msaa, ssao, shadowSize, shadowAutoUpdate, shadowUpdates, fxaa, fps), `scene.debugQualitySample(fps)`; testy w `scripts/tests/quality.test.mjs` i `npm run smoke`.
 
 ## Historia
 

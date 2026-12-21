@@ -138,6 +138,56 @@ export function normalizeOpenings(w, d, h) {
   return arr;
 }
 
+// Drzwi wewnętrzne (luźne elementy typu 'door') — skrzydła drzwi zewnętrznych rysują otwory, więc je pomijamy.
+function matchesExteriorDoorOpening(openings, w, d, wallT, x, z) {
+  for (const o of openings || []) {
+    if (o.type !== 'door') continue;
+    if (o.wall === 'front' || o.wall === 'back') {
+      const wz = o.wall === 'front' ? d / 2 : -d / 2;
+      if (Math.abs(z - wz) > wallT + 160) continue;
+      if (x >= o.cx - o.len / 2 - 120 && x <= o.cx + o.len / 2 + 120) return true;
+    } else {
+      const wx = o.wall === 'left' ? -w / 2 : w / 2;
+      if (Math.abs(x - wx) > wallT + 160) continue;
+      if (z >= o.cz - o.len / 2 - 120 && z <= o.cz + o.len / 2 + 120) return true;
+    }
+  }
+  return false;
+}
+
+export function collectInternalDoors(w, d, openings) {
+  const out = [];
+  for (const el of ((store.state && store.state.elements) || [])) {
+    if (!el || el.type !== 'door' || el.light || el.groupId) continue;
+    const t = el.transform || {};
+    const x = Number(t.x) || 0, z = Number(t.z) || 0;
+    const ww = Number(el.width) || 0;
+    if (ww < 200) continue;
+    if (matchesExteriorDoorOpening(openings, w, d, WALL_T, x, z)) continue;
+    out.push({ id: el.id || '', x, z, w: ww, ry: Number(t.ry) || 0, th: Number(el.thickness) || 40 });
+  }
+  return out;
+}
+
+// Odległość od punktu wzdłuż kierunku do najbliższej ściany działowej lub krawędzi pomieszczenia.
+function rayClearance(p, dir, w, d, walls) {
+  let best = Infinity;
+  if (dir[0] > 1e-6) best = Math.min(best, (w / 2 - p[0]) / dir[0]);
+  else if (dir[0] < -1e-6) best = Math.min(best, (-w / 2 - p[0]) / dir[0]);
+  if (dir[1] > 1e-6) best = Math.min(best, (d / 2 - p[1]) / dir[1]);
+  else if (dir[1] < -1e-6) best = Math.min(best, (-d / 2 - p[1]) / dir[1]);
+  for (const pw of walls || []) {
+    const sx = pw.x2 - pw.x1, sz = pw.z2 - pw.z1;
+    const den = dir[0] * sz - dir[1] * sx;
+    if (Math.abs(den) < 1e-9) continue;
+    const qx = pw.x1 - p[0], qz = pw.z1 - p[1];
+    const t = (qx * sz - qz * sx) / den;
+    const u = (qx * dir[1] - qz * dir[0]) / den;
+    if (t > 1 && u >= -0.02 && u <= 1.02 && t < best) best = t;
+  }
+  return Number.isFinite(best) ? best : 0;
+}
+
 export function chainSegments(L, intervals) {
   const ivs = (intervals || []).map(([a, b]) => [clamp(Math.min(a, b), 0, L), clamp(Math.max(a, b), 0, L)])
     .filter(([a, b]) => b - a > 1).sort((p, q) => p[0] - q[0]);
@@ -176,6 +226,7 @@ export function computePlanModel() {
   const d = Math.max(600, Number(room.depth) || 4000);
   const h = Math.max(1200, Number(room.height) || 2500);
   const openings = normalizeOpenings(w, d, h);
+  const doors = collectInternalDoors(w, d, openings);
   const dims = {
     top: chainSegments(w, openings.filter((o) => o.wall === 'back').map((o) => [o.a0, o.a1])),
     bottom: chainSegments(w, openings.filter((o) => o.wall === 'front').map((o) => [o.a0, o.a1])),
@@ -196,7 +247,7 @@ export function computePlanModel() {
   const slope = slopeInfo(w, h);
   const name = (store.state && store.state.name) || '';
   const area = (w * d) / 1e6;
-  return { w, d, h, wallT: WALL_T, openings, dims, walls, labels, stairs, furniture, slope, name, area };
+  return { w, d, h, wallT: WALL_T, openings, doors, dims, walls, labels, stairs, furniture, slope, name, area };
 }
 
 export function planWorldExtents(model) {
@@ -247,6 +298,7 @@ export function buildPlanPrimitives(opts) {
   opts = opts || {};
   const model = opts.model || computePlanModel();
   const { w, d, h, wallT, openings, walls, labels, stairs, furniture, slope } = model;
+  const doors = model.doors || [];
   const P = [];
   const push = (p) => P.push(p);
   const rect = (x, y, ww, hh, o) => push(Object.assign({ t: 'rect', x, y, w: ww, h: hh }, o || {}));
@@ -410,6 +462,42 @@ export function buildPlanPrimitives(opts) {
     }
   }
 
+  // Etykiety otworów (wymiary okna/drzwi) przy włączonych wymiarach — wewnątrz pomieszczenia przy ścianie.
+  if (opts.dims !== false) {
+    for (const o of openings) {
+      const off = 260;
+      let tx, tz;
+      if (o.wall === 'front') { tx = o.cx; tz = d / 2 - off; }
+      else if (o.wall === 'back') { tx = o.cx; tz = -d / 2 + off; }
+      else if (o.wall === 'left') { tx = -w / 2 + off; tz = o.cz; }
+      else { tx = w / 2 - off; tz = o.cz; }
+      const label = o.type === 'window' ? (fmt(o.len) + '×' + fmt(o.h)) : fmt(o.len);
+      push({
+        t: 'text', x: tx, y: tz, text: label, size: 56,
+        fill: o.type === 'window' ? PLAN.winLine : (o.type === 'garage' ? PLAN.garageLine : PLAN.doorLine),
+        weight: 600, g: 'plan-opening-label',
+        ga: { 'data-type': o.type, 'data-wall': o.wall, 'data-pos': String(o.pos), 'data-w': fmt(o.len), 'data-h': fmt(o.h) }
+      });
+    }
+  }
+
+  // Drzwi wewnętrzne: skrzydło + łuk otwarcia (kierunek otwarcia w stronę z większym prześwitem).
+  for (const dr of doors) {
+    const dxv = Math.cos(dr.ry), dzv = -Math.sin(dr.ry);
+    const nx = -dzv, nz = dxv;
+    const half = dr.w / 2;
+    const sPos = rayClearance([dr.x, dr.z], [nx, nz], w, d, walls);
+    const sNeg = rayClearance([dr.x, dr.z], [-nx, -nz], w, d, walls);
+    const side = sNeg > sPos ? -1 : 1;
+    const ox = nx * side, oz = nz * side;
+    const hx = dr.x - dxv * half, hz = dr.z - dzv * half;
+    const tipX = hx + ox * dr.w, tipZ = hz + oz * dr.w;
+    const ga = { 'data-type': 'door', 'data-wall': 'internal', 'data-w': fmt(dr.w) };
+    push({ t: 'line', x1: hx, y1: hz, x2: tipX, y2: tipZ, stroke: PLAN.doorLine, w: 18, cap: 'round', g: 'plan-door', ga });
+    const arc = arcPts(hx, hz, dr.w, [dxv, dzv], [ox, oz]);
+    push({ t: 'poly', pts: arc, closed: false, stroke: PLAN.doorLine, w: 7, opacity: 0.85, g: 'plan-door', ga });
+  }
+
   // Wymiary ścian działowych + wymiary zewnętrzne (4 strony).
   if (opts.dims !== false) {
     // ściany działowe
@@ -420,6 +508,10 @@ export function buildPlanPrimitives(opts) {
       if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
       const off = pw.t / 2 + 150;
       const ax = pw.x1 + nx * off, az = pw.z1 + nz * off, bx = pw.x2 + nx * off, bz = pw.z2 + nz * off;
+      // Linie pomocnicze od krawędzi ściany (z odstępem ~8 mm) do linii wymiarowej i trochę za nią.
+      const e0 = pw.t / 2 + 8, e1 = off + 55;
+      push({ t: 'line', x1: pw.x1 + nx * e0, y1: pw.z1 + nz * e0, x2: pw.x1 + nx * e1, y2: pw.z1 + nz * e1, stroke: PLAN.ext, w: 4, dash: [55, 45], g: 'plan-dims' });
+      push({ t: 'line', x1: pw.x2 + nx * e0, y1: pw.z2 + nz * e0, x2: pw.x2 + nx * e1, y2: pw.z2 + nz * e1, stroke: PLAN.ext, w: 4, dash: [55, 45], g: 'plan-dims' });
       push({ t: 'line', x1: ax, y1: az, x2: bx, y2: bz, stroke: PLAN.dim, w: 6, g: 'plan-dims' });
       push({ t: 'line', x1: ax - 24, y1: az + 24, x2: ax + 24, y2: az - 24, stroke: PLAN.dim, w: 7, g: 'plan-dims' });
       push({ t: 'line', x1: bx - 24, y1: bz + 24, x2: bx + 24, y2: bz - 24, stroke: PLAN.dim, w: 7, g: 'plan-dims' });
@@ -442,7 +534,7 @@ export function buildPlanPrimitives(opts) {
       D({ t: 'line', x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: PLAN.dim, w: 8 });
     };
     const ext = (side, along, offTo) => {
-      const a = map(side, along, 0), b = map(side, along, offTo);
+      const a = map(side, along, 8), b = map(side, along, offTo);
       D({ t: 'line', x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: PLAN.ext, w: 4, dash: [55, 45] });
     };
     const sideSpec = [['top', w], ['bottom', w], ['left', d], ['right', d]];

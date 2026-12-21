@@ -236,7 +236,7 @@ przez istniejące komendy w `app.js`; `move`/`pos`/`turn` działają na całą z
 ## 9. HTTPS dla LAN (WebGPU, service worker, cache modelu)
 
 - `node server.js` domyślnie działa po HTTP (localhost). Gdy istnieją `.certs/key.pem` + `.certs/cert.pem` (lub `HTTPS_KEY`/`HTTPS_CERT`), serwer startuje po **HTTPS na 3000**, a HTTP na **3001** odpowiada `301` na `https://<host>:3000` (z zachowaniem ścieżki i query). `HTTPS=0` wymusza HTTP (testy).
-- `npm run cert` generuje certy dla `localhost`, `127.0.0.1` i wykrytych LAN IPv4: używa `mkcert` z PATH lub `C:\openclaw\tools\mkcert.exe` (w razie braku pobiera release GitHub amd64), uruchamia `mkcert -install` (jeśli brak uprawnień → instrukcja ręczna) i zapisuje `.certs/cert.pem` + `.certs/key.pem`; fallback: `openssl` (self-signed). `.certs/` jest w `.gitignore`.
+- `npm run cert` generuje certy dla `localhost`, `127.0.0.1` i wykrytych LAN IPv4: używa `mkcert` z `MKCERT_PATH` lub PATH, a w razie braku pobiera release GitHub amd64 do `.tools/` (lub `STOLARZ_TOOLS_DIR`), uruchamia `mkcert -install` (jeśli brak uprawnień → instrukcja ręczna) i zapisuje `.certs/cert.pem` + `.certs/key.pem`; fallback: `openssl` (self-signed). `.certs/` jest w `.gitignore`.
 - Zaufanie: na komputerze, gdzie wykonano `mkcert -install`, HTTPS działa bez ostrzeżeń. Na telefonie/innej maszynie trzeba zainstalować root CA z `mkcert -CAROOT` (`rootCA.pem`) jako certyfikat zaufany (lub zaakceptować ostrzeżenie przy self-signed). HTTPS jest potrzebne, żeby przeglądarka miała secure context (WebGPU, service worker, Cache API modelu).
 
 ## 10. Eval harness (`npm run eval`)

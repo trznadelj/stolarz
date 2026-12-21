@@ -1,0 +1,15 @@
+{
+  "items": [
+    { "kind": "rtv", "x_mm": 2420, "z_mm": -600, "ry_deg": 80, "width_mm": 1800, "height_mm": 450, "depth_mm": 400, "material": "orzech" },
+    { "dec": "sofa-3", "x_mm": -2400, "z_mm": -300, "ry_deg": -95 },
+    { "dec": "fotel", "x_mm": -300, "z_mm": -500, "ry_deg": 180 },
+    { "kind": "stol", "x_mm": 1700, "z_mm": 700, "ry_deg": 0, "width_mm": 1600, "height_mm": 750, "depth_mm": 850 },
+    { "kind": "regal", "x_mm": -400, "z_mm": -1900, "ry_deg": 0, "width_mm": 900 },
+    { "kind": "stol", "x_mm": 1700, "z_mm": 1700, "ry_deg": 90 },
+    { "dec": "dywan", "x_mm": 200, "z_mm": -600, "ry_deg": 0, "width_mm": 2200 },
+    { "dec": "lampa-sufitowa", "x_mm": 0, "z_mm": -400 },
+    { "dec": "telewizor", "x_mm": 2440, "z_mm": -600, "ry_deg": 90 },
+    { "dec": "kwiatek", "x_mm": -2000, "z_mm": 1500 }
+  ],
+  "notes": "Skandynawski salon: strefa wypoczynku po lewej, jadalnia po prawej."
+}

@@ -1,6 +1,6 @@
 // Uniwersalny kreator mebli (szafy i szafki) — czysta logika modelu i układu (bez THREE/DOM).
 // Układ lokalny mebla: x = 0 w środku szerokości, y = 0 na podłodze, z = 0 w środku głębokości (front +z).
-import { slidingSystemById, DEFAULT_SLIDING_SYSTEM } from './sliding-systems.js';
+import { slidingSystemById, slidingLeafTravel, DEFAULT_SLIDING_SYSTEM } from './sliding-systems.js';
 import { normalizeConnType } from './connectors.js';
 
 export const CABINET_KIND_KEY = 'mebel-generyczny';
@@ -52,20 +52,20 @@ export function sampleConfig(type) {
     back: { type: 'mdf' },
     sections: [],
     doors: { perSection: [] },
-    sliding: { leaves: d.leaves, system: DEFAULT_SLIDING_SYSTEM },
+    sliding: { leaves: d.leaves, system: DEFAULT_SLIDING_SYSTEM, mirrorLeaf: 0 },
     wall: 'back', offset: 0, mountY: d.mountY
   };
   const mk = (type2, extra) => Object.assign({ id: newModuleId(), type: type2, height: 0 }, extra || {});
   if (ty === 'skrzydlowa') {
     cfg.sections = [
       { width: 800, modules: [mk('rod', { height: 60 }), mk('space'), mk('shelf'), mk('space')] },
-      { width: 800, modules: [mk('shelf'), mk('space'), mk('shelf'), mk('space'), mk('drawer-inner', { height: 150 }), mk('space')] }
+      { width: 800, modules: [mk('shelf'), mk('space'), mk('shelf'), mk('space'), mk('shelf'), mk('drawer-inner', { height: 150 }), mk('space')] }
     ];
     cfg.doors.perSection = [{ count: 1, rows: 1, splitH: 0 }, { count: 2, rows: 1, splitH: 0 }];
   } else if (ty === 'przesuwna') {
     cfg.sections = [
       { width: 1000, modules: [mk('shelf'), mk('space'), mk('rod', { height: 60 }), mk('space')] },
-      { width: 1000, modules: [mk('rod', { height: 60 }), mk('space'), mk('shelf'), mk('space'), mk('drawer-inner', { height: 150 }), mk('space'), mk('drawer-inner', { height: 150 }), mk('space')] }
+      { width: 1000, modules: [mk('rod', { height: 60 }), mk('space'), mk('shelf'), mk('space'), mk('shelf'), mk('drawer-inner', { height: 150 }), mk('space'), mk('drawer-inner', { height: 150 }), mk('space')] }
     ];
     cfg.doors.perSection = [{ count: 0, rows: 1, splitH: 0 }, { count: 0, rows: 1, splitH: 0 }];
   } else if (ty === 'wiszaca') {
@@ -83,13 +83,13 @@ export function sampleConfig(type) {
     cfg.sections = [{ width: 800, modules: [mk('space'), mk('shelf'), mk('space'), mk('shelf'), mk('space'), mk('shelf'), mk('space'), mk('shelf'), mk('space')] }];
     cfg.doors.perSection = [{ count: 2, rows: 1, splitH: 0 }];
   } else if (ty === 'nocna') {
-    cfg.sections = [{ width: 450, modules: [mk('space'), mk('shelf'), mk('space'), mk('drawer-inner', { height: 140 }), mk('space')] }];
+    cfg.sections = [{ width: 450, modules: [mk('space'), mk('shelf'), mk('space'), mk('shelf'), mk('drawer-inner', { height: 140 }), mk('space')] }];
     cfg.doors.perSection = [{ count: 1, rows: 1, splitH: 0 }];
   } else if (ty === 'rtv') {
     cfg.sections = [{ width: 1600, modules: [mk('space'), mk('shelf'), mk('space')] }];
     cfg.doors.perSection = [{ count: 2, rows: 1, splitH: 0 }];
   } else {
-    cfg.sections = [{ width: 800, modules: [mk('shelf'), mk('space'), mk('drawer-inner', { height: 150 }), mk('space')] }];
+    cfg.sections = [{ width: 800, modules: [mk('shelf'), mk('space'), mk('shelf'), mk('drawer-inner', { height: 150 }), mk('space')] }];
     cfg.doors.perSection = [{ count: 2, rows: 1, splitH: 0 }];
   }
   fitCabinetSections(cfg);
@@ -207,7 +207,9 @@ export function normalizeCabinetConfig(input) {
     doors: { perSection: [], overlay: false, gap: 4, mirror: false, drawerGap: 3 },
     sliding: {
       leaves: Math.round(clampNum(src.sliding && src.sliding.leaves, def.sliding.leaves, 2, 4)),
-      system: (src.sliding && src.sliding.system) || def.sliding.system
+      system: (src.sliding && src.sliding.system) || def.sliding.system,
+      // mirrorLeaf: numer skrzydła (1..4) z lustrzaną taflą; 0 = brak
+      mirrorLeaf: Math.round(clampNum(src.sliding && src.sliding.mirrorLeaf, 0, 0, 4))
     },
     wall: ['back', 'front', 'left', 'right'].indexOf(src.wall) >= 0 ? src.wall : 'back',
     offset: Math.max(0, Number(src.offset) || 0),
@@ -393,21 +395,16 @@ export function computeCabinetLayout(input) {
     const gap = SLIDING_LEAF_GAP;
     const zFront = D / 2 - t / 2;
     const zBack = D / 2 - 1.5 * t - gap;
-    for (let i = 0; i < leafCount; i++) {
-      const front = (i % 2 === 0);
-      const xL = -innerW / 2 + doorW / 2 + i * (doorW - overlap);
+    const leafPositions = [];
+    for (let i = 0; i < leafCount; i++) leafPositions.push({ xL: -innerW / 2 + doorW / 2 + i * (doorW - overlap), front: i % 2 === 0 });
+    leafPositions.forEach((lp, i) => {
+      const front = lp.front;
+      const xL = lp.xL;
       const z = front ? zFront : zBack;
-      const wantTravel = doorW * 0.75;
-      const roomL = (xL - doorW / 2) - (-innerW / 2);
-      const roomR = (innerW / 2) - (xL + doorW / 2);
-      let slideDir = front ? 1 : -1;
-      let avail = slideDir > 0 ? roomR : roomL;
-      const otherAvail = slideDir > 0 ? roomL : roomR;
-      if (avail < Math.min(wantTravel, 60) && otherAvail > avail) { slideDir = -slideDir; avail = otherAvail; }
-      const slideTravel = Math.max(0, Math.min(wantTravel, avail));
-      doors.push({ sliding: true, index: i, front, x: xL, y: yc, w: doorW, h: doorH, z, slideDir, slideTravel, system: sys.id, overlap });
-    }
-    sliding = { leafCount, doorW, doorH, overlap, topClear, bottomClear, yc, zFront, zBack, system: sys.id, systemName: sys.name, maxLeafW: sys.maxLeafW, maxWeightKg: sys.maxWeightKg };
+      const tr = slidingLeafTravel(xL, doorW, front, front ? 1 : -1, innerW, leafPositions);
+      doors.push({ sliding: true, index: i, front, x: xL, y: yc, w: doorW, h: doorH, z, slideDir: tr.slideDir, slideTravel: tr.slideTravel, system: sys.id, overlap, mirror: cfg.sliding.mirrorLeaf === i + 1 });
+    });
+    sliding = { leafCount, doorW, doorH, overlap, topClear, bottomClear, yc, zFront, zBack, system: sys.id, systemName: sys.name, maxLeafW: sys.maxLeafW, maxWeightKg: sys.maxWeightKg, mirrorLeaf: cfg.sliding.mirrorLeaf };
   } else {
     const gap = cfg.doors.gap;
     const overlay = !!cfg.doors.overlay && sections.length === 1;
@@ -533,7 +530,7 @@ export function layoutInteriorModules(mods, yBot, yTop, tIn) {
   });
   const sum = reqs.reduce((a, b) => a + b, 0) || 1;
   const scale = avail / sum;
-  const out = { items: [], shelfYs: [], railYs: [], drawers: [] };
+  const out = { items: [], shelfYs: [], railYs: [], drawers: [], topShelves: [] };
   let y = yBot;
   for (let i = 0; i < list.length; i++) {
     const m = list[i];
@@ -553,6 +550,12 @@ export function layoutInteriorModules(mods, yBot, yTop, tIn) {
         out.drawers.push({ y0: a, y1: b, dh: b - a });
       }
       item.drawers = rects;
+      // Blat/półka nad szufladami: gdy nad modułem szuflad jest jeszcze inny moduł, płyta leży
+      // bezpośrednio na górnej szufladzie (a nie dopiero pod sufitem następnego pasma „półki”).
+      if (i < list.length - 1) {
+        const tsy = Math.min(yTop - t / 2, y1 + t / 2);
+        if (tsy >= y1 - 0.01) { item.topShelfY = tsy; out.topShelves.push(tsy); }
+      }
     } else if (m.type === 'shelf') {
       const sy = Math.max(yBot + t / 2, Math.min(yTop - t / 2, y1 - t / 2));
       item.shelfY = sy;

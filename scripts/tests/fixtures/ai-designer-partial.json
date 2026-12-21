@@ -1,0 +1,16 @@
+Oto plan (JSON w bloku markdown):
+```json
+{
+  "items": [
+    { "kind": "kanapa", "x_mm": -2300, "z_mm": -200, "ry_deg": -90 },
+    { "kind": "łóżko", "x_mm": 0, "z_mm": -1200 },
+    { "kind": "szafka nocna", "x_mm": 700, "z_mm": -1700 },
+    { "kind": "jacuzzi", "x_mm": 0, "z_mm": 0 },
+    { "kind": "stol", "x_mm": "1000", "z_mm": "300", "width_cm": 120 },
+    { "dec": "TV", "x_mm": 2400, "z_mm": -500, "ry_deg": 90 },
+    { "kind": "szafka-wiszaca", "x_mm": -1000, "z_mm": -1960, "ry_deg": 0, "width_mm": 900 }
+  ],
+  "notes": "Częściowy plan"
+}
+```
+Koniec.

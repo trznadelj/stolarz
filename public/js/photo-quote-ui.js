@@ -4,6 +4,7 @@
 // Logika (prompt, walidacja, wycena) jest w photo-quote.js — testowalna bez DOM i sieci.
 import * as pq from './photo-quote.js';
 import * as i18n from './i18n.js';
+import { showBusy, hideBusy } from './busy.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -285,6 +286,7 @@ async function onAnalyze() {
   state.analyzing = true;
   setAnalyzeBusy(true);
   setStatus(t('pq.analyzing'), 'info');
+  showBusy(t('pq.analyzing'), { percent: null });
   try {
     const res = await pq.requestPhotoQuote({
       photoDataUrl: state.photoDataUrl,
@@ -305,6 +307,7 @@ async function onAnalyze() {
       }
       return;
     }
+    showBusy(t('busy.quote.reading'), { percent: 90 });
     const data = res.data || {};
     state.modules = Array.isArray(data.modules) ? data.modules.map((m) => Object.assign({}, m)) : [];
     state.meta = {
@@ -324,6 +327,7 @@ async function onAnalyze() {
   } catch (e) {
     setStatus(t('pq.errApi', { msg: String((e && e.message) || e) }), 'error');
   } finally {
+    hideBusy();
     state.analyzing = false;
     setAnalyzeBusy(false);
   }

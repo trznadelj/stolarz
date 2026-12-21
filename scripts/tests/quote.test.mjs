@@ -105,6 +105,121 @@ test('quote: rabat i marza — netto przed rabatem, rabat, VAT, brutto', () => {
   approx(base.totals.net, base.totals.netBeforeDiscount, 0.001);
 });
 
+function addGroup(name, els) {
+  const gid = store.newId('g');
+  els.forEach((e) => { e.groupId = gid; store.state.elements.push(e); });
+  store.state.groups.push({ id: gid, name, memberIds: els.map((e) => e.id) });
+  return gid;
+}
+
+function makeFurnitureState() {
+  resetStore(store);
+  pricing.resetPriceOverrides();
+  bom.setPricingSettings(25, 23, 0);
+  const g1 = addGroup('Szafka', [
+    store.newPanel({ name: 'Bok L', width: 560, height: 720, thickness: 18, materialId: 'm-white18', edgeBanding: { top: true, bottom: true, left: true, right: true } }),
+    store.newPanel({ name: 'Bok P', width: 560, height: 720, thickness: 18, materialId: 'm-white18', edgeBanding: { top: true, bottom: true, left: true, right: true } }),
+    store.newDoor({ name: 'Front', width: 500, height: 700, thickness: 18, hingeCount: 2, hingeModel: 'blum-clip', handleModel: 'bar-128-black' })
+  ]);
+  const g2 = addGroup('Komoda', [
+    store.newPanel({ name: 'Blat komody', width: 900, height: 400, thickness: 18, materialId: 'm-white18', edgeBanding: { top: true, bottom: true, left: true, right: true } }),
+    store.newDrawer({ name: 'Szuflada', width: 800, height: 160, depth: 400, runner: 'lm-rolkowa', connector: 'confirmat', handle: true, handleModel: 'bar-128-black' }),
+    { id: store.newId(), type: 'leg', name: 'Nóżka', transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }
+  ]);
+  return { g1, g2 };
+}
+
+test('quote: wycena per mebel — suma wierszy + wspólne = brutto, tylko kwota, dekoracje pomijane', () => {
+  i18n.setLang('pl');
+  const { g1, g2 } = makeFurnitureState();
+  // Dekoracje (model + sprzęt proceduralny) bez grupy — nie mogą tworzyć wiersza ani kosztu.
+  store.state.elements.push(
+    { id: store.newId(), type: 'model', model: 'kwiatek.glb', name: 'Kwiatek', width: 180, height: 450, depth: 180, materialId: 'm-white18', grain: 0, transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } },
+    { id: store.newId(), type: 'appliance', appliance: 'cooktop', name: 'Płyta indukcyjna', width: 600, height: 40, depth: 520, materialId: 'm-white18', grain: 0, transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } }
+  );
+  const q = quote.computeQuote();
+  const pf = q.perFurniture;
+  assert.equal(pf.rows.length, 2);
+  assert.deepEqual(pf.rows.map((r) => r.name), ['Szafka', 'Komoda']);
+  assert.deepEqual(pf.rows.map((r) => r.id), [g1, g2]);
+  assert.ok(pf.rows.every((r) => r.gross > 0), 'każdy mebel ma dodatnią kwotę');
+  assert.deepEqual(Object.keys(pf.rows[0]).sort(), ['gross', 'id', 'name'], 'per mebel tylko kwota (bez rozbicia)');
+  const sum = pf.rows.reduce((s, r) => s + r.gross, 0) + (pf.hasCommon ? pf.common : 0);
+  assert.equal(Math.round(sum * 100), Math.round(q.totals.gross * 100), 'suma per mebel + wspólne = brutto');
+  approx(pf.total, q.totals.gross, 0.001);
+  assert.ok(!pf.rows.some((r) => /Kwiatek|Płyta indukcyjna/i.test(r.name)), 'dekoracje nie są meblami');
+  // Bez dekoracji wycena i podział są identyczne.
+  const withoutDeco = store.state.elements.filter((e) => e.groupId);
+  store.state.elements = withoutDeco;
+  const q2 = quote.computeQuote();
+  approx(q2.totals.gross, q.totals.gross, 0.001);
+  assert.deepEqual(q2.perFurniture.rows, pf.rows);
+  // HTML: sekcja per mebel z wierszami, bez rozbicia na materiały/okucia/robociznę.
+  const html = quote.quoteHTML();
+  assert.ok(html.includes('data-section="per-furniture"'), 'brak sekcji per mebel');
+  assert.ok(html.includes(i18n.t('quote.perFurniture.title')));
+  assert.ok(html.includes('data-furniture-id="' + g1 + '"'));
+  assert.ok(html.includes('data-furniture-id="' + g2 + '"'));
+  const a = html.indexOf('data-section="per-furniture"');
+  const b = html.indexOf('</section>', a);
+  const secHtml = html.slice(a, b);
+  assert.ok(!/Materiały \(płyty\)|Okucia i akcesoria|Robocizna/.test(secHtml), 'per mebel bez rozbicia kosztów');
+  // CSV: tabela per mebel (nazwa + kwota) i suma.
+  const csv = quote.quoteCSV();
+  assert.ok(csv.includes(i18n.t('quote.perFurniture.title') + ';' + i18n.t('quote.perFurniture.amount')));
+  assert.ok(csv.split('\n').some((ln) => ln.startsWith('Szafka;')), 'brak wiersza Szafka w CSV');
+  assert.ok(csv.split('\n').some((ln) => ln.startsWith('Komoda;')), 'brak wiersza Komoda w CSV');
+  assert.ok(csv.includes(i18n.t('quote.perFurniture.total') + ';' + pf.total.toFixed(2).replace('.', ',')));
+});
+
+test('quote: per mebel — wspólne (luźne elementy, okucia globalne) i mebel bez elementów', () => {
+  i18n.setLang('pl');
+  resetStore(store);
+  pricing.resetPriceOverrides();
+  bom.setPricingSettings(20, 23, 10);
+  addGroup('Szafka', [
+    store.newPanel({ name: 'Bok', width: 560, height: 720, thickness: 18, materialId: 'm-white18' }),
+    store.newDoor({ name: 'Front', width: 500, height: 700, thickness: 18, hingeCount: 2, hingeModel: 'blum-clip' })
+  ]);
+  store.state.groups.push({ id: store.newId('g'), name: 'Pusty mebel', memberIds: [] });
+  store.state.elements.push(store.newPanel({ name: 'Luźna półka', width: 800, height: 300, thickness: 18, materialId: 'm-white18' }));
+  store.state.hardware = [{ id: 'h1', type: 'suspension', count: 1 }, { id: 'h2', type: 'legs', count: 4 }];
+  const q = quote.computeQuote();
+  const pf = q.perFurniture;
+  assert.equal(pf.rows.length, 2);
+  const szafka = pf.rows.find((r) => r.name === 'Szafka');
+  const empty = pf.rows.find((r) => r.name === 'Pusty mebel');
+  assert.ok(szafka && szafka.gross > 0);
+  assert.ok(empty, 'mebel bez elementów nadal na liście');
+  assert.equal(empty.gross, 0);
+  assert.equal(pf.hasCommon, true);
+  assert.ok(pf.common > 0, 'wspólne zawierają okucia globalne i luźną płytę');
+  // 1 zawieszenie (7) + 4 nóżki (52) + luźna płyta i jej robocizna — z marżą 20%, rabatem 10%, VAT 23%.
+  assert.ok(pf.common > 59 * 1.2 * 0.9 * 1.23);
+  const sum = pf.rows.reduce((s, r) => s + r.gross, 0) + pf.common;
+  assert.equal(Math.round(sum * 100), Math.round(q.totals.gross * 100));
+  const html = quote.quoteHTML();
+  assert.ok(html.includes(i18n.t('quote.perFurniture.common')));
+  assert.ok(html.includes('data-common="1"'));
+  const csv = quote.quoteCSV();
+  assert.ok(csv.split('\n').some((ln) => ln.startsWith(i18n.t('quote.perFurniture.common') + ';')));
+});
+
+test('quote: per mebel — zakres zaznaczenia pokazuje tylko wybrany mebel', () => {
+  i18n.setLang('pl');
+  const { g1, g2 } = makeFurnitureState();
+  const el = store.state.elements.find((e) => e.groupId === g1);
+  store.setSelectedId(el.id);
+  const q = quote.computeQuote('selection');
+  assert.equal(q.perFurniture.rows.length, 1);
+  assert.equal(q.perFurniture.rows[0].id, g1);
+  assert.equal(q.perFurniture.rows[0].name, 'Szafka');
+  assert.ok(!q.perFurniture.rows.some((r) => r.id === g2));
+  const sum = q.perFurniture.rows.reduce((s, r) => s + r.gross, 0) + (q.perFurniture.hasCommon ? q.perFurniture.common : 0);
+  assert.equal(Math.round(sum * 100), Math.round(q.totals.gross * 100));
+  store.setSelectedId(null);
+});
+
 test('quote: pusty projekt i i18n EN', () => {
   resetStorage();
   pricing.resetPriceOverrides();

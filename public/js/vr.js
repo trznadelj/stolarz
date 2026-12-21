@@ -156,6 +156,50 @@ function isPointFree(x, z) {
   return true;
 }
 
+function furnitureBounds() {
+  let box = null;
+  for (const b of furnitureBoxes) box = box ? box.union(b) : b.clone();
+  return box;
+}
+
+// Wolny punkt w pokoju (nie w scianie, nie w meblu) najblizej zadanego miejsca.
+function findFreeSpot(cx, cz) {
+  if (isPointFree(cx, cz)) return { x: cx, z: cz };
+  for (let r = 250; r <= 4000; r += 250) {
+    for (let a = 0; a < 16; a++) {
+      const ang = (a / 16) * Math.PI * 2;
+      const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
+      if (isPointFree(x, z)) return { x, z };
+    }
+  }
+  return { x: cx, z: cz };
+}
+
+// Start w VR: srodek pokoju (wolny od mebli), twarz do mebli (albo do celu kamery).
+function vrStartPose() {
+  const room = store.room || {};
+  const hasRoom = room.width > 0 && room.depth > 0;
+  const hw = hasRoom ? room.width / 2 : 0, hd = hasRoom ? room.depth / 2 : 0;
+  let tx = 0, tz = 0;
+  const fb = furnitureBounds();
+  if (fb) { tx = (fb.min.x + fb.max.x) / 2; tz = (fb.min.z + fb.max.z) / 2; }
+  else if (scene.controls && scene.controls.target) { tx = scene.controls.target.x; tz = scene.controls.target.z; }
+  if (hasRoom) {
+    tx = Math.max(-hw + 300, Math.min(hw - 300, tx));
+    tz = Math.max(-hd + 300, Math.min(hd - 300, tz));
+  }
+  let cx = 0, cz = 0;
+  if (!fb && scene.controls && scene.controls.target) {
+    cx = scene.controls.target.x; cz = scene.controls.target.z;
+    if (hasRoom) { cx = Math.max(-hw + 400, Math.min(hw - 400, cx)); cz = Math.max(-hd + 400, Math.min(hd - 400, cz)); }
+  }
+  const spot = findFreeSpot(cx, cz);
+  const dx = tx - spot.x, dz = tz - spot.z;
+  const dist = Math.hypot(dx, dz);
+  const yaw = dist > 80 ? Math.atan2(-dx, -dz) : 0; // kamera patrzy w -Z; obrot riga tak, by patrzec na cel
+  return { x: spot.x, z: spot.z, yaw };
+}
+
 function teleportTargetFor(c) {
   const { origin, dir } = controllerRay(c);
   if (dir.y > -0.18) return null;
@@ -292,6 +336,42 @@ function processInputs(dt) {
   }
 }
 
+// three r160: WebXRManager.setProjectionFromUnion liczy IPD z pozycji w świecie (mm — rig ma skalę 1000),
+// a near/far z projekcji (metry) → far ≈ 232 mm, frustum culling wycina cały pokój (w goglach widać tylko tło).
+// Dlatego sami aktualizujemy kamerę XR (cameraAutoUpdate=false) i liczymy union-kamerę w spójnych jednostkach.
+function updateXrCameraUnion() {
+  const R = scene.renderer;
+  if (!R || !R.xr || !vrCam || !R.xr.isPresenting) return;
+  R.xr.updateCamera(vrCam);
+  const camXR = R.xr.getCamera ? R.xr.getCamera() : null;
+  const cams = camXR && camXR.cameras ? camXR.cameras : null;
+  if (!cams || cams.length !== 2) return;
+  const cl = cams[0], cr = cams[1];
+  const eL = cl.matrix.elements, eR = cr.matrix.elements;
+  const ipd = Math.hypot(eL[12] - eR[12], eL[14] - eR[14]); // metry (lokalne pozycje oczu w XR)
+  if (!(ipd > 1e-5)) return;
+  const pL = cl.projectionMatrix.elements, pR = cr.projectionMatrix.elements;
+  const near = pL[14] / (pL[10] - 1);
+  const far = pL[14] / (pL[10] + 1);
+  if (!(near > 0) || !(far > near)) return;
+  const topFov = (pL[9] + 1) / pL[5], bottomFov = (pL[9] - 1) / pL[5];
+  const leftFov = (pL[8] - 1) / pL[0], rightFov = (pR[8] + 1) / pR[0];
+  const left = near * leftFov, right = near * rightFov;
+  const zOffset = ipd / (-leftFov + rightFov);
+  const xOffset = zOffset * -leftFov;
+  const near2 = near + zOffset, far2 = far + zOffset;
+  // pozycja union-kamery: oko lewe cofnięte wzdłuż lokalnych osi X/Z o (xOffset, zOffset) metrów;
+  // macierz rodzica (rig) ma skalę 1000, więc lokalne przesunięcie w metrach trafia do świata w mm
+  camXR.matrixWorld.copy(cl.matrixWorld);
+  tmpMat.makeTranslation(xOffset, 0, zOffset);
+  camXR.matrixWorld.multiply(tmpMat);
+  camXR.matrixWorldInverse.copy(camXR.matrixWorld).invert();
+  const left2 = left - xOffset, right2 = right + (ipd - xOffset);
+  const top2 = topFov * far / far2 * near2, bottom2 = bottomFov * far / far2 * near2;
+  camXR.projectionMatrix.makePerspective(left2, right2, top2, bottom2, near2, far2);
+  camXR.projectionMatrixInverse.copy(camXR.projectionMatrix).invert();
+}
+
 function vrFrame(time) {
   if (!active || !rig || !vrCam) return;
   const dt = lastTime ? Math.min(0.05, Math.max(0.001, (time - lastTime) / 1000)) : 0.016;
@@ -312,6 +392,7 @@ function vrFrame(time) {
   frameCount++;
   if (frameCount % 30 === 0) drawPanel();
   if (frameCount % 120 === 0) rebuildFurnitureBoxes();
+  updateXrCameraUnion();
   scene.renderer.render(scene.scene, vrCam);
 }
 
@@ -404,10 +485,12 @@ function restoreSaved() {
       if (sh.light.shadow.map) { sh.light.shadow.map.dispose(); sh.light.shadow.map = null; }
     } catch (e) {}
   }
+  try { if (scene.setVrMode) scene.setVrMode(false); } catch (e) {}
   try { if (scene.setPhotoreal) scene.setPhotoreal(s.photoreal); } catch (e) {}
   try { R.setPixelRatio(s.pixelRatio); } catch (e) {}
   try { if (C) C.enabled = s.controlsEnabled; } catch (e) {}
   try { if (s.camState && scene.setCamState) scene.setCamState(s.camState); } catch (e) {}
+  try { R.xr.cameraAutoUpdate = true; } catch (e) {}
   try { R.xr.enabled = s.xrEnabled; } catch (e) {}
 }
 
@@ -459,9 +542,13 @@ export async function enterVR() {
     }
   });
   R.shadowMap.type = THREE.PCFShadowMap;
+  // VR: tryb Foto bez panoramy HDRI w tle (inaczej w goglach widac tylko nabrzeze zamiast pokoju)
+  try { if (scene.setVrMode) scene.setVrMode(true); } catch (e) {}
   try { if (scene.setPhotoreal) scene.setPhotoreal(true); } catch (e) {}
+  try { if (scene.scene) scene.scene.background = new THREE.Color(0x171a20); } catch (e) {}
   if (scene.controls) scene.controls.enabled = false;
   R.xr.enabled = true;
+  R.xr.cameraAutoUpdate = false; // union-kamerę XR liczymy sami (patrz updateXrCameraUnion — rig ma skalę 1000)
   R.setPixelRatio(1);
 
   let sess = null;
@@ -483,17 +570,10 @@ export async function enterVR() {
 
   setupRig();
   // start w pobliżu środka pomieszczenia (lub celu kontrolera OrbitControls)
-  let px = 0, pz = 0;
-  if (scene.controls && scene.controls.target) { px = scene.controls.target.x; pz = scene.controls.target.z; }
-  const room = store.room || {};
-  if (room.width > 0 && room.depth > 0) {
-    const mx = 400, mz = 400;
-    px = Math.max(-room.width / 2 + mx, Math.min(room.width / 2 - mx, px));
-    pz = Math.max(-room.depth / 2 + mz, Math.min(room.depth / 2 - mz, pz));
-  }
-  rig.position.set(px, floorOffsetY, pz);
-  rig.rotation.y = 0;
   rebuildFurnitureBoxes();
+  const start = vrStartPose();
+  rig.position.set(start.x, floorOffsetY, start.z);
+  rig.rotation.y = start.yaw;
   drawPanel();
 
   R.setAnimationLoop(vrFrame);

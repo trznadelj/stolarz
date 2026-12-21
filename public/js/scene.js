@@ -6,6 +6,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from './fxaa.js';
+import { resolveQuality, nextQuality, normalizeQualityProfile, DEFAULT_QUALITY, QUALITY_STORAGE_KEY } from './quality.js';
 import { BwShader } from './bw.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -15,14 +17,17 @@ import { buildHinge } from './hinge.js';
 import { drawerDims } from './drawer-systems.js';
 import * as raytrace from './raytrace.js';
 import { sunInfo } from './sun.js';
-import { cutPanelGeometry, polyPanelGeometry, cutoutPanelGeometry, panelHolesGeometry, addEdgeBands } from './scene-geometry.js';
+import { ceilingLightStrips, ceilingLightPoints, ceilingLightColor, normalizeCeilingLight } from './ceiling-light.js';
+import { cutPanelGeometry, polyPanelGeometry, cutoutPanelGeometry, panelHolesGeometry, pillowGeometry, addEdgeBands } from './scene-geometry.js';
 import { connMaterial, collisionMaterial, lightMaterial, iconOutlineMaterial, runnerMaterial } from './scene-materials.js';
 import { addKlamka, makeHandleGroup, addHandleTo } from './scene-handles.js';
 import { connectorSpec, isConnType } from './connectors.js';
 import { windowDims } from './window-types.js';
 import { garagePanelPose } from './garage-door.js';
-import { liftPose } from './lift-pose.js';
+import { liftPose, liftStrutPose } from './lift-pose.js';
+import { isLampElement, isCurtainElement, renderModelFor, renderModelFilenames } from './decorations.js';
 export { panelHolesGeometry };
+export { isLampElement, isCurtainElement };
 
 export let renderer, scene, camera, controls, raycaster, pointer;
 let perspCam = null;
@@ -34,6 +39,18 @@ let roomIconMode = false; // miniatury pomieszczeń przykładowych: czyste jasne
 let composer = null;
 let ssaoPass = null;
 let bwPass = null;
+let presGradePass = null;
+let shareGradePass = null;
+let fxaaPass = null;
+// Jakość obrazu / adaptacja FPS (prezentacja + Widok kinowy):
+let qualityProfile = DEFAULT_QUALITY; // 'auto' | 'high' | 'low' (localStorage stolarz_quality)
+let autoTier = 0; // poziom adaptacji w trybie auto (0 = najwyższy)
+let autoQState = { tier: 0, down: 0, up: 0, cooldown: 0 };
+let lastQuality = null;
+let shadowUpdates = 0; // ile razy zleciliśmy przerysowanie map cienia (statystyki/testy)
+let lastDeviceDpr = 1;
+let qFrames = 0, qAccum = 0, qLastT = 0, qFps = 0, qWarmUntil = 0;
+let lastStatsAt = 0;
 let hemiLight = null;
 let dirLight = null;
 let ambientLight = null;
@@ -66,9 +83,48 @@ const SCREEN_LIGHT_RANGE = 1800;
 // Domyślny mnożnik jasności listwy LED pod szafką wiszącą (emissive + światło punktowe).
 // Ma być subtelna; suwak jasności lampek (0–200%) nadal skaluje ją od zera do 2× bazy.
 const UNDER_CABINET_LED_SCALE = 0.35;
+// Oświetlenie sufitowe LED (cove/halo): emissive taśm delikatny w dzień, mocniejszy nocą;
+// nocą dodatkowo miękkie PointLights wzdłuż taśm (poświata na suficie i ścianach, bez ostrych cieni).
+const CEILING_EMISSIVE_DAY = 0.35;
+const CEILING_EMISSIVE_NIGHT = 2.2;
+const CEILING_LIGHT_BASE = 240000; // 100% jasności, jeden punkt (świat w mm → natężenie skaluje się z d²)
+const CEILING_LIGHT_BASE_PHOTO = 280000;
+const CEILING_LIGHT_RANGE = 3200;
 let lastRtStatusText = '';
 let rtBadgeShown = false; // czy w biezacym uruchomieniu ray tracingu pokazano juz plakietke (po pierwszej probce)
 let rtCompiledMarked = false; // czy zapisano juz flage stolarz_rt_compiled w localStorage
+// Warianty modeli dekoracji: live (lekki, widok roboczy) vs render (ładniejszy, tryb Foto/raytrace i eksport GLB do Blendera).
+// Domyślnie scene używa wariantu live; renderModels włącza scene.setRenderModels(true) (np. ?render=1).
+let renderModels = false;
+export function isRenderModels() { return renderModels; }
+export function setRenderModels(v) {
+  const next = !!v;
+  if (next === renderModels) return false;
+  renderModels = next;
+  if (next) loadModels(renderModelFilenames());
+  if (scene) buildScene();
+  return true;
+}
+// Włącza warianty render i czeka, aż ich pliki GLB się wczytają (do eksportu/raytrace).
+export function ensureRenderModels() {
+  setRenderModels(true);
+  const pendingFiles = () => renderModelFilenames().some((f) => !modelCache.has(f) && modelLoading.has(f));
+  if (!pendingFiles()) {
+    // pliki niebyłe jeszcze zlecone? loadModels w setRenderModels zlecił wszystkie brakujące
+    const missing = renderModelFilenames().filter((f) => !modelCache.has(f));
+    if (missing.length) loadModels(missing);
+  }
+  if (!pendingFiles()) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => {
+      if (!pendingFiles() || Date.now() - t0 > 8000) resolve(true);
+      else setTimeout(tick, 25);
+    };
+    tick();
+  });
+}
+
 // Ładuje modele GLB (dekoracje) i odświeża scenę po załadowaniu.
 export function loadModels(filenames) {
   (filenames || []).forEach((filename) => {
@@ -83,12 +139,200 @@ export function loadModels(filenames) {
   });
 }
 
+// ---- Jakość obrazu: MSAA w composerze, SSAO, DPR, cienie, adaptacja FPS ----
+// Zleca przerysowanie map cienia (shadowMap.autoUpdate=false). Wywoływane po każdej zmianie sceny/światła.
+export function markShadowsDirty() {
+  if (!renderer) return;
+  if (renderer.shadowMap.needsUpdate !== true) shadowUpdates++;
+  renderer.shadowMap.needsUpdate = true;
+}
+
+function wantsSsaoNow() {
+  if (iconMode || roomIconMode) return !!roomIconMode;
+  if (photoreal) return true;
+  if (shareEnvTexture) return false;
+  if (store.workMode !== 'presentation') return false;
+  const night = isNightNow() && !shareEnvTexture;
+  return !night;
+}
+
+function applyComposerSamples(samples) {
+  if (!composer) return;
+  const s = Math.max(0, samples | 0);
+  const rts = [composer.renderTarget1, composer.renderTarget2];
+  let changed = false;
+  rts.forEach((rt) => { if (rt && rt.samples !== s) { rt.samples = s; changed = true; } });
+  if (changed) rts.forEach((rt) => { if (rt && rt.dispose) rt.dispose(); });
+}
+
+function effectiveQuality() {
+  const iconLike = iconMode || roomIconMode;
+  const presentation = iconLike ? true : store.workMode === 'presentation';
+  const prof = iconLike ? 'high' : qualityProfile;
+  const wantSsao = iconLike ? !!roomIconMode : wantsSsaoNow();
+  const q = resolveQuality({
+    profile: prof,
+    tier: autoTier,
+    deviceDpr: (typeof window !== 'undefined' && window.devicePixelRatio) || 1,
+    presentation,
+    wantSsao
+  });
+  const caps = renderer.capabilities || {};
+  const maxSamples = caps.isWebGL2 ? (caps.maxSamples || 0) : 0;
+  let msaa = q.msaa;
+  if (maxSamples < 2) msaa = 0;
+  else msaa = Math.min(msaa, maxSamples);
+  let fxaa = q.fxaa;
+  if (q.msaa > 0 && msaa === 0) fxaa = true; // GPU bez MSAA -> FXAA jako fallback
+  return { profile: prof, tier: q.tier, dpr: q.dpr, msaa, msaaRequested: q.msaa, ssao: q.ssao, shadowSize: q.shadowSize, fxaa, presentation };
+}
+
+function applyQuality() {
+  if (!renderer) return;
+  if (raytrace.isActive && raytrace.isActive()) return; // pathtracer rzadzi własną rozdzielczością
+  const q = effectiveQuality();
+  if (Math.abs(renderer.getPixelRatio() - q.dpr) > 1e-4) renderer.setPixelRatio(q.dpr);
+  if (composer) {
+    if (Math.abs((composer._pixelRatio || 0) - q.dpr) > 1e-4) composer.setPixelRatio(q.dpr);
+    applyComposerSamples(q.msaa);
+  }
+  if (ssaoPass) {
+    ssaoPass.enabled = !!q.ssao;
+    const wrap = store.$('viewport-wrap');
+    if (wrap) ssaoPass.setSize(wrap.clientWidth || 2, wrap.clientHeight || 2);
+  }
+  if (fxaaPass) {
+    fxaaPass.enabled = !!q.fxaa;
+    const cw = renderer.domElement ? renderer.domElement.width : 1;
+    const ch = renderer.domElement ? renderer.domElement.height : 1;
+    fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, cw), 1 / Math.max(1, ch));
+  }
+  if (sunLight && sunLight.shadow.mapSize.x !== q.shadowSize) {
+    sunLight.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+    markShadowsDirty();
+  }
+  lastQuality = q;
+  refreshRenderStats();
+}
+
+export function getQualityProfile() { return qualityProfile; }
+
+export function setQualityProfile(p) {
+  qualityProfile = normalizeQualityProfile(p);
+  try { localStorage.setItem(QUALITY_STORAGE_KEY, qualityProfile); } catch (e) {}
+  autoTier = 0;
+  autoQState = { tier: 0, down: 0, up: 0, cooldown: 0 };
+  resetQualityMeter();
+  applyQuality();
+  const s = refreshRenderStats();
+  if (typeof window !== 'undefined' && window.dispatchEvent) {
+    try { window.dispatchEvent(new CustomEvent('stolarz-quality', { detail: s })); } catch (e) {}
+  }
+  return qualityProfile;
+}
+
+export function getRenderStats() {
+  if (!renderer) return null;
+  const q = lastQuality || {};
+  const cv = renderer.domElement;
+  const rt = composer && composer.renderTarget1;
+  const iconLike = iconMode || roomIconMode;
+  return {
+    profile: iconLike ? 'high' : qualityProfile,
+    tier: (!iconLike && qualityProfile === 'auto') ? autoTier : -1,
+    autoTier,
+    dpr: Math.round(renderer.getPixelRatio() * 1000) / 1000,
+    width: cv ? cv.width : 0,
+    height: cv ? cv.height : 0,
+    targetWidth: rt ? rt.width : 0,
+    targetHeight: rt ? rt.height : 0,
+    msaa: rt ? rt.samples : 0,
+    msaaRequested: q.msaaRequested != null ? q.msaaRequested : 0,
+    ssao: !!(ssaoPass && ssaoPass.enabled),
+    shadowSize: (sunLight && sunLight.shadow.mapSize.x) || 0,
+    shadowAutoUpdate: !!(renderer.shadowMap && renderer.shadowMap.autoUpdate),
+    shadowUpdates,
+    fxaa: !!(fxaaPass && fxaaPass.enabled),
+    fps: Math.round(qFps * 10) / 10,
+    mode: store.workMode,
+    presentation: store.workMode === 'presentation',
+    raytracing: !!(raytrace.isActive && raytrace.isActive()),
+    deviceDpr: Math.round(((typeof window !== 'undefined' && window.devicePixelRatio) || 1) * 1000) / 1000
+  };
+}
+
+function refreshRenderStats() {
+  const s = getRenderStats();
+  if (typeof window !== 'undefined' && s) window.__renderStats = s;
+  return s;
+}
+
+function resetQualityMeter() {
+  qFrames = 0; qAccum = 0; qLastT = 0; qFps = 0;
+  qWarmUntil = (typeof performance !== 'undefined' ? performance.now() : 0) + 3500;
+}
+
+function qualitySample(fps) {
+  qFps = fps;
+  if (iconMode || roomIconMode) return autoQState;
+  if (qualityProfile !== 'auto') return autoQState;
+  if (store.workMode !== 'presentation') return autoQState;
+  if (raytrace.isActive && raytrace.isActive()) return autoQState;
+  const next = nextQuality(autoQState, fps);
+  autoQState = { tier: next.tier, down: next.down, up: next.up, cooldown: next.cooldown };
+  if (next.changed) {
+    autoTier = next.tier;
+    applyQuality();
+  }
+  refreshRenderStats();
+  return autoQState;
+}
+
+function qualityTick() {
+  const now = performance.now();
+  if (now - lastStatsAt > 500) { lastStatsAt = now; refreshRenderStats(); }
+  if (!qLastT) { qLastT = now; return; }
+  const dt = now - qLastT;
+  qLastT = now;
+  if (dt <= 0 || dt > 1000) { qFrames = 0; qAccum = 0; return; } // karta w tle / długa pauza
+  if ((raytrace.isActive && raytrace.isActive()) || modelsLoading() || (typeof document !== 'undefined' && document.hidden)) {
+    qFrames = 0; qAccum = 0; return;
+  }
+  if (now < qWarmUntil) return; // rozgrzewka (kompilacja shaderów, wczytywanie modeli)
+  qFrames++; qAccum += dt;
+  if (qAccum >= 1500) {
+    const fps = (qFrames * 1000) / qAccum;
+    qFrames = 0; qAccum = 0;
+    qualitySample(fps);
+  }
+}
+
+// Wejście do testów dymnych: wstrzykuje próbkę FPS do adaptacji (jak po oknie 1,5 s).
+export function debugQualitySample(fps) {
+  qualitySample(Number(fps));
+  return getRenderStats();
+}
+
+// Po zmianie trybu pracy (edytor/prezentacja/rzut): reset pomiaru i przeliczenie jakości.
+export function onWorkModeChange() {
+  resetQualityMeter();
+  applyQuality();
+  refreshRenderStats();
+}
+
+
 export function initThree() {
   preloadKrono();
   renderer = new THREE.WebGLRenderer({ canvas: store.$('canvas'), antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Cienie liczymy tylko po zmianach sceny/oświetlenia (markShadowsDirty) — scena w prezentacji jest statyczna.
+  renderer.shadowMap.autoUpdate = false;
+  markShadowsDirty();
+  qualityProfile = normalizeQualityProfile((() => { try { return localStorage.getItem(QUALITY_STORAGE_KEY); } catch (e) { return null; } })());
+  lastDeviceDpr = window.devicePixelRatio || 1;
 
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x17181c);
@@ -162,7 +406,9 @@ export function initThree() {
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
   updateSize();
-  composer = new EffectComposer(renderer);
+  // MSAA w compositorze (WebGL2): domyślny target EffectComposer nie ma próbek, więc antialias renderera nie działał.
+  const composerRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  composer = new EffectComposer(renderer, composerRT);
   composer.addPass(new RenderPass(scene, camera));
   ssaoPass = new SSAOPass(scene, camera, store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
   // AO (kontaktowe cienie w narożnikach/meandrach) w jednostkach mm sceny
@@ -172,11 +418,23 @@ export function initThree() {
   ssaoPass.enabled = false;
   composer.addPass(ssaoPass);
   composer.addPass(new OutputPass());
+  presGradePass = new ShaderPass(PresGradeShader);
+  presGradePass.enabled = false;
+  composer.addPass(presGradePass);
+  shareGradePass = new ShaderPass(ShareGradeShader);
+  shareGradePass.enabled = false;
+  composer.addPass(shareGradePass);
   bwPass = new ShaderPass(BwShader);
   bwPass.enabled = false;
   composer.addPass(bwPass);
+  // FXAA na końcu łańcucha (tryb Niska / fallback bez MSAA) — działa na gotowym obrazie LDR.
+  fxaaPass = new ShaderPass(FXAAShader);
+  fxaaPass.enabled = false;
+  composer.addPass(fxaaPass);
   composer.setSize(store.$('viewport-wrap').clientWidth, store.$('viewport-wrap').clientHeight);
   setPhotoreal(false);
+  applyQuality();
+  window.__renderStats = getRenderStats();
   if (!iconMode && !roomIconMode) loadStudioHDR(); // załaduj scenerię (HDRI) od razu, żeby była widoczna za oknem
 
   // Zoom w widoku 2×2: działa w każdym kwadrancie (ortho skalowanie frustum, perspektywa dolly).
@@ -314,6 +572,7 @@ function renderQuad() {
 
 export function renderFrame() {
   panCamera();
+  qualityTick();
   if (activeView === 'quad') { if (bwPass) bwPass.enabled = false; renderQuad(); return; }
   if (raytrace.isActive()) {
     // w raytracingu pass czarno-bialy jest wylaczony (raytrace renderuje wlasnym pipeline)
@@ -365,6 +624,10 @@ export function renderFrame() {
     const oldBg = bwOn ? scene.background : null;
     const oldFog = bwOn ? scene.fog : null;
     if (bwOn) { scene.background = new THREE.Color(0xffffff); scene.fog = null; }
+    if (fxaaPass && fxaaPass.enabled) {
+      const cw = renderer.domElement.width || 1, ch = renderer.domElement.height || 1;
+      fxaaPass.uniforms.resolution.value.set(1 / cw, 1 / ch);
+    }
     composer.render();
     if (bwOn) { scene.background = oldBg; scene.fog = oldFog; }
   } else {
@@ -389,7 +652,7 @@ export async function startRaytrace() {
   // Status zostaje widoczny (baner kompilacji/generowania) az do pierwszej probki - renderFrame podmieni go na plakietke.
   if (!r || !r.ok) {
     if (status) status.classList.add('hidden');
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    applyQuality();
     updateSize();
     if (gridHelper) gridHelper.visible = true;
     if (axesGroup) axesGroup.visible = true;
@@ -398,7 +661,8 @@ export async function startRaytrace() {
 }
 export function stopRaytrace() {
   raytrace.stop();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  resetQualityMeter();
+  applyQuality();
   updateSize();
   if (roomGroup) roomGroup.visible = true;
   if (axesGroup) axesGroup.visible = true;
@@ -425,8 +689,13 @@ export function updateSize() {
   const w = store.$('viewport-wrap').clientWidth;
   const h = store.$('viewport-wrap').clientHeight;
   renderer.setSize(w, h, false);
-  if (composer) composer.setSize(w, h);
+  if (composer) {
+    const pr = renderer.getPixelRatio();
+    if (Math.abs((composer._pixelRatio || 0) - pr) > 1e-4) composer.setPixelRatio(pr);
+    composer.setSize(w, h);
+  }
   if (ssaoPass) ssaoPass.setSize(w, h);
+  if (fxaaPass) fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, renderer.domElement.width), 1 / Math.max(1, renderer.domElement.height));
   if (activeView === 'quad') {
     perspCam.aspect = w / h;
     perspCam.updateProjectionMatrix();
@@ -437,15 +706,88 @@ export function updateSize() {
   } else {
     fitOrtho();
   }
+  // DPR może się zmienić po przeniesieniu okna na inny monitor (HiDPI <-> 1x).
+  const devDpr = window.devicePixelRatio || 1;
+  if (Math.abs(devDpr - lastDeviceDpr) > 1e-3) { lastDeviceDpr = devDpr; applyQuality(); }
+  refreshRenderStats();
 }
 
 let photoreal = true;
+// Tryb VR (WebXR): tryb Foto dziala, ale bez panoramy HDRI w tle (w goglach panorama wyglada jak stanie na nabrzezu zamiast w pokoju) i bez pobierania venice.
+let vrMode = false;
+const VR_BG = 0x171a20;
+export function setVrMode(v) { vrMode = !!v; if (vrMode && scene && scene.background && scene.background.isTexture) scene.background = new THREE.Color(VR_BG); }
+export function isVrMode() { return vrMode; }
 let pmrem = null;
 let envTexture = null;
 let hdrTexture = null;
 let hdrTried = false;
 let hdrLoading = false;
 let equirectTexture = null;
+// Oświetlenie offline (?share=<id>): HDRI z pipeline'u offline ma pierwszeństwo przed HDRI sieciowym/studiem.
+let shareEnvTexture = null;
+let shareEnvIntensity = 1.0;
+let shareEnvNight = false; // ?share=<id> z manifest.night: HDRI nocny (ciemne niebo + ciepłe lampy) ma zostać środowiskiem także w trybie nocnym
+let presEnvTexture = null; // przyciemnione studio dla prezentacji (three r160 nie ma scene.environmentIntensity)
+// Lekki grade po OutputPass tylko w prezentacji (AgX bazowo jest płaski i chłodny):
+// kontrast + nasycenie + ciepły balans jak "AgX Medium High Contrast".
+const PresGradeShader = {
+  uniforms: { tDiffuse: { value: null }, contrast: { value: 1.42 }, saturation: { value: 1.28 }, warm: { value: 0.015 }, lift: { value: 0.0 }, pivot: { value: 0.5 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float contrast; uniform float saturation; uniform float warm; uniform float lift; uniform float pivot;
+    varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, saturation);
+      c += warm * vec3(1.0, 0.25, -0.9);
+      c = (c - pivot) * contrast + pivot + lift;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }
+  `
+};
+// Tryb ?share=<id> (HDRI offline): w three r160 scene.environmentIntensity jest ignorowane, więc jasność
+// regulujemy ekspozycją, a głębię barw lekkim grade (kontrast/nasycenie) — jak render Cycles (photo-*.jpg).
+// Dla porównania: prezentacja dzień ma średnią jasność ~166 (AgX), a tryb share przed S104 miał ~184,6.
+const SHARE_DAY = { exposure: 0.74, bg: 0x9a968f, hemi: 0.08, ambient: 0.02, dir: 0.35, contrast: 1.22, saturation: 1.12 };
+const SHARE_NIGHT = { exposure: 0.95, contrast: 1.15, saturation: 1.08 };
+const ShareGradeShader = {
+  uniforms: { tDiffuse: { value: null }, contrast: { value: 1.22 }, saturation: { value: 1.12 }, warm: { value: 0.0 }, lift: { value: 0.0 }, pivot: { value: 0.5 } },
+  vertexShader: PresGradeShader.vertexShader,
+  fragmentShader: PresGradeShader.fragmentShader
+};
+function setShareGrade(enabled, night) {
+  if (!shareGradePass) return;
+  shareGradePass.enabled = !!enabled;
+  if (!enabled) return;
+  const c = night ? SHARE_NIGHT : SHARE_DAY;
+  const u = shareGradePass.uniforms;
+  if (u.contrast) u.contrast.value = c.contrast;
+  if (u.saturation) u.saturation.value = c.saturation;
+}
+// Wygląd prezentacji w dzień (bez ?share): jak render Cycles — AgX + kontrast/nasycenie/ciepły balans jak "AgX Medium High Contrast",
+// mniej płaskiego wypełnienia (hemi/ambient/dir), ciepłe słońce, przyciemnione środowisko studyjne (r160 nie ma environmentIntensity),
+// stonowane tło zamiast błękitu. Uwaga: tryby edycji (konstrukcja/ustawianie/rzut) oraz noc pozostają bez zmian.
+const PRES_DAY = { exposure: 1.24, hemi: 0.28, ambient: 0.05, dir: 0.5, env: 0.28, sunMul: 1.65, dayMul: 0.42, bg: 0x8f8c87 };
+
+// Ustawia własne środowisko HDRI (ekwiredystansowe) jako scene.environment przez PMREMGenerator.
+export function setEnvironmentTexture(tex, opts) {
+  if (!renderer || !scene || !tex) return false;
+  if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  const next = pmrem.fromEquirectangular(tex).texture;
+  if (shareEnvTexture && shareEnvTexture.dispose) shareEnvTexture.dispose();
+  shareEnvTexture = next;
+  shareEnvIntensity = opts && typeof opts.intensity === 'number' ? opts.intensity : 1.0;
+  shareEnvNight = !!(opts && opts.night);
+  scene.environment = shareEnvTexture;
+  scene.environmentIntensity = shareEnvIntensity;
+  return true;
+}
+
+export function hasShareEnvironment() { return !!shareEnvTexture; }
+export function isShareNight() { return !!(shareEnvTexture && shareEnvNight); }
 
 export function isPhotoreal() { return photoreal; }
 
@@ -734,6 +1076,7 @@ export function setRoomIconMode(v) {
 }
 
 export function modelsLoading() { return modelLoading.size > 0; }
+export function modelReady(filename) { return modelCache.has(filename); }
 
 export function setIconMode(v) {
   iconMode = !!v;
@@ -743,11 +1086,12 @@ export function setIconMode(v) {
   }
 }
 
-function buildStudioEnv() {
+function buildStudioEnv(scale) {
+  const k = (typeof scale === 'number') ? scale : 1;
   const s = new THREE.Scene();
-  s.background = new THREE.Color(0x9fc4e0);
+  s.background = new THREE.Color(0x9fc4e0).multiplyScalar(k);
   const add = (color, w, h, x, y, z, intensity) => {
-    const c = new THREE.Color(color).multiplyScalar(intensity || 1);
+    const c = new THREE.Color(color).multiplyScalar((intensity || 1) * k);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
     m.position.set(x, y, z);
     m.lookAt(0, 0, 0);
@@ -764,7 +1108,7 @@ function buildStudioEnv() {
 
 // Ładuje prawdziwe HDRI (oświetlenie obrazowe) dla trybu foto; przy braku sieci zostaje studio proceduralne.
 function loadStudioHDR() {
-  if (hdrTried || hdrLoading) return;
+  if (hdrTried || hdrLoading || shareEnvTexture || vrMode) return;
   hdrLoading = true;
   hdrTried = true;
   if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
@@ -781,8 +1125,8 @@ function loadStudioHDR() {
       equirectTexture = tex;
       hdrTexture = pmrem.fromEquirectangular(tex).texture;
       hdrLoading = false;
-      if (photoreal && !iconMode && !roomIconMode) scene.environment = hdrTexture;
-      if (!iconMode && photoreal && !roomIconMode) scene.background = equirectTexture; // sceneria widoczna w trybie foto/raytrace; w normalnym ciemne tło
+      if (photoreal && !iconMode && !roomIconMode && !shareEnvTexture) scene.environment = hdrTexture;
+      if (!vrMode && !iconMode && photoreal && !roomIconMode && !shareEnvTexture) scene.background = equirectTexture; // sceneria widoczna w trybie foto/raytrace; w normalnym ciemne tło
     }, undefined, () => attempt(i + 1));
   };
   attempt(0);
@@ -790,6 +1134,7 @@ function loadStudioHDR() {
 
 export function setPhotoreal(v) {
   photoreal = !!v;
+  if (presGradePass) presGradePass.enabled = false;
   if (photoreal) {
     if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
     if (!envTexture) envTexture = pmrem.fromScene(buildStudioEnv(), 0.05).texture;
@@ -799,41 +1144,54 @@ export function setPhotoreal(v) {
       scene.environmentIntensity = 0.85;
       scene.background = new THREE.Color(0x5b6778);
     } else {
-      const night = isNightNow();
+      const night = isNightNow() && (!shareEnvTexture || shareEnvNight); // HDRI offline świeci też nocą (to gotowe oświetlenie pomieszczenia)
       if (night) {
-        // Noc: bez HDRI/studia — wnętrze oświetlają tylko lampy
-        scene.environment = null;
-        scene.environmentIntensity = 0.02;
+        if (shareEnvNight && shareEnvTexture) {
+          // Noc z offline HDRI nocnym: środowisko zostaje (pomieszczenie już oświetlone lampami w HDRI)
+          scene.environment = shareEnvTexture;
+          scene.environmentIntensity = shareEnvIntensity;
+        } else {
+          // Noc: bez HDRI/studia — wnętrze oświetlają tylko lampy
+          scene.environment = null;
+          scene.environmentIntensity = 0.02;
+        }
         scene.background = new THREE.Color(0x070b12);
+      } else if (shareEnvTexture) {
+        scene.environment = shareEnvTexture;
+        scene.environmentIntensity = shareEnvIntensity;
+        scene.background = new THREE.Color(0x9fb8cf);
       } else {
         scene.environment = hdrTexture || envTexture;
         scene.environmentIntensity = hdrTexture ? 0.44 : 0.38;
-        if (!hdrTexture && !roomIconMode) loadStudioHDR();
-        scene.background = roomIconMode ? new THREE.Color(0xaecde5) : (equirectTexture || new THREE.Color(0xb8bdc2));
+        if (!hdrTexture && !roomIconMode && !shareEnvTexture && !vrMode) loadStudioHDR();
+        scene.background = vrMode ? new THREE.Color(VR_BG) : (roomIconMode ? new THREE.Color(0xaecde5) : (equirectTexture || new THREE.Color(0xb8bdc2)));
       }
       scene.fog = null;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = night ? 1.05 : 0.74;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio * 1.5, 2));
-      if (hemiLight) hemiLight.intensity = night ? 0.008 : 0.1;
-      if (dirLight) dirLight.intensity = night ? 0.02 : 1.45;
-      if (ssaoPass) ssaoPass.enabled = true;
+      if (shareEnvTexture) renderer.toneMappingExposure = night ? SHARE_NIGHT.exposure : SHARE_DAY.exposure;
+      else renderer.toneMappingExposure = night ? 1.05 : 0.74;
+      if (hemiLight) hemiLight.intensity = night ? 0.008 : (shareEnvTexture ? SHARE_DAY.hemi : 0.1);
+      // HDRI offline niesie własne światło — wtedy mniej sztucznego wypełnienia kierunkowego.
+      if (dirLight) dirLight.intensity = night ? 0.02 : (shareEnvTexture ? SHARE_DAY.dir : 1.45);
+      setShareGrade(!!shareEnvTexture, night); // grade tylko w trybie HDRI offline
     }
   } else {
     scene.environment = null;
     scene.environmentIntensity = 1.0;
+    if (shareGradePass) shareGradePass.enabled = false;
     const night = isNightNow();
     scene.background = night ? new THREE.Color(0x070b12) : new THREE.Color(0x17181c);
     scene.fog = night ? null : new THREE.Fog(0x17181c, 4000, 12000);
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.toneMappingExposure = 1.0;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     if (hemiLight) hemiLight.intensity = night ? 0.008 : 0.9;
     if (dirLight) dirLight.intensity = night ? 0.02 : 1.6;
-    if (ssaoPass) ssaoPass.enabled = false;
   }
   if (!iconMode) updateNightLights();
+  if (!iconMode && !roomIconMode && store.workMode === 'presentation') updateSun();
   updateGridVisibility();
+  applyQuality();
+  markShadowsDirty();
   updateSize();
 }
 
@@ -976,6 +1334,15 @@ export function elementGroup(el) {
       panel.castShadow = true; panel.receiveShadow = true;
       if (!el.poly && !el.cut) addEdgeBands(panel, el, iconMode);
       pivot.add(panel);
+      if (el.mirror && !el.poly && !el.cut) {
+        // Lustrzana tafla na skrzydle (lustro 4 mm na płycie): przesuwa się razem ze skrzydłem.
+        const mirrorM = materialFor({ materialId: 'm-mirror', width: el.width, height: el.height, thickness: 4 });
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(Math.max(40, el.width - 70), Math.max(40, el.height - 70), 4), mirrorM);
+        pane.position.z = (el.thickness || 18) / 2 + 2;
+        pane.receiveShadow = true;
+        pane.userData.isHardware = true;
+        pivot.add(pane);
+      }
       g.add(pivot);
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'door') {
@@ -1044,7 +1411,7 @@ export function elementGroup(el) {
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'panel') {
       const pmat = el.light ? lightMaterial() : mat;
-      const pbase = el.poly ? polyPanelGeometry(el) : (el.cut ? cutPanelGeometry(el) : (el.cutout ? cutoutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness)));
+      const pbase = el.poly ? polyPanelGeometry(el) : (el.cut ? cutPanelGeometry(el) : (el.soft === 'pillow' ? pillowGeometry(el) : (el.cutout ? cutoutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness))));
       const pgeom = panelHolesGeometry(el, pbase);
       const panel = new THREE.Mesh(pgeom, pmat);
       panel.castShadow = true; panel.receiveShadow = true;
@@ -1099,6 +1466,21 @@ export function elementGroup(el) {
         frontMesh.userData.noCollide = true;
         pivot.add(frontMesh);
         const yB = -dv.frontH / 2 + 22; // dół skrzyni 22 mm nad dolną krawędzią frontu (nad dnem korpusu)
+        // Wycięcie pod syfon (górna szuflada umywalki): otwór w dnie i tyle skrzyni na środku szerokości.
+        const sc = el.siphonCutout && el.siphonCutout.w > 20 && el.siphonCutout.d > 20 ? el.siphonCutout : null;
+        const cutW = sc ? Math.max(20, Math.min(dv.bottomW - 20, sc.w)) : 0;
+        const cutD = sc ? Math.max(20, Math.min(dv.bottomD - 30, sc.d)) : 0;
+        const addBottomBox = (bmat) => {
+          const by = yB + dv.bottomT / 2;
+          if (!cutW || !cutD) { pivot.add(mk(dv.bottomW, dv.bottomT, dv.bottomD, 0, by, -dv.boxDepth / 2, bmat)); return; }
+          const sw = Math.max(0, (dv.bottomW - cutW) / 2);
+          if (sw > 1) {
+            pivot.add(mk(sw, dv.bottomT, dv.bottomD, -(cutW / 2 + sw / 2), by, -dv.boxDepth / 2, bmat));
+            pivot.add(mk(sw, dv.bottomT, dv.bottomD, (cutW / 2 + sw / 2), by, -dv.boxDepth / 2, bmat));
+          }
+          const fl = Math.max(1, dv.bottomD - cutD);
+          pivot.add(mk(cutW, dv.bottomT, fl, 0, by, -dv.boxDepth + fl / 2, bmat));
+        };
         if (dv.metal) {
           const mm = metalMat();
           const sideY = yB + dv.sideH / 2;
@@ -1106,8 +1488,17 @@ export function elementGroup(el) {
           pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, -(dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mm));
           pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, (dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mm));
           // tył metalowy (niższy) + dno 16 mm do wycięcia
-          pivot.add(mk(dv.boxInnerW, Math.max(20, dv.sideH - 18), 8, 0, yB + dv.sideH - Math.max(20, dv.sideH - 18) / 2, -dv.boxDepth + 4, mm));
-          pivot.add(mk(dv.bottomW, dv.bottomT, dv.bottomD, 0, yB + dv.bottomT / 2, -dv.boxDepth / 2, mat));
+          const mBH = Math.max(20, dv.sideH - 18);
+          if (cutW) {
+            const msw = Math.max(0, (dv.boxInnerW - cutW) / 2);
+            if (msw > 1) {
+              pivot.add(mk(msw, mBH, 8, -(cutW / 2 + msw / 2), yB + dv.sideH - mBH / 2, -dv.boxDepth + 4, mm));
+              pivot.add(mk(msw, mBH, 8, (cutW / 2 + msw / 2), yB + dv.sideH - mBH / 2, -dv.boxDepth + 4, mm));
+            }
+          } else {
+            pivot.add(mk(dv.boxInnerW, mBH, 8, 0, yB + dv.sideH - mBH / 2, -dv.boxDepth + 4, mm));
+          }
+          addBottomBox(mat);
         } else {
           const sideY = yB + dv.sideH / 2;
           const zc = -dv.boxDepth / 2;
@@ -1115,9 +1506,17 @@ export function elementGroup(el) {
           pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, -(dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mat));
           pivot.add(mk(dv.sideT, dv.sideH, dv.boxDepth, (dv.boxOuterW / 2 - dv.sideT / 2), sideY, zc, mat));
           // tył (między bokami, na dnie)
-          pivot.add(mk(dv.backW, dv.backH, dv.sideT, 0, yB + dv.bottomT + dv.backH / 2, -dv.boxDepth + dv.sideT / 2, mat));
-          // dno (między bokami)
-          pivot.add(mk(dv.bottomW, dv.bottomT, dv.bottomD, 0, yB + dv.bottomT / 2, -dv.boxDepth / 2, mat));
+          if (cutW) {
+            const bsw = Math.max(0, (dv.backW - cutW) / 2);
+            if (bsw > 1) {
+              pivot.add(mk(bsw, dv.backH, dv.sideT, -(cutW / 2 + bsw / 2), yB + dv.bottomT + dv.backH / 2, -dv.boxDepth + dv.sideT / 2, mat));
+              pivot.add(mk(bsw, dv.backH, dv.sideT, (cutW / 2 + bsw / 2), yB + dv.bottomT + dv.backH / 2, -dv.boxDepth + dv.sideT / 2, mat));
+            }
+          } else {
+            pivot.add(mk(dv.backW, dv.backH, dv.sideT, 0, yB + dv.bottomT + dv.backH / 2, -dv.boxDepth + dv.sideT / 2, mat));
+          }
+          // dno (między bokami) — z wycięciem pod syfon w górnej szufladzie
+          addBottomBox(mat);
         }
         // Prowadnice (stelaż) — widoczne metalowe szyny po bokach / pod dnem skrzyni
         const railBar = (bw, bh, bd, x, y, z) => { const m = mk(bw, bh, bd, x, y, z, runnerMaterial()); m.userData.isHardware = true; return m; };
@@ -1179,8 +1578,21 @@ export function elementGroup(el) {
       g.add(pivot);
       if (cover) coverParts.set(el.id, cover);
       if (el.appliance === 'cargo-basket') doorPivots.set(el.id, pivot);
+      // Lampy proceduralne (plafon, żyrandol, lampa wisząca): klosz/żarówki sterowane włącznikiem (el.lightOn)
+      if (isLampElement(el)) {
+        const k = el.lightOn === false ? 0 : lampFactor();
+        pivot.traverse((o) => {
+          if (!o.isMesh || !o.userData.isLampGlow) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = (m.userData && typeof m.userData.lampBaseEmissive === 'number') ? m.userData.lampBaseEmissive * k : 1 * k; });
+          o.userData.isLampMesh = true;
+          o.userData.lampBaseEmissive = 1;
+          o.userData.lampNoBrightness = true;
+        });
+      }
     } else if (el.type === 'model') {
-      const modelSrc = modelCache.get(el.model);
+      const modelFile = renderModels ? (renderModelFor(el.model) || el.model) : el.model;
+      const modelSrc = modelCache.get(modelFile) || modelCache.get(el.model);
       if (modelSrc) {
         const clone = modelSrc.clone(true);
         if (el.rot) clone.rotation.set(el.rot.rx || 0, el.rot.ry || 0, el.rot.rz || 0);
@@ -1212,8 +1624,29 @@ export function elementGroup(el) {
             o.material = isArr ? tinted : tinted[0];
           }
         });
+        // Lampy GLB (lampka, lampa sufitowa): żarówka/klosz z własnym materiałem emissive (włącznik el.lightOn).
+        if (isLampElement(el)) {
+          const glowMat = el.model === 'lampka.glb' ? 'mat21' : 'Light';
+          const base = el.model === 'lampka.glb' ? 1.8 : 1.5;
+          const k = el.lightOn === false ? 0 : lampFactor();
+          clone.traverse((o) => {
+            if (!o.isMesh) return;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            if (!mats.some((m) => m && m.name === glowMat)) return;
+            const mkGlow = (m) => {
+              if (!m || !m.clone) return m;
+              const c = m.clone();
+              if (c.emissive && c.emissive.setHex) c.emissive.setHex(0xffc56e);
+              if (typeof c.emissiveIntensity === 'number') c.emissiveIntensity = base * k;
+              return c;
+            };
+            o.material = Array.isArray(o.material) ? o.material.map(mkGlow) : mkGlow(o.material);
+            o.userData.isLampMesh = true;
+            o.userData.lampBaseEmissive = base;
+          });
+        }
         // Ekran telewizora: własna kopia materiału + znacznik do nocnego podświetlenia.
-        const scrCfg = SCREEN_MODELS[el.model];
+        const scrCfg = SCREEN_MODELS[modelFile] || SCREEN_MODELS[el.model];
         if (scrCfg) {
           clone.traverse((o) => {
             if (!o.isMesh) return;
@@ -1393,6 +1826,7 @@ export function buildScene() {
   updateConnectionVisibility();
   store.$('empty-hint').style.display = store.state.elements.length ? 'none' : 'flex';
   raytrace.markDirty();
+  markShadowsDirty();
 }
 
 export function updateConnectionVisibility() {
@@ -1400,6 +1834,7 @@ export function updateConnectionVisibility() {
   const jl = store.layers && store.layers.joints;
   const jointsVisible = !!(jl && jl.visible);
   connectionMeshes.forEach((m) => { m.visible = jointsVisible || store.xray || m.userData.elId === selId; });
+  markShadowsDirty();
 }
 
 // Warstwy: widoczność i zaznaczalność kategorii (meble/płyty, drzwi, łączenia, dekoracje).
@@ -1415,6 +1850,7 @@ export function applyLayerVisibility() {
   });
   updateConnectionVisibility();
   if (store.selectedId) { updateHandles(); updateDimensions(); }
+  markShadowsDirty();
 }
 
 // Strzałka pokazująca o ile przesunięto obiekt (podczas przeciągania).
@@ -1450,6 +1886,14 @@ function bodyBox(group) {
     box.union(tmp);
   });
   return box;
+}
+
+// Bryła świata elementu (bez okuć) — używane m.in. przez planer „Zaprojektuj wnętrze (AI)” do omijania istniejących mebli.
+export function elementWorldBox(id) {
+  const g = elementGroups.get(id);
+  if (!g) return null;
+  const b = bodyBox(g);
+  return b.isEmpty() ? null : b;
 }
 
 function detectCollisions() {
@@ -1524,6 +1968,7 @@ export function updateAnimations() {
     }
   });
   // Łóżko ze stelażem podnoszonym (lift-up): obrót wokół zawiasu przy zagłówku (oś lokalna zestawu)
+  const liftOpenByGroup = new Map();
   store.state.elements.forEach((el) => {
     if (!el.liftPart) return;
     const g = elementGroups.get(el.id);
@@ -1532,10 +1977,25 @@ export function updateAnimations() {
     const target = el.open ? 1 : 0;
     if (Math.abs(target - el._liftOpen) > 0.004) { el._liftOpen += (target - el._liftOpen) * 0.12; moving = true; }
     else el._liftOpen = target;
+    if (el.groupId) liftOpenByGroup.set(el.groupId, el._liftOpen);
     const grp = el.groupId ? store.getGroup(el.groupId) : null;
     const pose = liftPose(el, grp);
     g.position.copy(pose.position);
     g.quaternion.copy(pose.quaternion);
+  });
+  // Siłowniki gazowe stelaża podnoszonego: podstawa na ramie łóżka, tłoczysko podąża za podnoszoną ramą.
+  store.state.elements.forEach((el) => {
+    if (!el.liftStrut) return;
+    const g = elementGroups.get(el.id);
+    if (!g) return;
+    const grp = el.groupId ? store.getGroup(el.groupId) : null;
+    const open = liftOpenByGroup.has(el.groupId) ? liftOpenByGroup.get(el.groupId) : (Number(el._liftOpen) || 0);
+    if (el._liftOpen == null || Math.abs(el._liftOpen - open) > 0.002) { el._liftOpen = open; moving = true; }
+    const pose = liftStrutPose(el, grp, open);
+    if (!pose || !(pose.length > 1)) return;
+    g.position.copy(pose.base);
+    g.quaternion.copy(pose.quaternion);
+    g.scale.set(1, pose.length, 1);
   });
   // Otwieranie drzwi/okien pomieszczenia (pivoty z updateRoom).
   openingPivots.forEach((op, id) => {
@@ -1573,17 +2033,26 @@ export function updateAnimations() {
     }
   });
   // Osłony okien (rolety/żaluzje): płynne podnoszenie/opuszczanie wg el.open (0..1).
+  // Zasłony: płynne rozsuwanie na boki / zasuwanie wg el.curtainOpen (0 = spięte, 1 = rozsunięte).
   store.state.elements.forEach((el) => {
-    if (el.type !== 'appliance' || (el.appliance !== 'roller' && el.appliance !== 'blinds')) return;
+    if (el.type !== 'appliance' || (el.appliance !== 'roller' && el.appliance !== 'blinds' && el.appliance !== 'curtains')) return;
     const parts = coverParts.get(el.id);
     if (!parts) return;
+    if (el.appliance === 'curtains') {
+      const target = el.curtainOpen ? 1 : 0;
+      if (el._curtain === undefined) el._curtain = target;
+      if (Math.abs(target - el._curtain) > 0.002) { el._curtain += (target - el._curtain) * 0.16; moving = true; }
+      else if (el._curtain !== target) { el._curtain = target; moving = true; }
+      applyCoverParts(parts, el._curtain);
+      return;
+    }
     if (el._open === undefined) el._open = el.open || 0;
     const target = Math.max(0, Math.min(1, Number(el.open) || 0));
     if (Math.abs(target - el._open) > 0.002) { el._open += (target - el._open) * 0.18; moving = true; }
     else if (el._open !== target) { el._open = target; moving = true; }
     applyCoverParts(parts, el._open);
   });
-  if (moving) raytrace.markDirty();
+  if (moving) { raytrace.markDirty(); markShadowsDirty(); }
 }
 
 let dimensionGroup = null;
@@ -1795,6 +2264,41 @@ function wallMaterial() {
   return new THREE.MeshStandardMaterial({ color: store.wallColor || 0xe9e3d6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
 }
 
+// Tekstura płytek ściennych (pas płytek / kafelki w łazience): siatka 4×4 płytek 300 mm z fugą i połyskiem glazury.
+// Powtórzenie ustawiane per ściana (repeat), żeby płytki miały stałą wielkość w mm.
+function makeWallTileTexture(color) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 512;
+  const ctx = cv.getContext('2d');
+  const hex = String(color || '#a8c8d8').replace('#', '');
+  const R = parseInt(hex.slice(0, 2), 16) || 168, G = parseInt(hex.slice(2, 4), 16) || 200, B = parseInt(hex.slice(4, 6), 16) || 216;
+  const n = 4, ts = cv.width / n, grout = 5;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  ctx.fillStyle = 'rgb(128,136,142)'; // fuga
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let ty = 0; ty < n; ty++) for (let tx = 0; tx < n; tx++) {
+    const tone = rnd(0.96, 1.04);
+    const cr = Math.min(255, Math.round(R * tone + rnd(-4, 4))), cg = Math.min(255, Math.round(G * tone + rnd(-4, 4))), cb = Math.min(255, Math.round(B * tone + rnd(-4, 4)));
+    const x = tx * ts + grout / 2, y = ty * ts + grout / 2, w = ts - grout;
+    const gr = ctx.createLinearGradient(x, y, x + w, y + w);
+    gr.addColorStop(0, 'rgb(' + Math.min(255, cr + 14) + ',' + Math.min(255, cg + 14) + ',' + Math.min(255, cb + 12) + ')');
+    gr.addColorStop(0.5, 'rgb(' + cr + ',' + cg + ',' + cb + ')');
+    gr.addColorStop(1, 'rgb(' + Math.max(0, cr - 12) + ',' + Math.max(0, cg - 12) + ',' + Math.max(0, cb - 10) + ')');
+    ctx.fillStyle = gr;
+    ctx.fillRect(x, y, w, w);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, w, w); ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.beginPath(); ctx.moveTo(x + w * 0.15, y); ctx.lineTo(x + w * 0.45, y); ctx.lineTo(x + w * 0.2, y + w); ctx.lineTo(x - w * 0.1, y + w); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (renderer && renderer.capabilities) tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+
 // Noc: po zachodzie słońca albo gdy słońce wyłączone przełącznikiem Dzień/Noc
 function isNightNow() {
   const s = store.sun || {};
@@ -1814,7 +2318,7 @@ function raytraceEnvIntensity() {
 // barwa miesza chlodne swiatlo nieba z cieplym sloncem. W trybie foto najwieksze okna rzucaja miekkie cienie.
 function updateDaylight() {
   if (!scene) return;
-  if (daylightGroup) { scene.remove(daylightGroup); daylightGroup = null; }
+  if (daylightGroup) { scene.remove(daylightGroup); daylightGroup = null; markShadowsDirty(); }
   if (!sunLight || iconMode || roomIconMode || !store.showRoom) return;
   if (isNightNow()) return;
   const s = store.sun || {};
@@ -1827,6 +2331,7 @@ function updateDaylight() {
   const hlen = Math.hypot(info.dir.x, info.dir.z);
   const skyCol = new THREE.Color(0xdbe8ff);
   const warmCol = new THREE.Color(info.color);
+  const presLook = !photoreal && !iconMode && !roomIconMode && !shareEnvTexture && store.workMode === 'presentation';
   const g = new THREE.Group();
   g.name = 'daylight';
   const defs = daylightDefs.slice().sort((a, b) => (b.w * b.h) - (a.w * a.h)).slice(0, 8);
@@ -1834,8 +2339,9 @@ function updateDaylight() {
     const facing = hlen > 0.05 ? Math.max(0, (d.nx * info.dir.x + d.nz * info.dir.z) / hlen) : 0.5;
     const areaFactor = Math.max(0.35, Math.min(2.0, (d.w * d.h) / 1200000));
     const dayScale = 0.35 + 0.65 * dayFactor;
-    const base = 2400000 * areaFactor * dayScale * (0.55 + 0.45 * facing) * (photoreal ? 1.0 : 0.85);
-    const color = skyCol.clone().lerp(warmCol, 0.35 + 0.35 * facing);
+    const base = 2400000 * areaFactor * dayScale * (0.55 + 0.45 * facing) * (photoreal ? 1.0 : (presLook ? PRES_DAY.dayMul : 0.85));
+    const mixW = presLook ? Math.min(1, 0.6 + 0.3 * facing) : (0.35 + 0.35 * facing);
+    const color = skyCol.clone().lerp(warmCol, mixW);
     const angle = Math.min(Math.PI / 2, 1.12);
     const sl = new THREE.SpotLight(color, base, 0, angle, 0.9, 2);
     sl.position.set(d.x, d.y, d.z);
@@ -1857,6 +2363,7 @@ function updateDaylight() {
   if (!g.children.length) return;
   daylightGroup = g;
   scene.add(g);
+  markShadowsDirty();
 }
 
 // Aktualizuje słońce (kierunek geogr. + data + godzina) i przełącza na sztuczne światło nocą.
@@ -1878,41 +2385,105 @@ export function updateSun() {
     sc.updateProjectionMatrix();
   }
   // Noc: po zachodzie słońca albo gdy słońce jest wyłączone przełącznikiem (Dzień/Noc)
-  const night = isNightNow();
+  const night = isNightNow() && (!shareEnvTexture || shareEnvNight); // HDRI offline to gotowe oświetlenie pomieszczenia (świeci też nocą); nocny HDRI zostaje w trybie nocnym
+  const presLook = !photoreal && !iconMode && !roomIconMode && !shareEnvTexture && store.workMode === 'presentation' && !night;
+  if (presLook) sunLight.intensity = on ? info.intensity * PRES_DAY.sunMul : 0;
   // niebo za oknem: jasne w dzień, ciemne w nocy (we wszystkich trybach)
   if (scene.background && scene.background.isColor) {
-    if (night) scene.background.setHSL(0.62, 0.5, 0.05);
+    if (vrMode) scene.background.setHex(VR_BG);
+    else if (night) scene.background.setHSL(0.62, 0.5, 0.05);
+    else if (presLook) scene.background.setHex(PRES_DAY.bg);
     else scene.background.setHSL(0.58, 0.45, 0.25 + info.dayFactor * 0.4);
   }
   if (night) {
     // Noc w każdym trybie: prawie zero ambientu; źródłem światła są lampy (PointLight w miejscach lamp)
-    if (hemiLight) hemiLight.intensity = 0.008;
-    if (ambientLight) ambientLight.intensity = 0.002;
-    if (dirLight) dirLight.intensity = 0.02;
+    if (hemiLight) { hemiLight.intensity = 0.008; hemiLight.color.setHex(0xffffff); hemiLight.groundColor.setHex(0x33333a); }
+    if (ambientLight) { ambientLight.intensity = 0.002; ambientLight.color.setHex(0xffffff); }
+    if (dirLight) { dirLight.intensity = 0.02; dirLight.color.setHex(0xffffff); }
+    if (!photoreal && !iconMode) {
+      scene.environment = shareEnvNight && shareEnvTexture ? shareEnvTexture : null;
+      scene.environmentIntensity = shareEnvNight && shareEnvTexture ? shareEnvIntensity : 1.0;
+      renderer.toneMapping = shareEnvNight && shareEnvTexture ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+      renderer.toneMappingExposure = shareEnvNight && shareEnvTexture ? 0.95 : 1.0;
+    }
+  } else if (presLook) {
+    // Prezentacja (dzień): wygląd jak render Cycles — AgX, mniej płaskiego wypełnienia, ciepłe słońce, delikatne env.
+    if (!presEnvTexture) { if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer); presEnvTexture = pmrem.fromScene(buildStudioEnv(PRES_DAY.env), 0.05).texture; }
+    scene.environment = presEnvTexture;
+    scene.environmentIntensity = 1.0; // r160 ignoruje tę własność — jasność jest w presEnvTexture (PRES_DAY.env)
+    if (hemiLight) { hemiLight.intensity = PRES_DAY.hemi; hemiLight.color.setHex(0xfff2e2); hemiLight.groundColor.setHex(0x453d34); }
+    if (ambientLight) { ambientLight.intensity = PRES_DAY.ambient; ambientLight.color.setHex(0xffead6); }
+    if (dirLight) { dirLight.intensity = PRES_DAY.dir; dirLight.color.setHex(0xffedd8); }
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = PRES_DAY.exposure;
+    if (presGradePass) presGradePass.enabled = true;
   } else {
-    if (hemiLight) hemiLight.intensity = info.dayFactor > 0.1 ? 0.9 : 0.7;
-    if (ambientLight) ambientLight.intensity = info.dayFactor > 0.1 ? 0.3 : 0.5;
+    if (presGradePass) presGradePass.enabled = false;
+    if (shareGradePass) shareGradePass.enabled = false;
+    if (hemiLight) { hemiLight.intensity = info.dayFactor > 0.1 ? 0.9 : 0.7; hemiLight.color.setHex(0xffffff); hemiLight.groundColor.setHex(0x33333a); }
+    if (ambientLight) { ambientLight.intensity = info.dayFactor > 0.1 ? 0.3 : 0.5; ambientLight.color.setHex(0xffffff); }
+    if (dirLight) { dirLight.intensity = 1.6; dirLight.color.setHex(0xffffff); }
+    if (!photoreal && !iconMode) {
+      // edycja/konstrukcja/rzut: jaśniej i czytelniej, bazowy tonemapping
+      scene.environment = null;
+      scene.environmentIntensity = 1.0;
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.toneMappingExposure = 1.0;
+    }
   }
   // Tryb foto/raytrace: nocą niebo/HDRI nie doświetla wnętrza — światło tylko z lamp
   if (photoreal && !iconMode) {
     if (night) {
-      scene.environment = null;
-      scene.environmentIntensity = 0.02;
-      scene.background = new THREE.Color(0x070b12);
-      if (dirLight) dirLight.intensity = 0.02;
-      renderer.toneMappingExposure = 1.05;
+      if (shareEnvNight && shareEnvTexture) {
+        // Noc z pipeline'u offline: nocny HDRI (lampy + ciemne niebo) zostaje jako scene.environment
+        scene.environment = shareEnvTexture;
+        scene.environmentIntensity = shareEnvIntensity;
+        scene.background = new THREE.Color(0x070b12);
+        if (dirLight) dirLight.intensity = 0.02;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = SHARE_NIGHT.exposure;
+        if (presGradePass) presGradePass.enabled = false;
+        setShareGrade(true, true);
+      } else {
+        scene.environment = null;
+        scene.environmentIntensity = 0.02;
+        scene.background = new THREE.Color(0x070b12);
+        if (dirLight) dirLight.intensity = 0.02;
+        renderer.toneMappingExposure = 1.05;
+        if (shareGradePass) shareGradePass.enabled = false;
+      }
     } else {
-      scene.environment = hdrTexture || envTexture;
-      scene.environmentIntensity = (hdrTexture ? 0.44 : 0.38) * (0.6 + 0.4 * Math.max(0, Math.min(1, info.dayFactor)));
-      if (equirectTexture) scene.background = equirectTexture;
-      if (dirLight) dirLight.intensity = 1.45;
-      renderer.toneMappingExposure = 0.74;
+      const dayF = Math.max(0, Math.min(1, info.dayFactor));
+      if (shareEnvTexture) {
+        // ?share=<id> (HDRI offline) w dzień: HDRI niesie światło pomieszczenia — mniej sztucznego wypełnienia,
+        // przyciemniona ekspozycja jak render Cycles + lekki grade (kontrast/nasycenie), żeby czuć głębię HDRI.
+        scene.environment = shareEnvTexture;
+        scene.environmentIntensity = shareEnvIntensity;
+        scene.background = new THREE.Color(SHARE_DAY.bg);
+        if (hemiLight) { hemiLight.intensity = SHARE_DAY.hemi; hemiLight.color.setHex(0xffffff); hemiLight.groundColor.setHex(0x33333a); }
+        if (ambientLight) { ambientLight.intensity = SHARE_DAY.ambient; ambientLight.color.setHex(0xffffff); }
+        if (dirLight) dirLight.intensity = SHARE_DAY.dir;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = SHARE_DAY.exposure;
+        if (presGradePass) presGradePass.enabled = false;
+        setShareGrade(true, false);
+      } else {
+        scene.environment = hdrTexture || envTexture;
+        scene.environmentIntensity = (hdrTexture ? 0.44 : 0.38) * (0.6 + 0.4 * dayF);
+        if (vrMode) scene.background = new THREE.Color(VR_BG);
+        else if (equirectTexture) scene.background = equirectTexture;
+        if (dirLight) dirLight.intensity = 1.45;
+        renderer.toneMappingExposure = 0.74;
+        if (shareGradePass) shareGradePass.enabled = false;
+      }
     }
   }
   if (raytrace && raytrace.setEnvIntensity) raytrace.setEnvIntensity(raytraceEnvIntensity());
   updateDaylight();
   updateNightLights();
   raytrace.markDirty();
+  markShadowsDirty();
+  applyQuality();
 }
 
 // Globalna jasność lampek i świateł LED (0..LAMP_BRIGHTNESS_MAX, 1 = baza) — wspólny mnożnik dla wszystkich sztucznych
@@ -1929,16 +2500,44 @@ export function setLampBrightness(v) {
   applyLampBrightness();
 }
 
+// Włącznik pojedynczej lampy (klik w lampę / przycisk w panelu właściwości): przełącza el.lightOn
+// i odbudowuje scenę (emissive klosza + światło punktowe nocą). Stan zapisuje się w projekcie.
+export function toggleLamp(elId) {
+  const el = store.getEl(elId);
+  if (!el || !isLampElement(el)) return false;
+  el.lightOn = el.lightOn === false;
+  buildScene();
+  updateNightLights();
+  if (store.hooks && typeof store.hooks.refreshProps === 'function') { try { store.hooks.refreshProps(); } catch (e) {} }
+  if (store.hooks && typeof store.hooks.draftSoon === 'function') { try { store.hooks.draftSoon(); } catch (e) {} }
+  return true;
+}
+
+// Zasłony (klik w zasłonę / przycisk w panelu właściwości): przełącza el.curtainOpen.
+// Animacja rozsuwania odbywa się płynnie w updateAnimations (bez przebudowy sceny).
+export function toggleCurtain(elId) {
+  const el = store.getEl(elId);
+  if (!el || !isCurtainElement(el)) return false;
+  el.curtainOpen = !el.curtainOpen;
+  if (store.hooks && typeof store.hooks.refreshProps === 'function') { try { store.hooks.refreshProps(); } catch (e) {} }
+  if (store.hooks && typeof store.hooks.draftSoon === 'function') { try { store.hooks.draftSoon(); } catch (e) {} }
+  raytrace.markDirty();
+  return true;
+}
+
 function applyLampBrightness() {
   if (!scene) return;
   const f = lampFactor();
   scene.traverse((o) => {
     if (o.isLight && o.userData.isLampLight && typeof o.userData.lampBaseIntensity === 'number') {
-      o.intensity = o.userData.lampBaseIntensity * f;
+      const lel = o.userData.lampElId ? store.getEl(o.userData.lampElId) : null;
+      o.intensity = o.userData.lampBaseIntensity * ((lel && lel.lightOn === false) ? 0 : f);
     }
     if (o.isMesh && o.userData.isLampMesh && typeof o.userData.lampBaseEmissive === 'number') {
+      const el = store.getEl(o.userData.elId);
+      const off = !!(el && el.lightOn === false);
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = o.userData.lampBaseEmissive * f; });
+      mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = o.userData.lampBaseEmissive * (off ? 0 : f); });
     }
   });
   raytrace.markDirty();
@@ -1971,21 +2570,57 @@ function updateScreenGlow(night) {
   });
 }
 
+// Oświetlenie sufitowe LED: konfiguracja z domyślnymi wartościami i mnożnikiem jasności (0..1).
+function ceilingLightConfig() {
+  const c = normalizeCeilingLight(store.ceilingLight);
+  return Object.assign({}, c, { factor: c.brightness / 100 });
+}
+// Emissive taśm sufitowych: w dzień delikatny element, nocą wyraźny (nadal nie razi jak jarzeniówka).
+function applyCeilingLightGlow(night) {
+  if (!scene) return;
+  const c = ceilingLightConfig();
+  const intensity = (night ? CEILING_EMISSIVE_NIGHT : CEILING_EMISSIVE_DAY) * c.factor;
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.userData.isCeilingLightMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = intensity; });
+  });
+}
+// Szybka aktualizacja (suwak jasności w panelu): emissive taśm + natężenie istniejących świateł punktowych,
+// bez przebudowy pomieszczenia.
+export function applyCeilingLight() {
+  if (!scene) return;
+  applyCeilingLightGlow(isNightNow());
+  const c = ceilingLightConfig();
+  scene.traverse((o) => {
+    if (o.isLight && o.userData.isCeilingLight && typeof o.userData.ceilingBaseIntensity === 'number') {
+      o.intensity = o.userData.ceilingBaseIntensity * c.factor;
+    }
+  });
+  raytrace.markDirty();
+}
+
 // Nocą (w każdym trybie): punktowe światła w miejscach lamp (lampka, lampa-sufitowa) — ciepłe, o ograniczonym zasięgu.
 let nightLightsGroup = null;
 export function updateNightLights() {
-  if (nightLightsGroup) { scene.remove(nightLightsGroup); nightLightsGroup = null; }
+  if (nightLightsGroup) { scene.remove(nightLightsGroup); nightLightsGroup = null; markShadowsDirty(); }
   const s = store.sun || {};
   const info = sunInfo(s);
   const night = s.enabled === false || info.dayFactor < 0.28;
   updateScreenGlow(night);
+  applyCeilingLightGlow(night);
   if (!night) return;
   const g = new THREE.Group();
   const LAMP_DY = { 'lampka.glb': 280, 'lampa-sufitowa.glb': -160 };
+  const LAMP_PROC_DY = { 'ceiling-plafond': -0.62, 'ceiling-chandelier': -0.42, 'ceiling-pendant': -0.86 };
+  let anyLamp = false;
   store.state.elements.forEach((el) => {
-    if (el.type !== 'model' || !el.model) return;
-    const dy = LAMP_DY[el.model];
+    let dy = null;
+    if (el.type === 'model' && el.model && LAMP_DY[el.model] != null) dy = LAMP_DY[el.model];
+    else if (el.type === 'appliance' && LAMP_PROC_DY[el.appliance] != null) dy = LAMP_PROC_DY[el.appliance] * (el.height || 400);
     if (dy == null) return;
+    anyLamp = true;
+    if (el.lightOn === false) return; // zgaszona lampa nie emituje światła
     const isPhoto = photoreal && !iconMode;
     // Świat jest w milimetrach — natężenie światła punktowego skaluje się z d² (1,5 m = 1500 jedn.)
     const lampBase = isPhoto ? 3200000 : 2600000;
@@ -1999,9 +2634,30 @@ export function updateNightLights() {
     pl.shadow.bias = -0.004;
     pl.userData.isLampLight = true;
     pl.userData.lampBaseIntensity = lampBase;
+    pl.userData.lampElId = el.id;
     g.add(pl);
   });
-  if (!g.children.length) {
+  // Oświetlenie sufitowe LED (cove/halo): miękkie światła punktowe wzdłuż taśm (tylko nocą).
+  // Gdy włączone i nie ma lampek, zastępuje domyślne światło pod sufitem — wnętrze oświetla wtedy sama poświata cove.
+  const clCfg = ceilingLightConfig();
+  const clStrips = (clCfg.enabled && store.showRoom && store.room)
+    ? ceilingLightStrips(store.room, clCfg, { slope: store.slope || 0 })
+    : [];
+  const ceilingOn = clStrips.length > 0 && clCfg.factor > 0;
+  if (clStrips.length) {
+    const pts = ceilingLightPoints(store.room, clCfg, { slope: store.slope || 0 });
+    const isPhoto = photoreal && !iconMode;
+    const base = isPhoto ? CEILING_LIGHT_BASE_PHOTO : CEILING_LIGHT_BASE;
+    const col = ceilingLightColor(clCfg.color).hex;
+    pts.forEach((p) => {
+      const pl = new THREE.PointLight(col, base * clCfg.factor, CEILING_LIGHT_RANGE, 2);
+      pl.position.set(p.x, p.y, p.z);
+      pl.userData.isCeilingLight = true;
+      pl.userData.ceilingBaseIntensity = base;
+      g.add(pl);
+    });
+  }
+  if (!anyLamp && !ceilingOn) {
     // brak lamp — jedno łagodne światło pod sufitem, żeby dało się ocenić wnętrze nocą
     const r = store.room || {};
     const isPhoto = photoreal && !iconMode;
@@ -2041,9 +2697,11 @@ export function updateNightLights() {
   }
   nightLightsGroup = g;
   scene.add(g);
+  markShadowsDirty();
 }
 
 export function updateRoom() {
+  markShadowsDirty();
   if (roomGroup) { scene.remove(roomGroup); roomGroup = null; }
   wallMeshes = [];
   openingPivots.clear();
@@ -2051,9 +2709,9 @@ export function updateRoom() {
   daylightDefs = [];
   if (daylightGroup) { scene.remove(daylightGroup); daylightGroup = null; }
   if (rayFillLight) rayFillLight.intensity = 0;
-  if (!store.showRoom || !store.room) return;
+  if (!store.showRoom || !store.room) { if (store.state && store.state.elements) updateNightLights(); return; }
   const w = store.room.width || 0, h = store.room.height || 0, d = store.room.depth || 0;
-  if (w <= 0 || d <= 0) return;
+  if (w <= 0 || d <= 0) { if (store.state && store.state.elements) updateNightLights(); return; }
   const hh = h > 0 ? h : 2400;
   if (rayFillLight) {
     rayFillLight.position.set(0, hh * 0.55, 0);
@@ -2071,11 +2729,45 @@ export function updateRoom() {
   roomGroup.add(floor);
 
   const wallMat = wallMaterial();
-  const band = (store.wallBand && store.wallBand.enabled) ? store.wallBand : null;
-  const bandMat = band ? new THREE.MeshStandardMaterial({ color: band.color || '#a8c8d8', roughness: 0.4, metalness: 0.0, side: THREE.DoubleSide }) : null;
+  // Pas płytek: opcjonalnie tylko wybrane ściany (walls: ['back'] itd.) i zakres wzdłuż ściany (spans: { back: [x0, x1] }
+  // w mm od środka ściany), z dolną krawędzią (bottom — np. kafelki nad blatem w kuchni).
+  // Brak walls = wszystkie ściany; brak spans = cała długość ściany; brak bottom = od podłogi (stare zachowanie).
+  const bandRaw = (store.wallBand && store.wallBand.enabled && (Number(store.wallBand.height) || 0) > 0) ? store.wallBand : null;
+  const bandFor = (wallKey) => {
+    if (!bandRaw) return null;
+    if (Array.isArray(bandRaw.walls) && bandRaw.walls.length && bandRaw.walls.indexOf(wallKey) < 0) return null;
+    const top = Math.min(Math.max(0, Number(bandRaw.height) || 0), hh);
+    const bottom = Math.max(0, Math.min(top, Number(bandRaw.bottom) || 0));
+    if (top - bottom < 0.5) return null;
+    let range = null;
+    const sp = bandRaw.spans && bandRaw.spans[wallKey];
+    if (Array.isArray(sp) && sp.length >= 2) {
+      const a = Number(sp[0]), b = Number(sp[1]);
+      if (isFinite(a) && isFinite(b)) range = [Math.min(a, b), Math.max(a, b)];
+    }
+    return { top, bottom, range };
+  };
+  const bandMat = bandRaw ? { band: true } : null; // znacznik: materiał płytek ściennych (tworzony per ściana z właściwym powtórzeniem)
+  const bandTileTex = bandRaw ? makeWallTileTexture(bandRaw.color || '#a8c8d8') : null;
+  const TILE_PERIOD = 1200; // 4 płytki × 300 mm na jedno powtórzenie tekstury
+  const bandMaterialFor = (uLen, vLen) => {
+    const tex = bandTileTex.clone();
+    tex.needsUpdate = true;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(Math.max(0.25, (uLen || 1000) / TILE_PERIOD), Math.max(0.25, (vLen || 1000) / TILE_PERIOD));
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.0, side: THREE.DoubleSide });
+  };
+  const bandShapeMat = () => {
+    const tex = bandTileTex.clone();
+    tex.needsUpdate = true;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1 / TILE_PERIOD, 1 / TILE_PERIOD); // ShapeGeometry: UV w mm
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.0, side: THREE.DoubleSide });
+  };
   const th = 20;
   const mkWall = (w2, h2, d2, x, y, z, nx, ny, nz, mat) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, d2), mat || wallMat);
+    const useMat = (mat === bandMat) ? bandMaterialFor(Math.max(w2, d2), h2) : (mat || wallMat);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, d2), useMat);
     mesh.position.set(x, y, z);
     mesh.receiveShadow = true;
     mesh.userData.wallNormal = { x: nx, y: ny, z: nz };
@@ -2110,12 +2802,13 @@ export function updateRoom() {
     const half = wd.len / 2;
     const z = side * (d / 2 - th / 2);
     const openings = byWall[wd.key] || [];
-    const addHoles = (shape, bottom) => {
+    const addHoles = (shape, bottom, xa, xb) => {
       for (const o of openings) {
         const c = ((o.pos || 0.5) - 0.5) * wd.len;
         const wdims = o.type === 'window' ? windowDims(o) : null;
         const oLen = o.w || (o.type === 'garage' ? oGarageW : (wdims ? wdims.w : oDoorW));
-        const x0 = c - oLen / 2, x1 = c + oLen / 2;
+        const x0 = Math.max(c - oLen / 2, xa), x1 = Math.min(c + oLen / 2, xb);
+        if (x1 - x0 < 0.5) continue;
         let y0 = 0, y1;
         if (wdims) { y0 = wdims.sill; y1 = Math.min(hh, wdims.sill + wdims.h); }
         else if (o.type === 'garage') y1 = oGarageH;
@@ -2130,17 +2823,21 @@ export function updateRoom() {
         shape.holes.push(hole);
       }
     };
-    const draw = (bottom, topFn, mat) => {
-      const tl = topFn(-half), tr = topFn(half);
+    const draw = (bottom, topFn, mat, xa, xb) => {
+      const a = Math.max(-half, xa == null ? -half : xa);
+      const b = Math.min(half, xb == null ? half : xb);
+      if (b - a < 0.5) return;
+      const tl = topFn(a), tr = topFn(b);
       if (Math.max(tl, tr) - bottom < 0.5) return;
       const shape = new THREE.Shape();
-      shape.moveTo(-half, bottom);
-      shape.lineTo(half, bottom);
-      shape.lineTo(half, Math.max(tr, bottom));
-      if (slopeRun < w) shape.lineTo(w / 2 - slopeRun, Math.max(topFn(w / 2 - slopeRun), bottom));
-      shape.lineTo(-half, Math.max(tl, bottom));
+      shape.moveTo(a, bottom);
+      shape.lineTo(b, bottom);
+      shape.lineTo(b, Math.max(tr, bottom));
+      const bx = w / 2 - slopeRun;
+      if (slopeRun < w && bx > a + 0.5 && bx < b - 0.5) shape.lineTo(bx, Math.max(topFn(bx), bottom));
+      shape.lineTo(a, Math.max(tl, bottom));
       shape.closePath();
-      addHoles(shape, bottom);
+      addHoles(shape, bottom, a, b);
       const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
       mesh.position.set(0, 0, z);
       mesh.receiveShadow = true;
@@ -2148,10 +2845,18 @@ export function updateRoom() {
       wallMeshes.push(mesh);
       roomGroup.add(mesh);
     };
-    if (band && band.height > 0) {
-      const bh = Math.min(band.height, hh);
-      draw(0, (x) => Math.min(bh, ceilTop(x)), bandMat);
-      draw(bh, ceilTop, wallMat);
+    const bnd = bandFor(wd.key);
+    if (bnd) {
+      const clampX = (v) => Math.max(-half, Math.min(half, v));
+      const r0 = bnd.range ? clampX(bnd.range[0]) : -half;
+      const r1 = bnd.range ? clampX(bnd.range[1]) : half;
+      if (r0 > -half + 0.5) draw(0, ceilTop, wallMat, -half, r0);
+      if (r1 < half - 0.5) draw(0, ceilTop, wallMat, r1, half);
+      if (r1 - r0 >= 0.5) {
+        if (bnd.bottom > 0.5) draw(0, (x) => Math.min(bnd.bottom, ceilTop(x)), wallMat, r0, r1);
+        draw(bnd.bottom, (x) => Math.min(bnd.top, ceilTop(x)), bandShapeMat(), r0, r1);
+        draw(bnd.top, ceilTop, wallMat, r0, r1);
+      }
     } else {
       draw(0, ceilTop, wallMat);
     }
@@ -2167,22 +2872,30 @@ export function updateRoom() {
       const oLen = o.w || (o.type === 'garage' ? oGarageW : (wdims ? wdims.w : oDoorW));
       return { o, wdims, c0: c - oLen / 2, c1: c + oLen / 2 };
     });
+    const wdBand = bandFor(wd.key);
     const seg = (c0, c1, y0, y1) => {
       if (c1 - c0 < 0.5 || y1 - y0 < 0.5) return;
-      const add = (yy0, yy1, mat) => {
-        if (yy1 - yy0 < 0.5) return;
-        const cc = (c0 + c1) / 2; // środek segmentu wzdłuż ściany (nie środek całej ściany!)
-        if (wd.alongX) mkWall(c1 - c0, yy1 - yy0, th, cc, (yy0 + yy1) / 2, wd.oz, wd.nx, 0, wd.nz, mat);
-        else mkWall(th, yy1 - yy0, c1 - c0, wd.ox, (yy0 + yy1) / 2, cc, wd.nx, 0, wd.nz, mat);
+      const addPiece = (a0, a1, yy0, yy1, mat) => {
+        if (a1 - a0 < 0.5 || yy1 - yy0 < 0.5) return;
+        const cc = (a0 + a1) / 2; // środek segmentu wzdłuż ściany (nie środek całej ściany!)
+        if (wd.alongX) mkWall(a1 - a0, yy1 - yy0, th, cc, (yy0 + yy1) / 2, wd.oz, wd.nx, 0, wd.nz, mat);
+        else mkWall(th, yy1 - yy0, a1 - a0, wd.ox, (yy0 + yy1) / 2, cc, wd.nx, 0, wd.nz, mat);
       };
-      if (band && band.height > 0) {
-        const bh = Math.min(band.height, hh);
-        if (y0 < bh && bh < y1) { add(y0, bh, bandMat); add(bh, y1, wallMat); }
-        else if (y1 <= bh) add(y0, y1, bandMat);
-        else add(y0, y1, wallMat);
-      } else {
-        add(y0, y1, wallMat);
-      }
+      const paint = (a0, a1, withBand) => {
+        if (a1 - a0 < 0.5) return;
+        if (!withBand || !wdBand) { addPiece(a0, a1, y0, y1, wallMat); return; }
+        const lo = Math.max(y0, wdBand.bottom), hi = Math.min(y1, wdBand.top);
+        if (hi - lo < 0.5) { addPiece(a0, a1, y0, y1, wallMat); return; }
+        if (lo > y0 + 0.5) addPiece(a0, a1, y0, lo, wallMat);
+        addPiece(a0, a1, lo, hi, bandMat);
+        if (y1 > hi + 0.5) addPiece(a0, a1, hi, y1, wallMat);
+      };
+      if (!wdBand || !wdBand.range) { paint(c0, c1, !!wdBand); return; }
+      const r0 = Math.max(c0, wdBand.range[0]), r1 = Math.min(c1, wdBand.range[1]);
+      if (r1 - r0 < 0.5) { paint(c0, c1, false); return; }
+      if (r0 > c0 + 0.5) paint(c0, r0, false);
+      paint(r0, r1, true);
+      if (c1 > r1 + 0.5) paint(r1, c1, false);
     };
     let cur = -half;
     ranges.forEach((r) => {
@@ -2316,8 +3029,6 @@ export function updateRoom() {
     g.position.set(cx, cy, 0);
     g.rotation.z = -angle;
     roomGroup.add(g);
-    const roofWinH = Math.max(240, Math.min(1000, L - 200)); // wzdłuż skosu (odpowiednik okna dachowego ~100 cm)
-    const roofWinW = Math.max(400, Math.min(780, d - 300)); // w poprzek (typowa szerokość okna dachowego 78 cm)
     const frameT = 70, frameTh = th + 12;
     // segment skosu w lokalnym układzie: s0..s1 wzdłuż skosu, z0..z1 w poprzek (domyślnie cała głębokość)
     const addSeg = (s0, s1, z0, z1) => {
@@ -2334,30 +3045,60 @@ export function updateRoom() {
       g.add(m);
     };
     const bar = (fw, fh, fd, fx, fz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(fw, fh, fd), roofFrameMat); m.position.set(fx, 0, fz); m.receiveShadow = true; g.add(m); };
-    let cur = -L / 2;
     const sorted = roofs.slice().sort((a, b) => ((a.pos || 0.5) - (b.pos || 0.5)));
-    for (const o of sorted) {
-      const c = (o.pos || 0.5) * (L - roofWinH); // przesunięcie okna wzdłuż skosu (0 = góra, L - okno = dół)
-      const s0 = -L / 2 + c, s1 = s0 + roofWinH; // lokalnie skos jest od -L/2 do +L/2
-      addSeg(cur, s0);
-      // połać po obu stronach okna w pasie s0..s1 (wcześniej był tam otwór na całą głębokość — dziura obok okna)
-      addSeg(s0, s1, -d / 2, -roofWinW / 2);
-      addSeg(s0, s1, roofWinW / 2, d / 2);
-      const mid = (s0 + s1) / 2;
+    // Okna dachowe: pojedyncze — pos wzdłuż skosu (0 = góra, 1 = dół); kilka — obok siebie w poprzek połaci
+    // (wzdłuż Z), równomiernie na środku skosu (typowy układ dwóch okien w sypialni na poddaszu).
+    const wins = [];
+    const roofWinH = Math.max(240, Math.min(1000, L - 200)); // wzdłuż skosu (odpowiednik okna dachowego ~100 cm)
+    if (sorted.length === 1) {
+      const o = sorted[0];
+      const roofWinW = Math.max(400, Math.min(780, d - 300)); // w poprzek (typowa szerokość okna dachowego 78 cm)
+      const c = (o.pos || 0.5) * (L - roofWinH);
+      const s0 = -L / 2 + c, s1 = s0 + roofWinH;
+      wins.push({ o, s0, s1, z0: -roofWinW / 2, z1: roofWinW / 2 });
+    } else if (sorted.length > 1) {
+      const n = sorted.length, gap = 200, margin = 140;
+      const roofWinW = Math.max(400, Math.min(780, (d - 2 * margin - (n - 1) * gap) / n));
+      const total = n * roofWinW + (n - 1) * gap;
+      const zStart = -total / 2;
+      const s0 = -L / 2 + (L - roofWinH) / 2, s1 = s0 + roofWinH;
+      for (let k = 0; k < n; k++) {
+        const z0 = zStart + k * (roofWinW + gap);
+        wins.push({ o: sorted[k], s0, s1, z0, z1: z0 + roofWinW });
+      }
+    }
+    // połać skosu z wyciętymi otworami okien (wspólne pasy wzdłuż skosu, w poprzek uzupełniane do krawędzi)
+    const sCuts = Array.from(new Set([-L / 2, L / 2].concat(wins.reduce((acc, w) => acc.concat([w.s0, w.s1]), [])))).sort((a, b) => a - b);
+    for (let i = 0; i < sCuts.length - 1; i++) {
+      const a = sCuts[i], b = sCuts[i + 1];
+      if (b - a < 0.5) continue;
+      const midS = (a + b) / 2;
+      const active = wins.filter((w) => midS > w.s0 && midS < w.s1).sort((p, q) => p.z0 - q.z0);
+      if (!active.length) { addSeg(a, b); continue; }
+      let zc = -d / 2;
+      for (const w of active) {
+        addSeg(a, b, zc, w.z0);
+        if (w.z1 > zc) zc = w.z1;
+      }
+      addSeg(a, b, zc, d / 2);
+    }
+    for (const win of wins) {
+      const o = win.o, s0 = win.s0, s1 = win.s1, z0 = win.z0, z1 = win.z1;
+      const roofWinW = z1 - z0, wH = s1 - s0, mid = (s0 + s1) / 2, zMid = (z0 + z1) / 2;
       // rama zewnętrzna (stała)
-      bar(frameT, frameTh, roofWinW, s0, 0);
-      bar(frameT, frameTh, roofWinW, s1, 0);
-      bar(roofWinH, frameTh, frameT, mid, -roofWinW / 2);
-      bar(roofWinH, frameTh, frameT, mid, roofWinW / 2);
+      bar(frameT, frameTh, roofWinW, s0, zMid);
+      bar(frameT, frameTh, roofWinW, s1, zMid);
+      bar(wH, frameTh, frameT, mid, z0);
+      bar(wH, frameTh, frameT, mid, z1);
       // okno obrotowe (jak Fakro/Velux): obrót wokół poziomej osi przez ŚRODEK skrzydła
       // (górna połowa chowa się do wnętrza, dolna wychodzi na zewnątrz)
       const sMid = (s0 + s1) / 2;
       const sash = new THREE.Group();
-      sash.position.set(sMid, th * 0.32, 0);
+      sash.position.set(sMid, th * 0.32, zMid);
       const sashInner = new THREE.Group();
-      sashInner.position.set(-roofWinH / 2, 0, 0);
+      sashInner.position.set(-wH / 2, 0, 0);
       sash.add(sashInner);
-      const sw = Math.max(100, roofWinH - frameT), sd = Math.max(100, roofWinW - frameT), barT = 46;
+      const sw = Math.max(100, wH - frameT), sd = Math.max(100, roofWinW - frameT), barT = 46;
       const sashBar = (bw, bh, bd, bx, bz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), roofFrameMat); m.position.set(bx, 0, bz); m.castShadow = true; sashInner.add(m); };
       const glass = new THREE.Mesh(new THREE.BoxGeometry(sw, 8, sd), roofGlassMat);
       glass.position.set(frameT / 2 + sw / 2, 0, 0);
@@ -2373,10 +3114,8 @@ export function updateRoom() {
       g.add(sash);
       openingPivots.set(o.id, { pivot: sash, type: 'roof', sign: 1, axis: 'z' });
       // okno dachowe: miękkie światło dzienne wpadające przez połać skosu
-      daylightDefs.push({ x: cx + sMid * Math.cos(angle) + th * 0.5 * Math.sin(angle), y: cy - sMid * Math.sin(angle) + th * 0.5 * Math.cos(angle), z: 0, nx: -Math.sin(angle), ny: -Math.cos(angle), nz: 0, w: roofWinW * 0.85, h: Math.min(roofWinH, 1200) * 0.85 });
-      cur = s1;
+      daylightDefs.push({ x: cx + sMid * Math.cos(angle) + th * 0.5 * Math.sin(angle), y: cy - sMid * Math.sin(angle) + th * 0.5 * Math.cos(angle), z: zMid, nx: -Math.sin(angle), ny: -Math.cos(angle), nz: 0, w: roofWinW * 0.85, h: Math.min(wH, 1200) * 0.85 });
     }
-    addSeg(cur, L / 2);
   };
   if (slopeDrop > 0) {
     if (slopeRun >= w) {
@@ -2548,10 +3287,39 @@ export function updateRoom() {
     }
   }
 
+  // Oświetlenie sufitowe LED (cove/halo): cienkie świecące taśmy tuż pod sufitem (emissive; światło punktowe nocą).
+  if (store.ceilingLight && store.ceilingLight.enabled) {
+    const clCfg = normalizeCeilingLight(store.ceilingLight);
+    const clStrips = ceilingLightStrips(store.room, clCfg, { slope: store.slope || 0 });
+    if (clStrips.length) {
+      const clHex = ceilingLightColor(clCfg.color).hex;
+      const clGroup = new THREE.Group();
+      clGroup.name = 'ceilingLight';
+      clGroup.userData.isCeilingLightGroup = true;
+      clStrips.forEach((s) => {
+        const geo = s.alongX
+          ? new THREE.BoxGeometry(s.len, s.height, s.width)
+          : new THREE.BoxGeometry(s.width, s.height, s.len);
+        const mat = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.35, metalness: 0.0, emissive: clHex, emissiveIntensity: CEILING_EMISSIVE_DAY });
+        const m = new THREE.Mesh(geo, mat);
+        m.name = 'ceilingLed-' + s.id;
+        m.position.set(s.x, s.y, s.z);
+        m.userData.isCeilingLightMesh = true;
+        m.userData.ceilingLightStrip = s.id;
+        m.userData.ceilingLightVariant = s.variant;
+        m.castShadow = false;
+        m.receiveShadow = false;
+        clGroup.add(m);
+      });
+      roomGroup.add(clGroup);
+    }
+  }
+
   scene.add(roomGroup);
   updateRoomVisibility();
   updateGridVisibility();
   updateDaylight();
+  if (store.state && store.state.elements) updateNightLights(); // taśmy: emissive wg dnia/nocy + światła punktowe nocą
 }
 
 function rebuildRoomSketch() {
@@ -2623,26 +3391,29 @@ export function updateRoomVisibility(camPos) {
   const room = store.room;
   if (!room || !room.width) { if (roomSketch) roomSketch.visible = false; if (roomGroup) roomGroup.visible = false; return; }
   // Tryb konstrukcji: zamiast pełnego renderu pomieszczenia — szkic (obrys + siatka 10 cm / 1 m)
-  const key = room.width + '|' + (room.height || 0) + '|' + room.depth + '|' + (store.openings || []).map((o) => o.type + ':' + (o.winType || '') + ':' + o.wall + ':' + o.pos + ':' + (o.w || '')).join(',');
+  const key = room.width + '|' + (room.height || 0) + '|' + room.depth + '|' + (store.openings || []).map((o) => o.type + ':' + (o.winType || '') + ':' + o.wall + ':' + o.pos + ':' + (o.w || '') + ':' + (o.h || '') + ':' + (o.sill != null ? o.sill : '')).join(',');
   if (key !== sketchKey) { sketchKey = key; rebuildRoomSketch(); }
   const sketch = store.workMode === 'construction' && !photoreal && !iconMode && !!store.showRoom;
-  if (roomSketch) roomSketch.visible = sketch;
-  if (roomGroup) roomGroup.visible = !sketch;
-  if (sketch) return;
+  let visChanged = false;
+  const setVis = (m, v) => { if (m && m.visible !== v) { m.visible = v; visChanged = true; } };
+  setVis(roomSketch, sketch);
+  setVis(roomGroup, !sketch);
+  if (sketch) { if (visChanged) markShadowsDirty(); return; }
   const hw = room.width / 2, hd = room.depth / 2, hh = room.height || 2400;
   const cam = camPos || camera.position;
   wallMeshes.forEach((m) => {
-    if (m.userData.isSlope) { m.visible = true; return; } // połać skosu nie jest ukrywana jak ściana
+    if (m.userData.isSlope) { setVis(m, true); return; } // połać skosu nie jest ukrywana jak ściana
     const n = m.userData.wallNormal;
-    if (!n) { m.visible = true; return; }
+    if (!n) { setVis(m, true); return; }
     let outside = false;
     if (n.z === 1) outside = cam.z > hd + 40;
     else if (n.z === -1) outside = cam.z < -hd - 40;
     else if (n.x === 1) outside = cam.x > hw + 40;
     else if (n.x === -1) outside = cam.x < -hw - 40;
     else if (n.y === 1) outside = cam.y > hh + 40;
-    m.visible = !outside;
+    setVis(m, !outside);
   });
+  if (visChanged) markShadowsDirty();
 }
 
 function solidBox(ids) {

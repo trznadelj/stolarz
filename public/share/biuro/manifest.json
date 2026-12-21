@@ -1,0 +1,13 @@
+{
+  "id": "biuro",
+  "title": "Biuro",
+  "demo": "biuro",
+  "generatedAt": "2026-12-21T15:29:30.943Z",
+  "hdri": "hdri.hdr",
+  "photos": [
+    "photo-1.jpg",
+    "photo-2.jpg",
+    "photo-3.jpg"
+  ],
+  "notes": "Biuro 3000x3000x2500 mm: dwa biurka, regal, szafka wiszaca, lampka i lampa sufitowa. Swiatlo dzienne: slonce przez okno, area w oknie, miekkie wypelnienie; Cycles + OIDN. HDRI: Cycles equirect 1024x512; fotki: Cycles 1600x900, OIDN, AgX, DOF f/2.8."
+}

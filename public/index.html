@@ -13,6 +13,31 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Stolarz">
 <link rel="apple-touch-icon" href="icons/app-192.png">
+<style>
+/* Splash z logo — widoczny od razu (czysty HTML/CSS, bez modułów JS). */
+#splash { position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(circle at 50% 38%, #262932 0, #17181c 72%); color: #e8e9ec; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; opacity: 1; transition: opacity .35s ease; }
+#splash.splash-hide { opacity: 0; pointer-events: none; }
+#splash .splash-logo { width: 96px; height: 96px; border-radius: 22px; padding: 8px; background: #1e1f24; box-shadow: 0 12px 44px rgba(0,0,0,.55); }
+#splash .splash-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+#splash .splash-title { font-size: 28px; font-weight: 800; letter-spacing: .6px; }
+#splash .splash-sub { font-size: 13px; color: #9aa0ad; }
+#splash .splash-spinner { width: 28px; height: 28px; margin-top: 4px; border-radius: 50%; border: 3px solid rgba(255,255,255,.18); border-top-color: #e0a33b; animation: splash-spin .8s linear infinite; }
+@keyframes splash-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #splash .splash-spinner { animation-duration: 2.4s; } }
+</style>
+<noscript><style>#splash { display: none !important; }</style></noscript>
+<script>
+// Splash: ukrywany przez app.js po starcie; fallback czasowy, gdyby moduł JS się nie wczytał.
+(function () {
+  window.__hideSplash = function () {
+    var el = document.getElementById('splash');
+    if (!el || el.classList.contains('splash-hide')) return;
+    el.classList.add('splash-hide');
+    setTimeout(function () { if (el && el.parentNode) el.parentNode.removeChild(el); }, 650);
+  };
+  setTimeout(function () { try { window.__hideSplash(); } catch (e) {} }, 15000);
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 {
@@ -28,6 +53,12 @@
 </script>
 </head>
 <body>
+<div id="splash" class="splash" role="status" aria-live="polite" aria-label="Stolarz">
+  <div class="splash-logo"><img src="icons/app-192.png" alt="" width="96" height="96"></div>
+  <div class="splash-title">Stolarz</div>
+  <div class="splash-sub" data-i18n="splash.loading">Wczytywanie komponentów…</div>
+  <div class="splash-spinner" aria-hidden="true"></div>
+</div>
 <header id="topbar">
   <button id="btn-panel-left" class="mobile-only" title="Elementy" aria-label="Elementy">◧</button>
   <div class="brand">🪚 <b>Stolarz</b></div>
@@ -56,7 +87,7 @@
         <hr class="file-sep fm-root-sep">
         <button class="fm-group-btn" type="button" data-fm-group="account" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.account">Konto</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <hr class="file-sep fm-root-sep">
-        <button id="btn-photo-quote" class="fm-pq-toggle" type="button" role="menuitem"><span data-i18n="pq.menu">📷 Wycena ze zdjęcia (eksperymentalne)</span></button>
+        <button class="fm-group-btn" type="button" data-fm-group="ai" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.ai">✨ AI</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <button id="btn-ai-toggle" class="fm-ai-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><span data-i18n="ai.menu">Asystent AI (eksperymentalny)</span><span class="fm-ai-check" aria-hidden="true">✓</span></button>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="project" role="group" aria-label="Projekt">
@@ -111,11 +142,25 @@
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="examples" role="group" aria-label="Przykłady">
         <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
+        <div id="share-menu-section" class="hidden">
+          <div class="file-menu-label" data-i18n="menu.share.title">Prezentacje (HDRI)</div>
+          <div class="file-menu-group" data-menu-group="share" id="share-menu-group"></div>
+          <hr class="file-sep">
+        </div>
         <div class="file-menu-label" data-i18n="menu.root.examples">Przykłady</div>
         <div class="file-menu-group" data-menu-group="examples" id="examples-menu-group"></div>
         <hr class="file-sep">
         <div class="file-menu-group" data-menu-group="examples-all">
+          <button id="btn-demo-link" data-i18n="demo.copy">Kopiuj link do demo</button>
           <button id="btn-room-presets" data-i18n="menu.examples.all">Wszystkie przykłady…</button>
+        </div>
+      </div>
+      <div class="fm-view fm-view-sub hidden" data-fm-view="ai" role="group" aria-label="AI">
+        <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
+        <div class="file-menu-label" data-i18n="menu.root.ai">✨ AI</div>
+        <div class="file-menu-group" data-menu-group="ai">
+          <button id="btn-ai-designer" type="button" role="menuitem" data-i18n="ad.menu">✨ Zaprojektuj wnętrze (AI)</button>
+          <button id="btn-photo-quote" class="fm-pq-toggle" type="button" role="menuitem"><span data-i18n="pq.menu">📷 Wycena ze zdjęcia (eksperymentalne)</span></button>
         </div>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="account" role="group" aria-label="Konto">
@@ -215,6 +260,11 @@
         <hr class="file-sep">
         <button id="btn-denoise-strength"><span class="menu-main" data-i18n="render.denoise">Odszumianie</span><span class="menu-sub" id="denoise-strength-label">Mocne</span></button>
         <button id="btn-auto-quality"><span class="menu-main" data-i18n="render.autoQuality">Auto jakość (adaptacyjna)</span><span class="menu-sub" id="auto-quality-label">Wł.</span></button>
+        <hr class="file-sep">
+        <div class="file-menu-label" data-i18n="quality.title">Jakość obrazu</div>
+        <button data-quality="auto" class="view-toggle"><span class="menu-main" data-i18n="quality.auto">Auto (adaptacyjna)</span><span class="menu-sub" data-i18n="quality.desc.auto">dobiera DPR, SSAO i cienie do FPS</span></button>
+        <button data-quality="high" class="view-toggle"><span class="menu-main" data-i18n="quality.high">Wysoka</span><span class="menu-sub" data-i18n="quality.desc.high">MSAA 4×, DPR do 2, SSAO, cienie 2048</span></button>
+        <button data-quality="low" class="view-toggle"><span class="menu-main" data-i18n="quality.low">Niska</span><span class="menu-sub" data-i18n="quality.desc.low">DPR 1.0, FXAA, bez SSAO, cienie 1024</span></button>
       </div>
     </div>
     <button id="btn-daynight" class="tb-toggle" data-i18n-title="daynight.title" title="Dzień / noc"><span class="tb-ico" id="daynight-icon">☀️</span><span class="tb-label" id="daynight-label">Dzień</span></button>
@@ -303,6 +353,11 @@
       <label class="axis-lock"><input type="checkbox" id="baseboard-enabled"> <span data-i18n="room.baseboard">Listwy przypodłogowe</span></label>
       <label class="axis-lock"><span data-i18n="room.baseboardHeight">Wysokość listwy</span> <input type="number" id="baseboard-height" value="80" style="width:64px"> mm</label>
       <label class="axis-lock"><span data-i18n="room.baseboardColor">Kolor listwy</span> <input type="color" id="baseboard-color" value="#e8e2d6"></label>
+      <label class="axis-lock"><input type="checkbox" id="ceiling-light-enabled"> <span data-i18n="room.ceilingLight">Oświetlenie sufitowe (LED)</span></label>
+      <label class="axis-lock"><span data-i18n="room.ceilingLightVariant">Wariant</span> <select id="ceiling-light-variant"><option value="perimeter" data-i18n="room.ceilingLightPerimeter">Obwodowe (po obwodzie)</option><option value="line" data-i18n="room.ceilingLightLine">Linia przez środek</option></select></label>
+      <label class="axis-lock"><span data-i18n="room.ceilingLightColor">Kolor światła</span> <select id="ceiling-light-color"><option value="warm" data-i18n="room.ceilingLightWarm">Ciepłe</option><option value="white" data-i18n="room.ceilingLightWhite">Białe</option></select></label>
+      <label class="axis-lock"><span data-i18n="room.ceilingLightBrightness">Jasność</span> <input type="range" id="ceiling-light-brightness" min="0" max="100" step="5" value="75" style="width:110px"> <span id="ceiling-light-brightness-val">75%</span></label>
+      <p class="hint" style="margin:2px 0 4px" data-i18n="room.ceilingLightHint">Taśma LED pod sufitem: delikatnie świeci w dzień, nocą daje miękką poświatę (cove).</p>
       <label class="axis-lock"><span data-i18n="room.slope">Skos sufitu (spadek)</span> <input type="number" id="slope" value="0" style="width:64px"> mm</label>
       <label class="axis-lock"><span data-i18n="room.slopeAngle">Kąt skosu</span> <input type="number" id="slope-angle" value="40" min="5" max="85" style="width:64px"> °</label>
       <div class="props-field">
@@ -423,6 +478,25 @@
         <div id="plan-bg-msg" class="plan-bg-msg"></div>
         <div class="plan-bg-hint" data-i18n="plan.bg.hint">Przeciągnij tło w trybie Zaznacz, aby przesunąć. JPG/PNG/SVG, zmniejszane do 1600 px.</div>
       </div>
+      <div id="plan-opening-panel" class="plan-opening-panel hidden">
+        <div class="plan-bg-head"><b id="opening-panel-title">Okno</b><button id="opening-panel-close" title="Zamknij">✕</button></div>
+        <div class="plan-opening-row" id="opening-win-type-row">
+          <label for="opening-win-type" data-i18n="room.windowType">Typ okna</label>
+          <select id="opening-win-type"></select>
+        </div>
+        <div class="plan-opening-grid">
+          <label for="opening-w"><span data-i18n="opening.width">Szerokość (mm)</span><input type="number" id="opening-w" min="200" step="10"></label>
+          <label for="opening-h" id="opening-h-field"><span data-i18n="opening.height">Wysokość (mm)</span><input type="number" id="opening-h" min="200" step="10"></label>
+          <label for="opening-sill" id="opening-sill-field"><span data-i18n="opening.sill">Parapet (mm)</span><input type="number" id="opening-sill" min="0" step="10"></label>
+        </div>
+        <div class="plan-opening-row">
+          <label for="opening-pos-mm" data-i18n="opening.posCenter">Środek od początku ściany (mm)</label>
+          <input type="number" id="opening-pos-mm" step="10">
+        </div>
+        <div class="plan-opening-hint" id="opening-range"></div>
+        <div class="plan-bg-msg" id="opening-msg"></div>
+        <div class="plan-opening-hint" data-i18n="opening.hint">Przeciągnij, aby przesunąć wzdłuż ściany · Alt = bez przyciągania · wpisz mm i Enter</div>
+      </div>
       <div class="plan-hint" data-i18n="plan.hint">Przeciągnij otwory (drzwi/okna), aby je przesunąć wzdłuż ściany.</div>
     </div>
   </main>
@@ -440,6 +514,7 @@
   <button data-selact="rot" data-i18n-title="sel.rot" title="Obróć o 90°">⟳</button>
   <button data-selact="floor" data-i18n-title="sel.floor" title="Na podłogę">⤓</button>
   <button data-selact="tech" title="Rysunek techniczny (front + bok z wymiarami)">📐</button>
+  <button data-selact="detail" id="btn-furniture-detail" data-i18n-title="fd.btn" title="Szczegóły mebla">🔍</button>
   <button data-selact="del" data-i18n-title="sel.del" title="Usuń">🗑</button>
 </div>
 <button id="btn-cinema-exit" title="Wyjdź z trybu kinowego (Esc)" data-i18n-title="cinema.exit">⛶ Wyjdź</button>
@@ -599,6 +674,64 @@
   </div>
 </div>
 
+<!-- Zaprojektuj wnętrze (AI) — Etap 1: prompt -> rozmieszczenie mebli w pokoju (BYOK, te same ustawienia co wycena ze zdjęcia) -->
+<div id="overlay-ai-designer" class="overlay hidden">
+  <div class="dialog wide pq-dialog" role="dialog" aria-modal="true" aria-labelledby="ad-title">
+    <div class="dialog-head">
+      <h2 id="ad-title" data-i18n="ad.title">✨ Zaprojektuj wnętrze (AI)</h2>
+      <button class="close" data-close="overlay-ai-designer" aria-label="Zamknij" data-i18n-aria-label="ai.close">✕</button>
+    </div>
+    <div class="dialog-body pq-body">
+      <p class="pq-intro" data-i18n="ad.intro">Opisz wymarzone wnętrze (np. „skandynawski salon z kanapą, fotelem i TV”). Model AI zaproponuje rozmieszczenie mebli z biblioteki, a aplikacja wstawi je do pokoju, automatycznie korygując pozycje, obroty i kolizje. Całą operację możesz cofnąć jednym kliknięciem.</p>
+      <section class="pq-card">
+        <label class="pq-label" for="ad-prompt" data-i18n="ad.promptLabel">Opis wnętrza (prompt)</label>
+        <textarea id="ad-prompt" class="ad-prompt" rows="3" maxlength="600" placeholder="np. skandynawski salon z kanapą, fotelem i TV" data-i18n-ph="ad.promptPh"></textarea>
+        <div class="ad-target-row">
+          <label class="pq-field ad-target-field"><span data-i18n="ad.targetLabel">Docelowy pokój</span>
+            <select id="ad-target"></select>
+          </label>
+          <div id="ad-room-info" class="ad-room-info" aria-live="polite"></div>
+        </div>
+        <p id="ad-target-hint" class="pq-hint hidden" data-i18n="ad.targetHint">Wybranie przykładu zastąpi bieżący projekt pustym układem tego pokoju (możesz cofnąć).</p>
+        <div class="ad-actions">
+          <button id="ad-design" class="pq-primary" type="button" data-i18n="ad.design">✨ Zaprojektuj</button>
+          <div id="ad-status" class="pq-status" aria-live="polite"></div>
+        </div>
+        <details id="ad-advanced" class="pq-advanced">
+          <summary data-i18n="ad.advanced">Zaawansowane: ustawienia AI (API)</summary>
+          <div class="pq-adv-body">
+            <p class="pq-hint" data-i18n="ad.apiHint">Te same ustawienia co „Wycena ze zdjęcia”: klucz jest zapisywany tylko w tej przeglądarce (localStorage) i nie trafia do repozytorium. Użyj własnego klucza (BYOK).</p>
+            <label class="pq-field"><span data-i18n="pq.apiPreset">Dostawca (preset)</span>
+              <select id="ad-api-preset">
+                <option value="custom">—</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="openrouter">OpenRouter</option>
+              </select>
+            </label>
+            <label class="pq-field"><span data-i18n="pq.apiBaseUrl">Adres API (base URL)</span>
+              <input id="ad-api-base" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com">
+            </label>
+            <label class="pq-field"><span data-i18n="pq.apiModel">Model</span>
+              <input id="ad-api-model" type="text" list="ad-model-list" spellcheck="false" autocomplete="off" placeholder="deepseek-flash">
+              <datalist id="ad-model-list"></datalist>
+            </label>
+            <label class="pq-field"><span data-i18n="pq.apiKey">Klucz API</span>
+              <input id="ad-api-key" type="password" spellcheck="false" autocomplete="off" placeholder="wklej klucz API" data-i18n-ph="pq.apiKeyPh">
+            </label>
+            <div class="pq-adv-actions">
+              <button id="ad-api-save" type="button" data-i18n="pq.apiSave">Zapisz ustawienia</button>
+              <button id="ad-api-clear" type="button" data-i18n="pq.apiClearKey">Usuń klucz</button>
+            </div>
+            <div id="ad-api-status" class="pq-hint" aria-live="polite"></div>
+          </div>
+        </details>
+      </section>
+      <div id="ad-result-empty" class="pq-empty" data-i18n="ad.emptyResult">1) Opisz wnętrze (np. „skandynawski salon z kanapą, fotelem i TV”). 2) Kliknij „Zaprojektuj” (potrzebny klucz API w sekcji Zaawansowane). 3) Sprawdź podsumowanie — wstawione meble możesz cofnąć przyciskiem Cofnij.</div>
+      <div id="ad-result" class="pq-meta ad-result hidden" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
 <!-- BOM overlay -->
 <div id="overlay-bom" class="overlay hidden">
   <div class="dialog">
@@ -607,6 +740,7 @@
       <button class="close" data-close="overlay-bom">✕</button>
     </div>
     <div class="dialog-body">
+      <div id="bom-scroll-hint" class="bom-scroll-hint" aria-hidden="true"><span data-i18n="bom.scrollHint">Przewiń tabelę w bok →</span></div>
       <div id="bom-content"></div>
       <div class="bom-actions">
         <label class="axis-lock"><input type="checkbox" id="bom-group"> <span data-i18n="bom.group">Grupuj identyczne (ilość)</span></label>
@@ -632,6 +766,36 @@
   </div>
 </div>
 
+
+<!-- Furniture details overlay -->
+<div id="overlay-furniture-detail" class="overlay hidden">
+  <div class="dialog wide fd-dialog" role="dialog" aria-modal="true" aria-labelledby="fd-title">
+    <div class="dialog-head">
+      <h2 id="fd-title" data-i18n="fd.title">Szczegóły mebla</h2>
+      <button class="close" data-close="overlay-furniture-detail" data-i18n-title="fd.close" title="Zamknij">✕</button>
+    </div>
+    <div class="dialog-body fd-body">
+      <div class="fd-viewport">
+        <canvas id="fd-canvas"></canvas>
+        <div id="fd-hint" class="fd-hint" data-i18n="fd.hint">Przeciągnij, aby obrócić · kółko myszy — zoom</div>
+      </div>
+      <div class="fd-controls">
+        <label class="fd-check"><input type="checkbox" id="fd-connectors"> <span data-i18n="fd.connectors">Elementy łączące</span></label>
+        <label class="fd-check"><input type="checkbox" id="fd-xray"> <span data-i18n="fd.xray">X-ray (przezroczyste płyty)</span></label>
+        <label class="fd-check"><input type="checkbox" id="fd-dimensions"> <span data-i18n="fd.dimensions">Wymiary</span></label>
+        <label class="fd-check"><input type="checkbox" id="fd-drills"> <span data-i18n="fd.drills">Miejsca wiercenia</span></label>
+        <label class="fd-slider"><span data-i18n="fd.explode">Rozkład</span> <input type="range" id="fd-explode" min="0" max="100" step="1" value="0"> <output id="fd-explode-val">0%</output></label>
+      </div>
+      <div id="fd-summary" class="fd-summary"></div>
+      <h3 data-i18n="fd.parts">Elementy mebla</h3>
+      <div id="fd-parts" class="fd-table-wrap"></div>
+      <h3><span data-i18n="fd.connectorsList">Łączniki</span> <span id="fd-connectors-count" class="fd-count"></span></h3>
+      <div id="fd-connectors-table" class="fd-table-wrap"></div>
+      <h3><span data-i18n="fd.drillsList">Miejsca wiercenia</span> <span id="fd-drills-count" class="fd-count"></span></h3>
+      <div id="fd-drills-table" class="fd-table-wrap"></div>
+    </div>
+  </div>
+</div>
 
 <!-- Shopping list overlay -->
 <div id="overlay-shop" class="overlay hidden">
@@ -888,7 +1052,7 @@
 <div id="overlay-auth" class="overlay hidden">
   <div class="dialog small">
     <div class="dialog-head">
-      <h2 id="auth-title">Logowanie</h2>
+      <h2 id="auth-title" data-i18n="auth.login">Logowanie</h2>
       <button class="close" data-close="overlay-auth">✕</button>
     </div>
     <div class="dialog-body">
@@ -896,7 +1060,7 @@
         <label><span data-i18n="auth.user">Użytkownik</span><input id="auth-user" type="text" autocomplete="username"></label>
         <label><span data-i18n="auth.pass">Hasło</span><input id="auth-pass" type="password" autocomplete="current-password"></label>
         <div id="auth-error" class="error hidden"></div>
-        <button type="submit" class="wide" id="auth-submit">Zaloguj</button>
+        <button type="submit" class="wide" id="auth-submit" data-i18n="auth.login">Zaloguj</button>
       </form>
     </div>
   </div>
@@ -1081,6 +1245,7 @@
         <div class="props-field"><label data-i18n="wiz.doors">Liczba drzwi</label><select id="wiz-doors"><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
         <div class="props-field"><label data-i18n="wiz.sections">Sekcje wnętrza</label><select id="wiz-sections"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></div>
         <div class="props-field"><label data-i18n="wiz.system">System prowadnic</label><select id="wiz-system"></select></div>
+        <div class="props-field"><label data-i18n="wiz.mirror">Lustrzane skrzydło</label><select id="wiz-mirror"><option value="0" data-i18n="cb.slidingMirrorNone">Brak</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
       </div>
       <div id="wiz-sections-box" class="props-row"></div>
       <details class="adv-box">
@@ -1206,6 +1371,8 @@
   <div id="learn-list"></div>
   <div class="learn-foot"><button id="learn-reset">Reset postępu</button></div>
 </div>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <script>
   // Opcjonalny licznik odwiedzin (analytics). Wpisz data-id z counter.dev, aby włączyć licznik.

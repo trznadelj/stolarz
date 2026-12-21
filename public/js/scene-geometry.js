@@ -118,6 +118,38 @@ export function panelHolesGeometry(el, geom) {
   return current.geometry;
 }
 
+
+// Miękka poduszka (panel o profilu wybrzuszonym): zaokrąglony prostokąt z fazą + wybrzuszenie środka.
+// Lokalnie: X = szerokość, Y = długość, Z = grubość (jak zwykły panel, więc działa transform i kolizje).
+export function pillowGeometry(el) {
+  const w = Math.max(20, el.width || 400), h = Math.max(20, el.height || 380), t = Math.max(20, el.thickness || 130);
+  const bt = Math.min(t * 0.3, 42);
+  const bs = Math.min(Math.min(w, h) * 0.04, 18, bt * 0.9);
+  const wi = Math.max(10, w - 2 * bs), hi = Math.max(10, h - 2 * bs);
+  const r = Math.min(wi, hi) * 0.16;
+  const x0 = -wi / 2, x1 = wi / 2, y0 = -hi / 2, y1 = hi / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(x0 + r, y0);
+  shape.lineTo(x1 - r, y0); shape.quadraticCurveTo(x1, y0, x1, y0 + r);
+  shape.lineTo(x1, y1 - r); shape.quadraticCurveTo(x1, y1, x1 - r, y1);
+  shape.lineTo(x0 + r, y1); shape.quadraticCurveTo(x0, y1, x0, y1 - r);
+  shape.lineTo(x0, y0 + r); shape.quadraticCurveTo(x0, y0, x0 + r, y0);
+  const depth = Math.max(1, t - 2 * bt);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bt, bevelSize: bs, bevelSegments: 4, curveSegments: 8 });
+  geo.translate(0, 0, -depth / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = Math.min(1, Math.abs(pos.getX(i)) / (w / 2));
+    const v = Math.min(1, Math.abs(pos.getY(i)) / (h / 2));
+    const puff = 0.58 + 0.42 * (1 - u * u) * (1 - v * v);
+    pos.setZ(i, pos.getZ(i) * puff);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  return geo;
+}
+
 export function addEdgeBands(mesh, el, isIconMode) {
   if (!el.edgeBanding || el.noEdgeBands) return;
   const md = store.materialDef(el.materialId);

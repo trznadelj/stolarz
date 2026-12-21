@@ -47,6 +47,23 @@ test('working-drawing: frameMargins wg ISO 5457', () => {
   assert.deepEqual(working.frameMargins('A2'), { top: 10, right: 10, bottom: 10, left: 20 });
 });
 
+test('working-drawing: dimLine ma linie pomocnicze z odstepem i przedluzeniem oraz groty na koncach', () => {
+  const s = working.dimLine('x', { x: 10, y: 50 }, { x: 110, y: 50 }, 70, '100');
+  // linia pomocnicza: start 1.6 mm od krawedzi, koniec 2.4 mm za linia wymiarowa
+  assert.ok(s.includes('M10.0 51.6 V72.4'));
+  assert.ok(s.includes('M110.0 51.6 V72.4'));
+  // groty skierowane na zewnatrz, koncami dotykaja linii pomocniczych
+  assert.ok(s.includes('L10.0 70.0'));
+  assert.ok(s.includes('L110.0 70.0'));
+  const v = working.dimLine('y', { x: 50, y: 110 }, { x: 50, y: 10 }, 30, '100');
+  assert.ok(v.includes('M48.4 110.0 H27.6'));
+  assert.ok(v.includes('M48.4 10.0 H27.6'));
+  // w rysunku plyty linie pomocnicze wychodza od dolnej krawedzi plyty (nie od gory)
+  const svg = working.panelWorkingDrawingSVG({ nr: 'P01', name: 'Bok', w: 560, h: 720, t: 18, grain: 0, holes: [] }, { format: 'A3' });
+  const extPaths = svg.match(/stroke-width="0\.4"/g) || [];
+  assert.ok(extPaths.length >= 4);
+});
+
 test('working-drawing: resetStore nie psuje modulu', () => {
   // sanity: moduł nie zależy od store
   assert.equal(typeof working.pickScale, 'function');

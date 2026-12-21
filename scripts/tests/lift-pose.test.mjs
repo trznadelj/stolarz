@@ -4,7 +4,7 @@ import './helpers.mjs';
 import * as THREE from 'three';
 import * as store from '../../public/js/store.js';
 import * as templates from '../../public/js/templates.js';
-import { liftPose } from '../../public/js/lift-pose.js';
+import { liftPose, liftStrutPose } from '../../public/js/lift-pose.js';
 import { resetStore } from './helpers.mjs';
 
 // To samo przeksztalcenie co placeFurniture() w app.js dla mebli z przykladowych pomieszczen.
@@ -65,5 +65,37 @@ test('lift-pose: obrocone lozko na poddaszu (ry=-90) unosi sie w gore, a nie na 
   // os zawiasu po obrocie -90 to Z: wspolrzedna Z powinna pozostac bez zmian
   assert.ok(Math.abs(pose.position.z - footSlat.transform.z) < 1e-6, 'obrot na bok (dryf w Z): ' + pose.position.z + ' vs ' + footSlat.transform.z);
   assert.ok(pose.position.x < footSlat.transform.x - 100, 'stopa powinna isc w strone zaglowka (-X)');
+});
+
+test('lift-pose: lozko podnoszone ma rame stelaza i 2 silowniki gazowe, ktore podazaja za stelazem', () => {
+  const { els, grp } = bedAt(125, -750, 0);
+  const frame = els.filter((e) => e.appliance === 'lift-frame');
+  const struts = els.filter((e) => e.appliance === 'gas-lift');
+  assert.equal(frame.length, 1, 'rama stelaza (metal)');
+  assert.ok(frame[0].liftPart, 'rama unosi sie razem ze stelazem');
+  assert.equal(struts.length, 2, 'dwa silowniki gazowe po bokach');
+  assert.ok(struts.every((s) => !s.liftPart && s.liftStrut && s.liftHinge), 'silowniki maja punkty mocowania i zawias');
+  const p0 = struts.map((s) => liftStrutPose(s, grp, 0));
+  p0.forEach((p) => assert.ok(p.length > 300 && p.length < 900, 'dlugosc silownika w spoczynku: ' + p.length));
+  const p1 = struts.map((s) => liftStrutPose(s, grp, 1));
+  struts.forEach((s, i) => {
+    assert.ok(p1[i].base.distanceTo(p0[i].base) < 1e-6, 'podstawa silownika nieruchoma');
+    assert.ok(p1[i].arm.y > p0[i].arm.y + 200, 'ramie silownika unosi sie: ' + p1[i].arm.y + ' vs ' + p0[i].arm.y);
+    assert.ok(p1[i].length > p0[i].length + 5, 'silownik wydluza sie przy otwieraniu');
+  });
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(p1[0].quaternion);
+  const dir = p1[0].arm.clone().sub(p1[0].base).normalize();
+  assert.ok(up.distanceTo(dir) < 1e-6, 'orientacja silownika zgodna z osia base->arm');
+});
+
+test('lift-pose: silowniki obroconego lozka (ry=-90) nadal ida w gore przy otwieraniu', () => {
+  const { els, grp } = bedAt(-980, 500, -90);
+  const struts = els.filter((e) => e.appliance === 'gas-lift');
+  assert.equal(struts.length, 2);
+  struts.forEach((s) => {
+    const p0 = liftStrutPose(s, grp, 0), p1 = liftStrutPose(s, grp, 1);
+    assert.ok(p1.arm.y - p0.arm.y > 200, 'ramie w gore: ' + (p1.arm.y - p0.arm.y));
+    assert.ok(p1.length > p0.length, 'wydluzenie przy otwieraniu');
+  });
 });
 

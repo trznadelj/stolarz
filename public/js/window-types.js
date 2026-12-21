@@ -13,10 +13,14 @@ export function windowTypeById(id) {
   return WINDOW_TYPES.find((t) => t.id === id) || WINDOW_TYPES[0];
 }
 
-// Wymiary otworu okna: typ daje domyślne wymiary, zapisane o.w (np. z projektu/szablonu) ma pierwszeństwo dla szerokości.
+// Wymiary otworu okna: typ daje domyślne wymiary, zapisane o.w / o.h / o.sill (np. z projektu lub edycji w rzucie) mają pierwszeństwo.
 export function windowDims(o) {
   const type = windowTypeById(o && o.winType);
   const wOverride = o && Number(o.w);
+  const hOverride = o && Number(o.h);
+  const sillOverride = o && o.sill != null ? Number(o.sill) : NaN;
   const w = wOverride > 0 ? wOverride : type.w;
-  return { type, w, h: type.h, sill: type.sill, top: type.sill + type.h, sashes: type.sashes, openable: type.openable };
+  const h = hOverride > 0 ? hOverride : type.h;
+  const sill = isFinite(sillOverride) && sillOverride >= 0 ? sillOverride : type.sill;
+  return { type, w, h, sill, top: sill + h, sashes: type.sashes, openable: type.openable };
 }

@@ -4,11 +4,16 @@ import path from 'node:path';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(.:)/, '$1')), '..');
 const PUB = path.join(ROOT, 'public');
 const files = [];
+// Pliki pobierane tylko na zadanie (ciezkie, opcjonalne) - nie precachujemy ich przy instalacji.
+// SW nadal zapisze je w cache przy pierwszym uzyciu (runtime caching w handlerze fetch).
+// share/: manifest.json moze byc w precache, ale ciezkie HDRI i fotki (offline pipeline) tylko runtime.
+const LAZY_OFFLINE = [/^vendor\/transformers\//, /^share\/.+\.(hdr|jpe?g|png|webp)$/i];
+const isLazy = (r) => LAZY_OFFLINE.some((re) => re.test(r));
 const walk = (dir, rel) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name); const r = rel ? rel + '/' + e.name : e.name;
     if (e.isDirectory()) walk(p, r);
-    else if (!/^\.published|sw\.js$/.test(e.name)) files.push(r);
+    else if (!/^\.published|sw\.js$/.test(e.name) && !isLazy(r)) files.push(r);
   }
 };
 walk(PUB, '');

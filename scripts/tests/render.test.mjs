@@ -28,6 +28,17 @@ test('render: buildBlenderCommand buduje headless -b -P', () => {
   assert.equal(cmd.args[cmd.args.indexOf('-P') + 1], 'C:/x/s.py');
 });
 
+test('render: resolveBlenderBin — jawny bin > BLENDER_PATH z env', () => {
+  const prev = process.env.BLENDER_PATH;
+  try {
+    process.env.BLENDER_PATH = '/custom/blender';
+    assert.equal(render.resolveBlenderBin('/explicit/blender'), '/explicit/blender');
+    assert.equal(render.resolveBlenderBin(), '/custom/blender');
+  } finally {
+    if (prev === undefined) delete process.env.BLENDER_PATH; else process.env.BLENDER_PATH = prev;
+  }
+});
+
 test('render: renderWithBlender zwraca czytelny błąd dla brakującego pliku', async () => {
   const r = await render.renderWithBlender({ input: 'C:/nie_istnieje.glb', output: 'o.png' });
   assert.equal(r.ok, false);

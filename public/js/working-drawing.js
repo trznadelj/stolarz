@@ -63,34 +63,34 @@ function svgArrow(x1, y1, x2, y2, size) {
     ' L' + (back.x - perp.x).toFixed(1) + ' ' + (back.y - perp.y).toFixed(1);
 }
 
-// linia wymiarowa z wartością (mm) między punktami (a,b); axis 'x'|'y', offset od rysunku.
-function dimLine(axis, a, b, offset, value, stroke) {
+// Linia wymiarowa z wartością (mm) między punktami (a,b); axis 'x'|'y', offset od rysunku.
+// Linie pomocnicze: mały odstęp od mierzonego elementu (gap) i przedłużenie za strzałkę (over).
+export function dimLine(axis, a, b, offset, value, stroke, opts) {
   const s = stroke || '#1c1d20';
   const size = 7;
-  let line, text, rot;
+  const gap = opts && opts.gap != null ? opts.gap : 1.6;
+  const over = opts && opts.over != null ? opts.over : 2.4;
+  const f1 = (v) => v.toFixed(1);
+  const path = (d, sw) => '<path d="' + d + '" fill="none" stroke="' + s + '" stroke-width="' + sw + '"/>';
+  const arrow = (x1, y1, x2, y2) => '<path d="' + svgArrow(x1, y1, x2, y2, size) + '" fill="none" stroke="' + s + '" stroke-width="1"/>';
   if (axis === 'x') {
-    line = 'M' + a.x.toFixed(1) + ' ' + offset.toFixed(1) + ' H' + b.x.toFixed(1);
-    text = '<text x="' + ((a.x + b.x) / 2).toFixed(1) + '" y="' + (offset - 2).toFixed(1) + '" text-anchor="middle" font-size="12" fill="' + s + '">' + value + '</text>';
-    rot = 0;
-  } else {
-    line = 'M' + offset.toFixed(1) + ' ' + a.y.toFixed(1) + ' V' + b.y.toFixed(1);
-    text = '<text x="' + (offset - 2).toFixed(1) + '" y="' + ((a.y + b.y) / 2).toFixed(1) + '" text-anchor="middle" font-size="12" fill="' + s + '" transform="rotate(-90 ' + (offset - 2).toFixed(1) + ' ' + ((a.y + b.y) / 2).toFixed(1) + ')">' + value + '</text>';
-    rot = 0;
+    const line = 'M' + f1(a.x) + ' ' + f1(offset) + ' H' + f1(b.x);
+    const text = '<text x="' + f1((a.x + b.x) / 2) + '" y="' + f1(offset - 2) + '" text-anchor="middle" font-size="12" fill="' + s + '">' + value + '</text>';
+    const dir = offset >= a.y ? 1 : -1;
+    const ext1 = 'M' + f1(a.x) + ' ' + f1(a.y + dir * gap) + ' V' + f1(offset + dir * over);
+    const ext2 = 'M' + f1(b.x) + ' ' + f1(b.y + dir * gap) + ' V' + f1(offset + dir * over);
+    const outA = a.x <= b.x ? -1 : 1, outB = -outA;
+    return path(line, 0.6) + text + path(ext1, 0.4) + path(ext2, 0.4) +
+      arrow(a.x - outA * size, offset, a.x, offset) + arrow(b.x - outB * size, offset, b.x, offset);
   }
-  const ext1 = axis === 'x' ? 'M' + a.x.toFixed(1) + ' ' + (a.y).toFixed(1) + ' V' + offset.toFixed(1) : 'M' + a.x.toFixed(1) + ' ' + a.y.toFixed(1) + ' H' + offset.toFixed(1);
-  const ext2 = axis === 'x' ? 'M' + b.x.toFixed(1) + ' ' + (b.y).toFixed(1) + ' V' + offset.toFixed(1) : 'M' + b.x.toFixed(1) + ' ' + b.y.toFixed(1) + ' H' + offset.toFixed(1);
-  const arrows = '<path d="' + svgArrow(a.x, offset, a.x + size, offset, size) + '" fill="none" stroke="' + s + '" stroke-width="1"/>' +
-    '<path d="' + svgArrow(b.x, offset, b.x - size, offset, size) + '" fill="none" stroke="' + s + '" stroke-width="1"/>';
-  if (axis === 'y') {
-    return '<path d="' + line + '" fill="none" stroke="' + s + '" stroke-width="0.6"/>' + text +
-      '<path d="' + ext1 + '" fill="none" stroke="' + s + '" stroke-width="0.4"/>' +
-      '<path d="' + ext2 + '" fill="none" stroke="' + s + '" stroke-width="0.4"/>' +
-      '<path d="' + svgArrow(offset, a.y, offset, a.y + size, size) + '" fill="none" stroke="' + s + '" stroke-width="1"/>' +
-      '<path d="' + svgArrow(offset, b.y, offset, b.y - size, size) + '" fill="none" stroke="' + s + '" stroke-width="1"/>';
-  }
-  return '<path d="' + line + '" fill="none" stroke="' + s + '" stroke-width="0.6"/>' + text +
-    '<path d="' + ext1 + '" fill="none" stroke="' + s + '" stroke-width="0.4"/>' +
-    '<path d="' + ext2 + '" fill="none" stroke="' + s + '" stroke-width="0.4"/>' + arrows;
+  const line = 'M' + f1(offset) + ' ' + f1(a.y) + ' V' + f1(b.y);
+  const text = '<text x="' + f1(offset - 2) + '" y="' + f1((a.y + b.y) / 2) + '" text-anchor="middle" font-size="12" fill="' + s + '" transform="rotate(-90 ' + f1(offset - 2) + ' ' + f1((a.y + b.y) / 2) + ')">' + value + '</text>';
+  const dir = offset <= a.x ? -1 : 1;
+  const ext1 = 'M' + f1(a.x + dir * gap) + ' ' + f1(a.y) + ' H' + f1(offset + dir * over);
+  const ext2 = 'M' + f1(b.x + dir * gap) + ' ' + f1(b.y) + ' H' + f1(offset + dir * over);
+  const outA = a.y >= b.y ? 1 : -1, outB = -outA;
+  return path(line, 0.6) + text + path(ext1, 0.4) + path(ext2, 0.4) +
+    arrow(offset, a.y - outA * size, offset, a.y) + arrow(offset, b.y - outB * size, offset, b.y);
 }
 
 // ---------- tabliczka rysunkowa PN-EN ISO 7200 ----------
@@ -173,7 +173,7 @@ export function panelWorkingDrawingSVG(panel, opts) {
 
   // wymiary (PN-EN ISO 128/129)
   const dimOffY = oy + rh + 14;
-  svg += dimLine('x', { x: ox, y: oy }, { x: ox + rw, y: oy }, dimOffY, Math.round(w) + '', '#1c1d20');
+  svg += dimLine('x', { x: ox, y: oy + rh }, { x: ox + rw, y: oy + rh }, dimOffY, Math.round(w) + '', '#1c1d20');
   const dimOffX = ox - 14;
   svg += dimLine('y', { x: ox, y: oy + rh }, { x: ox, y: oy }, dimOffX, Math.round(h) + '', '#1c1d20');
 

@@ -47,6 +47,32 @@ export function slidingSystemFor(p) {
 // Wymiarówka drzwi przesuwnych.
 // zwraca: system, leafCount (min. liczba skrzydeł wg limitu szerokości), doorW, doorH, overlap,
 // zFront/zBack (płaszczyzny skrzydeł względem frontu korpusu), extraDepth (ile wystają przed korpus), leafWeightKg.
+
+// Kierunek i zakres suwu skrzydła: do granicy szafy ORAZ bez kolizji z innym skrzydłem na tym samym torze.
+// leaves: [{ xL, front }] dla wszystkich skrzydeł (xL = środek skrzydła w lokalnym X zestawu).
+export function slidingLeafTravel(xL, doorW, front, wantDir, innerW, leaves) {
+  const gap = 2;
+  const minX = -innerW / 2, maxX = innerW / 2;
+  const same = (leaves || []).filter((l) => l.front === front && Math.abs(l.xL - xL) > 1).sort((a, b) => a.xL - b.xL);
+  const limitDir = (dir) => {
+    let room = dir > 0 ? (maxX - (xL + doorW / 2)) : ((xL - doorW / 2) - minX);
+    if (dir > 0) {
+      const nr = same.find((l) => l.xL > xL);
+      if (nr) room = Math.min(room, (nr.xL - doorW / 2) - (xL + doorW / 2) - gap);
+    } else {
+      const prev = same.filter((l) => l.xL < xL).pop();
+      if (prev) room = Math.min(room, (xL - doorW / 2) - (prev.xL + doorW / 2) - gap);
+    }
+    return Math.max(0, room);
+  };
+  let dir = wantDir;
+  let avail = limitDir(dir);
+  const other = limitDir(-dir);
+  if (avail < Math.min(doorW, 60) && other > avail) { dir = -dir; avail = other; }
+  const travel = Math.max(0, Math.min(doorW, avail));
+  return { slideDir: dir, slideTravel: Math.round(travel * 10) / 10 };
+}
+
 export function slidingDims(p) {
   const sys = slidingSystemFor(p);
   const w = Number(p.width) || 2000, h = Number(p.height) || 2200, d = Number(p.depth) || 600;

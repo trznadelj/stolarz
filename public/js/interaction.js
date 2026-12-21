@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as store from './store.js';
-import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, setHoverElement, scene as threeScene } from './scene.js';
+import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, setHoverElement, toggleLamp, toggleCurtain, isLampElement, isCurtainElement, scene as threeScene } from './scene.js';
 import { rotateAssembly, rotateGroup } from './templates.js';
 import { t as i18nText } from './i18n.js';
 
@@ -488,8 +488,17 @@ export function onPointerDown(e) {
   raycaster.setFromCamera(pointer, v.cam);
   const opId = pickOpening(raycaster);
   if (opId) { pauseOrbit(); toggleOpening(opId); return; }
-  // Tryb Prezentacja: tylko oglądanie (bez zaznaczania, uchwytów skalowania i przesuwania mebli)
-  if (store.workMode === 'presentation') return;
+  // Tryb Prezentacja: tylko oglądanie (bez zaznaczania, uchwytów skalowania i przesuwania mebli).
+  // Kliknięcie w lampę włącznikiem przełącza jej światło (jak w kinie / na pokazie).
+  if (store.workMode === 'presentation') {
+    const hitP = pick(e);
+    if (hitP && hitP.elId) {
+      const lel = store.getEl(hitP.elId);
+      if (lel && isLampElement(lel)) { pauseOrbit(); toggleLamp(lel.id); }
+      else if (lel && isCurtainElement(lel)) { pauseOrbit(); toggleCurtain(lel.id); }
+    }
+    return;
+  }
   const handle = (v.view === 'persp') ? pickHandle(e) : null;
   if (handle && handle.userData.handleEl) {
     const el = store.getEl(handle.userData.handleEl);
@@ -1091,7 +1100,7 @@ function smartSnapDrag(d) {
   if (store.hooks && store.hooks.refreshProps) store.hooks.refreshProps();
 }
 
-export function onPointerUp() {
+export function onPointerUp(e) {
   resumeOrbit();
   if (pencil) { finishPencil(); return; }
   hideDragArrow();
@@ -1116,6 +1125,27 @@ export function onPointerUp() {
       }
     }
   } else if (d.elId) {
+    // Kliknięcie w lampę: Alt+klik zawsze, albo zwykły klik w już zaznaczoną lampę → włącz/wyłącz światło.
+    // (Pierwszy klik w trybie edycji tylko zaznacza lampę — nie gasi jej przypadkiem.)
+    const lampEl = store.getEl(d.elId);
+    const wasSelectedOnly = store.selectedId === d.elId && store.multiSelect.length === 1 && store.multiSelect[0] === d.elId;
+    if (lampEl && isLampElement(lampEl) && ((e && e.altKey) || wasSelectedOnly)) {
+      store.setPickedGroup(d.scope);
+      store.setMultiSelect([d.elId]);
+      setSelected(d.elId);
+      toggleLamp(d.elId);
+      updateDimensions();
+      return;
+    }
+    // Kliknięcie w zasłonę: Alt+klik albo klik w już zaznaczone zasłony → rozsuń/zasuń (jak lampy).
+    if (lampEl && isCurtainElement(lampEl) && ((e && e.altKey) || wasSelectedOnly)) {
+      store.setPickedGroup(d.scope);
+      store.setMultiSelect([d.elId]);
+      setSelected(d.elId);
+      toggleCurtain(d.elId);
+      updateDimensions();
+      return;
+    }
     if (d.ctrl) {
       const idx = store.multiSelect.indexOf(d.elId);
       if (idx >= 0) store.multiSelect.splice(idx, 1);
@@ -1159,21 +1189,6 @@ export function onDoubleClick(e) {
   if (el.type !== 'door' && el.type !== 'drawer') return;
   el.open = el.open ? 0 : 1;
   store.hooks.refreshProps();
-}
-
-function dominantAxis(el, screenDx, screenDy) {
-  const origin = new THREE.Vector3(el.transform.x, el.transform.y, el.transform.z);
-  // Tylko osie X i Z (podłoga) — Y sterowane osobną opcją.
-  const axes = { x: new THREE.Vector3(1, 0, 0), z: new THREE.Vector3(0, 0, 1) };
-  let best = 'x', bestScore = -1;
-  Object.keys(axes).forEach((name) => {
-    const p0 = origin.clone().project(camera);
-    const p1 = origin.clone().addScaledVector(axes[name], 100).project(camera);
-    const ax = p1.x - p0.x, ay = p1.y - p0.y;
-    const score = Math.abs(ax * screenDx + ay * screenDy);
-    if (score > bestScore) { bestScore = score; best = name; }
-  });
-  return best;
 }
 
 function snapDrag(elId) {

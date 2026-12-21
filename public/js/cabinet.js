@@ -178,9 +178,12 @@ export function buildCabinetSVG(layArg) {
   // drzwi (na wierzchu)
   if (cfg.type === 'przesuwna' && lay.sliding) {
     lay.doors.forEach((d) => {
-      push('<g class="cb-door cb-slide" data-sliding="' + d.index + '" data-front="' + (d.front ? 1 : 0) + '" data-w="' + r2(d.w) + '" data-h="' + r2(d.h) + '">');
-      push(rect(d.x - d.w / 2, d.x + d.w / 2, d.y - d.h / 2, d.y + d.h / 2, { fill: d.front ? 'rgba(29,78,216,0.06)' : 'rgba(217,119,6,0.07)', stroke: d.front ? '#1d4ed8' : '#b45309', sw: 1.8 }));
-      push(txt(d.x, d.y - 10, String(d.index + 1), 40, { fill: d.front ? '#1d4ed8' : '#b45309', weight: 700 }));
+      const mirror = !!d.mirror;
+      const stroke = mirror ? '#0284c7' : (d.front ? '#1d4ed8' : '#b45309');
+      const fill = mirror ? 'rgba(14,165,233,0.18)' : (d.front ? 'rgba(29,78,216,0.06)' : 'rgba(217,119,6,0.07)');
+      push('<g class="cb-door cb-slide' + (mirror ? ' cb-mirror' : '') + '" data-sliding="' + d.index + '" data-front="' + (d.front ? 1 : 0) + '" data-mirror="' + (mirror ? 1 : 0) + '" data-w="' + r2(d.w) + '" data-h="' + r2(d.h) + '">');
+      push(rect(d.x - d.w / 2, d.x + d.w / 2, d.y - d.h / 2, d.y + d.h / 2, { fill, stroke, sw: 1.8 }));
+      push(txt(d.x, d.y - 10, (mirror ? '🪞 ' : '') + String(d.index + 1), 40, { fill: stroke, weight: 700 }));
       push('</g>');
     });
   } else {
@@ -331,12 +334,19 @@ export function placeCabinetConfig(inputCfg, opts) {
   const y = Number(o.y) || 0;
   const z = Number(o.z) || 0;
   const gid = store.newId('g');
+  const openDoors = Array.isArray(o.openDoors) ? o.openDoors : null;
+  let doorIdx = 0;
   els.forEach((e) => {
     e.groupId = gid;
     e.transform = e.transform || { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
     e.transform.x = (e.transform.x || 0) + x;
     e.transform.y = (e.transform.y || 0) + y;
     e.transform.z = (e.transform.z || 0) + z;
+    if (e.type === 'door') {
+      const st = openDoors ? Math.max(0, Math.min(1, Number(openDoors[doorIdx]) || 0)) : 0;
+      if (st) { e.open = st; e._open = st; }
+      doorIdx += 1;
+    }
   });
   store.state.elements = (store.state.elements || []).concat(els);
   const name = T('cb.groupName') + ' ' + fmt(lay.W) + '×' + fmt(lay.H) + '×' + fmt(lay.D);
@@ -494,6 +504,9 @@ function leftHTML(cfg, lay) {
       optionsHTML([2, 3, 4].map((n) => ({ value: n, label: String(n) })), cfg.sliding.leaves) + '</select></label>';
     s += '<label class="kd-field"><span>' + esc(T('cb.slidingSystem')) + '</span><select id="cb-slide-system">' +
       optionsHTML(SLIDING_SYSTEMS.map((x) => ({ value: x.id, label: x.name })), cfg.sliding.system) + '</select></label>';
+    const mirrorOpts = [{ value: 0, label: T('cb.slidingMirrorNone') }].concat([1, 2, 3, 4].map((n) => ({ value: n, label: T('cb.mirrorLeafN').replace('{n}', String(n)) })));
+    s += '<label class="kd-field"><span>' + esc(T('cb.slidingMirror')) + '</span><select id="cb-slide-mirror">' +
+      optionsHTML(mirrorOpts, cfg.sliding.mirrorLeaf || 0) + '</select></label>';
     s += '</div>';
     if (lay.sliding) s += '<div class="kd-note">' + esc(lay.sliding.systemName + ': ' + lay.sliding.leafCount + ' × ' + fmt(lay.sliding.doorW) + ' × ' + fmt(lay.sliding.doorH) + ' mm') + '</div>';
   }
@@ -734,6 +747,16 @@ function addModule(type) {
   if (!mod) return;
   if (type === 'cargo') mod.height = 500;
   sec.modules.push(mod);
+  // Nad szufladami w szafie powinna byc polka (standard wykonania) — dodaj automatycznie, jesli jej brak.
+  if (type === 'drawer-inner' || type === 'drawer') {
+    let top = sec.modules.length - 1;
+    while (top > 0 && (sec.modules[top - 1].type === 'drawer-inner' || sec.modules[top - 1].type === 'drawer')) top--;
+    const above = sec.modules[top - 1];
+    if (!above || above.type !== 'shelf') {
+      const sh = normalizeModule({ id: newModuleId(), type: 'shelf', height: 0, half: 'width', side: 'left', count: 1 });
+      if (sh) sec.modules.splice(top, 0, sh);
+    }
+  }
   fitCabinetSections(cfg);
   renderAll();
 }
@@ -933,6 +956,7 @@ function onHostChange(e) {
   if (id === 'cb-back-type') { cfg.back.type = el.value === 'board' ? 'board' : 'mdf'; renderAll(); return; }
   if (id === 'cb-slide-leaves') { cfg.sliding.leaves = clampNum(el.value, cfg.sliding.leaves, 2, 4); renderAll(); return; }
   if (id === 'cb-slide-system') { cfg.sliding.system = el.value; renderAll(); return; }
+  if (id === 'cb-slide-mirror') { cfg.sliding.mirrorLeaf = clampNum(el.value, 0, 0, 4); renderAll(); return; }
   if (id === 'cb-wall') { cfg.wall = el.value; renderAll(); return; }
   if (id === 'cb-offset') { cfg.offset = clampNum(el.value, cfg.offset, 0, 20000); renderAll(); return; }
   if (id === 'cb-mount-y') { cfg.mountY = clampNum(el.value, cfg.mountY, 0, 4000); renderAll(); return; }

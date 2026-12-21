@@ -52,6 +52,8 @@ export const DESK_HEIGHT = [680, 760]; // wysokość blatu roboczego biurka (mm)
 export const DESK_MIN_DEPTH = 600; // minimalna głębokość blatu (mm)
 export function checkOfficeDimensions(el) {
   const issues = [];
+  // dekoracje (modele/proceduralne, np. „Deska do prasowania”) nie są meblami biurowymi
+  if (el && (el.type === 'appliance' || el.type === 'model')) return issues;
   const w = Number(el && el.width) || 0;
   const h = Number(el && el.height) || 0;
   const d = Number(el && (el.depth || el.thickness)) || 0;
