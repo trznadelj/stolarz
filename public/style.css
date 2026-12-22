@@ -972,9 +972,8 @@ button.profile-card.active .profile-desc { color: #3a2e12; }
   #view-group { display: contents !important; }
   #view-wrap { order: 20; flex: none; position: relative; }
   #view-wrap > #view-btn { width: var(--tap) !important; height: var(--tap) !important; }
-  #view-rot-left { order: 19; }
-  #view-rot-right { order: 21; }
-  #view-rot-left, #view-rot-right { width: var(--tap) !important; height: var(--tap) !important; font-size: 28px; }
+  /* obrot widoku na telefonie: przyciski strzalek ukryte (obrot gestem jednym palcem / PPM na desktopie) */
+  #view-rot-left, #view-rot-right, .view-rot-btn { display: none !important; }
   #undo-group { order: 30; flex: none; gap: 4px !important; }
   #undo-group button { width: var(--tap) !important; height: var(--tap) !important; padding: 0 !important; }
   #btn-more { order: 40; flex: none; width: var(--tap) !important; height: var(--tap) !important; font-size: 24px; line-height: 1; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center; }
@@ -1045,6 +1044,11 @@ button.profile-card.active .profile-desc { color: #3a2e12; }
   .start-card b { font-size: 16px; align-self: end; }
   .start-card span:last-child { display: block; font-size: 12.5px; align-self: start; }
   #overlay-intro .hint[data-i18n-html="intro.controls"] { display: none; }
+}
+
+/* Telefony w orientacji poziomej (szersze niz 820 px, ale dotykowe): bez przyciskow obrotu widoku. */
+@media (pointer: coarse) and (max-width: 960px) {
+  #view-rot-left, #view-rot-right, .view-rot-btn { display: none !important; }
 }
 
 /* --- Edytory 2D (kuchnia / szafa / mebel) na telefonie: zakladki + dolny pasek akcji --- */
@@ -1465,6 +1469,23 @@ button.profile-card.active .profile-desc { color: #3a2e12; }
 .fd-slider input[type="range"] { flex: 1 1 auto; min-width: 90px; accent-color: var(--accent, #e0a33b); }
 .fd-slider output { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .fd-summary { font-size: 13px; color: var(--muted); }
+.fd-drawing { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px; overflow: auto; }
+.fd-drawing svg { display: block; width: 100%; height: auto; }
+.cutouts-editor { margin: 4px 0 8px; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
+.cutouts-head { font-size: 13px; margin-bottom: 2px; }
+.cutouts-hint { margin-bottom: 4px; }
+.cutouts-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.cutout-row { border: 1px solid var(--border); border-radius: 5px; padding: 4px 5px; background: var(--panel, #fff); }
+.cutout-row-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.cutout-nr { font-size: 12px; font-weight: 600; flex: 1 1 auto; color: var(--muted); }
+.cutout-row-head select { max-width: 120px; font-size: 12px; }
+.cutout-grid { display: grid; grid-template-columns: repeat(5, minmax(52px, 1fr)); gap: 4px; }
+.cutout-f { display: flex; flex-direction: column; gap: 1px; font-size: 10.5px; color: var(--muted); min-width: 0; }
+.cutout-f input { width: 100%; min-width: 0; font-size: 12px; padding: 3px 4px; }
+.cutout-run { margin-top: 4px; }
+.cutout-run summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.cut-err-hint { color: #ff6b6b; margin: 2px 0 4px; }
+.cut-del { flex: none; width: 24px; height: 24px; padding: 0; line-height: 1; font-size: 15px; }
 .fd-body h3 { margin: 8px 0 2px; font-size: 14px; }
 .fd-count { color: var(--muted); font-weight: 400; font-size: 12.5px; }
 .fd-table-wrap { overflow-x: auto; }

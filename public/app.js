@@ -24,6 +24,7 @@ import { parseDemoParams, demoSlugForName, buildDemoUrl } from './js/demo-link.j
 import { parseShareId, parseShareManifest, shareManifestUrl, shareAssetUrl } from './js/share-manifest.js';
 import { showBusy, hideBusy } from './js/busy.js';
 import { preloadHingeModels } from './js/hinge.js';
+import { normalizeTileBand, tileStyleById } from './js/element-catalog.js';
 import * as THREE from 'three';
 import * as hints from './js/hints.js';
 import { SLIDING_SYSTEMS } from './js/sliding-systems.js';
@@ -77,11 +78,33 @@ function bindVRButton() {
     if (typeof btn.onclick === 'function') btn.onclick();
   };
 }
+let ar = null, arPromise = null;
+function ensureAR() {
+  if (ar) return Promise.resolve(ar);
+  if (!arPromise) {
+    arPromise = import('./js/ar.js')
+      .then((m) => { ar = m; return m; })
+      .catch((err) => { arPromise = null; throw err; });
+  }
+  return arPromise;
+}
+function bindARButton() {
+  ['btn-ar', 'btn-ar-assembly'].forEach((id) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.onclick = async () => {
+      try { await ensureAR(); } catch (err) { alert(i18n.t('ar.loadError')); return; }
+      ar.initAR({});
+      if (typeof btn.onclick === 'function') btn.onclick();
+    };
+  });
+}
 import { initWardrobeWizard } from './js/wardrobe-wizard.js';
 import * as profiles from './js/profiles.js';
 import * as kitchen from './js/kitchen.js';
 import * as wardrobe from './js/wardrobe.js';
 import * as cabinet from './js/cabinet.js';
+import * as ctxMenu from './js/ctx-menu.js';
 import * as elevations from './js/plan-elevations.js';
 import * as selectionDelete from './js/selection-delete.js';
 import * as furnitureDetail from './js/furniture-detail.js';
@@ -223,7 +246,7 @@ function placeDecoration(decId, x, z, ry, y, over) {
   const el = decorationElement(dec, x, z, ry, y);
   if (over) {
     if (over.w) el.width = over.w; if (over.h) el.height = over.h; if (over.d) el.depth = over.d;
-    ['art', 'frame', 'matte', 'color', 'image', 'imageAspect', 'lightOn', 'open', 'curtainOpen'].forEach((k) => { if (over[k] !== undefined) el[k] = over[k]; });
+    ['art', 'frame', 'matte', 'color', 'image', 'imageAspect', 'lightOn', 'open', 'curtainOpen', 'sinkType', 'sinkColor', 'sinkDrainSide', 'faucetType', 'faucetColor', 'faucetMount'].forEach((k) => { if (over[k] !== undefined) el[k] = over[k]; });
   }
   store.state.elements.push(el);
 }
@@ -238,8 +261,10 @@ function decorationElement(dec, x, z, ry, y) {
     };
     if (dec.art) pel.art = dec.art;
     if (dec.color) pel.color = dec.color;
+    if (dec.faucetType) { pel.faucetType = dec.faucetType; pel.faucetMount = dec.faucetMount || 'deck'; if (dec.faucetColor) pel.faucetColor = dec.faucetColor; }
     if (dec.frame) pel.frame = dec.frame;
     if (dec.matte !== undefined) pel.matte = dec.matte;
+    if (dec.wallGap != null) pel.wallGap = dec.wallGap;
     return pel;
   }
   return {
@@ -358,7 +383,7 @@ function syncLampBrightnessUI() {
   const pct = Math.round(Math.max(0, Math.min(maxPct, v * 100)));
   if (String(el.value) !== String(pct)) el.value = String(pct);
   const lv = $('lamp-brightness-val');
-  if (lv) lv.textContent = pct + '%';
+  if (lv) lv.textContent = pct > 0 ? pct + '%' : '0% (' + i18n.t('lamp.off') + ')';
 }
 function syncCeilingLightUI() {
   const cl = store.ceilingLight || {};
@@ -399,6 +424,19 @@ function applyDecoration(id) {
   store.pushUndo('Dodanie dekoracji');
   const sx = decorations.spawnX();
   const el = decorationElement(dec, sx, 0, 0, 0);
+  // Obrazy (dekoracje z wallMount) od razu wiszą na ścianie: wybór ściany z widoku kamery,
+  // środek ~1500 mm, tył ~12 mm od lica ściany, przodem do pomieszczenia.
+  if (dec.wallMount && store.room && store.room.width > 0) {
+    const spot = (scene.pickWallHangSpot ? scene.pickWallHangSpot() : null) || { wall: 'back', along: 0 };
+    // Wysokość montażu: obrazy ~1500 mm, grzejniki mountBottom (dół nad podłogą), kratki mountTop (góra pod sufitem) — S132.
+    const centerY = decorations.decorationMountCenterY(dec, store.room);
+    // Miejsce poza otworami (okna/drzwi) i skosem — przesuwa wzdłuż ściany, w razie potrzeby na inną ścianę (S122).
+    const slot = decorations.freeWallHangSlot(store.room, spot.wall, spot.along, { width: el.width, height: el.height, depth: el.depth, centerY, slope: store.slope || 0, slopeAngle: store.slopeAngle || 40 }, store.openings);
+    const pose = decorations.paintingPoseOnWall(store.room, slot.wall, slot.along, { width: el.width, height: el.height, depth: el.depth, centerY, wallGap: el.wallGap });
+    el.transform.x = pose.x; el.transform.y = pose.y; el.transform.z = pose.z; el.transform.ry = pose.ry;
+    el.wallHung = pose.wall;
+    el.hangCenterY = pose.centerY;
+  }
   store.state.elements.push(el);
   store.setPickedGroup(false);
   afterStateChange();
@@ -408,24 +446,16 @@ function applyDecoration(id) {
 function renderDecorations() {
   const grid = $('decorations-grid');
   if (!grid) return;
-  grid.innerHTML = '';
-  decorations.DECORATIONS.forEach((dec) => {
-    const b = document.createElement('button');
-    b.className = 'tpl-card';
-    const icon = document.createElement('span');
-    icon.className = 'tpl-icon';
-    const img = document.createElement('img');
-    img.src = 'icons/' + dec.id + '.png';
-    img.alt = '';
-    img.onerror = () => { icon.textContent = dec.icon || '🪑'; img.remove(); };
-    icon.appendChild(img);
-    const label = document.createElement('span');
-    label.textContent = i18n.t(dec.labelKey);
-    b.appendChild(icon);
-    b.appendChild(label);
-    b.onclick = () => { applyDecoration(dec.id); $('overlay-decorations').classList.add('hidden'); };
-    grid.appendChild(b);
+  const searchEl = $('decorations-search');
+  const catEl = $('decorations-cat');
+  const items = decorations.renderDecorationCards(document, grid, {
+    query: searchEl ? searchEl.value : '',
+    cat: catEl ? catEl.value : '',
+    t: i18n.t,
+    onPick: (id) => { applyDecoration(id); $('overlay-decorations').classList.add('hidden'); }
   });
+  const empty = $('decorations-empty');
+  if (empty) empty.classList.toggle('hidden', items.length > 0);
 }
 
 function addElement(type) {
@@ -2642,12 +2672,14 @@ function showCtxMenu(e, elId) {
   const el = store.getEl(elId);
   const grp = (el && el.groupId) ? store.getGroup(el.groupId) : null;
   const item = (label, act, danger) => '<div class="ctx-item' + (danger ? ' danger' : '') + '" data-act="' + act + '">' + label + '</div>';
+  const creatorItem = ctxMenu.ctxCreatorMenuItem(el, grp, i18n.t);
   let html = (grp && grp.assembly)
     ? item('↻ Obróć Y (cały zestaw)', 'rot:y')
     : item('↻ Obróć X', 'rot:x') + item('↻ Obróć Y', 'rot:y') + item('↻ Obróć Z', 'rot:z');
   html += '<div class="ctx-sep"></div>' + item('⧉ Duplikuj', 'dup');
   if (grp) {
     html += '<div class="ctx-sep"></div>';
+    if (creatorItem) html += item(creatorItem.label, creatorItem.act);
     html += item('🔍 Szczegóły mebla', 'detail');
     html += grp.assembly ? item('Rozgrupuj (ręczna edycja)', 'detach') : item('Rozgrupuj', 'ungroup');
     html += item('🗑 Usuń cały mebel', 'delgroup', true);
@@ -2715,10 +2747,24 @@ function initContextMenu() {
     else if (act === 'detail') { store.setSelectedId(elId); store.setPickedGroup(!!(el && el.groupId)); scene.setSelected(elId); furnitureDetail.open(); }
     else if (act === 'detach') { if (el && el.groupId) store.hooks.detachAssembly(el.groupId); }
     else if (act === 'ungroup') { if (el && el.groupId) store.hooks.ungroup(el.groupId); }
+    else if (act.indexOf('edit:') === 0) { const cgrp = (el && el.groupId) ? store.getGroup(el.groupId) : null; ctxMenu.runCtxCreatorAction(el, cgrp, act, store.hooks); }
     else if (act.indexOf('rot:') === 0) ctxRotate(elId, act.slice(4));
   });
   document.addEventListener('click', (e) => { if (!menu.classList.contains('hidden') && !menu.contains(e.target)) hideCtxMenu(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCtxMenu(); });
+}
+
+// Kafelki (S133): zsynchronizuj kontrolki pasa płytek (panel Pomieszczenie) z store.wallBand.
+function syncBandControls() {
+  const wb = store.wallBand || {};
+  const nb = normalizeTileBand(wb);
+  if ($('band-enabled')) $('band-enabled').checked = !!wb.enabled;
+  if ($('band-height')) $('band-height').value = wb.height || 1200;
+  if ($('band-color')) $('band-color').value = wb.color || tileStyleById(nb.style).color;
+  if ($('tile-style')) $('tile-style').value = nb.style;
+  if ($('tile-format')) $('tile-format').value = nb.format;
+  if ($('tile-orient')) $('tile-orient').value = nb.orient;
+  if ($('tile-grout')) $('tile-grout').value = nb.grout;
 }
 
 function bindEvents() {
@@ -2773,7 +2819,19 @@ function bindEvents() {
     else { const fr = new FileReader(); fr.onload = () => finish(String(fr.result || '')); fr.onerror = fail; fr.readAsText(file); }
   };
   initWardrobeWizard();
-  $('btn-decorations').onclick = () => { renderDecorations(); $('overlay-decorations').classList.remove('hidden'); };
+  $('btn-decorations').onclick = () => {
+    const dse = $('decorations-search');
+    if (dse) dse.value = '';
+    const dce = $('decorations-cat');
+    if (dce) dce.value = '';
+    renderDecorations();
+    $('overlay-decorations').classList.remove('hidden');
+    if (dse) setTimeout(() => dse.focus(), 30);
+  };
+  const decSearch = $('decorations-search');
+  if (decSearch) decSearch.oninput = () => renderDecorations();
+  const decCat = $('decorations-cat');
+  if (decCat) decCat.onchange = () => renderDecorations();
   $('btn-group').onclick = groupSelected;
   $('btn-select-all').onclick = selectAll;
   const btnConnect = $('btn-connect');
@@ -3902,11 +3960,34 @@ function bindEvents() {
   $('wall-color').oninput = (e) => { store.setWallColor(e.target.value); scene.updateRoom(); };
   if ($('floor-color')) $('floor-color').oninput = (e) => { store.setFloorColor(e.target.value); scene.updateRoom(); };
   if ($('floor-type')) $('floor-type').onchange = (e) => { store.setFloorType(e.target.value); scene.updateRoom(); };
-  // Zachowaj dodatkowe pola pasa (bottom / walls / spans — np. kafelki nad blatem tylko na ścianie ciągu).
-  const applyBand = () => { store.setWallBand(Object.assign({}, store.wallBand || {}, { enabled: $('band-enabled').checked, height: Number($('band-height').value) || 0, color: $('band-color').value })); scene.updateRoom(); };
+  // Zachowaj dodatkowe pola pasa (bottom / walls / spans - np. kafelki nad blatem tylko na ścianie ciągu).
+  const applyBand = () => {
+    const wb = store.wallBand || {};
+    store.setWallBand(Object.assign({}, wb, {
+      enabled: $('band-enabled').checked,
+      height: Number($('band-height').value) || 0,
+      color: $('band-color').value,
+      style: $('tile-style') ? $('tile-style').value : wb.style,
+      format: $('tile-format') ? $('tile-format').value : wb.format,
+      orient: $('tile-orient') ? $('tile-orient').value : wb.orient,
+      grout: $('tile-grout') ? $('tile-grout').value : wb.grout
+    }));
+    scene.updateRoom();
+  };
   $('band-enabled').onchange = applyBand;
   $('band-height').oninput = applyBand;
   $('band-color').oninput = applyBand;
+  // Kafelki z katalogu (S133): wzór/kolor ustawia też kolor bazowy; format, ułożenie i fuga odświeżają ściany.
+  if ($('tile-style')) $('tile-style').onchange = () => {
+    const wb = store.wallBand || {};
+    const st = tileStyleById($('tile-style').value);
+    store.setWallBand(Object.assign({}, wb, { style: st.id, color: st.color }));
+    if ($('band-color')) $('band-color').value = st.color;
+    scene.updateRoom();
+  };
+  if ($('tile-format')) $('tile-format').onchange = applyBand;
+  if ($('tile-orient')) $('tile-orient').onchange = applyBand;
+  if ($('tile-grout')) $('tile-grout').onchange = applyBand;
   const applyBaseboard = () => { store.setBaseboard({ enabled: $('baseboard-enabled').checked, height: Number($('baseboard-height').value) || 0, color: $('baseboard-color').value }); scene.updateRoom(); };
   $('baseboard-enabled').onchange = applyBaseboard;
   $('baseboard-height').oninput = applyBaseboard;
@@ -3962,12 +4043,14 @@ function bindEvents() {
   $('sun-day').onchange = applySun;
   const applyLampBrightness = () => {
     const maxPct = store.LAMP_BRIGHTNESS_MAX * 100;
-    const pct = Math.max(0, Math.min(maxPct, Number($('lamp-brightness').value) || 100));
+    const raw = Number($('lamp-brightness').value);
+    // 0 to poprawna wartosc (swiatla wylaczone) — nie podmieniamy jej na 100 jak przy pustym polu
+    const pct = Math.max(0, Math.min(maxPct, isFinite(raw) ? raw : 100));
     const factor = pct / 100;
     store.setLampBrightness(factor);
     scene.setLampBrightness(factor);
     const lv = $('lamp-brightness-val');
-    if (lv) lv.textContent = pct + '%';
+    if (lv) lv.textContent = pct > 0 ? pct + '%' : '0% (' + i18n.t('lamp.off') + ')';
     saveDraftSoon();
   };
   $('lamp-brightness').oninput = applyLampBrightness;
@@ -4011,10 +4094,7 @@ function bindEvents() {
     if ($('wall-color')) $('wall-color').value = store.wallColor || '#e9e3d6';
     if ($('floor-color')) $('floor-color').value = store.floorColor || '#b07a45';
     if ($('floor-type')) $('floor-type').value = store.floorType || 'planks';
-    const wb = store.wallBand || {};
-    if ($('band-enabled')) $('band-enabled').checked = !!wb.enabled;
-    if ($('band-height')) $('band-height').value = wb.height || 1200;
-    if ($('band-color')) $('band-color').value = wb.color || '#a8c8d8';
+    syncBandControls();
     const bb = store.baseboard || {};
     if ($('baseboard-enabled')) $('baseboard-enabled').checked = !!bb.enabled;
     if ($('baseboard-height')) $('baseboard-height').value = bb.height || 80;
@@ -4222,9 +4302,7 @@ function bindEvents() {
     const stl = (name && typeof name === 'object') ? name : (SAMPLE_STYLE[name] || { wall: '#e9e3d6', floor: '#b07a45', type: 'planks' });
     const bandStyle = stl.band || { enabled: false, height: 1200, color: '#a8c8d8' };
     store.setWallBand(bandStyle);
-    if ($('band-enabled')) $('band-enabled').checked = bandStyle.enabled;
-    if ($('band-height')) $('band-height').value = bandStyle.height;
-    if ($('band-color')) $('band-color').value = bandStyle.color;
+    syncBandControls();
     store.setWallColor(stl.wall);
     if ($('wall-color')) $('wall-color').value = stl.wall;
     store.setFloorColor(stl.floor);
@@ -4287,10 +4365,7 @@ function bindEvents() {
     if ($('baseboard-enabled')) $('baseboard-enabled').checked = !!b.enabled;
     if ($('baseboard-height')) $('baseboard-height').value = b.height || 80;
     if ($('baseboard-color')) $('baseboard-color').value = b.color || '#e8e2d6';
-    const wb = store.wallBand || {};
-    if ($('band-enabled')) $('band-enabled').checked = !!wb.enabled;
-    if ($('band-height')) $('band-height').value = wb.height || 1200;
-    if ($('band-color')) $('band-color').value = wb.color || '#a8c8d8';
+    syncBandControls();
     syncCeilingLightUI();
     if (typeof renderOpenings === 'function') renderOpenings();
     scene.updateRoom();
@@ -4298,7 +4373,7 @@ function bindEvents() {
   };
   const loadSampleRoom = (name) => loadRoomPreset(ROOM_PRESETS.find((x) => x.name === name));
   const be = $('btn-intro-blank'); if (be) be.onclick = introDismiss;
-  const bs = $('btn-intro-sample'); if (bs) bs.onclick = () => { introDismiss(); loadSampleRoom('Kuchnia'); };
+  const bs = $('btn-intro-sample'); if (bs) bs.onclick = () => { introDismiss(); withBusySync(i18n.t('busy.kitchen.add'), () => loadSampleRoom('Kuchnia')); };
   const bm = $('btn-start-mebel'); if (bm) bm.onclick = () => { introDismiss(); applyWorkMode('construction'); const bt = $('btn-templates'); if (bt) bt.click(); };
   const bp = $('btn-start-pokoj'); if (bp) bp.onclick = () => { introDismiss(); applyWorkMode('furniture'); const ov = $('overlay-rooms'); if (ov) ov.classList.remove('hidden'); };
   const br = $('btn-start-rzut'); if (br) br.onclick = () => { introDismiss(); applyWorkMode('plan'); };
@@ -4415,7 +4490,7 @@ function bindEvents() {
     if ($('room-show')) $('room-show').checked = true;
     resetBaseboardForSample();
     store.setWallBand({ enabled: false, height: 1200, color: '#a8c8d8' });
-    if ($('band-enabled')) $('band-enabled').checked = false;
+    syncBandControls();
     store.setCeilingLight(null);
     syncCeilingLightUI();
     store.setWallColor('#e9e3d6'); if ($('wall-color')) $('wall-color').value = '#e9e3d6';
@@ -4447,7 +4522,11 @@ function bindEvents() {
   };
   [['rn-w'], ['rn-d'], ['rn-h']].forEach(([id]) => { const el = $(id); if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && $('rn-create')) $('rn-create').click(); }); });
   rp.querySelectorAll('button[data-room]').forEach((b) => {
-    b.onclick = () => { $('overlay-rooms').classList.add('hidden'); withBusySync(i18n.t('busy.room.loading'), () => loadRoomPreset(ROOM_PRESETS[Number(b.dataset.room)])); };
+    b.onclick = () => {
+      const p = ROOM_PRESETS[Number(b.dataset.room)];
+      $('overlay-rooms').classList.add('hidden');
+      withBusySync(i18n.t(p && /^Kuchnia/.test(p.name) ? 'busy.kitchen.add' : 'busy.room.loading'), () => loadRoomPreset(p));
+    };
   });
   const parterBtn = document.createElement('button');
   parterBtn.className = 'tpl-card room-card';
@@ -4506,7 +4585,7 @@ function bindEvents() {
   const withBusySync = (text, fn) => {
     showBusy(text, { delay: 0 });
     const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : (f) => setTimeout(f, 16);
-    raf(() => setTimeout(() => { try { fn(); } finally { hideBusy(); } }, 0));
+    raf(() => setTimeout(() => { try { fn(); } finally { raf(() => setTimeout(hideBusy, 0)); } }, 0));
   };
   // Sekcja "Przykłady" w menu hamburgera — skróty do popularnych pomieszczeń (pełna galeria w "Wszystkie przykłady…").
   const examplesMenuGroup = $('examples-menu-group');
@@ -4519,7 +4598,7 @@ function bindEvents() {
       b.type = 'button';
       b.className = 'fm-example';
       b.innerHTML = menuThumb(p.name) + '<span class="fm-example-body"><b>' + p.name + '</b><span class="tpl-sub">' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m</span></span>';
-      b.onclick = () => { introDismiss(); withBusySync(i18n.t('busy.room.loading'), () => loadRoomPreset(p)); };
+      b.onclick = () => { introDismiss(); withBusySync(i18n.t(/^Kuchnia/.test(p.name) ? 'busy.kitchen.add' : 'busy.room.loading'), () => loadRoomPreset(p)); };
       examplesMenuGroup.appendChild(b);
     });
     examplesMenuGroup.classList.remove('profile-hidden');
@@ -5602,6 +5681,7 @@ function boot() {
   cabinet.initCabinet();
   elevations.initElevations();
   bindVRButton();
+  bindARButton();
   $('lang-select').value = i18n.getLang();
   i18n.applyI18n();
   analytics.initAnalytics();
@@ -5625,7 +5705,7 @@ function boot() {
   preloadHingeModels().then(() => afterStateChange()).catch(() => {});
   store.setUser(store.token, store.username);
   if (!store.DEMO && store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
-  function loop() { requestAnimationFrame(loop); if (vr && vr.isActive()) return; scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); updateSelToolbar(); statsTick(); scene.renderFrame(); }
+  function loop() { requestAnimationFrame(loop); if ((vr && vr.isActive()) || (ar && ar.isActive())) return; scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); updateSelToolbar(); statsTick(); scene.renderFrame(); }
   loop();
   scheduleHideSplash();
 }

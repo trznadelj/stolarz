@@ -46,7 +46,7 @@ export const PROFILES = {
     toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'btn-edges', 'btn-bw', 'render-wrap', 'btn-cinema', 'btn-shot-png'],
     modeToolbarHide: {},
     modeToolbarShow: {},
-    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-price-list-menu', 'btn-vr', 'btn-learn-menu'],
+    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-price-list-menu', 'btn-vr', 'btn-ar', 'btn-ar-assembly', 'btn-learn-menu'],
     hideEls: ['btn-group', 'btn-connect'],
     tplOrder: ['case', 'shelves', 'desk', 'bedroom', 'wardrobe', 'kitchen', 'seating', 'decor', 'other']
   },
@@ -69,7 +69,7 @@ export const PROFILES = {
     toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap'],
     modeToolbarHide: {},
     modeToolbarShow: {},
-    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-cut-menu', 'btn-assembly-menu', 'btn-drc', 'btn-learn-menu', 'file-import-label', 'btn-vr'],
+    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-cut-menu', 'btn-assembly-menu', 'btn-drc', 'btn-learn-menu', 'file-import-label', 'btn-vr', 'btn-ar', 'btn-ar-assembly'],
     hideEls: ['btn-group', 'btn-connect'],
     tplOrder: ['kitchen', 'wardrobe', 'case', 'bedroom', 'desk', 'shelves', 'decor', 'seating', 'other']
   },
@@ -89,7 +89,7 @@ export const PROFILES = {
     toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'assist-wrap', 'btn-edges', 'btn-bw', 'btn-xray', 'render-wrap', 'btn-cinema', 'btn-shot-png'],
     modeToolbarHide: {},
     modeToolbarShow: {},
-    menuHidden: ['btn-bom', 'btn-shop', 'btn-price-list-menu', 'btn-fbx', 'file-import-label', 'btn-cut-menu', 'btn-assembly-menu', 'btn-cmd', 'btn-drc', 'btn-vr', 'btn-learn-menu'],
+    menuHidden: ['btn-bom', 'btn-shop', 'btn-price-list-menu', 'btn-fbx', 'file-import-label', 'btn-cut-menu', 'btn-assembly-menu', 'btn-cmd', 'btn-drc', 'btn-vr', 'btn-ar', 'btn-ar-assembly', 'btn-learn-menu'],
     hideEls: ['btn-group', 'btn-connect'],
     tplOrder: ['bedroom', 'case', 'shelves', 'desk', 'seating', 'decor', 'wardrobe', 'kitchen', 'other']
   },
@@ -113,7 +113,7 @@ export const PROFILES = {
       plan: ['layer-wrap'],
       furniture: ['layer-wrap']
     },
-    menuHidden: ['btn-cut-menu', 'btn-assembly-menu', 'btn-price-list-menu', 'btn-fbx', 'btn-drc', 'btn-learn-menu', 'btn-vr'],
+    menuHidden: ['btn-cut-menu', 'btn-assembly-menu', 'btn-price-list-menu', 'btn-fbx', 'btn-drc', 'btn-learn-menu', 'btn-vr', 'btn-ar', 'btn-ar-assembly'],
     hideEls: [],
     tplOrder: ['wardrobe', 'kitchen', 'case', 'desk', 'shelves', 'bedroom', 'seating', 'decor', 'other']
   }

@@ -87,7 +87,7 @@ export function cutoutPanelGeometry(el) {
   return geo;
 }
 
-export function panelHolesGeometry(el, geom) {
+export function panelHolesGeometry(el, geom, opts) {
   const w = el.width || 0, h = el.height || 0, t = el.thickness || 18;
   if (!w || !h) return geom;
   // otwory liczone wspólnym modułem drilling.js (te same co w mapach wierceń instrukcji)
@@ -99,6 +99,12 @@ export function panelHolesGeometry(el, geom) {
     h.dir[0].toFixed(2) + ',' + h.dir[1].toFixed(2) + ',' + h.dir[2].toFixed(2)).join(';');
   const cached = holeGeomCache.get(cacheKey);
   if (cached) { geom.dispose(); return cached; }
+  if (opts && opts.defer) {
+    // S130: tryb szybki — płyta od razu w scenie bez otworów (CSG), otwory dokłada kolejka po klatce.
+    geom.userData = geom.userData || {};
+    geom.userData.pendingPanelHoles = true;
+    return geom;
+  }
   csgEvaluator.useGroups = false;
   let current = new Brush(geom, csgMat);
   current.updateMatrixWorld();

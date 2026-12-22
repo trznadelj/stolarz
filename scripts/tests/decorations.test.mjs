@@ -255,3 +255,104 @@ test('dekoracje: wystroj kuchni/salonu (nowe modele GLB) + warianty live/render'
   assert.equal(decorations.resolveModel('kot', true), 'kot.glb', 'brak renderModel -> model live');
   assert.equal(decorations.resolveModel('nie-ma', true), null);
 });
+
+function fakeDocEl(tag) {
+  return {
+    tagName: String(tag).toUpperCase(), children: [], style: {}, dataset: {}, className: '', textContent: '',
+    set innerHTML(v) { if (v === '') this.children = []; },
+    get innerHTML() { return ''; },
+    appendChild(child) { this.children.push(child); return child; },
+    remove() { this.removed = true; },
+    setAttribute() {}
+  };
+}
+
+test('S125: wyszukiwanie dekoracji — filtr po nazwie PL/EN/id (case-insensitive, trim, bez diakrytyków)', () => {
+  const ids = (q) => decorations.filterDecorations(q).map((d) => d.id);
+  assert.equal(decorations.filterDecorations('').length, decorations.DECORATIONS.length, 'puste = wszystkie');
+  assert.equal(decorations.filterDecorations('   ').length, decorations.DECORATIONS.length, 'spacje = wszystkie');
+  assert.deepEqual(ids('GNIAZDKO'), ['gniazdko', 'gniazdko-podwojne']);
+  assert.ok(ids('  gniazdko  ').includes('gniazdko'), 'trim + case-insensitive');
+  assert.ok(ids('podwojne').includes('gniazdko-podwojne'), 'brak polskich znaków w zapytaniu');
+  assert.ok(ids('gniazdko podwojne').includes('gniazdko-podwojne'), 'wiele słów');
+  assert.deepEqual(ids('double socket'), ['gniazdko-podwojne'], 'nazwa EN');
+  assert.deepEqual(ids('dining table'), ['stol-jadalniany'], 'nazwa EN 2');
+  assert.ok(ids('stol jadalniany').includes('stol-jadalniany'), 'nazwa PL bez diakrytyków');
+  assert.ok(ids('stół jadalniany').includes('stol-jadalniany'), 'nazwa PL z diakrytykami');
+  assert.ok(ids('telewizor-65').includes('telewizor-65'), 'id');
+  assert.deepEqual(ids('obrazy-xyz'), []);
+  assert.deepEqual(ids('nieistniejaca-dekoracja'), []);
+  assert.equal(decorations.normalizeDecorationSearch('  ŁÓDŹ  '), 'lodz');
+  const list = decorations.filterDecorations('gniazdko');
+  assert.equal(list.length, 2);
+});
+
+test('S125: DOM — pole szukajki i render kafli dekoracji filtruje po nazwie, pusty wynik', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="decorations-search"'), 'pole Szukaj dekoracji w overlayu');
+  assert.ok(html.includes('data-i18n-ph="dec.search"'), 'placeholder i18n PL/EN');
+  assert.ok(html.includes('id="decorations-empty"'), 'komunikat braku wyników');
+
+  const picked = [];
+  const doc = { createElement: fakeDocEl };
+  const grid = fakeDocEl('div');
+  const all = decorations.renderDecorationCards(doc, grid, { query: '', t: (k) => k, onPick: (id) => picked.push(id) });
+  assert.equal(all.length, decorations.DECORATIONS.length);
+  assert.equal(grid.children.length, decorations.DECORATIONS.length);
+  assert.equal(grid.children[0].children[1].textContent, decorations.DECORATIONS[0].labelKey);
+
+  const two = decorations.renderDecorationCards(doc, grid, { query: '  GNIAZDKO ', t: (k) => k, onPick: (id) => picked.push(id) });
+  assert.deepEqual(two.map((d) => d.id), ['gniazdko', 'gniazdko-podwojne']);
+  assert.equal(grid.children.length, 2, 'grid po filtrowaniu ma 2 kafle');
+  assert.equal(grid.children[0].dataset.decoration, 'gniazdko');
+  grid.children[0].onclick();
+  assert.deepEqual(picked, ['gniazdko'], 'klik dodaje przefiltrowaną dekorację');
+
+  const none = decorations.renderDecorationCards(doc, grid, { query: 'brak-takiej-dekoracji' });
+  assert.equal(none.length, 0);
+  assert.equal(grid.children.length, 0, 'brak wyników = pusty grid');
+});
+
+test('S125: gniazdko PL typu E — okrągła tarcza, 2 otwory + wystający bolec, podwójne = 2 moduły', () => {
+  const partsOf = (g) => {
+    const out = [];
+    g.traverse((o) => { if (o.userData && o.userData.socketPart) out.push(o); });
+    return out;
+  };
+  const countPart = (g, part) => partsOf(g).filter((o) => o.userData.socketPart === part).length;
+
+  const g = new THREE.Group();
+  applianceGroup({ appliance: 'socket', width: 80, height: 80, depth: 12 }, g);
+  const parts = partsOf(g);
+  assert.equal(countPart(g, 'disc'), 1, 'okrągła tarcza/puszka jednego modułu');
+  assert.equal(countPart(g, 'face'), 1, 'wkładka');
+  assert.equal(countPart(g, 'hole'), 2, '2 otwory');
+  assert.equal(countPart(g, 'pin'), 2, 'bolec uziemienia: trzpień + zaokrąglony koniec');
+  const disc = parts.find((o) => o.userData.socketPart === 'disc');
+  assert.equal(disc.geometry.type, 'CylinderGeometry', 'tarcza okrągła, nie kwadrat');
+  assert.ok(!g.children.some((m) => m.geometry && m.geometry.type === 'BoxGeometry'), 'brak kwadratowej płytki');
+  const hole = parts.find((o) => o.userData.socketPart === 'hole');
+  const pinCyl = parts.find((o) => o.userData.socketPart === 'pin' && o.geometry.type === 'CylinderGeometry');
+  const face = parts.find((o) => o.userData.socketPart === 'face');
+  assert.ok(pinCyl.position.y > hole.position.y, 'bolec uziemienia nad otworami (typ E)');
+  const pinFront = pinCyl.position.z + pinCyl.geometry.parameters.height / 2;
+  const faceFront = face.position.z + face.geometry.parameters.height / 2;
+  assert.ok(pinFront > faceFront + 4, 'bolec wystaje przed tarczę (' + (pinFront - faceFront).toFixed(1) + ' mm)');
+  assert.ok(pinCyl.material.metalness > 0.5, 'bolec metalowy');
+  const c = disc.material.color;
+  assert.ok(c.r > c.b && c.r > 0.85, 'kolor biel/kość');
+  const box = new THREE.Box3().setFromObject(g);
+  assert.ok(box.max.x - box.min.x < 78 && box.max.y - box.min.y < 78, 'mieszka w module 80x80');
+  assert.ok(box.max.z > 8, 'bolec wystaje w stronę pomieszczenia');
+
+  const g2 = new THREE.Group();
+  applianceGroup({ appliance: 'socket2', width: 160, height: 80, depth: 12 }, g2);
+  assert.equal(countPart(g2, 'disc'), 2, 'podwójne = dwa moduły');
+  assert.equal(countPart(g2, 'face'), 2);
+  assert.equal(countPart(g2, 'hole'), 4, 'po 2 otwory na moduł');
+  assert.equal(countPart(g2, 'pin'), 4, 'po bolcu na moduł');
+  const discs = partsOf(g2).filter((o) => o.userData.socketPart === 'disc');
+  assert.deepEqual(discs.map((d) => d.position.x).sort((a, b) => a - b), [-40, 40]);
+  const box2 = new THREE.Box3().setFromObject(g2);
+  assert.ok(box2.max.x - box2.min.x < 158 && box2.max.x - box2.min.x > 140, 'dwa moduły obok siebie w 160 mm');
+});

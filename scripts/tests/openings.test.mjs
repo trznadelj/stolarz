@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
-import { WINDOW_TYPES, DEFAULT_WINDOW_TYPE, windowTypeById, windowDims } from '../../public/js/window-types.js';
+import { WINDOW_TYPES, DEFAULT_WINDOW_TYPE, windowTypeById, windowDims, windowLayout } from '../../public/js/window-types.js';
+import * as store from '../../public/js/store.js';
+import * as planRender from '../../public/js/plan-render.js';
 import { garagePanelPose } from '../../public/js/garage-door.js';
 import { applyCoverParts, clampCover } from '../../public/js/appliances.js';
 
@@ -95,4 +97,81 @@ test('rolety/zaluzje: podnoszenie i opuszczanie zmienia geometrie', () => {
   assert.ok(Math.abs(slats[4].position.y - (734 - 4 * 7)) < 1e-9);
   assert.ok(Math.abs(slats[0].rotation.x) < 1e-9);
   assert.ok(Math.abs(cords[1].scale.y - (754 - (734 - 4 * 7))) < 1e-9);
+});
+
+test('S127: rozszerzone typy okien (jedno-/dwu-/trzy-, stale, wysokie, balkonowe, tarasowe, z wywietrznikiem)', () => {
+  const byId = Object.fromEntries(WINDOW_TYPES.map((t) => [t.id, t]));
+  for (const id of ['single', 'double', 'triple', 'fixed', 'high', 'balcony', 'terrace', 'vent', 'small']) {
+    assert.ok(byId[id], 'brak typu okna: ' + id);
+  }
+  // wysokie/portfenetr: do podlogi
+  const high = windowDims({ winType: 'high' });
+  assert.equal(high.sill, 0);
+  assert.equal(high.top, high.h);
+  assert.ok(high.h >= 2000, 'portfenetr wysoki');
+  // stale: bez skrzydel, nieotwierane
+  const fixed = windowLayout({ winType: 'fixed' });
+  assert.equal(fixed.kind, 'fixed');
+  assert.equal(fixed.panes.length, 1);
+  assert.equal(fixed.openable, false);
+  assert.equal(fixed.handle, null);
+  assert.equal(fixed.leaves.length, 0);
+  const pane = fixed.panes[0];
+  assert.ok(pane.x0 >= -fixed.w / 2 + fixed.frameT - 0.01 && pane.x1 <= fixed.w / 2 - fixed.frameT + 0.01, 'szyba w ramie');
+  assert.ok(pane.y0 >= fixed.frameT - 0.01 && pane.y1 <= fixed.h - fixed.frameT + 0.01, 'szyba miedzy ramami');
+  // jedno-/dwu-/trzyskrzydlowe uchylne
+  for (const [id, n] of [['single', 1], ['double', 2], ['triple', 3]]) {
+    const l = windowLayout({ winType: id });
+    assert.equal(l.kind, 'casement');
+    assert.equal(l.leaves.length, n, 'skrzydla ' + id);
+    assert.equal(l.leaves.filter((x) => x.pivot).length, 1, 'jedno skrzydlo otwierane ' + id);
+    assert.ok(l.handle, 'klamka ' + id);
+  }
+  // wywietrznik
+  const vent = windowLayout({ winType: 'vent' });
+  assert.equal(vent.vent, true);
+  assert.ok(vent.ventRect, 'wywietrznik w ukladzie');
+  assert.ok(vent.ventRect.w > 100 && vent.ventRect.y + vent.ventRect.h <= vent.h - vent.frameT + 0.01, 'wywietrznik pod gorna rama');
+});
+
+test('S127: drzwi tarasowe - 2-4 szklane panele do podlogi, prog 0, klamka', () => {
+  const d = windowDims({ winType: 'terrace' });
+  assert.equal(d.sill, 0);
+  assert.equal(d.top, d.h);
+  assert.ok(d.w >= 2000, 'szeroki modul');
+  assert.equal(d.style, 'sliding');
+  const l = windowLayout({ winType: 'terrace' });
+  assert.equal(l.kind, 'sliding');
+  assert.equal(l.leaves.length, 2, 'domyslnie 2 panele');
+  assert.equal(l.leaves.filter((x) => x.pivot).length, 1, 'pierwszy panel ruchomy');
+  assert.ok(l.leaves[0].travel > 0);
+  assert.ok(l.handle, 'klamka w drzwiach tarasowych');
+  // panele dochodza do podlogi (dolna rama) i mieszcza sie w swietle
+  for (const lf of l.leaves) {
+    assert.ok(lf.x >= -l.innerW / 2 - 0.01 && lf.x + lf.w <= l.innerW / 2 + 0.01, 'panel w swietle otworu');
+    assert.equal(lf.h, l.innerH);
+  }
+  // szerszy modul => 3-4 panele, ale nie wiecej niz maxSashes
+  assert.equal(windowLayout({ winType: 'terrace', w: 3600 }).leaves.length, 3);
+  assert.equal(windowLayout({ winType: 'terrace', w: 4800 }).leaves.length, 4);
+  assert.equal(windowLayout({ winType: 'terrace', w: 9000 }).leaves.length, 4);
+  // otwieralne (dwuklik) - nie jest stale
+  assert.equal(d.openable, true);
+});
+
+test('S127: rzut 2D - symbol drzwi tarasowych (panele przesuwne) i podzial skrzydel okna', () => {
+  store.setState(store.emptyState('S127'));
+  store.setRoom({ width: 5000, height: 2500, depth: 4000 });
+  store.setOpenings([{ id: 't1', type: 'window', wall: 'front', pos: 0.5, winType: 'terrace' }]);
+  let prims = planRender.buildPlanPrimitives({ dims: false });
+  let slideLines = prims.filter((p) => p.g === 'plan-opening' && p.t === 'line' && p.w === 14);
+  assert.equal(slideLines.length, 2, 'dwa panele przesuwne w rzucie');
+  store.setOpenings([{ id: 'w1', type: 'window', wall: 'back', pos: 0.5, winType: 'triple' }]);
+  prims = planRender.buildPlanPrimitives({ dims: false });
+  let ticks = prims.filter((p) => p.g === 'plan-opening' && p.t === 'line' && p.w === 6);
+  assert.equal(ticks.length, 2, 'trzy skrzydla = dwa slupki w rzucie');
+  store.setOpenings([{ id: 'f1', type: 'window', wall: 'back', pos: 0.5, winType: 'fixed' }]);
+  prims = planRender.buildPlanPrimitives({ dims: false });
+  ticks = prims.filter((p) => p.g === 'plan-opening' && p.t === 'line' && p.w === 6);
+  assert.equal(ticks.length, 0, 'okno stale bez podzialu skrzydel');
 });

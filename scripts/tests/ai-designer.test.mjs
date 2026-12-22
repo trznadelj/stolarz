@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import * as ad from '../../public/js/ai-designer.js';
 import * as templates from '../../public/js/templates.js';
 import * as decorations from '../../public/js/decorations.js';
+import * as wallGeo from '../../public/js/wall-geometry.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name) => fs.readFileSync(path.join(HERE, 'fixtures', name), 'utf8');
@@ -336,7 +337,7 @@ test('ai-designer: przyciąganie do ściany (szafka RTV na prawej ścianie) i ob
   const plan = ad.planPlacement(items, room());
   assert.equal(plan.placed.length, 1);
   const p = plan.placed[0];
-  assert.equal(p.x, 2300); // 2500 - 400/2
+  assert.equal(p.x, 2280); // 2500 - 20 (odstęp od ściany) - 400/2
   assert.equal(p.z, -700);
   assert.equal(p.ry, 90);
   assert.equal(p.moved, true);
@@ -347,7 +348,7 @@ test('ai-designer: przyciąganie do ściany (szafka RTV na prawej ścianie) i ob
 test('ai-designer: łóżko przyciągane do ściany tylnej, stół do siatki, mebel wypychany do wnętrza', () => {
   const bed = ad.planPlacement(parseItems([{ kind: 'lozko', x_mm: 0, z_mm: -900, ry_deg: 0 }]), room()).placed[0];
   assert.equal(bed.x, 0);
-  assert.equal(bed.z, -1000); // -2000 + 2000/2
+  assert.equal(bed.z, -980); // -2000 + 20 (odstęp od ściany) + 2000/2
   assert.equal(bed.ry, 0);
   assert.equal(bed.moved, true);
 
@@ -407,7 +408,7 @@ test('ai-designer: niskie biurko pod oknem jest dozwolone, telewizor nie wchodzi
   const winRoom = room({ width: 3500, depth: 4000, openings: [{ type: 'window', wall: 'left', pos: 0.5 }] });
   const desk = ad.planPlacement(parseItems([{ kind: 'biurko', x_mm: -1450, z_mm: 0, ry_deg: -90, height_mm: 750 }]), winRoom).placed[0];
   assert.ok(desk);
-  assert.equal(desk.x, -1450);
+  assert.equal(desk.x, -1430);
   assert.equal(desk.z, 0);
   assert.equal(desk.ry, -90);
 
@@ -427,7 +428,7 @@ test('ai-designer: szafka wisząca ma domyślne y=1450 i trafia na ścianę', ()
   assert.ok(p);
   assert.equal(p.kind, 'szafka-wiszaca');
   assert.equal(p.x, 0);
-  assert.equal(p.z, -1340); // -1500 + 320/2
+  assert.equal(p.z, -1320); // -1500 + 20 (odstęp od ściany) + 320/2
   assert.equal(p.ry, 0);
   assert.equal(p.y, 1450);
   assert.equal(p.width, 900);
@@ -487,7 +488,7 @@ test('ai-designer: omija istniejące meble (obstacles) z uwzględnieniem wysoko�
   const low = ad.planPlacement(parseItems([{ kind: 'komoda', x_mm: 0, z_mm: -1290, ry_deg: 0 }]), r2).placed[0];
   assert.ok(low);
   assert.equal(low.x, 0);
-  assert.equal(low.z, -1290);
+  assert.equal(low.z, -1270);
 });
 
 test('ai-designer: plan jest deterministyczny i zachowuje kolejność elementów', () => {
@@ -524,7 +525,7 @@ test('ai-designer: pełny salon z fixtures — wszystkie elementy mieszczą się
   const fur = plan.placed.find((p) => p.kind === 'rtv');
   assert.ok(fur);
   assert.equal(fur.ry, 90); // wyprostowany do prawej ściany
-  assert.equal(fur.x, 2300);
+  assert.equal(fur.x, 2280);
 });
 
 test('ai-designer: rotowane bryły (rotatedExtents / footprintBox)', () => {
@@ -541,4 +542,36 @@ test('ai-designer: rotowane bryły (rotatedExtents / footprintBox)', () => {
   assert.ok(Math.abs(b.z2 - 700) < 0.001);
   assert.equal(ad.snapAngle(7), 0);
   assert.equal(ad.snapAngle(28), 30);
+});
+
+// ── S125: odstęp od ściany (z-fighting) ─────────────────────────────────────────────────
+test('S125: meble przy ścianie mają 10 mm szczeliny od lica (koniec płyty half - 20 mm)', () => {
+  assert.equal(wallGeo.WALL_THICKNESS, 20);
+  assert.equal(wallGeo.WALL_HALF_THICKNESS, 10);
+  assert.equal(wallGeo.WALL_BACK_CLEARANCE, 10);
+  assert.equal(wallGeo.WALL_DOCK_INSET, 20);
+  const r = room();
+  const hw = r.width / 2, hd = r.depth / 2;
+  assert.equal(wallGeo.wallFaceCoord(hw), hw - 10);
+  assert.equal(wallGeo.wallDockLimit(hw), hw - 20);
+  const ward = ad.planPlacement(parseItems([{ kind: 'szafa-przesuwna', x_mm: 0, z_mm: -900, ry_deg: 0, width_mm: 2000, depth_mm: 620 }]), r).placed[0];
+  assert.ok(ward && ward.snappedTo === 'wall', 'szafa stoi przy ścianie');
+  assert.equal(ward.box.z1, -hd + 20);
+  assert.equal(wallGeo.wallDockGap(hd, ward.box.z1), 10, '10 mm od lica ściany (half - 10)');
+  // DRC liczy ścianę na half - 20: dock wypada na 0 mm (bez ostrzeżenia o szczelinie 12-150 mm)
+  assert.equal(Math.abs(ward.box.z1) - (hd - 20), 0);
+  // szafka RTV przy prawej ścianie też ma odstęp
+  const rtv = ad.planPlacement(parseItems([{ kind: 'rtv', x_mm: 2350, z_mm: -700, ry_deg: 90, width_mm: 1800, depth_mm: 400 }]), r).placed[0];
+  assert.equal(rtv.box.x2, hw - 20);
+  assert.equal(wallGeo.wallDockGap(hw, rtv.box.x2), 10);
+});
+
+test('S125: sciany mają polygonOffset (z-fighting), a snap/stawianie używają wspólnych stałych', () => {
+  const opts = wallGeo.wallSurfaceMaterialOptions();
+  assert.equal(opts.polygonOffset, true);
+  assert.ok(opts.polygonOffsetFactor > 0 && opts.polygonOffsetUnits > 0);
+  const sceneSrc = fs.readFileSync(path.join(HERE, '../../public/js/scene.js'), 'utf8');
+  assert.ok((sceneSrc.match(/wallSurfaceMaterialOptions\(\)/g) || []).length >= 3, 'wallMaterial + pas płytek');
+  const interSrc = fs.readFileSync(path.join(HERE, '../../public/js/interaction.js'), 'utf8');
+  assert.ok(interSrc.includes('wallDockLimit'), 'snap do ściany docks z odstępem');
 });

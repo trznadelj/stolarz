@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { materialFor } from './materials.js';
 import { PAINTING_STYLES, paintingTexture, customImageTexture, fitTextureCover } from './paintings.js';
+import { normalizeSinkType, normalizeSinkColor, normalizeSinkDrainSide, SINK_COLORS, SINK_GEOM } from './sink-types.js';
+import { faucetTypeById, normalizeFaucetColor, faucetColorById } from './element-catalog.js';
 
 // Warianty kolorystyczne zasłon (id → kolor tkaniny).
 export const CURTAIN_COLORS = {
@@ -147,24 +149,138 @@ export function applianceGroup(el, g) {
       g.add(cyl(rr, 2, burner, sx * w * 0.25, 9, sz * d * 0.25, 'y'));
     }
   } else if (el.appliance === 'sink') {
-    // Zlew nablatowy (drop-in) — widoczny także z góry: kołnierz-ramka na blacie, ciemna misa, odpływ, bateria.
-    const rimH = 18, fr = 46;
-    const basinMat = new THREE.MeshStandardMaterial({ color: 0x3c434a, metalness: 0.75, roughness: 0.35 });
-    g.add(mk(w, 8, d, steel, 0, 4, 0)); // podstawa kołnierza
-    const fh = rimH - 8, fy = 8 + fh / 2;
-    g.add(mk(w, fh, fr, steel, 0, fy, -d / 2 + fr / 2)); // ramka: tył
-    g.add(mk(w, fh, fr, steel, 0, fy, d / 2 - fr / 2)); // przód
-    g.add(mk(fr, fh, d - 2 * fr, steel, -w / 2 + fr / 2, fy, 0)); // lewy
-    g.add(mk(fr, fh, d - 2 * fr, steel, w / 2 - fr / 2, fy, 0)); // prawy
-    g.add(mk(w - 2 * fr, 2, d - 2 * fr, basinMat, 0, 14, 0)); // misa (widoczna w ramce, 3 mm poniżej krawędzi)
-    g.add(cyl(26, 3, steel, 0, 15.5, -d * 0.03, 'y')); // sitko odpływu
-    g.add(cyl(10, 4, new THREE.MeshStandardMaterial({ color: 0x111317, metalness: 0.3, roughness: 0.5 }), 0, 16.2, -d * 0.03, 'y'));
-    for (let i = 1; i <= 4; i++) g.add(mk(w - 2 * fr - 60, 1.5, 4, darkSteel, 0, 15.2, d / 2 - fr - 30 - i * 18)); // rowki odpływu
-    const tz = -d / 2 + fr / 2, ty = rimH; // bateria na tylnym skrzydle ramki
-    g.add(cyl(17, 16, steel, 0, ty + 8, tz, 'y'));
-    g.add(cyl(11, 215, steel, 0, ty + 112, tz, 'y'));
-    g.add(cyl(10, d * 0.42, steel, 0, ty + 218, tz + d * 0.21, 'z'));
-    g.add(cyl(12, 18, darkSteel, 0, ty + 227, tz, 'y'));
+    // Biblioteka zlewów (typy jak w sklepach branżowych): nablatowe 1- / 1,5- / 2-komorowe,
+    // z ociekaczem, podblatowy (undermount) i ceramiczny/granitowy.
+    // Lokalnie: y = 0 to górna płaszczyzna blatu (zlew siedzi w wycięciu blatu), +z = przód (do pomieszczenia).
+    const sType = normalizeSinkType(el.sinkType);
+    const ceramic = sType === 'ceramic';
+    const under = sType === 'undermount';
+    const rimW = ceramic ? SINK_GEOM.rimWceramic : SINK_GEOM.rimW;
+    const rimH = under ? 0 : (ceramic ? SINK_GEOM.rimHceramic : SINK_GEOM.rimH);
+    const basinDepth = ceramic ? SINK_GEOM.basinDepthCeramic : SINK_GEOM.basinDepth;
+    const colHex = SINK_COLORS[normalizeSinkColor(el.sinkColor)];
+    const rimMat = ceramic
+      ? new THREE.MeshStandardMaterial({ color: colHex, metalness: 0.04, roughness: 0.32 })
+      : steel;
+    const basinMat = ceramic
+      ? new THREE.MeshStandardMaterial({ color: new THREE.Color(colHex).multiplyScalar(0.84), metalness: 0.04, roughness: 0.4 })
+      : new THREE.MeshStandardMaterial({ color: 0x4a525a, metalness: 0.72, roughness: 0.34 });
+    const drainDark = new THREE.MeshStandardMaterial({ color: 0x14171b, metalness: 0.3, roughness: 0.5 });
+    const addPart = (m, part) => { m.userData.sinkPart = part; g.add(m); return m; };
+    const addBox = (bw, bh, bd, mat, x, y, z, part) => addPart(mk(bw, bh, bd, mat, x, y, z), part);
+    // wnętrze pomiędzy ramkami (albo pod blatem dla undermount)
+    const innerX0 = under ? -w / 2 + 2 : -w / 2 + rimW;
+    const innerX1 = under ? w / 2 - 2 : w / 2 - rimW;
+    const innerZ0 = under ? -d / 2 + 2 : -d / 2 + rimW;
+    const innerZ1 = under ? d / 2 - 2 : d / 2 - rimW;
+    const ow = innerX1 - innerX0, od = innerZ1 - innerZ0;
+    const tubTop = under ? -SINK_GEOM.counterThickness : rimH;
+
+    // Ramka nablatowa (kołnierz na blacie, zakrywa krawędź wycięcia) — brak dla undermount.
+    if (!under) {
+      addBox(w, rimH, rimW, rimMat, 0, rimH / 2, -d / 2 + rimW / 2, 'rim');
+      addBox(w, rimH, rimW, rimMat, 0, rimH / 2, d / 2 - rimW / 2, 'rim');
+      addBox(rimW, rimH, Math.max(1, d - 2 * rimW), rimMat, -w / 2 + rimW / 2, rimH / 2, 0, 'rim');
+      addBox(rimW, rimH, Math.max(1, d - 2 * rimW), rimMat, w / 2 - rimW / 2, rimH / 2, 0, 'rim');
+    }
+
+    // Misa: dno + cztery ściany schodzące w dół (głębokość widoczna z góry i w 3D).
+    const tub = (x0, x1, z0, z1, floorY, wallT = 5) => {
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, bw = x1 - x0, bd = z1 - z0;
+      const hh = tubTop - floorY, cy = floorY + hh / 2;
+      addBox(bw, 6, bd, basinMat, cx, floorY + 3, cz, 'basin');
+      addBox(bw, hh, wallT, basinMat, cx, cy, z0 + wallT / 2, 'basin');
+      addBox(bw, hh, wallT, basinMat, cx, cy, z1 - wallT / 2, 'basin');
+      addBox(wallT, hh, bd, basinMat, x0 + wallT / 2, cy, cz, 'basin');
+      addBox(wallT, hh, bd, basinMat, x1 - wallT / 2, cy, cz, 'basin');
+      return { cx, cz, bw, bd, floorTop: floorY + 6, x0, x1, z0, z1 };
+    };
+    const drain = (cx, cz, floorTop, r = 26) => {
+      addPart(cyl(r, 5, steel, cx, floorTop + 2.5, cz, 'y'), 'drain');
+      addPart(cyl(Math.max(8, r * 0.36), 6, drainDark, cx, floorTop + 3.2, cz, 'y'), 'drain');
+    };
+    const overflow = (cx, zInner, topY) => {
+      addBox(46, 16, 3, steel, cx, topY - 36, zInner + 1.5, 'overflow');
+      addBox(32, 9, 4, drainDark, cx, topY - 36, zInner + 2.6, 'overflow');
+    };
+
+    let deckZ = -d / 2 + rimW / 2;
+    let deckY = rimH;
+
+    if (sType === 'drainer') {
+      // Misa + żebrowany ociekacz (strona wg el.sinkDrainSide).
+      const side = normalizeSinkDrainSide(el.sinkDrainSide);
+      const gapW = 14, drW = Math.round(ow * 0.4), bowlW = ow - drW - gapW;
+      const bowlX0 = side === 'right' ? innerX0 : innerX1 - bowlW;
+      const bowlX1 = bowlX0 + bowlW;
+      const drX0 = side === 'right' ? innerX1 - drW : innerX0;
+      const drX1 = drX0 + drW;
+      const b = tub(bowlX0, bowlX1, innerZ0, innerZ1, -basinDepth);
+      drain(b.cx, b.cz + od * 0.06, b.floorTop, Math.min(26, bowlW * 0.14));
+      overflow(b.cx, innerZ0 + 5, rimH);
+      const sepX = side === 'right' ? bowlX1 + gapW / 2 : drX1 + gapW / 2;
+      addBox(gapW + 8, rimH, od, rimMat, sepX, rimH / 2, 0, 'rim');
+      // ociekacz: taca (niżej niż ramka) + równoległe żebra odprowadzające wodę do misy
+      const trayY = rimH - 10, drCx = (drX0 + drX1) / 2;
+      addBox(drW, 6, od, basinMat, drCx, trayY - 3, 0, 'drainer');
+      const nRib = Math.max(4, Math.round(drW / 26));
+      for (let i = 0; i < nRib; i++) {
+        const rx = drX0 + ((i + 0.5) * drW) / nRib;
+        addBox(Math.min(10, (drW / nRib) * 0.42), 5, od - 26, rimMat, rx, trayY + 2.5, 0, 'drainer');
+      }
+    } else if (sType === 'bowl15') {
+      // 1,5-komorowy: duża misa + mniejsza misa pomocnicza (płycej).
+      const divW = 12, mainW = Math.round((ow - divW) * 0.63), auxW = ow - divW - mainW;
+      const m = tub(innerX0, innerX0 + mainW, innerZ0, innerZ1, -basinDepth);
+      const a = tub(innerX1 - auxW, innerX1, innerZ0, innerZ1, -SINK_GEOM.auxDepth);
+      const divX = innerX0 + mainW + divW / 2;
+      addBox(divW, rimH + basinDepth, od, basinMat, divX, (rimH - basinDepth) / 2, 0, 'basin');
+      addBox(divW + 6, 4, od, rimMat, divX, rimH - 2, 0, 'rim');
+      drain(m.cx, m.cz, m.floorTop, 26);
+      drain(a.cx, a.cz, a.floorTop, 18);
+      overflow(m.cx, innerZ0 + 5, rimH);
+    } else if (sType === 'double') {
+      // 2-komorowy: dwie równe misy z osobnymi odpływami i przelewami.
+      const divW = 12, bw = (ow - divW) / 2;
+      const l = tub(innerX0, innerX0 + bw, innerZ0, innerZ1, -basinDepth);
+      const r = tub(innerX1 - bw, innerX1, innerZ0, innerZ1, -basinDepth);
+      addBox(divW, rimH + basinDepth, od, basinMat, 0, (rimH - basinDepth) / 2, 0, 'basin');
+      addBox(divW + 6, 4, od, rimMat, 0, rimH - 2, 0, 'rim');
+      drain(l.cx, l.cz, l.floorTop, 22);
+      drain(r.cx, r.cz, r.floorTop, 22);
+      overflow(l.cx, innerZ0 + 5, rimH);
+      overflow(r.cx, innerZ0 + 5, rimH);
+    } else {
+      // 1-komorowy: stalowy nablatowy (domyślny), ceramiczny/granitowy albo podblatowy.
+      const wallT = under ? 8 : 5;
+      let z0 = innerZ0, z1 = innerZ1;
+      if (under) { z0 = -d / 2 + 10; z1 = d / 2 - 10; }
+      const b = tub(innerX0, innerX1, z0, z1, -basinDepth, wallT);
+      drain(b.cx, b.cz + b.bd * 0.04, b.floorTop, ceramic ? 28 : 26);
+      overflow(b.cx, z0 + wallT + 1, tubTop);
+      if (under) {
+        // listwa montażowa baterii na blacie przy tylnej krawędzi otworu (zlew bez ramki)
+        addBox(110, 8, 38, rimMat, 0, 4, -d / 2 + 12, 'deck');
+        deckZ = -d / 2 + 12;
+        deckY = 8;
+      }
+    }
+
+    // Bateria (kran) jednouchwytowa: podstawa, korpus, wylewka z perlatorom, dźwignia z boku.
+    // Nablatowe: na tylnym skrzydle ramki (deckZ = -d/2 + rimW/2); podblatowy: na listwie przy krawędzi blatu.
+    const baseR = SINK_GEOM.faucetBaseR, baseH = 10, collarH = 8, bodyH = 185;
+    const reach = Math.max(150, Math.min(d * 0.44, 200));
+    const topYF = deckY + baseH + collarH + bodyH;
+    const addFaucet = (m) => addPart(m, 'faucet');
+    addFaucet(cyl(baseR, baseH, steel, 0, deckY + baseH / 2, deckZ, 'y'));
+    addFaucet(cyl(baseR * 0.78, collarH, darkSteel, 0, deckY + baseH + collarH / 2, deckZ, 'y'));
+    addFaucet(cyl(11, bodyH, steel, 0, deckY + baseH + collarH + bodyH / 2, deckZ, 'y'));
+    addFaucet(cyl(9, reach, steel, 0, topYF, deckZ + reach / 2, 'z'));
+    addFaucet(cyl(10, 30, steel, 0, topYF - 13, deckZ + reach - 10, 'y'));
+    addFaucet(cyl(8, 10, drainDark, 0, topYF - 31, deckZ + reach - 10, 'y'));
+    addFaucet(cyl(12, 16, darkSteel, 14, topYF - 6, deckZ, 'x'));
+    addFaucet(cyl(6, 62, steel, 46, topYF + 2, deckZ, 'x'));
+    g.userData.sink = { type: sType, rimH, rimW, basinDepth, tubTop, deckZ, deckY, under, drainSide: normalizeSinkDrainSide(el.sinkDrainSide) };
   } else if (el.appliance === 'fridge') {
     // lodówka wolnostojąca: korpus + linia mroźnik/chłodziarka + uchwyty
     g.add(mk(w, h, d, white, 0, h / 2, 0));
@@ -184,27 +300,226 @@ export function applianceGroup(el, g) {
     // panel sterowania + filtry na dole korpusu
     g.add(mk(w * 0.85, 14, d * 0.85, darkSteel, 0, 10, 0));
     g.add(mk(w * 0.3, 6, 6, glass, w * 0.25, 24, 0)); // przycisk
-  } else if (el.appliance === 'socket' || el.appliance === 'socket2' || el.appliance === 'switch' || el.appliance === 'switch2') {
-    // Elektryka: gniazda i przełączniki (płytka na ścianę, lokalnie: dół w y=0, przód +z)
+  } else if (el.appliance === 'socket' || el.appliance === 'socket2') {
+    // Gniazdo typu E (polski "kontakt"): okrągła tarcza/puszka, 2 otwory + wystający bolec uziemienia (typ E).
+    // Biel/kość, czytelne na ścianie; podwójne = dwa niezależne moduły obok siebie.
+    // Lokalnie: dół w y=0, przód +z, tył puszki przy ścianie (z = -d/2).
+    const ivory = new THREE.MeshStandardMaterial({ color: 0xf0e9d8, roughness: 0.5, metalness: 0.04 });
+    const ivoryLight = new THREE.MeshStandardMaterial({ color: 0xf8f4e9, roughness: 0.38, metalness: 0.04 });
+    const shade = new THREE.MeshStandardMaterial({ color: 0xdcd3bd, roughness: 0.55, metalness: 0.04 });
+    const hole = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.7 });
+    const pinMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd0, metalness: 0.85, roughness: 0.28 });
+    const n = el.appliance === 'socket2' ? 2 : 1;
+    const R = Math.min(36, w / (2 * n) - 4);
+    const backZ = -d / 2;
+    const baseH = Math.max(5, d * 0.62);
+    const baseZ = backZ + baseH / 2;
+    const faceZ = backZ + baseH;
+    const faceT = 2.4;
+    const centerY = h / 2;
+    const addPart = (mesh, part) => { mesh.userData.socketPart = part; g.add(mesh); return mesh; };
+    for (let i = 0; i < n; i++) {
+      const cx = n === 1 ? 0 : (i === 0 ? -w / 4 : w / 4);
+      // okrągła puszka/tarcza przy ścianie
+      addPart(cyl(R, baseH, ivory, cx, centerY, baseZ, 'z'), 'disc');
+      // ozdobny pierścień wokół tarczy (torus w płaszczyźnie XY, oś Z)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(R - 2.2, 1.5, 8, 32), ivoryLight);
+      ring.position.set(cx, centerY, faceZ - 0.4);
+      ring.userData.socketPart = 'ring';
+      ring.castShadow = true; ring.receiveShadow = true; g.add(ring);
+      // jaśniejsza wkładka z tworzywa
+      addPart(cyl(R * 0.72, faceT, ivoryLight, cx, centerY, faceZ + faceT / 2, 'z'), 'face');
+      // 2 otwory na bolce (symetrycznie poziomo)
+      for (const sx of [-1, 1]) {
+        addPart(cyl(3.3, 1.1, hole, cx + sx * 10, centerY - 5, faceZ + faceT + 0.35, 'z'), 'hole');
+      }
+      // wystający metalowy bolec uziemienia (typ E) — nad otworami
+      const pinBase = faceZ + faceT;
+      const pinLen = 6;
+      addPart(cyl(2.7, pinLen, pinMat, cx, centerY + 14, pinBase + pinLen / 2, 'z'), 'pin');
+      const pinTip = new THREE.Mesh(new THREE.SphereGeometry(2.7, 12, 8), pinMat);
+      pinTip.position.set(cx, centerY + 14, pinBase + pinLen);
+      pinTip.userData.socketPart = 'pin';
+      pinTip.castShadow = true; g.add(pinTip);
+      // lekka warga wokół otworów
+      const well = new THREE.Mesh(new THREE.TorusGeometry(17, 1.2, 8, 28), shade);
+      well.position.set(cx, centerY - 1, faceZ + faceT + 0.1);
+      well.userData.socketPart = 'well';
+      g.add(well);
+    }
+  } else if (el.appliance === 'switch' || el.appliance === 'switch2') {
+    // Przełączniki (płytka na ścianę, lokalnie: dół w y=0, przód +z)
     const plate = new THREE.MeshStandardMaterial({ color: 0xf4f4f1, roughness: 0.55, metalness: 0.05 });
     const rocker = new THREE.MeshStandardMaterial({ color: 0xfbfbf9, roughness: 0.4, metalness: 0.05 });
     const hole = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6 });
     const pz = d / 2;
     g.add(mk(w, h, d, plate, 0, h / 2, 0));
-    const n = (el.appliance === 'socket2' || el.appliance === 'switch2') ? 2 : 1;
+    const n = el.appliance === 'switch2' ? 2 : 1;
     for (let i = 0; i < n; i++) {
       const cx = n === 1 ? 0 : (i === 0 ? -w / 4 : w / 4);
-      if (el.appliance === 'socket' || el.appliance === 'socket2') {
-        g.add(mk(46, 46, 2, rocker, cx, h * 0.5, pz + 1)); // ramka gniazda
-        g.add(cyl(6, 3, hole, cx - 11, h * 0.46, pz + 2, 'z'));
-        g.add(cyl(6, 3, hole, cx + 11, h * 0.46, pz + 2, 'z'));
-        g.add(cyl(4, 3, hole, cx, h * 0.68, pz + 2, 'z')); // bolec ochronny
-      } else {
-        const rw = Math.min(40, w / n * 0.55), rh = h * 0.6;
-        g.add(mk(rw, rh, 6, rocker, cx, h * 0.5, pz + 3)); // klawisz
-        g.add(mk(rw * 0.9, 2, 2, hole, cx, h * 0.5, pz + 6.2));
+      const rw = Math.min(40, w / n * 0.55), rh = h * 0.6;
+      g.add(mk(rw, rh, 6, rocker, cx, h * 0.5, pz + 3)); // klawisz
+      g.add(mk(rw * 0.9, 2, 2, hole, cx, h * 0.5, pz + 6.2));
+    }
+  } else if (el.appliance === 'radiator') {
+    // Grzejnik płytowy (S132): biały panel z pionowymi żebrami, kratka górna, zawory i śruby.
+    // Lokalnie: dół w y=0, przód +z, tył płyty przy ścianie (z = -d/2).
+    const paint = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.42, metalness: 0.08 });
+    const shade = new THREE.MeshStandardMaterial({ color: 0xdfe2e4, roughness: 0.5, metalness: 0.1 });
+    const ventDark = new THREE.MeshStandardMaterial({ color: 0x2e3237, roughness: 0.65, metalness: 0.2 });
+    const valveWhite = new THREE.MeshStandardMaterial({ color: 0xf7f7f5, roughness: 0.35, metalness: 0.1 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xc8ccd0, metalness: 0.85, roughness: 0.25 });
+    const panelD = Math.max(30, d * 0.5);
+    g.add(mk(w - 24, h - 24, panelD, shade, 0, h / 2, -d / 2 + panelD / 2));
+    const nRibs = Math.max(8, Math.min(16, Math.round(w / 80)));
+    const innerW = w - 36;
+    const pitch = innerW / nRibs;
+    const ribD = Math.max(18, d * 0.42);
+    const ribH = h - 70;
+    for (let i = 0; i < nRibs; i++) {
+      const x = -innerW / 2 + pitch * (i + 0.5);
+      g.add(mk(pitch * 0.62, ribH, ribD, paint, x, h / 2, d / 2 - ribD / 2 - 6));
+    }
+    // górna kratka (szczeliny) i dolna listwa
+    g.add(mk(w, 20, d - 10, paint, 0, h - 10, 0));
+    const slotN = Math.max(6, Math.round(w / 60));
+    for (let i = 0; i < slotN; i++) {
+      const x = -w / 2 + 20 + (w - 40) * (i + 0.5) / slotN;
+      g.add(mk((w - 40) / slotN * 0.45, 1.6, d * 0.3, ventDark, x, h - 0.8, d * 0.06));
+    }
+    g.add(mk(w, 18, d - 10, paint, 0, 9, 0));
+    // zawory: termostat (lewa) i zawór powrotny (prawa) przy dolnym narożniku
+    for (const sx of [-1, 1]) {
+      const vx = sx * (w / 2 - 16);
+      g.add(cyl(10, 34, chrome, vx, 36, d / 2 - 20, 'y'));
+      g.add(cyl(10, 18, valveWhite, vx, 36, d / 2 - 11, 'z'));
+      g.add(cyl(8, 18, chrome, vx, 12, -d / 2 + 12, 'y'));
+    }
+    // śruby / zaślepki z przodu (naroża) i uchwyty montażowe do ściany
+    for (const sx of [-1, 1]) for (const sy of [28, h - 28]) {
+      g.add(cyl(4, 2, chrome, sx * (w / 2 - 9), sy, d / 2 - 1, 'z'));
+    }
+    for (const sx of [-1, 1]) g.add(mk(24, 16, 10, chrome, sx * (w / 2 - 70), h - 60, -d / 2 + 5));
+  } else if (el.appliance === 'radiator-ladder') {
+    // Grzejnik drabinkowy łazienkowy (S132): chrom, dwie pionowe kolumny + poprzeczki, zawory.
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.85, roughness: 0.22 });
+    const whiteM = new THREE.MeshStandardMaterial({ color: 0xf3f3f0, metalness: 0.15, roughness: 0.35 });
+    const sideR = 13;
+    const sideX = w / 2 - 40;
+    for (const side of [-1, 1]) {
+      g.add(cyl(sideR, h - 16, chrome, side * sideX, h / 2, 0, 'y'));
+      g.add(cyl(11, 44, chrome, side * sideX, 30, 0, 'y'));
+      g.add(cyl(9, 16, whiteM, side * sideX, 26, 20, 'z'));
+      g.add(mk(22, 14, 16, chrome, side * sideX, h - 40, -d / 2 + 8));
+    }
+    const barR = 10;
+    const barN = Math.max(8, Math.round((h - 220) / 65));
+    const topBar = h - 110, botBar = 110;
+    for (let i = 0; i < barN; i++) {
+      const y = barN > 1 ? topBar + (botBar - topBar) * i / (barN - 1) : h / 2;
+      g.add(cyl(barR, 2 * sideX, chrome, 0, y, 0, 'x'));
+    }
+  } else if (el.appliance === 'heating-pipes') {
+    // Rury grzewcze od podłogi do dolnego zaworu grzejnika (S132): 2 rury fi 20, rozety, kolanka i zawór.
+    const pipeM = new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.4, metalness: 0.08 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xc6cacf, metalness: 0.85, roughness: 0.25 });
+    const valveM = new THREE.MeshStandardMaterial({ color: 0xfbfbf9, roughness: 0.35, metalness: 0.1 });
+    const r = 10, px = 42;
+    const topY = h - 12;
+    for (const sx of [-1, 1]) {
+      g.add(cyl(18, 6, chrome, sx * px, 3, -12, 'y')); // rozeta podłogowa
+      g.add(cyl(r, topY, pipeM, sx * px, topY / 2, -12, 'y'));
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(12, 16, 12), chrome);
+      elbow.position.set(sx * px, topY, -12); elbow.castShadow = true; g.add(elbow);
+      g.add(cyl(r, 28, pipeM, sx * px, topY, 2, 'z')); // odejście w stronę grzejnika
+      g.add(mk(26, 10, 6, chrome, sx * px, Math.min(topY - 40, h * 0.5), -d / 2 + 3)); // uchwyt do ściany
+    }
+    // zawór termostatyczny (lewa rura) i zaślepka (prawa)
+    g.add(cyl(12, 18, valveM, -px, topY, 24, 'z'));
+    g.add(cyl(12, 10, chrome, px, topY, 20, 'z'));
+  } else if (el.appliance === 'heating-riser') {
+    // Dwie pionowe rury grzewcze przy ścianie (S132): 2 m, fi 20, rozety i obejmy mocujące.
+    const pipeM = new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.4, metalness: 0.08 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xc6cacf, metalness: 0.85, roughness: 0.25 });
+    const r = 10, px = 28;
+    for (const sx of [-1, 1]) {
+      g.add(cyl(16, 6, chrome, sx * px, 3, -8, 'y'));
+      g.add(cyl(r, h, pipeM, sx * px, h / 2, -8, 'y'));
+      const clipN = Math.max(2, Math.round(h / 700));
+      for (let i = 0; i < clipN; i++) {
+        const cy = h * (0.18 + 0.64 * i / Math.max(1, clipN - 1));
+        g.add(mk(30, 12, 12, chrome, sx * px, cy, -d / 2 + 6));
       }
     }
+  } else if (el.appliance === 'heating-pipes-horizontal') {
+    // Poziome rury grzewcze przy podłodze (S132): dwie rury fi 20 na podporach, długość ~1 m.
+    const pipeM = new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.4, metalness: 0.08 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xc6cacf, metalness: 0.85, roughness: 0.25 });
+    const r = 10;
+    const pipeLen = w - 24;
+    for (const sz of [-1, 1]) {
+      g.add(cyl(r, pipeLen, pipeM, 0, 20, sz * 18, 'x'));
+      for (const sx of [-1, 1]) {
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), pipeM);
+        cap.position.set(sx * (pipeLen / 2), 20, sz * 18); cap.castShadow = true; g.add(cap);
+      }
+    }
+    for (const sx of [-1, 1]) {
+      const bx = sx * (w * 0.32);
+      g.add(mk(34, 8, d, chrome, bx, 4, 0)); // podstawa podpory
+      for (const sz of [-1, 1]) g.add(mk(34, 32, 4, chrome, bx, 20, sz * (d / 2 - 2)));
+    }
+  } else if (el.appliance === 'vent-grille') {
+    // Kratka wentylacyjna ścienna (S132): biała ramka + żaluzja, wpuszczona w ścianę (wallGap < 0).
+    const frameM = new THREE.MeshStandardMaterial({ color: 0xf5f5f2, roughness: 0.45, metalness: 0.03 });
+    const slatM = new THREE.MeshStandardMaterial({ color: 0xe6e8e8, roughness: 0.5, metalness: 0.03 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x20242a, roughness: 0.85 });
+    const screwM = new THREE.MeshStandardMaterial({ color: 0xcfd3d6, metalness: 0.8, roughness: 0.3 });
+    const addV = (mesh, part) => { mesh.userData.ventPart = part; g.add(mesh); return mesh; };
+    const ft = 14;
+    const frontZ = d / 2 - 5;
+    addV(mk(w, ft, 10, frameM, 0, h - ft / 2, frontZ), 'frame');
+    addV(mk(w, ft, 10, frameM, 0, ft / 2, frontZ), 'frame');
+    addV(mk(ft, h - 2 * ft, 10, frameM, -(w / 2 - ft / 2), h / 2, frontZ), 'frame');
+    addV(mk(ft, h - 2 * ft, 10, frameM, w / 2 - ft / 2, h / 2, frontZ), 'frame');
+    // kanał wpuszczony w ścianę (niewidoczny w pokoju) — trzyma głębokość kratki
+    addV(mk(w - 16, h - 16, 8, darkM, 0, h / 2, -d / 2 + 4), 'duct');
+    // ciemne tło żaluzji tuż przed licem ściany (widoczne między listewkami)
+    addV(mk(w - 20, h - 20, 2, darkM, 0, h / 2, -2), 'back');
+    const innerW = w - 2 * ft - 4;
+    const slatN = Math.max(6, Math.round((h - 2 * ft - 10) / 13));
+    const y0 = ft + 8, y1 = h - ft - 8;
+    for (let i = 0; i < slatN; i++) {
+      const y = slatN > 1 ? y0 + (y1 - y0) * i / (slatN - 1) : h / 2;
+      const sl = new THREE.Mesh(new THREE.BoxGeometry(innerW, 2.4, 12), slatM);
+      sl.position.set(0, y, 3);
+      sl.rotation.x = -0.6;
+      sl.castShadow = true; sl.receiveShadow = true;
+      addV(sl, 'slat');
+    }
+    for (const sx of [-1, 1]) addV(cyl(3, 1.6, screwM, sx * (w / 2 - ft / 2), 7, d / 2 - 0.8, 'z'), 'screw');
+  } else if (el.appliance === 'vent-ceiling') {
+    // Okrągła kratka wentylacyjna sufitowa (S132): Ø150, lokalnie y=0 to sufit, geometry w dół.
+    // Pierścień (torus) zamiast pełnej tarczy — żaluzja i ciemny kanał widoczne z dołu i w ikonie 3D.
+    const frameM = new THREE.MeshStandardMaterial({ color: 0xf4f4f1, roughness: 0.45, metalness: 0.03 });
+    const slatM = new THREE.MeshStandardMaterial({ color: 0xe4e6e6, roughness: 0.5, metalness: 0.03 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: 0.85 });
+    const R = Math.min(w, d) / 2;
+    const tubeR = Math.max(8, R * 0.15);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R - tubeR, tubeR, 12, 40), frameM);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -tubeR;
+    ring.castShadow = true; ring.receiveShadow = true; g.add(ring);
+    g.add(cyl(R - tubeR * 2, 2, darkM, 0, -tubeR - 3, 0, 'y')); // ciemny kanał za żaluzją
+    const vaneN = 8;
+    for (let i = 0; i < vaneN; i++) {
+      const a = (i / vaneN) * Math.PI;
+      const vane = new THREE.Mesh(new THREE.BoxGeometry((R - tubeR) * 1.8, 2, 2), slatM);
+      vane.position.set(0, -tubeR - 1, 0);
+      vane.rotation.y = a;
+      vane.castShadow = true; g.add(vane);
+    }
+    g.add(cyl(R * 0.24, 4, slatM, 0, -tubeR - 2, 0, 'y')); // środkowa śruba/piasta
   } else if (el.appliance === 'sofa3' || el.appliance === 'sofa2' || el.appliance === 'armchair') {
     // Tapicerowane: sofa 3-/2-osobowa albo fotel (proceduralnie: siedziska, oparcia, podłokietniki, nogi)
     const nSeats = el.appliance === 'sofa3' ? 3 : (el.appliance === 'sofa2' ? 2 : 1);
@@ -680,17 +995,29 @@ export function applianceGroup(el, g) {
     for (let i = 0; i < 3; i++) g.add(mk(80, 22, 5, steel, px, h / 2 - i * 34, d / 2 + 1)); // przyciski
     g.add(cyl(20, 14, darkSteel, px, 46, d / 2 + 7, 'z')); // pokrętło
   } else if (el.appliance === 'fridgebuilt') {
-    // Lodówka do zabudowy (front 540 x ~1750): korpus wpuszczony w niszę, dwa fronty meblowe (dół biały, góra dąb)
+    // Lodówka do zabudowy: fronty meblowe w materiale kuchni (materialId / frontMaterial / mat),
+    // ciemny korpus wpuszczony w niszę (nie prześwituje bielą w szczelinach), szczeliny 4 mm, uchwyty poziome.
+    // Poza kuchnią (brak materiału) — dotychczasowy wygląd: dół biały, góra dąb.
     const oak = new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.7, metalness: 0.02 });
-    const gapM = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.7 });
-    const seam = 5;
+    const frontSrc = { materialId: el.frontMaterial || el.mat || el.materialId || null, grain: el.grain || 0, width: w, height: h };
+    const frontMat = materialFor(frontSrc);
+    const hasFrontMat = !!(frontSrc.materialId && frontMat && frontMat.name && frontMat.name !== 'default');
+    const lowerMat = hasFrontMat ? frontMat : white;
+    const upperMat = hasFrontMat ? frontMat : oak;
+    const body = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.65, metalness: 0.25 });
+    const gapM = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85 });
+    const reveal = 4;
+    const seam = 4;
     const lowerH = Math.round((h - seam) * 0.64), upperH = h - seam - lowerH;
-    g.add(mk(w - 30, h - 30, d - 30, white, 0, h / 2, -16)); // korpus w niszy
-    g.add(mk(w - 4, lowerH - 2, 18, white, 0, 2 + lowerH / 2, d / 2 - 9)); // front dolny (chłodziarka)
-    g.add(mk(w - 4, upperH - 2, 18, oak, 0, lowerH + seam + upperH / 2, d / 2 - 9)); // front górny (zamrażarka)
-    g.add(mk(w - 8, seam, 16, gapM, 0, lowerH + seam / 2, d / 2 - 12)); // szczelina między skrzydłami
-    g.add(mk(w - 120, 16, 22, steel, 0, lowerH - 60, d / 2 + 12)); // uchwyt dolny
-    g.add(mk(w - 120, 16, 22, steel, 0, lowerH + seam + 60, d / 2 + 12)); // uchwyt górny
+    const frontT = 18;
+    const zF = d / 2 - frontT / 2;
+    g.add(mk(w - 24, h - 12, d - 30, body, 0, h / 2, -16)); // ciemny korpus w niszy
+    g.add(mk(w - 6, seam + 2, 14, gapM, 0, lowerH + seam / 2, zF - 6)); // cień szczeliny między frontami
+    g.add(mk(w - 8, lowerH - reveal, frontT, lowerMat, 0, reveal + (lowerH - reveal) / 2, zF)); // front dolny (chłodziarka)
+    g.add(mk(w - 8, h - reveal - (lowerH + seam), frontT, upperMat, 0, lowerH + seam + (h - reveal - (lowerH + seam)) / 2, zF)); // front górny (zamrażarka)
+    const handleW = Math.min(w - 120, 360);
+    g.add(mk(handleW, 14, 22, steel, 0, lowerH - 52, d / 2 + 10)); // uchwyt dolny (pod szczeliną)
+    g.add(mk(handleW, 14, 22, steel, 0, lowerH + seam + 52, d / 2 + 10)); // uchwyt górny (nad szczeliną)
   } else if (el.appliance === 'waste-bin') {
     // Kosz na śmieci 30 l (wkład wyciągany): korpus, kołnierz, uchwyt
     const bin = new THREE.MeshStandardMaterial({ color: 0x7d8a94, roughness: 0.55, metalness: 0.1 });
@@ -701,6 +1028,32 @@ export function applianceGroup(el, g) {
     g.add(mk(w, 18, d, rim, 0, bh - 9, 0));
     g.add(mk(w - 36, 4, d - 36, inside, 0, bh - 2, 0));
     g.add(mk(w * 0.42, 14, 14, rim, 0, bh - 36, d / 2 - 4));
+  } else if (el.appliance === 'table') {
+    // Stół jadalniany (proceduralny): blat 38 mm, rama pod blatem, 4 nogi, poprzeczki; ciepły dąb.
+    // Origin w środku podstawy (y = 0 to podłoga, blat na y = h).
+    const wood = new THREE.MeshStandardMaterial({ color: 0xb98a58, roughness: 0.5, metalness: 0.05 });
+    const woodDark = new THREE.MeshStandardMaterial({ color: 0x8a6540, roughness: 0.55, metalness: 0.05 });
+    const topT = Math.min(60, Math.max(24, Number(el.topThickness) || 38));
+    const legS = Math.min(90, Math.max(50, Math.round(w * 0.05)));
+    const legH = Math.max(200, h - topT);
+    g.add(mk(w, topT, d, wood, 0, h - topT / 2, 0)); // blat 38 mm
+    // krawędź blatu (delikatne podcięcie / fazka pod blatem)
+    g.add(mk(w - 36, 10, d - 36, woodDark, 0, h - topT - 5, 0));
+    const insetX = Math.min(w / 2 - legS / 2, legS / 2 + Math.max(30, w * 0.06));
+    const insetZ = Math.min(d / 2 - legS / 2, legS / 2 + Math.max(30, d * 0.06));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      g.add(mk(legS, legH, legS, woodDark, sx * (w / 2 - insetX), legH / 2, sz * (d / 2 - insetZ))); // nogi
+    }
+    const apronH = Math.min(80, Math.max(40, legH * 0.12));
+    const apronY = legH - apronH / 2;
+    const apronT = 20;
+    g.add(mk(w - 2 * insetX - legS, apronH, apronT, wood, 0, apronY, d / 2 - insetZ)); // ramy pod blatem (przód/tył)
+    g.add(mk(w - 2 * insetX - legS, apronH, apronT, wood, 0, apronY, -(d / 2 - insetZ)));
+    g.add(mk(apronT, apronH, d - 2 * insetZ - legS, wood, w / 2 - insetX, apronY, 0)); // ramy boczne
+    g.add(mk(apronT, apronH, d - 2 * insetZ - legS, wood, -(w / 2 - insetX), apronY, 0));
+    // dolne poprzeczki między nogami (usztywniają stół)
+    g.add(mk(w - 2 * insetX - legS, 18, 18, woodDark, 0, legH * 0.28, d / 2 - insetZ));
+    g.add(mk(w - 2 * insetX - legS, 18, 18, woodDark, 0, legH * 0.28, -(d / 2 - insetZ)));
   } else if (el.appliance === 'chair') {
     // Krzesło jadalniane (proceduralne): siedzisko z obrzeżem, 4 nogi, oparcie ze szczebelkami, poprzeczki.
     const wood = new THREE.MeshStandardMaterial({ color: 0xb98a58, roughness: 0.5, metalness: 0.05 });
@@ -1009,19 +1362,137 @@ export function applianceGroup(el, g) {
     const bl = new THREE.Mesh(new THREE.SphereGeometry(shadeR * 0.34, 16, 12), bulbM);
     bl.position.y = -cordLen - shadeH + shadeR * 0.3; bl.castShadow = true; bl.userData.isLampGlow = true; g.add(bl);
   } else if (el.appliance === 'faucet') {
-    // Bateria (kran) stojąca: podstawa, korpus, dziób, dźwignia
-    const baseR = Math.min(34, w * 0.22, d * 0.22);
-    const bodyH = Math.max(60, h * 0.58);
-    const reach = Math.max(80, d * 0.62);
-    g.add(cyl(baseR, 10, steel, 0, 5, 0, 'y'));
-    g.add(cyl(baseR * 0.62, 8, darkSteel, 0, 14, 0, 'y'));
-    g.add(cyl(12, bodyH, steel, 0, 18 + bodyH / 2, 0, 'y'));
-    const topY = 18 + bodyH;
-    g.add(cyl(10, reach, steel, 0, topY, reach / 2 - 8, 'z'));
-    g.add(cyl(11, Math.max(24, h * 0.14), steel, 0, topY - Math.max(12, h * 0.07), reach - 6, 'y'));
-    g.add(cyl(8, 16, darkSteel, 0, topY - Math.max(20, h * 0.14) - 2, reach - 6, 'y'));
-    g.add(cyl(17, 14, darkSteel, 16, topY - 4, 0, 'x'));
-    g.add(cyl(7, 64, steel, 40, topY + 2, 0, 'x'));
+    // Bateria (kran) wg katalogu elementów (S133): typ (el.faucetType) + kolor (el.faucetColor).
+    // Lokalnie: x = 0 środek, y = 0 podstawa; dla typów ściennych lico ściany to z = -depth/2, wylew w +z.
+    const fType = faucetTypeById(el.faucetType);
+    const fColId = normalizeFaucetColor(el.faucetColor);
+    const fCol = faucetColorById(fColId);
+    const fin = new THREE.MeshStandardMaterial({ color: fCol.hex, metalness: fCol.metalness, roughness: fCol.roughness });
+    const finDark = new THREE.MeshStandardMaterial({ color: new THREE.Color(fCol.hex).multiplyScalar(0.5), metalness: Math.min(1, fCol.metalness + 0.05), roughness: Math.min(0.9, fCol.roughness + 0.2) });
+    const matte = new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.15, roughness: 0.7 });
+    const addPart = (m, part) => { m.userData.faucetPart = part; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    // skala dopasowuje geometrię nominalną typu do el.height (starsze projekty: bateria 180×320×220).
+    const s = Math.max(0.4, Math.min(2, (Number(el.height) || fType.height) / fType.height));
+    // Wymiary nominalne typu (mm) — funkcje pomocnicze (box/tap/tube/ring) skalują przez s.
+    const W = fType.width, H = fType.height, D = fType.depth;
+    const wallZ = -D / 2;
+    const box = (bw, bh, bd, mat, x, y, z, part) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(bw * s, bh * s, bd * s), mat);
+      m.position.set(x * s, y * s, z * s);
+      return addPart(m, part);
+    };
+    const tap = (rTop, rBot, len, mat, x, y, z, axis, part) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop * s, rBot * s, len * s, 20), mat);
+      m.position.set(x * s, y * s, z * s);
+      if (axis === 'x') m.rotation.z = Math.PI / 2;
+      else if (axis === 'z') m.rotation.x = Math.PI / 2;
+      return addPart(m, part);
+    };
+    const tube = (pts, radius, mat, part) => {
+      const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0] * s, p[1] * s, p[2] * s)));
+      const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, radius * s, 12, false), mat);
+      return addPart(m, part);
+    };
+    const ring = (R, r, mat, x, y, z, part) => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(R * s, r * s, 8, 20), mat);
+      m.position.set(x * s, y * s, z * s);
+      m.rotation.x = Math.PI / 2;
+      return addPart(m, part);
+    };
+    const leverSide = (px, py, pz, pbR, part) => {
+      // dźwignia z boku korpusu: tuleja + ramię + zaokrąglony koniec
+      const len = Math.max(24, Math.min(52, W / 2 - 4 - (px + 16) - 9));
+      tap(12, 12, 16, finDark, px + 8, py, pz, 'x', part);
+      tap(8, 6, len, fin, px + 16 + len / 2, py, pz, 'x', part);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(9 * s, 12, 10), fin);
+      tip.position.set((px + 16 + len) * s, py * s, pz * s);
+      addPart(tip, part);
+    };
+    let reach = 0;
+    if (fType.mount === 'deck') {
+      const low = fType.id === 'classic-low';
+      const pull = fType.id === 'pull-out';
+      const baseR = Math.max(22, Math.min(30, W * 0.16));
+      tap(baseR, baseR * 1.06, 10, fin, 0, 5, 0, 'y', 'base');       // kołnierz podstawy
+      tap(baseR * 0.84, baseR * 0.84, 7, finDark, 0, 12.5, 0, 'y', 'base'); // uszczelka
+      const bodyR = low ? 12 : 13;
+      const bodyTop = low ? H * 0.30 : H * 0.33;
+      tap(bodyR, bodyR * 1.05, bodyTop - 14, fin, 0, 14 + (bodyTop - 14) / 2, 0, 'y', 'body');
+      const collarH = low ? 20 : 26;
+      const leverY = bodyTop + collarH * 0.5;
+      tap(bodyR * 1.35, bodyR * 1.35, collarH, fin, 0, leverY, 0, 'y', 'body');
+      leverSide(bodyR * 1.25, leverY, 0, bodyR, 'lever');
+      reach = D * (low ? 0.70 : (pull ? 0.74 : 0.78));
+      if (low) {
+        const topY = H - 22;
+        tube([[0, bodyTop + 14, 0], [0, H * 0.52, reach * 0.18], [0, topY - 4, reach * 0.62], [0, topY - 20, reach]], 10, fin, 'spout');
+        tap(10.5, 10.5, 22, fin, 0, topY - 31, reach, 'y', 'spout');
+        tap(10, 10, 9, finDark, 0, topY - 46, reach, 'y', 'aerator');
+      } else {
+        const topY = H - 30;
+        const endY = low ? H * 0.72 : (pull ? H * 0.64 : H * 0.68);
+        tube([[0, bodyTop + 18, 0], [0, H * 0.68, 0], [0, topY, reach * 0.42], [0, endY + 26, reach]], 11, fin, 'spout');
+        if (pull) {
+          // sprężyna wokół korpusu + wyraźna, szersza głowica wyciąganego dziobu
+          const nRing = Math.max(8, Math.round((bodyTop - 24 - 26) / 13));
+          for (let i = 0; i < nRing; i++) {
+            const ry = 26 + i * ((bodyTop - 24 - 26) / Math.max(1, nRing - 1));
+            ring(bodyR + 5, 3.2, finDark, 0, ry, 0, 'spring');
+          }
+          tap(18, 20, 58, fin, 0, endY - 10, reach, 'y', 'head');
+          tap(20, 15, 14, finDark, 0, endY - 44, reach, 'y', 'head');
+          tap(12, 12, 5, matte, 0, endY - 53, reach, 'y', 'aerator');
+          tap(7, 7, 12, finDark, 14, endY + 8, reach, 'y', 'head');
+        } else {
+          tap(12, 12, 34, fin, 0, endY - 4, reach, 'y', 'spout');
+          tap(10, 10, 9, finDark, 0, endY - 25, reach, 'y', 'aerator');
+        }
+      }
+      // proste wężyki zasilające z tyłu podstawy
+      const hoseLen = low ? 92 : 104;
+      for (const hx of [-baseR * 0.55, baseR * 0.55]) {
+        tap(5, 5, hoseLen, finDark, hx, hoseLen / 2, -baseR * 0.6, 'y', 'hose');
+      }
+      g.userData.faucet = { type: fType.id, color: fColId, mount: 'deck', height: H * s, reach: reach * s };
+    } else if (fType.id === 'wall-mounted') {
+      // Krótka bateria ścienna (podtynkowa): rozeta na ścianie, korpus poziomy, zakrzywiona wylewka, dźwignia.
+      const wallY = H * 0.5;
+      reach = D * 0.94; // od lica ściany
+      tap(34, 34, 8, finDark, 0, wallY, wallZ + 4, 'z', 'plate');
+      tap(15, 15, 8, fin, 0, wallY, wallZ + 11, 'z', 'plate');
+      tap(17, 17, 70, fin, 0, wallY, wallZ + 43, 'z', 'body');
+      const z1 = wallZ + 78;
+      const tipZ = wallZ + reach;
+      tube([[0, wallY, z1], [0, wallY, z1 + (reach - 78) * 0.55], [0, wallY - 6, tipZ - 18], [0, wallY - 24, tipZ]], 10, fin, 'spout');
+      tap(11, 11, 8, finDark, 0, wallY - 28, tipZ, 'y', 'aerator');
+      tap(9, 9, 18, finDark, 0, wallY + 22, wallZ + 46, 'y', 'lever');
+      box(12, 8, 50, fin, 0, wallY + 34, wallZ + 62, 'lever');
+      for (const sx of [-22, 22]) tap(6, 6, 4, finDark, sx, wallY + 18, wallZ + 7, 'z', 'plate');
+      g.userData.faucet = { type: fType.id, color: fColId, mount: 'wall', height: H * s, reach: reach * s };
+    } else {
+      // Deszczownica ścienna: pionowy słup przy ścianie, ramię + deszczownica, mieszacz z dźwignią.
+      const riserZ = wallZ + 44;
+      const topY = H - 22;
+      tap(11, 11, topY, fin, 0, topY / 2, riserZ, 'y', 'riser');
+      for (const by of [H * 0.22, H * 0.78]) {
+        box(34, 28, riserZ - wallZ, finDark, 0, by, (wallZ + riserZ) / 2, 'bracket');
+      }
+      const roseR = Math.min(W * 0.45, 138);
+      const armZ = D / 2 - roseR - 4;
+      tap(11, 11, armZ - riserZ, fin, 0, topY - 14, (riserZ + armZ) / 2, 'z', 'arm');
+      tap(20, 20, 24, fin, 0, topY - 26, riserZ, 'y', 'arm');
+      tap(roseR, roseR * 0.96, 16, fin, 0, topY - 46, armZ, 'y', 'rose');
+      tap(roseR * 0.9, roseR * 0.9, 5, matte, 0, topY - 56, armZ, 'y', 'nozzles');
+      tap(22, 22, 18, finDark, 0, topY - 30, armZ, 'y', 'rose');
+      const mixY = H * 0.28;
+      tap(26, 26, 96, fin, 0, mixY, riserZ, 'x', 'mixer');
+      tap(25, 25, 12, finDark, -56, mixY, riserZ, 'x', 'mixer');
+      tap(25, 25, 12, finDark, 56, mixY, riserZ, 'x', 'mixer');
+      tap(9, 9, 20, finDark, 0, mixY + 26, riserZ, 'y', 'lever');
+      box(14, 8, 52, fin, 0, mixY + 38, riserZ + 18, 'lever');
+      for (const sx of [-46, 46]) tap(16, 16, 7, finDark, sx, mixY, wallZ + 3.5, 'z', 'plate');
+      g.userData.faucet = { type: fType.id, color: fColId, mount: 'wall', height: H * s, reach: D * s };
+    }
   } else if (el.appliance === 'kettle') {
     // Czajnik elektryczny: podstawa, korpus, pokrywka, uchwyt, dzióbek
     const bodyR = Math.min(w, d) * 0.32, bodyH = Math.max(80, h * 0.66);
@@ -1219,6 +1690,10 @@ export function applianceGroup(el, g) {
     g.add(mk(artW + 2 * lip, lip, 4, lipMat, 0, H / 2 - artH / 2 - lip / 2, zF - 16));
     g.add(mk(lip, artH, 4, lipMat, -(artW / 2 + lip / 2), H / 2, zF - 16));
     g.add(mk(lip, artH, 4, lipMat, artW / 2 + lip / 2, H / 2, zF - 16));
+    // wieszak na gwoździu (tył obrazu, u góry): cienka blaszka z oczkiem — widoczny po obróceniu obrazu
+    const hangerMat = new THREE.MeshStandardMaterial({ color: 0x6b7076, metalness: 0.8, roughness: 0.35 });
+    g.add(mk(44, 16, 4, hangerMat, 0, H - fw - 16, -D / 2 + 2));
+    g.add(mk(14, 22, 6, hangerMat, 0, H - fw - 24, -D / 2 + 3));
   } else if (el.appliance === 'bathtub') {
     // Wolnostojąca wanna owalna (akryl biały): zewnętrzna skorupa (extrude z otworem, zaokrąglona),
     // dno misy, odpływ, bateria podłogowa z wylewką i deszczownicą w narożniku wanny.

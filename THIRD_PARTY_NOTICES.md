@@ -60,7 +60,7 @@ SOFTWARE.
 | Zasób | Źródło | Licencja / status |
 |---|---|---|
 | HDR **środowisko renderu** (`venice_sunset_1k`, `kloppenheim_02_1k`, `kiara_1_dawn_1k`, `forest_slope_1k`) | polyhaven.com (hotlink z `dl.polyhaven.org`, `public/js/scene.js`) | **CC0 1.0** — bez wymaganej atrybucji (uprzejmościowo wymieniamy Poly Haven) |
-| Modele GLB dekoracji (`public/models/*.glb`, 20 plików: `donica`, `dywan`, `fotel-biurowy`, `krzeslo-model`, `ksiazka`, `ksiazki`, `kwiatek`, `lampa-sufitowa`, `lampka`, `laptop`, `mikrofalowka`, `monstera-duza`, `monstera-srednia`, `monstera-mala`, `obraz`, `poduszki`, `telewizor`, `wazon`, `wazon-kwiaty`, `zlew`) | Poly Pizza (poly.pizza) oraz renderahouse (wg notatek projektu) | **UWAGA — do potwierdzenia**: Poly Pizza zawiera modele CC0 i CC-BY (wymagana atrybucja); część autorów/modeli może wymagać podania autora. Brak metadanych licencyjnych w plikach GLB. Zalecane: spisać autora i licencję każdego modelu, dodać atrybucje poniżej (sekcja 4) lub podmienić na CC0. |
+| Modele GLB dekoracji (`public/models/*.glb`, 19 plików: `donica`, `dywan`, `fotel-biurowy`, `krzeslo-model`, `ksiazka`, `ksiazki`, `kwiatek`, `lampa-sufitowa`, `lampka`, `laptop`, `mikrofalowka`, `monstera-duza`, `monstera-srednia`, `monstera-mala`, `poduszki`, `telewizor`, `wazon`, `wazon-kwiaty`, `zlew`) | Poly Pizza (poly.pizza) oraz renderahouse (wg notatek projektu) | **UWAGA — do potwierdzenia**: Poly Pizza zawiera modele CC0 i CC-BY (wymagana atrybucja); część autorów/modeli może wymagać podania autora. Brak metadanych licencyjnych w plikach GLB. Zalecane: spisać autora i licencję każdego modelu, dodać atrybucje poniżej (sekcja 4) lub podmienić na CC0. |
 | Model kota `kot.glb` (`public/models/kot.glb`) | „Cat” — elkiotbear, poly.pizza (https://poly.pizza/m/ovFy5UldDq) | **CC-BY 3.0** (wymagana atrybucja — szczegóły w sekcji 4) |
 | Model fotela gamingowego `fotel-gamingowy.glb` (`public/models/fotel-gamingowy.glb`) | „That Expensive Chair” — Vladimir Ilic, poly.pizza (https://poly.pizza/m/5osCtu2pLwv) | **CC-BY 3.0** (wymagana atrybucja — szczegóły w sekcji 4) |
 | Domyślne obrazy dekoracji `obraz*` (abstrakcja, botanika, geometria, pejzaż) | generowane proceduralnie na canvasie w `public/js/paintings.js` | licencja projektu (MIT) — bez plików zewnętrznych |
@@ -103,7 +103,7 @@ Modele pobrane 2026-12-21 z Poly Pizza w formacie GLB. Licencja CC-BY 3.0 wymaga
 
 Wypełnij po weryfikacji stron źródłowych (Poly Pizza / renderahouse):
 
-- `kwiatek.glb`, `donica.glb`, `telewizor.glb`, `mikrofalowka.glb`, `obraz.glb`, `wazon.glb`,
+- `kwiatek.glb`, `donica.glb`, `telewizor.glb`, `mikrofalowka.glb`, `wazon.glb`,
   `wazon-kwiaty.glb`, `poduszki.glb`, `dywan.glb`, `laptop.glb`, `ksiazka.glb`, `ksiazki.glb`,
   `lampka.glb`, `lampa-sufitowa.glb`, `krzeslo-model.glb`, `fotel-biurowy.glb`, `zlew.glb`:
   autor: ______, licencja: ______ (CC0 / CC-BY 4.0), link: ______

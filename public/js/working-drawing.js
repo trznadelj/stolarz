@@ -164,7 +164,20 @@ export function panelWorkingDrawingSVG(panel, opts) {
   // otwory (w skali)
   const holes = Array.isArray(panel.holes) ? panel.holes : [];
   holes.forEach((hole) => {
-    if (hole.type === 'groove' || hole.type === 'cutout') return;
+    if (hole.type === 'groove') return;
+    if (hole.type === 'cutout') {
+      // Wycięcie w blacie/płycie: zaokrąglony prostokąt na wylot (obrys przerywany + wymiar).
+      const cx0 = ox + (Number(hole.x0) || 0) * f;
+      const cy0 = oy + rh - ((Number(hole.y0) || 0) + (Number(hole.h) || 0)) * f;
+      const cw = Math.max(0.5, (Number(hole.w) || 0) * f);
+      const ch = Math.max(0.5, (Number(hole.h) || 0) * f);
+      const rr = Math.max(0, Math.min((Number(hole.r) || 0) * f, cw / 2, ch / 2));
+      svg += '<rect x="' + cx0.toFixed(1) + '" y="' + cy0.toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + ch.toFixed(1) + '" rx="' + rr.toFixed(1) + '" ry="' + rr.toFixed(1) + '" fill="#ffffff" stroke="#1c1d20" stroke-width="0.9" stroke-dasharray="2.4 1.6"/>';
+      if (cw > 14 && ch > 6) {
+        svg += '<text x="' + (cx0 + cw / 2).toFixed(1) + '" y="' + (cy0 + ch / 2 + 2).toFixed(1) + '" text-anchor="middle" font-size="6" fill="#1c1d20" font-family="sans-serif">' + Math.round(Number(hole.w) || 0) + '×' + Math.round(Number(hole.h) || 0) + '</text>';
+      }
+      return;
+    }
     const hx = ox + (Number(hole.x) || 0) * f;
     const hy = oy + rh - (Number(hole.y) || 0) * f; // Y w dół
     const hr = Math.max(0.6, (Number(hole.dia) || 5) / 2 * f);

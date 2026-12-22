@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import * as store from './store.js';
-import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, setHoverElement, toggleLamp, toggleCurtain, isLampElement, isCurtainElement, scene as threeScene } from './scene.js';
+import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, setHoverElement, toggleLamp, toggleCurtain, isLampElement, isCurtainElement, markShadowsDirty, elementWorldBox, positionElementGroup, scene as threeScene } from './scene.js';
 import { rotateAssembly, rotateGroup } from './templates.js';
 import { t as i18nText } from './i18n.js';
+import { findSupportTop, isSupportElement, shouldAutoHeight, SUPPORT_HYSTERESIS } from './drag-height.js';
+import { wallDockLimit } from './wall-geometry.js';
 
 let axisLock = 'dominant';
 let drag = null;
@@ -600,8 +602,34 @@ export function onPointerDown(e) {
   const startColliding = mapped.some((m) => { const mem = store.getEl(m.id); return !!(mem && (mem.colliding || mem.outOfRoom)); });
   const boxIds = members.filter(isSnapSolid).map((m) => m.id);
   const startBox = (members.length > 1 && boxIds.length) ? memberBodyBox(boxIds) : null;
-  drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, cam: v.cam, view: v.view, planeNormal: dp.normal, planeOffset: dp.offset, axes: dp.axes, startA1: p[dp.axes[0]], startA2: p[dp.axes[1]], startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, startBox, roomSnap: null, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
-  if (target) pauseOrbit();
+  // Auto-wysokość (S117): bbox przeciąganych elementów + bboxy powierzchni (bez własnej grupy).
+  const autoMemberIds = new Set(mapped.map((m) => m.id));
+  const autoGroupId = (el && el.groupId) || null;
+  const autoBox0 = new THREE.Box3();
+  members.forEach((m) => {
+    const g = elementGroups.get(m.id);
+    if (!g) return;
+    const b = new THREE.Box3().setFromObject(g);
+    if (!b.isEmpty()) autoBox0.union(b);
+  });
+  const autoBoxOk = !autoBox0.isEmpty();
+  const autoCandidates = [];
+  if (autoBoxOk) {
+    store.state.elements.forEach((o) => {
+      if (!isSupportElement(o, { memberIds: autoMemberIds, groupId: autoGroupId })) return;
+      const og = elementGroups.get(o.id);
+      if (!og) return;
+      const b = new THREE.Box3().setFromObject(og);
+      if (!b.isEmpty()) autoCandidates.push({ id: o.id, box: b });
+    });
+  }
+  drag = { elId: target, members: mapped, scope, ctrl: e.ctrlKey || e.metaKey, cam: v.cam, view: v.view, planeNormal: dp.normal, planeOffset: dp.offset, axes: dp.axes, startA1: p[dp.axes[0]], startA2: p[dp.axes[1]], startScreenY: e.clientY, startClientX: e.clientX, startClientY: e.clientY, moved: false, pushed: false, asmOrigin, startColliding, startBox, roomSnap: null, autoBox0: autoBoxOk ? autoBox0 : null, autoCandidates, autoTop: autoBoxOk ? autoBox0.min.y : 0, lastGood: new Map(mapped.map((m) => [m.id, { x: m.origX, y: m.origY, z: m.origZ }])) };
+  if (target) {
+    drag.collision = dragCollisionBases();
+    drag._draggedIds = new Set(drag.members.map((m) => m.id));
+    drag.collision.forEach((c) => { c.dragged = drag._draggedIds.has(c.id); });
+    pauseOrbit();
+  }
 }
 
 function localAxisVec(axis, q) {
@@ -716,6 +744,89 @@ function updateResizeHover(e) {
   hideFaceHighlight();
 }
 
+// --- S120: lekki ruch podczas przeciągania (bez buildScene na każdy ruch myszy) ---
+// Migawka brył kolizji liczona raz przy pointerdown (światBox + pozycja z chwili startu). Podczas ruchu
+// sprawdzamy kolizje czysto na bboxach (przesunięcie o deltę), bez przebudowy geometrii.
+const DRAG_SOLID_TYPES = ['panel', 'door', 'drawer', 'frame', 'model'];
+function dragCollisionBases() {
+  const out = [];
+  store.state.elements.forEach((e) => {
+    if (DRAG_SOLID_TYPES.indexOf(e.type) < 0 || (e.type === 'model' && e.flat) || e.noCollide) return;
+    const box = elementWorldBox(e.id);
+    if (!box || box.isEmpty()) return;
+    out.push({
+      id: e.id, box,
+      x: e.transform.x || 0, y: e.transform.y || 0, z: e.transform.z || 0,
+      sliding: e.type === 'door' && e.doorType === 'sliding'
+    });
+  });
+  return out;
+}
+function boxesOverlapShifted(a, ax, ay, az, b, bx, by, bz, eps) {
+  const ox = Math.min(a.max.x + ax, b.max.x + bx) - Math.max(a.min.x + ax, b.min.x + bx);
+  if (ox <= eps) return false;
+  const oy = Math.min(a.max.y + ay, b.max.y + by) - Math.max(a.min.y + ay, b.min.y + by);
+  if (oy <= eps) return false;
+  const oz = Math.min(a.max.z + az, b.max.z + bz) - Math.max(a.min.z + az, b.min.z + bz);
+  return oz > eps;
+}
+// Tanie kolizje na bboxach dla przeciąganych elementów w chwili t (0..1). Zwraca zbiory id.
+function dragCollisionState(d, t, sdx, sdy, sdz) {
+  const dx = sdx * t, dy = sdy * t, dz = sdz * t;
+  const list = d.collision || [];
+  const eps = 1;
+  const colliding = new Set();
+  const outOfRoom = new Set();
+  for (let i = 0; i < list.length; i++) {
+    const A = list[i];
+    const ax = A.dragged ? dx : 0, ay = A.dragged ? dy : 0, az = A.dragged ? dz : 0;
+    for (let j = i + 1; j < list.length; j++) {
+      const B = list[j];
+      if (!A.dragged && !B.dragged) continue;
+      if (A.sliding && B.sliding) continue;
+      const bx = B.dragged ? dx : 0, by = B.dragged ? dy : 0, bz = B.dragged ? dz : 0;
+      if (boxesOverlapShifted(A.box, ax, ay, az, B.box, bx, by, bz, eps)) {
+        if (A.dragged) colliding.add(A.id);
+        if (B.dragged) colliding.add(B.id);
+      }
+    }
+  }
+  const room = store.room || {};
+  const hw = (room.width || 0) / 2, hd = (room.depth || 0) / 2, hh = room.height > 0 ? room.height : 2400;
+  const walls = store.planWalls || [];
+  for (let k = 0; k < list.length; k++) {
+    const E = list[k];
+    if (!E.dragged) continue;
+    if (hw > 0 && hd > 0) {
+      const b = E.box;
+      if (b.min.x + dx < -hw - eps || b.max.x + dx > hw + eps ||
+          b.min.z + dz < -hd - eps || b.max.z + dz > hd + eps ||
+          b.min.y + dy < -eps || b.max.y + dy > hh + eps) outOfRoom.add(E.id);
+    }
+    if (walls.length) {
+      const tb = E.box.clone().translate(new THREE.Vector3(dx, dy, dz));
+      if (store.wallHit(tb, 10)) colliding.add(E.id);
+    }
+  }
+  return { colliding, outOfRoom, hit: colliding.size > 0 || outOfRoom.size > 0 };
+}
+// Przenosi istniejące grupy elementów (bez odbudowy sceny).
+function moveDragGroups(members) {
+  members.forEach((m) => {
+    const mem = store.getEl(m.id);
+    const g = elementGroups.get(m.id);
+    if (mem && g) positionElementGroup(mem, g);
+  });
+}
+// Cienie w trakcie przeciągania: max co ~120 ms (po puszczeniu buildScene wymusza pełną aktualizację).
+function markDragShadowsThrottled(d) {
+  const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  if (!d.lastShadowAt || now - d.lastShadowAt >= 120) {
+    d.lastShadowAt = now;
+    markShadowsDirty();
+  }
+}
+
 export function onPointerMove(e) {
   if (store.workMode === 'presentation') return;
   // Podswietlenie calego mebla pod kursorem w trybie Ustawianie (delikatny niebieski)
@@ -819,6 +930,15 @@ export function onPointerMove(e) {
     drag.roomSnap = null;
   }
 
+  // Auto-wysokość (S117): w swobodnym ruchu w XZ obiekt sam staje na najwyższej powierzchni pod nim
+  // (blat szafki/stół/półka → y = top powierzchni, podłoga y=0). Przy zablokowanej osi X/Y/Z — stara logika.
+  if (drag.autoBox0 && !verticalY && shouldAutoHeight({ axisLock, axes: drag.axes })) {
+    const probe = drag.autoBox0.clone().translate(new THREE.Vector3(sdx, 0, sdz));
+    const top = findSupportTop({ box: probe, candidates: drag.autoCandidates, prevTop: drag.autoTop, hysteresis: SUPPORT_HYSTERESIS });
+    sdy = top - drag.autoBox0.min.y;
+    drag.autoTop = top;
+  }
+
   const applyMovement = (t) => {
     drag.members.forEach((m) => {
       const mem = store.getEl(m.id);
@@ -828,27 +948,40 @@ export function onPointerMove(e) {
         mem.transform.z = store.round(m.origZ + sdz * t, 1);
       }
     });
-    buildScene();
-    applyHighlight();
+    // lekki ruch: przesuwamy istniejące grupy zamiast odbudowywać całą scenę
+    moveDragGroups(drag.members);
   };
 
-  const draggedColliding = () => {
-    const draggedIds = new Set(drag.members.map((m) => m.id));
-    return store.state.elements.some((x) => draggedIds.has(x.id) && (x.colliding || x.outOfRoom));
-  };
-
-  applyMovement(1);
   let tFinal = 1;
-  if (store.collisionResist && !drag.startColliding && draggedColliding()) {
-    let lo = 0, hi = 1;
-    for (let i = 0; i < 12; i++) {
-      const mid = (lo + hi) / 2;
-      applyMovement(mid);
-      if (draggedColliding()) hi = mid;
-      else lo = mid;
+  let finalState = null;
+  if (drag.collision) {
+    const stateAt1 = dragCollisionState(drag, 1, sdx, sdy, sdz);
+    if (store.collisionResist && !drag.startColliding && stateAt1.hit) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        if (dragCollisionState(drag, mid, sdx, sdy, sdz).hit) hi = mid;
+        else lo = mid;
+      }
+      tFinal = lo;
+      finalState = dragCollisionState(drag, tFinal, sdx, sdy, sdz);
+    } else {
+      finalState = stateAt1;
     }
-    tFinal = lo;
+  } else {
+    applyMovement(1);
+  }
+  if (drag.collision) {
     applyMovement(tFinal);
+    // znaczniki kolizji dla przeciąganych na czas drag (pełny detectCollisions po puszczeniu)
+    drag.members.forEach((m) => {
+      if (!drag._draggedIds || !drag.collision.some((c) => c.id === m.id)) return;
+      const mem = store.getEl(m.id);
+      if (!mem) return;
+      mem.colliding = finalState ? finalState.colliding.has(m.id) : false;
+      mem.outOfRoom = finalState ? finalState.outOfRoom.has(m.id) : false;
+    });
+    markDragShadowsThrottled(drag);
   }
   if (roomSnap && tFinal < 0.999) roomSnap = null; // kolizja nie pozwoliła dojechać do ściany
 
@@ -932,24 +1065,26 @@ function roomSnapForBox(box, threshold, prev) {
   const room = store.room || {};
   const hw = (room.width || 0) / 2, hd = (room.depth || 0) / 2;
   if (!box || !(hw > 0 && hd > 0)) return null;
-  let cx = heldWallCandidate(box.min.x, box.max.x, hw, prev && prev.x);
-  let cz = heldWallCandidate(box.min.z, box.max.z, hd, prev && prev.z);
+  // Krawedz bryly dockujemy 10 mm od lica sciany (wallDockLimit), zeby tyl plyty nie byl rowno ze sciana (z-fighting).
+  const lx = wallDockLimit(hw), lz = wallDockLimit(hd);
+  let cx = heldWallCandidate(box.min.x, box.max.x, lx, prev && prev.x);
+  let cz = heldWallCandidate(box.min.z, box.max.z, lz, prev && prev.z);
   if (!cx && !cz) {
     // narożnik: obie osie blisko ścian → dociągnij obie naraz (z lekkim zapasem progu)
-    const bx = wallCandidate(box.min.x, box.max.x, hw, threshold * 1.5);
-    const bz = wallCandidate(box.min.z, box.max.z, hd, threshold * 1.5);
+    const bx = wallCandidate(box.min.x, box.max.x, lx, threshold * 1.5);
+    const bz = wallCandidate(box.min.z, box.max.z, lz, threshold * 1.5);
     if (bx && bz) {
       cx = Object.assign({ t: threshold * 1.5 }, bx);
       cz = Object.assign({ t: threshold * 1.5 }, bz);
       return { dx: -cx.gap, dz: -cz.gap, x: cx, z: cz, corner: true, xWall: cx.wall, zWall: cz.wall };
     }
-    cx = wallCandidate(box.min.x, box.max.x, hw, threshold);
+    cx = wallCandidate(box.min.x, box.max.x, lx, threshold);
     if (cx) cx.t = threshold;
-    cz = wallCandidate(box.min.z, box.max.z, hd, threshold);
+    cz = wallCandidate(box.min.z, box.max.z, lz, threshold);
     if (cz) cz.t = threshold;
   } else {
-    if (!cx) { cx = wallCandidate(box.min.x, box.max.x, hw, threshold); if (cx) cx.t = threshold; }
-    if (!cz) { cz = wallCandidate(box.min.z, box.max.z, hd, threshold); if (cz) cz.t = threshold; }
+    if (!cx) { cx = wallCandidate(box.min.x, box.max.x, lx, threshold); if (cx) cx.t = threshold; }
+    if (!cz) { cz = wallCandidate(box.min.z, box.max.z, lz, threshold); if (cz) cz.t = threshold; }
   }
   if (!cx && !cz) return null;
   return { dx: cx ? -cx.gap : 0, dz: cz ? -cz.gap : 0, x: cx, z: cz, corner: !!(cx && cz), xWall: cx ? cx.wall : null, zWall: cz ? cz.wall : null };
@@ -1094,10 +1229,7 @@ function smartSnapDrag(d) {
     grpSnap.assembly.origin.y = store.round(grpSnap.assembly.origin.y + dy, 1);
     grpSnap.assembly.origin.z = store.round(grpSnap.assembly.origin.z + dz, 1);
   }
-  buildScene();
-  applyHighlight();
-  updateDimensions();
-  if (store.hooks && store.hooks.refreshProps) store.hooks.refreshProps();
+  return true;
 }
 
 export function onPointerUp(e) {
@@ -1162,8 +1294,16 @@ export function onPointerUp(e) {
     store.setPickedGroup(false);
     setSelected(null);
   }
-  if (d.moved) smartSnapDrag(d);
-  updateDimensions();
+  if (d.moved) {
+    smartSnapDrag(d);
+    // pełna aktualizacja po puszczeniu: właściwe kolizje (czerwone), materiały, cienie i ray tracing
+    buildScene();
+    applyHighlight();
+    updateDimensions();
+    if (store.hooks && store.hooks.refreshProps) store.hooks.refreshProps();
+  } else {
+    updateDimensions();
+  }
 }
 
 export function onDoubleClick(e) {

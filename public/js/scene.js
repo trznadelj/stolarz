@@ -12,7 +12,7 @@ import { BwShader } from './bw.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as store from './store.js';
-import { materialFor, preloadKrono } from './materials.js';
+import { materialFor, preloadKrono, setCleanMaterials } from './materials.js';
 import { buildHinge } from './hinge.js';
 import { drawerDims } from './drawer-systems.js';
 import * as raytrace from './raytrace.js';
@@ -22,10 +22,13 @@ import { cutPanelGeometry, polyPanelGeometry, cutoutPanelGeometry, panelHolesGeo
 import { connMaterial, collisionMaterial, lightMaterial, iconOutlineMaterial, runnerMaterial } from './scene-materials.js';
 import { addKlamka, makeHandleGroup, addHandleTo } from './scene-handles.js';
 import { connectorSpec, isConnType } from './connectors.js';
-import { windowDims } from './window-types.js';
+import { windowDims, windowLayout } from './window-types.js';
+import { SILL_DEPTH, SILL_OFFSET, SILL_THICK } from './window-sill.js';
 import { garagePanelPose } from './garage-door.js';
 import { liftPose, liftStrutPose } from './lift-pose.js';
-import { isLampElement, isCurtainElement, renderModelFor, renderModelFilenames } from './decorations.js';
+import { isLampElement, isCurtainElement, renderModelFor, renderModelFilenames, snapWallHang, wallHangOpeningConflicts } from './decorations.js';
+import { wallSurfaceMaterialOptions } from './wall-geometry.js';
+import { tileSpecFor } from './element-catalog.js';
 export { panelHolesGeometry };
 export { isLampElement, isCurtainElement };
 
@@ -66,6 +69,51 @@ export const handleMeshes = [];
 export const doorPivots = new Map();
 const coverParts = new Map(); // id elementu -> części rolety/żaluzji do animacji podnoszenia
 const attachedConnectors = new Set();
+
+// S130: otwory wiercone (CSG) w płytach liczone leniwie. Pierwsza klatka po wstawieniu kuchni
+// pokazuje szafki od razu (geometria bazowa), a otwory dochodzą w kolejnych klatkach w tle.
+const pendingPanelHoles = new Map(); // el.id -> { mesh, el, gen }
+let panelHolesGen = 0;
+let panelHolesTimer = null;
+function registerPendingPanelHoles(mesh, el) {
+  pendingPanelHoles.set(el.id, { mesh, el, gen: panelHolesGen });
+  schedulePanelHoleUpgrade(300);
+}
+function schedulePanelHoleUpgrade(delay) {
+  if (panelHolesTimer != null || typeof setTimeout !== 'function') return;
+  // Po pierwszym malowaniu (spinner/klatka z szafkami) — kolejne płyty po jednej na zadanie,
+  // żeby nie blokować timera UI (rAF-łańcuch z ciężkim CSG głodzi timery przeglądarki).
+  panelHolesTimer = setTimeout(processPendingPanelHoles, delay == null ? 16 : delay);
+}
+function processPendingPanelHoles() {
+  panelHolesTimer = null;
+  const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  const t0 = now();
+  let done = 0;
+  while (pendingPanelHoles.size) {
+    const first = pendingPanelHoles.entries().next().value;
+    pendingPanelHoles.delete(first[0]);
+    const job = first[1];
+    if (job.gen !== panelHolesGen) continue;
+    const grp = elementGroups.get(job.el.id);
+    if (!grp || job.mesh.parent !== grp) continue;
+    const baseGeom = job.mesh.geometry;
+    if (!baseGeom || !baseGeom.userData || !baseGeom.userData.pendingPanelHoles) continue;
+    try {
+      const nextGeom = panelHolesGeometry(job.el, baseGeom);
+      if (nextGeom && nextGeom !== baseGeom) {
+        job.mesh.geometry = nextGeom;
+        delete nextGeom.userData.pendingPanelHoles;
+        markShadowsDirty();
+        raytrace.markDirty();
+      }
+    } catch (e) {}
+    done++;
+    if (done >= 1 && now() - t0 > 6) break; // co najmniej jedna płyta na zadanie, potem oddaj wątek UI
+  }
+  if (pendingPanelHoles.size) schedulePanelHoleUpgrade(16);
+}
+export function pendingPanelHolesCount() { return pendingPanelHoles.size; }
 
 const modelCache = new Map();
 const modelLoading = new Set();
@@ -191,26 +239,30 @@ function applyQuality() {
   if (!renderer) return;
   if (raytrace.isActive && raytrace.isActive()) return; // pathtracer rzadzi własną rozdzielczością
   const q = effectiveQuality();
-  if (Math.abs(renderer.getPixelRatio() - q.dpr) > 1e-4) renderer.setPixelRatio(q.dpr);
-  if (composer) {
-    if (Math.abs((composer._pixelRatio || 0) - q.dpr) > 1e-4) composer.setPixelRatio(q.dpr);
-    applyComposerSamples(q.msaa);
-  }
-  if (ssaoPass) {
-    ssaoPass.enabled = !!q.ssao;
-    const wrap = store.$('viewport-wrap');
-    if (wrap) ssaoPass.setSize(wrap.clientWidth || 2, wrap.clientHeight || 2);
-  }
-  if (fxaaPass) {
-    fxaaPass.enabled = !!q.fxaa;
-    const cw = renderer.domElement ? renderer.domElement.width : 1;
-    const ch = renderer.domElement ? renderer.domElement.height : 1;
-    fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, cw), 1 / Math.max(1, ch));
-  }
-  if (sunLight && sunLight.shadow.mapSize.x !== q.shadowSize) {
-    sunLight.shadow.mapSize.set(q.shadowSize, q.shadowSize);
-    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
-    markShadowsDirty();
+  // W VR nie ruszamy pixelRatio ani kompozytora/SSAO/FXAA (render idzie prosto na warstwę XR; zmiana RT w trakcie sesji psuje obraz).
+  if (!vrMode) {
+    if (Math.abs(renderer.getPixelRatio() - q.dpr) > 1e-4) renderer.setPixelRatio(q.dpr);
+    if (composer) {
+      if (Math.abs((composer._pixelRatio || 0) - q.dpr) > 1e-4) composer.setPixelRatio(q.dpr);
+      applyComposerSamples(q.msaa);
+    }
+    if (ssaoPass) {
+      ssaoPass.enabled = !!q.ssao;
+      const wrap = store.$('viewport-wrap');
+      if (wrap) ssaoPass.setSize(wrap.clientWidth || 2, wrap.clientHeight || 2);
+    }
+    if (fxaaPass) {
+      fxaaPass.enabled = !!q.fxaa;
+      const cw = renderer.domElement ? renderer.domElement.width : 1;
+      const ch = renderer.domElement ? renderer.domElement.height : 1;
+      fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, cw), 1 / Math.max(1, ch));
+    }
+    // mapa cienia słońca: w VR zostaje rozmiar ustawiony przy wejściu (1024), nie nadpisujemy go jakością 2D
+    if (sunLight && sunLight.shadow.mapSize.x !== q.shadowSize) {
+      sunLight.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+      markShadowsDirty();
+    }
   }
   lastQuality = q;
   refreshRenderStats();
@@ -686,6 +738,8 @@ export function getAutoQuality() { return raytrace.getAutoQuality ? raytrace.get
 export function getRaytraceInfo() { return raytrace.getInfo ? raytrace.getInfo() : null; }
 
 export function updateSize() {
+  // W trakcie sesji XR rozmiarem i viewportami steruje WebXR (warstwa gogli) — nie ruszamy canvasa ani kompozytora.
+  if (vrMode && renderer && renderer.xr && renderer.xr.isPresenting) return;
   const w = store.$('viewport-wrap').clientWidth;
   const h = store.$('viewport-wrap').clientHeight;
   renderer.setSize(w, h, false);
@@ -716,7 +770,12 @@ let photoreal = true;
 // Tryb VR (WebXR): tryb Foto dziala, ale bez panoramy HDRI w tle (w goglach panorama wyglada jak stanie na nabrzezu zamiast w pokoju) i bez pobierania venice.
 let vrMode = false;
 const VR_BG = 0x171a20;
-export function setVrMode(v) { vrMode = !!v; if (vrMode && scene && scene.background && scene.background.isTexture) scene.background = new THREE.Color(VR_BG); }
+export function setVrMode(v) {
+  vrMode = !!v;
+  // W VR czyścimy materiały PBR z oznaczeń diagnostycznych (X-ray itd.) — patrz elementGroup/setCleanMaterials.
+  try { setCleanMaterials(vrMode); } catch (e) {}
+  if (vrMode && scene && scene.background && scene.background.isTexture) scene.background = new THREE.Color(VR_BG);
+}
 export function isVrMode() { return vrMode; }
 let pmrem = null;
 let envTexture = null;
@@ -749,7 +808,7 @@ const PresGradeShader = {
 };
 // Tryb ?share=<id> (HDRI offline): w three r160 scene.environmentIntensity jest ignorowane, więc jasność
 // regulujemy ekspozycją, a głębię barw lekkim grade (kontrast/nasycenie) — jak render Cycles (photo-*.jpg).
-// Dla porównania: prezentacja dzień ma średnią jasność ~166 (AgX), a tryb share przed S104 miał ~184,6.
+// Dla porównania: prezentacja dzień ma średnią jasność ~166 (AgX); wcześniejszy pomiar trybu share dawał ~184,6.
 const SHARE_DAY = { exposure: 0.74, bg: 0x9a968f, hemi: 0.08, ambient: 0.02, dir: 0.35, contrast: 1.22, saturation: 1.12 };
 const SHARE_NIGHT = { exposure: 0.95, contrast: 1.15, saturation: 1.08 };
 const ShareGradeShader = {
@@ -1135,6 +1194,16 @@ function loadStudioHDR() {
 export function setPhotoreal(v) {
   photoreal = !!v;
   if (presGradePass) presGradePass.enabled = false;
+  // Tryb VR: zawsze wygląd jak w prezentacji (PBR, słońce + miękkie wypełnienie/studio env, bez panoramy HDRI w tle).
+  // Szczegóły (dzień/noc) ustawia updateSun — nie nadpisujemy ich ustawieniami trybu Foto (ACES/HDRI → przepalone biele).
+  if (vrMode) {
+    if (!iconMode) updateSun();
+    updateGridVisibility();
+    applyQuality();
+    markShadowsDirty();
+    updateSize();
+    return;
+  }
   if (photoreal) {
     if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
     if (!envTexture) envTexture = pmrem.fromScene(buildStudioEnv(), 0.05).texture;
@@ -1202,6 +1271,23 @@ export function updateGridVisibility() {
 }
 
 import { applianceGroup, applyCoverParts } from './appliances.js';
+
+// Podświetlenie jak kolizja (czerwony odcień + emissive) dla dekoracji wiszącej na otworze/skosie (S122).
+function tintCollidingGroup(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const isArr = Array.isArray(o.material);
+    const mats = isArr ? o.material : [o.material];
+    const tinted = mats.map((m) => {
+      if (!m || !m.clone) return m;
+      const c = m.clone();
+      if (c.emissive) c.emissive.setHex(0x801818);
+      if (c.color) c.color.offsetHSL(0, 0.3, -0.25);
+      return c;
+    });
+    o.material = isArr ? tinted : tinted[0];
+  });
+}
 
 export function elementGroup(el) {
   const g = new THREE.Group();
@@ -1313,13 +1399,13 @@ export function elementGroup(el) {
     slot.position.set(camOffset, 0, camDepth / 2);
     g.add(slot);
   } else {
-    const mat = (!iconMode && !window.__stolarzCleanRender && (el.colliding || el.outOfRoom)) ? collisionMaterial() : materialFor(el); // ikony/miniatury: właściwy materiał bez czerwonych oznaczeń kolizji
+    const mat = (!iconMode && !vrMode && !window.__stolarzCleanRender && (el.colliding || el.outOfRoom)) ? collisionMaterial() : materialFor(el); // ikony/miniatury/VR: właściwy materiał bez czerwonych oznaczeń kolizji
     if (el.type === 'door' && el.doorType === 'pullout') {
       // Front cargo: płaska płyta wysuwana w Z razem z koszami (bez zawiasów).
       const pivot = new THREE.Group();
       const panel = new THREE.Mesh(new THREE.BoxGeometry(el.width, el.height, el.thickness), mat);
       panel.castShadow = true; panel.receiveShadow = true;
-      addEdgeBands(panel, el, iconMode);
+      addEdgeBands(panel, el, iconMode || vrMode);
       pivot.add(panel);
       if (el.handle !== false) {
         addHandleTo(panel, el, true, Math.min(260, el.width * 0.5), 0, el.height * 0.05, el.thickness / 2);
@@ -1332,7 +1418,7 @@ export function elementGroup(el) {
       const dGeom = el.poly ? polyPanelGeometry(el) : (el.cut ? cutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness));
       const panel = new THREE.Mesh(dGeom, mat);
       panel.castShadow = true; panel.receiveShadow = true;
-      if (!el.poly && !el.cut) addEdgeBands(panel, el, iconMode);
+      if (!el.poly && !el.cut) addEdgeBands(panel, el, iconMode || vrMode);
       pivot.add(panel);
       if (el.mirror && !el.poly && !el.cut) {
         // Lustrzana tafla na skrzydle (lustro 4 mm na płycie): przesuwa się razem ze skrzydłem.
@@ -1357,7 +1443,7 @@ export function elementGroup(el) {
         panel.position.x = -hingeSign * (el.width / 2);
       }
       panel.castShadow = true; panel.receiveShadow = true;
-      addEdgeBands(panel, el, iconMode);
+      addEdgeBands(panel, el, iconMode || vrMode);
       pivot.add(panel);
       if (el.hingeCount > 0) {
         for (let i = 0; i < el.hingeCount; i++) {
@@ -1411,12 +1497,13 @@ export function elementGroup(el) {
       doorPivots.set(el.id, pivot);
     } else if (el.type === 'panel') {
       const pmat = el.light ? lightMaterial() : mat;
-      const pbase = el.poly ? polyPanelGeometry(el) : (el.cut ? cutPanelGeometry(el) : (el.soft === 'pillow' ? pillowGeometry(el) : (el.cutout ? cutoutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness))));
-      const pgeom = panelHolesGeometry(el, pbase);
+      const pbase = el.poly ? polyPanelGeometry(el) : (el.cut ? cutPanelGeometry(el) : (el.soft === 'pillow' ? pillowGeometry(el) : ((el.cutout || (Array.isArray(el.cutouts) && el.cutouts.length)) ? cutoutPanelGeometry(el) : new THREE.BoxGeometry(el.width, el.height, el.thickness))));
+      const pgeom = panelHolesGeometry(el, pbase, { defer: true });
       const panel = new THREE.Mesh(pgeom, pmat);
       panel.castShadow = true; panel.receiveShadow = true;
-      if (!el.light && !el.poly) addEdgeBands(panel, el, iconMode);
+      if (!el.light && !el.poly) addEdgeBands(panel, el, iconMode || vrMode);
       g.add(panel);
+      if (pgeom === pbase && pbase.userData && pbase.userData.pendingPanelHoles) registerPendingPanelHoles(panel, el);
       if (el.light) {
         // Listwa LED pod szafką wiszącą: domyślnie subtelna (mnożnik lightScale). Starsze projekty
         // bez lightScale rozpoznajemy po zestawie szafka-wiszaca; inne listwy (np. góra szafy) bez zmian.
@@ -1576,6 +1663,7 @@ export function elementGroup(el) {
       const pivot = new THREE.Group();
       const cover = applianceGroup(el, pivot);
       g.add(pivot);
+      if (!iconMode && !vrMode && !window.__stolarzCleanRender && (el.blocksOpening || el.colliding || el.outOfRoom)) tintCollidingGroup(pivot);
       if (cover) coverParts.set(el.id, cover);
       if (el.appliance === 'cargo-basket') doorPivots.set(el.id, pivot);
       // Lampy proceduralne (plafon, żyrandol, lampa wisząca): klosz/żarówki sterowane włącznikiem (el.lightOn)
@@ -1607,23 +1695,10 @@ export function elementGroup(el) {
         const b1 = new THREE.Box3().setFromObject(clone);
         const c1 = b1.getCenter(new THREE.Vector3());
         clone.position.set(-c1.x, el.hanging ? -b1.max.y : -b1.min.y, -c1.z);
-        const colliding = !!(el.colliding || el.outOfRoom);
-        clone.traverse((o) => {
-          if (!o.isMesh) return;
-          o.castShadow = true; o.receiveShadow = true;
-          if (colliding) {
-            const isArr = Array.isArray(o.material);
-            const mats = isArr ? o.material : [o.material];
-            const tinted = mats.map((m) => {
-              if (!m || !m.clone) return m;
-              const c = m.clone();
-              if (c.emissive) c.emissive.setHex(0x801818);
-              if (c.color) c.color.offsetHSL(0, 0.3, -0.25);
-              return c;
-            });
-            o.material = isArr ? tinted : tinted[0];
-          }
-        });
+        const colliding = !vrMode && !!(el.colliding || el.outOfRoom);
+        const blockedOpening = !vrMode && !iconMode && !window.__stolarzCleanRender && !!el.blocksOpening;
+        clone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        if (colliding || blockedOpening) tintCollidingGroup(clone);
         // Lampy GLB (lampka, lampa sufitowa): żarówka/klosz z własnym materiałem emissive (włącznik el.lightOn).
         if (isLampElement(el)) {
           const glowMat = el.model === 'lampka.glb' ? 'mat21' : 'Light';
@@ -1675,7 +1750,7 @@ export function elementGroup(el) {
     }
   }
 
-  if (store.edgeHighlight && !isConnType(el.type)) {
+  if (store.edgeHighlight && !isConnType(el.type) && !vrMode) {
     const boxes = [];
     g.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry' && !o.userData.iconHull) boxes.push(o); });
     boxes.forEach((o) => {
@@ -1695,10 +1770,89 @@ export function elementGroup(el) {
     });
   }
   g.traverse((o) => { if (o.isMesh) o.userData.elId = el.id; });
-  g.position.set(el.transform.x, el.transform.y, el.transform.z);
-  g.rotation.set(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0);
+  // Elementy wiszące na ścianie (obrazy): zawsze przy ścianie, przodem do pomieszczenia.
+  positionElementGroup(el, g);
   g.userData.elId = el.id;
   return g;
+}
+
+// Ustawia pozycję/obrót istniejącej grupy elementu wg el.transform (w tym zawieszenie na ścianie).
+// Używane przez elementGroup (pełna budowa) i przez lekki ruch podczas przeciągania (bez buildScene).
+export function positionElementGroup(el, g) {
+  if (!el || !g) return;
+  // Wysokość zawieszenia (środek) jest pamiętana w el.hangCenterY — auto-wysokość przy przeciąganiu
+  // w XZ nie ściąga obrazu na podłogę; po każdej zmianie transform.y wracamy do zapamiętanej wysokości.
+  if (el.wallHung && store.room && !(Number(el.hangCenterY) > 0)) {
+    el.hangCenterY = (Number(el.transform.y) || 0) + (Number(el.height) || 780) / 2;
+  }
+  const wallSnap = (el.wallHung && store.room) ? snapWallHang(el, store.room) : null;
+  if (wallSnap) {
+    if (Number(el.transform.y) !== wallSnap.y) el.transform.y = wallSnap.y;
+    g.position.set(wallSnap.x, wallSnap.y, wallSnap.z);
+    g.rotation.set(0, wallSnap.ry, 0);
+  } else {
+    g.position.set(el.transform.x, el.transform.y, el.transform.z);
+    g.rotation.set(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0);
+  }
+}
+
+// Wybiera ścianę i miejsce (wzdłuż ściany) dla nowego obrazu: promień ze środka widoku kamery
+// w ściany pokoju; gdy nie trafi (okno/drzwi), bierze ścianę na wprost kamery i rzutuje na jej płaszczyznę.
+export function pickWallHangSpot() {
+  const room = store.room || {};
+  const W = Math.max(400, Number(room.width) || 3000);
+  const D = Math.max(400, Number(room.depth) || 4000);
+  const th = 20;
+  const faceZ = D / 2 - th, faceX = W / 2 - th;
+  let wall = 'back', along = 0;
+  const cam = camera;
+  if (cam) {
+    if (cam.updateMatrixWorld) cam.updateMatrixWorld();
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).normalize();
+    if (Math.abs(dir.z) >= Math.abs(dir.x)) wall = dir.z < 0 ? 'back' : 'front';
+    else wall = dir.x < 0 ? 'left' : 'right';
+    const origin = cam.position.clone();
+    let hitPoint = null;
+    if (wallMeshes && wallMeshes.length) {
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(new THREE.Vector2(0, 0), cam);
+      const list = wallMeshes.filter((m) => m && m.isMesh && m.userData && m.userData.wallNormal && Math.abs(m.userData.wallNormal.y || 0) < 0.5);
+      const hits = rc.intersectObjects(list, false);
+      if (hits && hits.length) {
+        for (const h of hits) {
+          if (!h.point) continue;
+          const cand = [
+            { w: 'back', d: Math.abs(h.point.z + faceZ) },
+            { w: 'front', d: Math.abs(h.point.z - faceZ) },
+            { w: 'left', d: Math.abs(h.point.x + faceX) },
+            { w: 'right', d: Math.abs(h.point.x - faceX) }
+          ].sort((a, b) => a.d - b.d);
+          // Tylko ściana od strony widoku (kamera 3/4 stoi często za bliską ścianą — jej trafienie ignorujemy).
+          if (cand[0].d < 40 && cand[0].w === wall) {
+            hitPoint = h.point;
+            break;
+          }
+        }
+      }
+    }
+    if (hitPoint) {
+      along = (wall === 'left' || wall === 'right') ? hitPoint.z : hitPoint.x;
+    } else {
+      let t = null;
+      if (wall === 'back' && dir.z < -1e-6) t = (-faceZ - origin.z) / dir.z;
+      else if (wall === 'front' && dir.z > 1e-6) t = (faceZ - origin.z) / dir.z;
+      else if (wall === 'left' && dir.x < -1e-6) t = (-faceX - origin.x) / dir.x;
+      else if (wall === 'right' && dir.x > 1e-6) t = (faceX - origin.x) / dir.x;
+      if (t != null && t > 0) {
+        const p = origin.clone().add(dir.clone().multiplyScalar(t));
+        along = (wall === 'left' || wall === 'right') ? p.z : p.x;
+      } else {
+        const tgt = (controls && controls.target) ? controls.target : new THREE.Vector3(0, 0, 0);
+        along = (wall === 'left' || wall === 'right') ? tgt.z : tgt.x;
+      }
+    }
+  }
+  return { wall, along };
 }
 
 export function elementAnchor(id) {
@@ -1798,6 +1952,8 @@ function computeConnectorAttachments() {
 }
 
 export function buildScene() {
+  panelHolesGen++;
+  pendingPanelHoles.clear();
   computeConnectorAttachments();
   const renderAll = () => {
     elementGroups.forEach((g) => scene.remove(g));
@@ -1827,13 +1983,14 @@ export function buildScene() {
   store.$('empty-hint').style.display = store.state.elements.length ? 'none' : 'flex';
   raytrace.markDirty();
   markShadowsDirty();
+  if (pendingPanelHoles.size) schedulePanelHoleUpgrade();
 }
 
 export function updateConnectionVisibility() {
   const selId = store.selectedId;
   const jl = store.layers && store.layers.joints;
   const jointsVisible = !!(jl && jl.visible);
-  connectionMeshes.forEach((m) => { m.visible = jointsVisible || store.xray || m.userData.elId === selId; });
+  connectionMeshes.forEach((m) => { m.visible = jointsVisible || (!vrMode && store.xray) || m.userData.elId === selId; });
   markShadowsDirty();
 }
 
@@ -1850,6 +2007,45 @@ export function applyLayerVisibility() {
   });
   updateConnectionVisibility();
   if (store.selectedId) { updateHandles(); updateDimensions(); }
+  markShadowsDirty();
+}
+
+// AR montaż (S111): izoluje zaznaczony mebel — ukrywa resztę elementów, pokój i pomocniki edytora.
+// clearIsolation() przywraca pierwotną widoczność (po wyjściu z AR buildScene i tak odbudowuje grupy).
+let isolationSnapshot = null;
+export function isolateElements(ids) {
+  const set = new Set(ids || []);
+  if (!isolationSnapshot) {
+    const groups = [];
+    elementGroups.forEach((g) => groups.push({ g, visible: g.visible }));
+    isolationSnapshot = {
+      groups,
+      roomVisible: roomGroup ? roomGroup.visible : true,
+      sketchVisible: roomSketch ? roomSketch.visible : false,
+      handlesVisible: handlesGroup ? handlesGroup.visible : true,
+      dimVisible: dimensionGroup ? dimensionGroup.visible : true,
+      axesVisible: axesGroup ? axesGroup.visible : true
+    };
+  }
+  elementGroups.forEach((g, id) => { g.visible = set.has(id); });
+  if (roomGroup) roomGroup.visible = false;
+  if (roomSketch) roomSketch.visible = false;
+  if (handlesGroup) handlesGroup.visible = false;
+  if (dimensionGroup) dimensionGroup.visible = false;
+  if (axesGroup) axesGroup.visible = false;
+  markShadowsDirty();
+}
+
+export function clearIsolation() {
+  if (!isolationSnapshot) return;
+  const snap = isolationSnapshot;
+  isolationSnapshot = null;
+  snap.groups.forEach((x) => { x.g.visible = x.visible; });
+  if (roomGroup) roomGroup.visible = snap.roomVisible;
+  if (roomSketch) roomSketch.visible = snap.sketchVisible;
+  if (handlesGroup) handlesGroup.visible = snap.handlesVisible;
+  if (dimensionGroup) dimensionGroup.visible = snap.dimVisible;
+  if (axesGroup) axesGroup.visible = snap.axesVisible;
   markShadowsDirty();
 }
 
@@ -1927,6 +2123,19 @@ function detectCollisions() {
   }
   // kolizje ze ścianami działowymi z planu (planWalls) — elementy wchodzące w ścianę oznaczamy jak kolizję
   if ((store.planWalls || []).length) boxes.forEach((b) => { if (store.wallHit(b.box, 10)) colliding.add(b.id); });
+  // dekoracje wiszące na ścianie (el.wallHung) na otworze okna/drzwi lub w skosie — znacznik do podświetlenia jak kolizja
+  const blocking = new Set();
+  if (room && room.width > 0 && room.depth > 0) {
+    const wopts = { slope: store.slope || 0, slopeAngle: store.slopeAngle || 40 };
+    store.state.elements.forEach((e) => {
+      if (!e.wallHung || !e.transform) return;
+      if (wallHangOpeningConflicts(room, e, store.openings, wopts).length) blocking.add(e.id);
+    });
+  }
+  store.state.elements.forEach((e) => {
+    const bo = blocking.has(e.id);
+    if (e.blocksOpening !== bo) { e.blocksOpening = bo; changed = true; }
+  });
   solids.forEach((e) => {
     const v = colliding.has(e.id);
     if (e.colliding !== v) { e.colliding = v; changed = true; }
@@ -2027,6 +2236,12 @@ export function updateAnimations() {
       const baseY = op.baseY != null ? op.baseY : (op.baseY = op.pivot.position.y);
       op.pivot.position.y = baseY + o._open * (op.lift || 1800);
     } else {
+      if (op.type === 'window-slide') {
+        // skrzydło przesuwne (drzwi tarasowe): odsuwa się wzdłuż ściany po swoim torze
+        op.pivot.position.x = (op.baseX || 0) + op.sign * o._open * (op.travel || 0);
+        op.pivot.position.z = op.baseZ || 0;
+        return;
+      }
       const ang = op.type === 'window' ? (Math.PI * 45 / 180) : (op.type === 'roof' ? (Math.PI * 34 / 180) : (Math.PI * 100 / 180));
       if (op.axis === 'z') op.pivot.rotation.z = op.sign * o._open * ang;
       else op.pivot.rotation.y = op.sign * o._open * ang;
@@ -2060,6 +2275,8 @@ let dragArrow = null;
 
 let roomGroup = null;
 let wallMeshes = [];
+let floorHidden = false; // S113: AR — przełącznik podłogi (ukrycie mesha podłogi w pokoju)
+let wallsHidden = false; // S113: AR — przełącznik ścian (ściany + sufit + okna/osłony w ścianach)
 
 // Otwory (drzwi/okna): siatki klikalne + pivoty do animacji otwierania.
 export const openingMeshes = [];
@@ -2261,35 +2478,77 @@ function floorMaterial(w, d) {
 
 function wallMaterial() {
   // DoubleSide: ściany/sufit widoczne od środka pomieszczenia (sufit znika przy patrzeniu z góry dzięki updateRoomVisibility).
-  return new THREE.MeshStandardMaterial({ color: store.wallColor || 0xe9e3d6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
+  return new THREE.MeshStandardMaterial({ color: store.wallColor || 0xe9e3d6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide, ...wallSurfaceMaterialOptions() });
 }
 
-// Tekstura płytek ściennych (pas płytek / kafelki w łazience): siatka 4×4 płytek 300 mm z fugą i połyskiem glazury.
-// Powtórzenie ustawiane per ściana (repeat), żeby płytki miały stałą wielkość w mm.
-function makeWallTileTexture(color) {
+// Tekstura płytek ściennych wg katalogu (S133): blok płytek (format × ułożenie) z fugą i wzorem
+// (gładkie / marmur / lastryko). Powtórzenie ustawiane per ściana (repeat), żeby płytki miały stałą wielkość w mm.
+function makeWallTileTexture(spec) {
+  const sp = spec && spec.tileW ? spec : tileSpecFor({});
+  const cols = sp.cols, rows = sp.rows;
+  let cvW = 512, cvH = Math.max(64, Math.round(512 * sp.periodH / sp.periodW));
+  if (cvH > 1024) { const f = 1024 / cvH; cvH = 1024; cvW = Math.max(64, Math.round(cvW * f)); }
   const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 512;
+  cv.width = cvW; cv.height = cvH;
   const ctx = cv.getContext('2d');
-  const hex = String(color || '#a8c8d8').replace('#', '');
-  const R = parseInt(hex.slice(0, 2), 16) || 168, G = parseInt(hex.slice(2, 4), 16) || 200, B = parseInt(hex.slice(4, 6), 16) || 216;
-  const n = 4, ts = cv.width / n, grout = 5;
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  ctx.fillStyle = 'rgb(128,136,142)'; // fuga
-  ctx.fillRect(0, 0, cv.width, cv.height);
-  for (let ty = 0; ty < n; ty++) for (let tx = 0; tx < n; tx++) {
-    const tone = rnd(0.96, 1.04);
-    const cr = Math.min(255, Math.round(R * tone + rnd(-4, 4))), cg = Math.min(255, Math.round(G * tone + rnd(-4, 4))), cb = Math.min(255, Math.round(B * tone + rnd(-4, 4)));
-    const x = tx * ts + grout / 2, y = ty * ts + grout / 2, w = ts - grout;
-    const gr = ctx.createLinearGradient(x, y, x + w, y + w);
-    gr.addColorStop(0, 'rgb(' + Math.min(255, cr + 14) + ',' + Math.min(255, cg + 14) + ',' + Math.min(255, cb + 12) + ')');
+  const hex = String(sp.color || '#f1f2ef').replace('#', '');
+  const R = parseInt(hex.slice(0, 2), 16) || 241, G = parseInt(hex.slice(2, 4), 16) || 242, B = parseInt(hex.slice(4, 6), 16) || 239;
+  // fuga: jasna/ciemna z katalogu; szerokość ~2-3 mm w skali płytki
+  ctx.fillStyle = sp.groutColor || '#d7d5cf';
+  ctx.fillRect(0, 0, cvW, cvH);
+  const groutMm = sp.format === 'mosaic25' ? 1.6 : Math.max(2, Math.min(4, sp.tileW * 0.012));
+  const pxPerMm = cvW / sp.periodW;
+  const gap = Math.max(1.5, groutMm * pxPerMm);
+  const tw = cvW / cols, th = cvH / rows;
+  // deterministyczny generator (stabilny wygląd tekstury między buildami)
+  const rnd = (a, b, c) => {
+    let h = (Math.imul(a + 1, 374761393) + Math.imul(b + 1, 668265263) + Math.imul(c + 1, 2246822519)) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const chipPalette = ['#c96a4b', '#3f6f6a', '#d8b25a', '#8a8f96', '#f7f4ec', '#5a5f66', '#b98b6a'];
+  for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) {
+    const tone = 0.955 + rnd(tx, ty, 1) * 0.09;
+    const dr = Math.round((rnd(tx, ty, 2) - 0.5) * 10), dg = Math.round((rnd(tx, ty, 3) - 0.5) * 10), db = Math.round((rnd(tx, ty, 4) - 0.5) * 10);
+    const cr = Math.max(0, Math.min(255, Math.round(R * tone) + dr)), cg = Math.max(0, Math.min(255, Math.round(G * tone) + dg)), cb = Math.max(0, Math.min(255, Math.round(B * tone) + db));
+    const x = tx * tw + gap / 2, y = ty * th + gap / 2, w = Math.max(1, tw - gap), h = Math.max(1, th - gap);
+    // baza płytki: delikatny gradient (połysk glazury)
+    const gr = ctx.createLinearGradient(x, y, x + w, y + h);
+    gr.addColorStop(0, 'rgb(' + Math.min(255, cr + 12) + ',' + Math.min(255, cg + 12) + ',' + Math.min(255, cb + 10) + ')');
     gr.addColorStop(0.5, 'rgb(' + cr + ',' + cg + ',' + cb + ')');
-    gr.addColorStop(1, 'rgb(' + Math.max(0, cr - 12) + ',' + Math.max(0, cg - 12) + ',' + Math.max(0, cb - 10) + ')');
+    gr.addColorStop(1, 'rgb(' + Math.max(0, cr - 10) + ',' + Math.max(0, cg - 10) + ',' + Math.max(0, cb - 8) + ')');
     ctx.fillStyle = gr;
-    ctx.fillRect(x, y, w, w);
+    ctx.fillRect(x, y, w, h);
     ctx.save();
-    ctx.beginPath(); ctx.rect(x, y, w, w); ctx.clip();
-    ctx.fillStyle = 'rgba(255,255,255,0.10)';
-    ctx.beginPath(); ctx.moveTo(x + w * 0.15, y); ctx.lineTo(x + w * 0.45, y); ctx.lineTo(x + w * 0.2, y + w); ctx.lineTo(x - w * 0.1, y + w); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    if (sp.pattern === 'marble') {
+      // marmur: kilka rozmytych żyłek w chłodnym szarym i ciepłym beżu
+      const lw = Math.max(1, Math.min(w, h) * 0.028);
+      for (let v = 0; v < 4; v++) {
+        const a = rnd(tx * 5 + v, ty * 3 + 7, 5), b = rnd(tx * 3 + 11, ty * 5 + v, 6), c = rnd(tx + v * 7, ty + 13, 7);
+        ctx.strokeStyle = v % 2 ? 'rgba(126,132,138,0.5)' : 'rgba(176,166,150,0.42)';
+        ctx.lineWidth = lw * (0.6 + c * 0.9);
+        ctx.beginPath();
+        ctx.moveTo(x - w * 0.1, y + h * (0.1 + 0.8 * a));
+        ctx.bezierCurveTo(x + w * (0.25 + 0.2 * c), y + h * (0.05 + 0.9 * b), x + w * (0.6 + 0.2 * b), y + h * (0.1 + 0.8 * a), x + w * 1.1, y + h * (0.15 + 0.75 * c));
+        ctx.stroke();
+      }
+    } else if (sp.pattern === 'terrazzo') {
+      // lastryko: kolorowe okruchy (elipsy) na jasnym tle
+      const nChips = 16;
+      for (let k = 0; k < nChips; k++) {
+        const px = x + rnd(tx * 17 + k, ty * 13 + 3, 8) * w;
+        const py = y + rnd(tx * 11 + 5, ty * 19 + k, 9) * h;
+        const rr = Math.min(w, h) * (0.035 + rnd(tx + k, ty + 2, 10) * 0.075);
+        ctx.fillStyle = chipPalette[Math.floor(rnd(tx * 7 + k, ty * 5 + k, 11) * chipPalette.length) % chipPalette.length];
+        ctx.beginPath();
+        ctx.ellipse(px, py, rr * (0.8 + rnd(k, tx, 12) * 0.5), rr * (0.6 + rnd(k, ty, 13) * 0.5), rnd(tx + k, ty + k, 14) * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // połysk glazury (ukośna smuga)
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.beginPath(); ctx.moveTo(x + w * 0.15, y); ctx.lineTo(x + w * 0.45, y); ctx.lineTo(x + w * 0.2, y + h); ctx.lineTo(x - w * 0.1, y + h); ctx.closePath(); ctx.fill();
     ctx.restore();
   }
   const tex = new THREE.CanvasTexture(cv);
@@ -2331,7 +2590,7 @@ function updateDaylight() {
   const hlen = Math.hypot(info.dir.x, info.dir.z);
   const skyCol = new THREE.Color(0xdbe8ff);
   const warmCol = new THREE.Color(info.color);
-  const presLook = !photoreal && !iconMode && !roomIconMode && !shareEnvTexture && store.workMode === 'presentation';
+  const presLook = (!photoreal && !iconMode && !roomIconMode && !shareEnvTexture && store.workMode === 'presentation') || (vrMode && !iconMode && !roomIconMode);
   const g = new THREE.Group();
   g.name = 'daylight';
   const defs = daylightDefs.slice().sort((a, b) => (b.w * b.h) - (a.w * a.h)).slice(0, 8);
@@ -2339,7 +2598,7 @@ function updateDaylight() {
     const facing = hlen > 0.05 ? Math.max(0, (d.nx * info.dir.x + d.nz * info.dir.z) / hlen) : 0.5;
     const areaFactor = Math.max(0.35, Math.min(2.0, (d.w * d.h) / 1200000));
     const dayScale = 0.35 + 0.65 * dayFactor;
-    const base = 2400000 * areaFactor * dayScale * (0.55 + 0.45 * facing) * (photoreal ? 1.0 : (presLook ? PRES_DAY.dayMul : 0.85));
+    const base = 2400000 * areaFactor * dayScale * (0.55 + 0.45 * facing) * ((vrMode || presLook) ? PRES_DAY.dayMul : (photoreal ? 1.0 : 0.85));
     const mixW = presLook ? Math.min(1, 0.6 + 0.3 * facing) : (0.35 + 0.35 * facing);
     const color = skyCol.clone().lerp(warmCol, mixW);
     const angle = Math.min(Math.PI / 2, 1.12);
@@ -2369,6 +2628,7 @@ function updateDaylight() {
 // Aktualizuje słońce (kierunek geogr. + data + godzina) i przełącza na sztuczne światło nocą.
 export function updateSun() {
   if (!sunLight) return;
+  lampCutApplied = false; // updateSun ustawia bazowe natezenia od nowa
   const s = store.sun || {};
   const info = sunInfo(s);
   const on = s.enabled !== false && info.altitude > -0.02;
@@ -2386,7 +2646,9 @@ export function updateSun() {
   }
   // Noc: po zachodzie słońca albo gdy słońce jest wyłączone przełącznikiem (Dzień/Noc)
   const night = isNightNow() && (!shareEnvTexture || shareEnvNight); // HDRI offline to gotowe oświetlenie pomieszczenia (świeci też nocą); nocny HDRI zostaje w trybie nocnym
-  const presLook = !photoreal && !iconMode && !roomIconMode && !shareEnvTexture && store.workMode === 'presentation' && !night;
+  // VR (dzień): wygląd jak prezentacja — AgX, studio env, ciepłe słońce, mniej płaskiego wypełnienia.
+  const vrDay = vrMode && !iconMode && !roomIconMode && !night;
+  const presLook = vrDay || (!photoreal && !iconMode && !roomIconMode && !shareEnvTexture && store.workMode === 'presentation' && !night);
   if (presLook) sunLight.intensity = on ? info.intensity * PRES_DAY.sunMul : 0;
   // niebo za oknem: jasne w dzień, ciemne w nocy (we wszystkich trybach)
   if (scene.background && scene.background.isColor) {
@@ -2416,7 +2678,7 @@ export function updateSun() {
     if (dirLight) { dirLight.intensity = PRES_DAY.dir; dirLight.color.setHex(0xffedd8); }
     renderer.toneMapping = THREE.AgXToneMapping;
     renderer.toneMappingExposure = PRES_DAY.exposure;
-    if (presGradePass) presGradePass.enabled = true;
+    if (presGradePass && !vrMode) presGradePass.enabled = true;
   } else {
     if (presGradePass) presGradePass.enabled = false;
     if (shareGradePass) shareGradePass.enabled = false;
@@ -2431,8 +2693,29 @@ export function updateSun() {
       renderer.toneMappingExposure = 1.0;
     }
   }
-  // Tryb foto/raytrace: nocą niebo/HDRI nie doświetla wnętrza — światło tylko z lamp
-  if (photoreal && !iconMode) {
+  // VR: wygląd jak w prezentacji (dzień) albo noc z lampami + delikatnym studiem (żeby nie było czarne).
+  // Nie wchodzimy w blok trybu Foto (ACES/HDRI panora ma) — w goglach dawał przepalone biele i gubił tekstury.
+  if (vrMode && !iconMode && !roomIconMode) {
+    scene.fog = null;
+    if (!presEnvTexture) { if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer); presEnvTexture = pmrem.fromScene(buildStudioEnv(PRES_DAY.env), 0.05).texture; }
+    scene.environment = presEnvTexture;
+    scene.environmentIntensity = 1.0;
+    if (night) {
+      // Noc w VR: lampy (updateNightLights) + delikatne studio i mały ambient — wnętrze czytelne, ale wieczorowe.
+      if (hemiLight) { hemiLight.intensity = 0.06; hemiLight.color.setHex(0xfff2e2); hemiLight.groundColor.setHex(0x2a2520); }
+      if (ambientLight) { ambientLight.intensity = 0.02; ambientLight.color.setHex(0xffead6); }
+      if (dirLight) { dirLight.intensity = 0.12; dirLight.color.setHex(0xffedd8); }
+      renderer.toneMapping = THREE.AgXToneMapping;
+      renderer.toneMappingExposure = 0.95;
+      if (scene.background && scene.background.isColor) scene.background.setHex(0x0b0e14);
+    } else {
+      // Dzień: wartości z gałęzi presLook (AgX, PRES_DAY, słońce z sunMul); tło zostaje VR_BG (bez panoramy HDRI).
+      renderer.toneMapping = THREE.AgXToneMapping;
+      renderer.toneMappingExposure = PRES_DAY.exposure;
+      if (scene.background && scene.background.isColor) scene.background.setHex(VR_BG);
+    }
+    if (shareGradePass) shareGradePass.enabled = false;
+  } else if (photoreal && !iconMode) {
     if (night) {
       if (shareEnvNight && shareEnvTexture) {
         // Noc z pipeline'u offline: nocny HDRI (lampy + ciemne niebo) zostaje jako scene.environment
@@ -2481,6 +2764,7 @@ export function updateSun() {
   if (raytrace && raytrace.setEnvIntensity) raytrace.setEnvIntensity(raytraceEnvIntensity());
   updateDaylight();
   updateNightLights();
+  applyNightLampCut();
   raytrace.markDirty();
   markShadowsDirty();
   applyQuality();
@@ -2525,13 +2809,85 @@ export function toggleCurtain(elId) {
   return true;
 }
 
+// --- S110: VR — interakcje spustem (drzwi/szuflady mebla, lampy, zasłony) ---
+// Czy obiekt jest widoczny w scenie (także gdy ukryty jest rodzic — warstwy, ściany pokoju w VR).
+function vrVisible(o) {
+  for (let p = o; p; p = p.parent) if (p.visible === false) return false;
+  return true;
+}
+
+// Elementy otwierane spustem: drzwi, szuflady, stelaż podnoszony, rolety/żaluzje (jak runOpenClose w app.js).
+function vrOpenable(el) {
+  return !!(el && (el.type === 'door' || el.type === 'drawer' || el.liftPart ||
+    (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds'))));
+}
+
+// Akcja spustu VR dla trafionego elementu (null = nieinteraktywny): lampa → światło, zasłona → rozsuń/zasuń,
+// drzwi/szuflady → cała szafka (wszystkie otwierane elementy tej samej grupy — jak „otwórz szafkę” z pickedGroup).
+export function vrActionFor(el) {
+  if (!el) return null;
+  if (isLampElement(el)) return { kind: 'lamp', elId: el.id, ids: [el.id] };
+  if (isCurtainElement(el)) return { kind: 'curtain', elId: el.id, ids: [el.id] };
+  const group = el.groupId ? store.state.elements.filter((x) => x.groupId === el.groupId) : [el];
+  const ids = group.filter(vrOpenable).map((x) => x.id);
+  if (!ids.length) return null;
+  return { kind: 'open', elId: el.id, ids };
+}
+
+// Promień kontrolera VR (world, mm): pierwszy widoczny mebel decyduje — interaktywny daje cel,
+// nieinteraktywny zasłania dalsze obiekty (nie przestrzeliwujemy przez szafę w lampę za nią).
+// Zwraca { kind, elId, ids, distance, point } albo null.
+export function vrPickInteractive(rc) {
+  if (!rc || !raycasterMeshes.length) return null;
+  const hits = rc.intersectObjects(raycasterMeshes, false);
+  for (const hit of hits) {
+    const o = hit.object;
+    if (!vrVisible(o)) continue;
+    const el = store.getEl(o.userData.elId);
+    if (!el) continue;
+    const act = vrActionFor(el);
+    if (!act) return null;
+    return Object.assign({ distance: hit.distance, point: hit.point }, act);
+  }
+  return null;
+}
+
+// Wykonuje akcję spustu dla celu z vrPickInteractive (ponowny spust zamyka drzwi / gasi lampę / zasuwa zasłonę).
+export function vrApplyInteractive(t) {
+  if (!t) return null;
+  if (t.kind === 'lamp') return toggleLamp(t.elId) ? t : null;
+  if (t.kind === 'curtain') return toggleCurtain(t.elId) ? t : null;
+  if (t.kind !== 'open') return null;
+  const els = (t.ids || []).map((id) => store.getEl(id)).filter(Boolean);
+  if (!els.length) return null;
+  const desired = els.some((x) => !!x.open) ? 0 : 1; // którekolwiek otwarte → zamknij wszystkie
+  els.forEach((x) => { x.open = desired; });
+  if (store.hooks && typeof store.hooks.refreshProps === 'function') { try { store.hooks.refreshProps(); } catch (e) {} }
+  return t;
+}
+
 function applyLampBrightness() {
   if (!scene) return;
   const f = lampFactor();
+  const night = isNightNow();
   scene.traverse((o) => {
     if (o.isLight && o.userData.isLampLight && typeof o.userData.lampBaseIntensity === 'number') {
       const lel = o.userData.lampElId ? store.getEl(o.userData.lampElId) : null;
       o.intensity = o.userData.lampBaseIntensity * ((lel && lel.lightOn === false) ? 0 : f);
+    }
+    if (o.isLight && o.userData.isCeilingLight && typeof o.userData.ceilingBaseIntensity === 'number') {
+      const c = ceilingLightConfig();
+      o.intensity = o.userData.ceilingBaseIntensity * c.factor * f;
+    }
+    if (o.isMesh && o.userData.isScreenMesh) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (night) {
+        mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = SCREEN_NIGHT_EMISSIVE_INTENSITY * f; });
+      } else {
+        const base = (typeof o.userData.screenBaseIntensity === 'number') ? o.userData.screenBaseIntensity : 1;
+        mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = base * (f > 0 ? 1 : 0); });
+      }
+      return;
     }
     if (o.isMesh && o.userData.isLampMesh && typeof o.userData.lampBaseEmissive === 'number') {
       const el = store.getEl(o.userData.elId);
@@ -2539,8 +2895,42 @@ function applyLampBrightness() {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = o.userData.lampBaseEmissive * (off ? 0 : f); });
     }
+    if (o.isMesh && o.userData.isCeilingLightMesh) {
+      const c = ceilingLightConfig();
+      const intensity = (night ? CEILING_EMISSIVE_NIGHT : CEILING_EMISSIVE_DAY) * c.factor * f;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => { if (m && typeof m.emissiveIntensity === 'number') m.emissiveIntensity = intensity; });
+    }
   });
+  applyNightLampCut();
   raytrace.markDirty();
+}
+
+// Noc + jasnosc lampek 0%: gasimy resztki nocnego wypelnienia (hemi/ambient/dir), zeby zostaly tylko zarysy.
+// Zapisuje wartosci ustawione przez updateSun i przywraca je, gdy jasnosc wroci powyzej zera.
+let lampCutApplied = false;
+let lampCutSaved = null;
+function applyNightLampCut() {
+  const off = isNightNow() && lampFactor() === 0;
+  if (off) {
+    if (!lampCutApplied) {
+      lampCutSaved = {
+        hemi: hemiLight ? hemiLight.intensity : null,
+        ambient: ambientLight ? ambientLight.intensity : null,
+        dir: dirLight ? dirLight.intensity : null
+      };
+      lampCutApplied = true;
+    }
+    if (hemiLight) hemiLight.intensity = 0;
+    if (ambientLight) ambientLight.intensity = 0;
+    if (dirLight) dirLight.intensity = 0;
+  } else if (lampCutApplied) {
+    if (hemiLight && lampCutSaved && lampCutSaved.hemi != null) hemiLight.intensity = lampCutSaved.hemi;
+    if (ambientLight && lampCutSaved && lampCutSaved.ambient != null) ambientLight.intensity = lampCutSaved.ambient;
+    if (dirLight && lampCutSaved && lampCutSaved.dir != null) dirLight.intensity = lampCutSaved.dir;
+    lampCutApplied = false;
+    lampCutSaved = null;
+  }
 }
 
 // Ekrany monitorów/telewizorów: nocą podbijamy emissive ekranu (dzień bez zmian).
@@ -2564,7 +2954,7 @@ function updateScreenGlow(night) {
       mats.forEach((m) => {
         if (!m) return;
         if (m.emissive && m.emissive.setHex) m.emissive.setHex(typeof o.userData.screenBaseEmissive === 'number' ? o.userData.screenBaseEmissive : 0x000000);
-        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = typeof o.userData.screenBaseIntensity === 'number' ? o.userData.screenBaseIntensity : 1;
+        if (typeof m.emissiveIntensity === 'number') m.emissiveIntensity = (typeof o.userData.screenBaseIntensity === 'number' ? o.userData.screenBaseIntensity : 1) * (f > 0 ? 1 : 0);
       });
     }
   });
@@ -2579,7 +2969,7 @@ function ceilingLightConfig() {
 function applyCeilingLightGlow(night) {
   if (!scene) return;
   const c = ceilingLightConfig();
-  const intensity = (night ? CEILING_EMISSIVE_NIGHT : CEILING_EMISSIVE_DAY) * c.factor;
+  const intensity = (night ? CEILING_EMISSIVE_NIGHT : CEILING_EMISSIVE_DAY) * c.factor * lampFactor();
   scene.traverse((o) => {
     if (!o.isMesh || !o.userData.isCeilingLightMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -2594,7 +2984,7 @@ export function applyCeilingLight() {
   const c = ceilingLightConfig();
   scene.traverse((o) => {
     if (o.isLight && o.userData.isCeilingLight && typeof o.userData.ceilingBaseIntensity === 'number') {
-      o.intensity = o.userData.ceilingBaseIntensity * c.factor;
+      o.intensity = o.userData.ceilingBaseIntensity * c.factor * lampFactor();
     }
   });
   raytrace.markDirty();
@@ -2650,7 +3040,7 @@ export function updateNightLights() {
     const base = isPhoto ? CEILING_LIGHT_BASE_PHOTO : CEILING_LIGHT_BASE;
     const col = ceilingLightColor(clCfg.color).hex;
     pts.forEach((p) => {
-      const pl = new THREE.PointLight(col, base * clCfg.factor, CEILING_LIGHT_RANGE, 2);
+      const pl = new THREE.PointLight(col, base * clCfg.factor * lampFactor(), CEILING_LIGHT_RANGE, 2);
       pl.position.set(p.x, p.y, p.z);
       pl.userData.isCeilingLight = true;
       pl.userData.ceilingBaseIntensity = base;
@@ -2726,6 +3116,7 @@ export function updateRoom() {
   floor.position.y = -0.5;
   floor.receiveShadow = true;
   floor.userData.isGround = true;
+  floor.visible = !floorHidden; // S113: zachowaj stan przełącznika podłogi (AR)
   roomGroup.add(floor);
 
   const wallMat = wallMaterial();
@@ -2748,21 +3139,23 @@ export function updateRoom() {
     return { top, bottom, range };
   };
   const bandMat = bandRaw ? { band: true } : null; // znacznik: materiał płytek ściennych (tworzony per ściana z właściwym powtórzeniem)
-  const bandTileTex = bandRaw ? makeWallTileTexture(bandRaw.color || '#a8c8d8') : null;
-  const TILE_PERIOD = 1200; // 4 płytki × 300 mm na jedno powtórzenie tekstury
+  const bandSpec = bandRaw ? tileSpecFor(bandRaw) : null;
+  const bandTileTex = bandSpec ? makeWallTileTexture(bandSpec) : null;
+  const tilePeriodW = bandSpec ? bandSpec.periodW : 1200;
+  const tilePeriodH = bandSpec ? bandSpec.periodH : 1200;
   const bandMaterialFor = (uLen, vLen) => {
     const tex = bandTileTex.clone();
     tex.needsUpdate = true;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(Math.max(0.25, (uLen || 1000) / TILE_PERIOD), Math.max(0.25, (vLen || 1000) / TILE_PERIOD));
-    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.0, side: THREE.DoubleSide });
+    tex.repeat.set(Math.max(0.25, (uLen || 1000) / tilePeriodW), Math.max(0.25, (vLen || 1000) / tilePeriodH));
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.0, side: THREE.DoubleSide, ...wallSurfaceMaterialOptions() });
   };
   const bandShapeMat = () => {
     const tex = bandTileTex.clone();
     tex.needsUpdate = true;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(1 / TILE_PERIOD, 1 / TILE_PERIOD); // ShapeGeometry: UV w mm
-    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.0, side: THREE.DoubleSide });
+    tex.repeat.set(1 / tilePeriodW, 1 / tilePeriodH); // ShapeGeometry: UV w mm
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0.0, side: THREE.DoubleSide, ...wallSurfaceMaterialOptions() });
   };
   const th = 20;
   const mkWall = (w2, h2, d2, x, y, z, nx, ny, nz, mat) => {
@@ -3218,8 +3611,10 @@ export function updateRoom() {
     } else {
       const wdims = windowDims(o);
       const winW = wdims.w, winH = wdims.h, sillY = wdims.sill;
-      // Okno: rama zewnętrzna (białe PVC) i skrzydła wg wybranego typu (jedno-/dwu-/trzyskrzydłowe, stałe, balkonowe, małe)
+      // Okno: rama zewnętrzna (białe PVC) i skrzydła wg wybranego typu (jedno-/dwu-/trzyskrzydłowe, stałe, wysokie, balkonowe/tarasowe, z wywietrznikiem, małe).
+      // Układ (skrzydła, panele przesuwne, szyba stała, klamka, wywietrznik) liczy windowLayout() — wspólny z testami.
       const winFrameMat = new THREE.MeshStandardMaterial({ color: 0xf1f1ee, roughness: 0.45, metalness: 0.05 });
+      const winMetalMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.8, roughness: 0.3 });
       const wg = new THREE.Group(); // lokalny układ okna: X wzdłuż ściany, Y w górę, +Z do wnętrza
       if (alongX) { wg.position.set(cx, sillY, cz + iz * 15); wg.rotation.y = iz > 0 ? 0 : Math.PI; }
       else { wg.position.set(cx + ix * 15, sillY, cz); wg.rotation.y = ix > 0 ? Math.PI / 2 : -Math.PI / 2; }
@@ -3232,13 +3627,13 @@ export function updateRoom() {
       fb(winW, frameT, 0, frameT / 2);
       fb(frameT, Math.max(10, winH - 2 * frameT), -winW / 2 + frameT / 2, winH / 2);
       fb(frameT, Math.max(10, winH - 2 * frameT), winW / 2 - frameT / 2, winH / 2);
-      const innerW = Math.max(40, winW - 2 * frameT), innerH = Math.max(40, winH - 2 * frameT);
-      let nSashes = wdims.sashes;
-      if (!o.winType && innerW < 520) nSashes = 1; // zgodność ze starym renderem wąskich okien bez wybranego typu
-      nSashes = Math.max(1, Math.min(3, nSashes));
-      const gapW = 8;
-      const leafW = Math.max(20, (innerW - gapW * (nSashes - 1)) / nSashes);
-      const sashT = 46;
+      let lay = windowLayout(o);
+      if (!o.winType && lay.kind === 'casement' && lay.innerW < 520) {
+        // zgodność ze starym renderem wąskich okien bez wybranego typu: pojedyncze skrzydło
+        lay = windowLayout(Object.assign({}, o, { winType: 'single', w: winW, h: winH, sill: sillY }));
+      }
+      const innerW = lay.innerW, innerH = lay.innerH;
+      const sashT = lay.sashT;
       // skrzydło: rama + szyba; origin przy lewej krawędzi skrzydła, rysowane od x=0..w0
       const mkSash = (w0) => {
         const sg = new THREE.Group();
@@ -3251,29 +3646,76 @@ export function updateRoom() {
         openingMeshes.push(gl);
         return sg;
       };
-      for (let si = 0; si < nSashes; si++) {
-        const sx = -innerW / 2 + si * (leafW + gapW);
-        if (si === 0 && wdims.openable) {
-          // skrzydło uchylne: zawias przy lewej krawędzi, otwiera się do wnętrza
-          const pivot = new THREE.Group();
-          pivot.position.set(sx, frameT, 0);
-          pivot.add(mkSash(leafW));
-          const hnd = new THREE.Mesh(new THREE.BoxGeometry(16, 90, 26), new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.8, roughness: 0.3 }));
-          hnd.position.set(leafW - sashT / 2, innerH * 0.5, frameD / 2 + 10);
-          pivot.add(hnd);
-          wg.add(pivot);
-          openingPivots.set(o.id, { pivot, type: 'window', sign: -1 });
-        } else {
-          const sash = mkSash(leafW);
-          sash.position.set(sx, frameT, 0);
-          wg.add(sash);
+      const mkHandle = (hw, hh) => {
+        const hnd = new THREE.Mesh(new THREE.BoxGeometry(hw, hh, 26), winMetalMat);
+        hnd.castShadow = true;
+        return hnd;
+      };
+      if (lay.kind === 'fixed') {
+        // Okno stałe: szyba wprost w ramie, bez skrzydeł i klamki (nie otwiera się).
+        const pane = lay.panes[0];
+        const gl = new THREE.Mesh(new THREE.BoxGeometry(Math.max(10, pane.w + 6), Math.max(10, pane.h + 6), 8), glassMat);
+        gl.position.set(pane.x0 + pane.w / 2, frameT + pane.h / 2, 0);
+        gl.userData.openingId = o.id;
+        wg.add(gl);
+        openingMeshes.push(gl);
+      } else if (lay.kind === 'sliding') {
+        // Drzwi tarasowe/przesuwne: 2–4 szklane panele do podłogi na naprzemiennych torach; pierwszy panel odsuwany.
+        lay.leaves.forEach((lf, si) => {
+          const pnl = new THREE.Group();
+          pnl.position.set(lf.x, frameT, lf.track * 18);
+          pnl.add(mkSash(lf.w));
+          if (si === 0 && lay.handle) {
+            const hnd = mkHandle(lay.handle.w, lay.handle.h);
+            hnd.position.set(lf.w - sashT / 2, lay.handle.y, frameD / 2 + 16);
+            pnl.add(hnd);
+          }
+          wg.add(pnl);
+          if (lf.pivot) {
+            openingPivots.set(o.id, { pivot: pnl, type: 'window-slide', sign: lf.track >= 0 ? 1 : -1, baseX: lf.x, baseZ: lf.track * 18, travel: lf.travel || lf.w * 0.92 });
+          }
+        });
+      } else {
+        // Skrzydła uchylne: pierwsze skrzydło na zawiasie przy lewej krawędzi (otwiera się do wnętrza), reszta stała.
+        lay.leaves.forEach((lf, si) => {
+          if (lf.pivot) {
+            const pivot = new THREE.Group();
+            pivot.position.set(lf.x, frameT, 0);
+            pivot.add(mkSash(lf.w));
+            if (lay.handle) {
+              const hnd = mkHandle(lay.handle.w, lay.handle.h);
+              hnd.position.set(lf.w - sashT / 2, lay.handle.y, frameD / 2 + 10);
+              pivot.add(hnd);
+            }
+            wg.add(pivot);
+            openingPivots.set(o.id, { pivot, type: 'window', sign: -1 });
+          } else {
+            const sash = mkSash(lf.w);
+            sash.position.set(lf.x, frameT, 0);
+            wg.add(sash);
+          }
+        });
+        if (lay.ventRect) {
+          // Wywietrznik (trickle vent) w górnej części ramy: ciemny panel z listwami.
+          const vr = lay.ventRect;
+          const ventMat = new THREE.MeshStandardMaterial({ color: 0x4d5359, roughness: 0.5, metalness: 0.2 });
+          const vent = new THREE.Mesh(new THREE.BoxGeometry(vr.w, vr.h, 14), ventMat);
+          vent.position.set(vr.x + vr.w / 2, vr.y + vr.h / 2, frameD / 2 + 6);
+          wg.add(vent);
+          for (let vi = 0; vi < 3; vi++) {
+            const slat = new THREE.Mesh(new THREE.BoxGeometry(vr.w - 16, 3, 16), winFrameMat);
+            slat.position.set(vr.x + vr.w / 2, vr.y + 5 + vi * 7, frameD / 2 + 8);
+            wg.add(slat);
+          }
         }
       }
       // parapet (dolna półka wystająca do wewnątrz) — tylko dla okien z parapetem (nie dla drzwi balkonowych)
       if (sillY > 0) {
-        const sillDepth = 170, sillT = 28;
+        // głębokość/grubość/odstęp parapetu ze wspólnych stałych (window-sill.js) — liczy na nich rozstaw zlewu i baterii
+        const sillDepth = SILL_DEPTH, sillT = SILL_THICK, sillOff = SILL_OFFSET;
         const sill = new THREE.Mesh(new THREE.BoxGeometry(alongX ? winW + 40 : sillDepth, sillT, alongX ? sillDepth : winW + 40), wallMat);
-        sill.position.set(cx + ix * (sillDepth / 2 + 10), sillY - sillT / 2, cz + iz * (sillDepth / 2 + 10));
+        sill.position.set(cx + ix * (sillDepth / 2 + sillOff), sillY - sillT / 2, cz + iz * (sillDepth / 2 + sillOff));
+        sill.userData.isSill = true;
         roomGroup.add(sill);
       }
       // wnęka (ościeżnica): nadproże + boki, wpuszczone do wewnątrz
@@ -3402,6 +3844,7 @@ export function updateRoomVisibility(camPos) {
   const hw = room.width / 2, hd = room.depth / 2, hh = room.height || 2400;
   const cam = camPos || camera.position;
   wallMeshes.forEach((m) => {
+    if (wallsHidden) { setVis(m, false); return; } // S113: AR — przełącznik ścian (ściany + sufit + okna w ścianach)
     if (m.userData.isSlope) { setVis(m, true); return; } // połać skosu nie jest ukrywana jak ściana
     const n = m.userData.wallNormal;
     if (!n) { setVis(m, true); return; }
@@ -3415,6 +3858,33 @@ export function updateRoomVisibility(camPos) {
   });
   if (visChanged) markShadowsDirty();
 }
+
+// S113: AR — przełącznik podłogi. Ukrywa/pokazuje tylko mesh podłogi (userData.isGround);
+// ściany, okna i reszta pokoju zostają (passthrough pokazuje prawdziwą podłogę pod meblami).
+export function setFloorVisible(v) {
+  floorHidden = !v;
+  let found = false;
+  if (roomGroup) {
+    roomGroup.traverse((o) => {
+      if (o && o.isMesh && o.userData && o.userData.isGround) { o.visible = !!v; found = true; }
+    });
+  }
+  if (found) markShadowsDirty();
+  return !floorHidden;
+}
+
+export function isFloorVisible() { return !floorHidden; }
+
+// S113: AR — przełącznik ścian. Ukrywa/pokazuje ściany pomieszczenia razem z sufitem i oknami/osłonami
+// (wszystko w wallMeshes — przekrój bez ścian); podłoga, schody i meble zostają. Stan wraca po wyjściu z AR.
+export function setWallsVisible(v) {
+  wallsHidden = !v;
+  wallMeshes.forEach((m) => { if (m && m.isObject3D) m.visible = !wallsHidden; });
+  markShadowsDirty();
+  return !wallsHidden;
+}
+
+export function isWallsVisible() { return !wallsHidden; }
 
 function solidBox(ids) {
   // Obrys bryły mebla z podanych elementów (bez okuć): tylko płyty/drzwi/szuflady/ramy.

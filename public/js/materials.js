@@ -34,6 +34,10 @@ function kronoDisabled() {
   return false;
 }
 
+// Tryb VR: czyste materiały PBR (bez podglądu X-ray) niezależnie od stanu trybów diagnostycznych edytora.
+let cleanMaterials = false;
+export function setCleanMaterials(v) { cleanMaterials = !!v; }
+
 export function preloadKrono() {
   if (kronoDisabled()) return;
   for (const id in KRONO_DECORS) {
@@ -184,7 +188,7 @@ export function materialFor(el, grainOverride) {
       clearcoatRoughness: gloss ? 0.05 : (polished ? 0.15 : 0.28)
     });
   }
-  if (store.xray) { mat.transparent = true; mat.opacity = 0.35; }
+  if (store.xray && !cleanMaterials) { mat.transparent = true; mat.opacity = 0.35; }
   // Stabilna nazwa materialu - klucz grupowania w eksporcie GLB/FBX (tekstury uslojenia).
   mat.name = md ? (md.id + (md.kind === 'wood' ? ':' + grainDeg : '')) : 'default';
   return mat;

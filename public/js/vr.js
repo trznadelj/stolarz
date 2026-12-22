@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as store from './store.js';
 import * as scene from './scene.js';
 import { t } from './i18n.js';
+import { updateXrCameraUnion as updateXrCameraUnionShared } from './xr-camera.js';
 
 // WebXR (Meta Quest / Oculus): chodzenie po pomieszczeniu w skali 1:1.
 // Scena jest w milimetrach, więc rig gracza ma skalę 1000 (1 m XR = 1000 mm).
@@ -17,6 +18,7 @@ let panelCanvas = null;
 let panelCtx = null;
 let panelTexture = null;
 let marker = null;
+let markerCooldownUntil = 0; // po teleporcie chwilowo nie pokazujemy pierścienia (ms)
 let controllers = [];
 let panelButtons = [];
 let furnitureBoxes = [];
@@ -26,6 +28,11 @@ let floorOffsetY = 0;
 let lastTime = 0;
 let frameCount = 0;
 let turnLocked = false;
+
+const MARKER_MIN_DIST = 600; // mm od gracza: bliższego celu nie pokazujemy i nie teleportujemy (czerwony pierścień nie wypełni widoku)
+const MARKER_MAX_RAY = 6000; // mm
+const MARKER_RADIUS_IN = 90;
+const MARKER_RADIUS_OUT = 135;
 
 const raycaster = new THREE.Raycaster();
 const tmpDir = new THREE.Vector3();
@@ -126,6 +133,12 @@ function drawPanel() {
   if (panelTexture) panelTexture.needsUpdate = true;
 }
 
+// S110: interakcje spustem — celowanie kontrolera w drzwi/szuflady mebla, lampę lub zasłonę.
+const VR_INTERACT_FAR = 4000; // mm: zasięg spustu (laser ma 3 m; przy trafieniu skraca się do celu)
+const VR_LINE_LEN = 3; // m: domyślna długość lasera kontrolera
+const VR_LINE_IDLE = 0x9fd0ff; // zwykły kolor linii
+const VR_LINE_HOVER = 0x6dff9c; // zielony: kontroler celuje w obiekt interaktywny (spust = akcja)
+
 function controllerRay(c) {
   tmpMat.extractRotation(c.matrixWorld);
   tmpOrigin.setFromMatrixPosition(c.matrixWorld);
@@ -138,20 +151,22 @@ function rebuildFurnitureBoxes() {
   try {
     scene.elementGroups.forEach((g) => {
       const b = new THREE.Box3().setFromObject(g);
-      if (!b.isEmpty() && b.max.y > 60) furnitureBoxes.push(b);
+      // Bryły na wysokości gracza/podłogi; pomijamy to, co wisi pod sufitem (lampy sufitowe itp. > 1,8 m),
+      // żeby nie blokowało środka pokoju i nie ściągało celu spojrzenia na sufit.
+      if (!b.isEmpty() && b.max.y > 60 && b.min.y < 1800) furnitureBoxes.push(b);
     });
   } catch (e) {}
 }
 
-function isPointFree(x, z) {
+function isPointFree(x, z, furnitureMargin) {
   const room = store.room || {};
   if (room.width > 0 && room.depth > 0) {
     const m = 300; // promień gracza + zapas od ściany
     if (x < -room.width / 2 + m || x > room.width / 2 - m || z < -room.depth / 2 + m || z > room.depth / 2 - m) return false;
   }
+  const fm = (typeof furnitureMargin === 'number') ? furnitureMargin : 230;
   for (const b of furnitureBoxes) {
-    const m = 230;
-    if (x >= b.min.x - m && x <= b.max.x + m && z >= b.min.z - m && z <= b.max.z + m) return false;
+    if (x >= b.min.x - fm && x <= b.max.x + fm && z >= b.min.z - fm && z <= b.max.z + fm) return false;
   }
   return true;
 }
@@ -160,6 +175,19 @@ function furnitureBounds() {
   let box = null;
   for (const b of furnitureBoxes) box = box ? box.union(b) : b.clone();
   return box;
+}
+
+// Środek ciężkości mebli (waga = pole w planie) — lepszy cel spojrzenia niż środek obwiedni
+// (obwiednia uwzględnia pojedyncze dekoracje na ścianach i potrafi wycelować w pustą ścianę).
+function furnitureTarget() {
+  let sx = 0, sz = 0, sw = 0;
+  for (const b of furnitureBoxes) {
+    const w = Math.max(1, (b.max.x - b.min.x) * (b.max.z - b.min.z));
+    sx += ((b.min.x + b.max.x) / 2) * w;
+    sz += ((b.min.z + b.max.z) / 2) * w;
+    sw += w;
+  }
+  return sw > 0 ? { x: sx / sw, z: sz / sw } : null;
 }
 
 // Wolny punkt w pokoju (nie w scianie, nie w meblu) najblizej zadanego miejsca.
@@ -181,8 +209,10 @@ function vrStartPose() {
   const hasRoom = room.width > 0 && room.depth > 0;
   const hw = hasRoom ? room.width / 2 : 0, hd = hasRoom ? room.depth / 2 : 0;
   let tx = 0, tz = 0;
+  const ft = furnitureTarget();
   const fb = furnitureBounds();
-  if (fb) { tx = (fb.min.x + fb.max.x) / 2; tz = (fb.min.z + fb.max.z) / 2; }
+  if (ft) { tx = ft.x; tz = ft.z; }
+  else if (fb) { tx = (fb.min.x + fb.max.x) / 2; tz = (fb.min.z + fb.max.z) / 2; }
   else if (scene.controls && scene.controls.target) { tx = scene.controls.target.x; tz = scene.controls.target.z; }
   if (hasRoom) {
     tx = Math.max(-hw + 300, Math.min(hw - 300, tx));
@@ -200,28 +230,45 @@ function vrStartPose() {
   return { x: spot.x, z: spot.z, yaw };
 }
 
+function nowMs() {
+  return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+}
+
+// Cel teleportu z promienia kontrolera. Zwraca null (brak pierścienia i brak teleportu), gdy:
+// kontroler nie ma pozy (nieśledzony), nie celuje wyraźnie w dół, trafia za blisko gracza (< 0,6 m —
+// wtedy czerwony pierścień pod stopami wypełniał widok) lub za daleko.
 function teleportTargetFor(c) {
+  if (!rig || !c) return null; // brak pozy (nieśledzony kontroler) → origin.y ≈ 0 i dir.y ≈ 0 → poniższe warunki zwracają null
   const { origin, dir } = controllerRay(c);
-  if (dir.y > -0.18) return null;
+  if (dir.y > -0.30) return null;
   const th = (0 - origin.y) / dir.y;
-  if (!(th > 80 && th < 9000)) return null;
+  if (!(th > 150 && th < MARKER_MAX_RAY)) return null;
   const p = origin.clone().addScaledVector(dir, th);
   p.y = 0;
-  return { point: p, valid: isPointFree(p.x, p.z) };
+  if (Math.hypot(p.x - rig.position.x, p.z - rig.position.z) < MARKER_MIN_DIST) return null;
+  // Lekko mniejszy margines od mebli niż przy chodzeniu — w małych pomieszczeniach więcej poprawnych celów.
+  return { point: p, valid: isPointFree(p.x, p.z, 170) };
 }
 
 function updateTeleportMarker() {
+  if (!marker) return;
+  if (nowMs() < markerCooldownUntil) { marker.visible = false; return; }
   let best = null;
   for (let i = 0; i < controllers.length; i++) {
-    const target = teleportTargetFor(controllers[i]);
+    const c = controllers[i];
+    const ud = (c && c.userData) || {};
+    if (ud.vrHover || ud.vrPanel) continue; // kontroler celuje w obiekt interaktywny/panel → spust zrobi akcję, nie teleport
+    const target = teleportTargetFor(c);
     if (!target) continue;
     if (!best || target.valid) best = target;
   }
-  if (!marker) return;
   if (best) {
     marker.visible = true;
     marker.position.set(best.point.x, 4, best.point.z);
-    if (marker.material) marker.material.color.setHex(best.valid ? 0x44ff88 : 0xff4455);
+    if (marker.material) {
+      marker.material.color.setHex(best.valid ? 0x44ff88 : 0xff5566);
+      marker.material.opacity = best.valid ? 0.55 : 0.4; // subtelny pierścień, nie jaskrawa czerwień na cały ekran
+    }
   } else {
     marker.visible = false;
   }
@@ -231,6 +278,58 @@ function teleportTo(p) {
   if (!rig) return;
   rig.position.x = p.x;
   rig.position.z = p.z;
+  markerCooldownUntil = nowMs() + 500;
+  if (marker) marker.visible = false; // po teleporcie pierścień znika
+}
+
+// Panel VR trafiony tylko, gdy kontroler nie celuje w dół (panel wisi przed graczem na wysokości klatki).
+function panelHitFor(c) {
+  if (!c || !panel) return null;
+  const { origin, dir } = controllerRay(c);
+  if (dir.y <= -0.35) return null;
+  raycaster.set(origin, dir);
+  raycaster.near = 0;
+  raycaster.far = 6000;
+  const hit = raycaster.intersectObject(panel, false)[0];
+  return hit && hit.uv ? hit : null;
+}
+
+// S110: raycast wzdłuż linii kontrolera (0..-1) w stronę sceny — drzwi/szuflady, lampa, zasłona.
+// Nieśledzony kontroler (pozycja na podłodze) nie klika mebli.
+function interactTargetFor(c) {
+  if (!c || !rig) return null;
+  const { origin, dir } = controllerRay(c);
+  if (!(origin.y > 100)) return null;
+  raycaster.set(origin, dir);
+  raycaster.near = 0;
+  raycaster.far = VR_INTERACT_FAR;
+  return scene.vrPickInteractive ? scene.vrPickInteractive(raycaster) : null;
+}
+
+// S110: feedback celowania — linia kontrolera zielona i skrócona do celu, gdy wskazuje coś interaktywnego;
+// po odsunięciu wraca do zwykłego koloru i długości. Kontrolery liczone naprzemiennie (co klatkę jeden),
+// żeby raycast nie obciążał klatki XR. Cel zapamiętany w userData.vrHover (marker teleportu go pomija).
+function updateVrAim(index) {
+  const c = controllers[index];
+  if (!c) return;
+  const line = c.userData && c.userData._vrLine;
+  if (!line) return;
+  let target = null;
+  let onPanel = false;
+  if (active && rig && panel) {
+    onPanel = !!panelHitFor(c);
+    if (!onPanel) target = interactTargetFor(c);
+  }
+  c.userData.vrHover = target;
+  c.userData.vrPanel = onPanel;
+  const mat = line.material;
+  if (target) {
+    if (mat && mat.color) mat.color.setHex(VR_LINE_HOVER);
+    line.scale.z = Math.max(0.05, Math.min(VR_LINE_LEN, (target.distance || VR_INTERACT_FAR) / 1000));
+  } else {
+    if (mat && mat.color) mat.color.setHex(VR_LINE_IDLE);
+    line.scale.z = VR_LINE_LEN;
+  }
 }
 
 function handlePanelUV(uv) {
@@ -272,13 +371,13 @@ function doPanelAction(action) {
 function onControllerSelect(c) {
   if (!active || !rig || !panel) return;
   try { scene.scene.updateMatrixWorld(true); } catch (e) {}
-  const { origin, dir } = controllerRay(c);
-  if (dir.y > -0.35) {
-    raycaster.set(origin, dir);
-    raycaster.near = 0;
-    raycaster.far = 6000;
-    const hit = raycaster.intersectObject(panel, false)[0];
-    if (hit && hit.uv) { handlePanelUV(hit.uv); return; }
+  const hit = panelHitFor(c);
+  if (hit) { handlePanelUV(hit.uv); return; }
+  // Priorytety spustu: panel → obiekt interaktywny (drzwi/szuflady, lampa, zasłona) → teleport na podłogę.
+  const act = interactTargetFor(c);
+  if (act) {
+    if (scene.vrApplyInteractive) scene.vrApplyInteractive(act);
+    return;
   }
   const target = teleportTargetFor(c);
   if (target && target.valid) teleportTo(target.point);
@@ -324,8 +423,10 @@ function processInputs(dt) {
         nx = Math.max(-room.width / 2 + mx, Math.min(room.width / 2 - mx, nx));
         nz = Math.max(-room.depth / 2 + mz, Math.min(room.depth / 2 - mz, nz));
       }
-      rig.position.x = nx;
-      rig.position.z = nz;
+      // Nie wchodzimy w meble (jak teleport): pełny ruch, a przy blokadzie ślizg po jednej osi.
+      if (isPointFree(nx, nz)) { rig.position.x = nx; rig.position.z = nz; }
+      else if (isPointFree(nx, rig.position.z)) rig.position.x = nx;
+      else if (isPointFree(rig.position.x, nz)) rig.position.z = nz;
     }
   }
   if (Math.abs(turnX) > 0.7 && !turnLocked) {
@@ -336,40 +437,15 @@ function processInputs(dt) {
   }
 }
 
-// three r160: WebXRManager.setProjectionFromUnion liczy IPD z pozycji w świecie (mm — rig ma skalę 1000),
-// a near/far z projekcji (metry) → far ≈ 232 mm, frustum culling wycina cały pokój (w goglach widać tylko tło).
-// Dlatego sami aktualizujemy kamerę XR (cameraAutoUpdate=false) i liczymy union-kamerę w spójnych jednostkach.
+// three r160: WebXRManager.updateCamera ustawia kamery oczu w świecie jako rig.matrixWorld * view.matrix,
+// a rig ma skalę 1000 (mm). Macierz widoku (matrixWorldInverse) ma wtedy skalę 1/1000 → współrzędne widoku
+// są w METRACH, a światło (punktowe/reflektorowe z zanikiem 1/d²) liczy odległości w jednostkach widoku.
+// Intensywności świateł w scenie są dobrane do MILIMETRÓW, więc w XR dawały ~10^6× za jasne światło
+// (przepalone biele ścian/szafek, znikające tekstury). Dlatego budujemy kamery XR w milimetrach (bez skali riga):
+// view-space w mm, macierze projekcji przeskalowane z metrów, a union-kamera liczona spójnie w mm.
 function updateXrCameraUnion() {
-  const R = scene.renderer;
-  if (!R || !R.xr || !vrCam || !R.xr.isPresenting) return;
-  R.xr.updateCamera(vrCam);
-  const camXR = R.xr.getCamera ? R.xr.getCamera() : null;
-  const cams = camXR && camXR.cameras ? camXR.cameras : null;
-  if (!cams || cams.length !== 2) return;
-  const cl = cams[0], cr = cams[1];
-  const eL = cl.matrix.elements, eR = cr.matrix.elements;
-  const ipd = Math.hypot(eL[12] - eR[12], eL[14] - eR[14]); // metry (lokalne pozycje oczu w XR)
-  if (!(ipd > 1e-5)) return;
-  const pL = cl.projectionMatrix.elements, pR = cr.projectionMatrix.elements;
-  const near = pL[14] / (pL[10] - 1);
-  const far = pL[14] / (pL[10] + 1);
-  if (!(near > 0) || !(far > near)) return;
-  const topFov = (pL[9] + 1) / pL[5], bottomFov = (pL[9] - 1) / pL[5];
-  const leftFov = (pL[8] - 1) / pL[0], rightFov = (pR[8] + 1) / pR[0];
-  const left = near * leftFov, right = near * rightFov;
-  const zOffset = ipd / (-leftFov + rightFov);
-  const xOffset = zOffset * -leftFov;
-  const near2 = near + zOffset, far2 = far + zOffset;
-  // pozycja union-kamery: oko lewe cofnięte wzdłuż lokalnych osi X/Z o (xOffset, zOffset) metrów;
-  // macierz rodzica (rig) ma skalę 1000, więc lokalne przesunięcie w metrach trafia do świata w mm
-  camXR.matrixWorld.copy(cl.matrixWorld);
-  tmpMat.makeTranslation(xOffset, 0, zOffset);
-  camXR.matrixWorld.multiply(tmpMat);
-  camXR.matrixWorldInverse.copy(camXR.matrixWorld).invert();
-  const left2 = left - xOffset, right2 = right + (ipd - xOffset);
-  const top2 = topFov * far / far2 * near2, bottom2 = bottomFov * far / far2 * near2;
-  camXR.projectionMatrix.makePerspective(left2, right2, top2, bottom2, near2, far2);
-  camXR.projectionMatrixInverse.copy(camXR.projectionMatrix).invert();
+  // Wspólna naprawa kamery XR (mm) dla VR i AR — patrz xr-camera.js.
+  updateXrCameraUnionShared(scene.renderer, vrCam);
 }
 
 function vrFrame(time) {
@@ -380,9 +456,11 @@ function vrFrame(time) {
   processInputs(dt);
   if (panel) {
     // panel w lokalnych metrach riga, tuż przed graczem; w fallbacku 'local' korekta wysokości
-    panel.position.set(0, 1.55 - rig.position.y / 1000, -0.95);
+    panel.position.set(0, 1.32 - rig.position.y / 1000, -1.55);
     panel.rotation.set(0, 0, 0);
   }
+  // S110: naprzemiennie kontrolery (1 raycast na klatkę) — linia zielona nad obiektem interaktywnym.
+  if (controllers.length) updateVrAim(frameCount % controllers.length);
   updateTeleportMarker();
   scene.updateAnimations();
   if (vrCam) {
@@ -413,15 +491,18 @@ function setupRig() {
   panelCtx = panelCanvas.getContext('2d');
   panelTexture = new THREE.CanvasTexture(panelCanvas);
   panelTexture.colorSpace = THREE.SRGBColorSpace;
-  panel = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), new THREE.MeshBasicMaterial({ map: panelTexture, side: THREE.DoubleSide }));
+  // Panel jak tablet (~20°×25° w polu widzenia) nisko przed graczem — nie zasłania mebli/pokoju.
+  panel = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.6875), new THREE.MeshBasicMaterial({ map: panelTexture, side: THREE.DoubleSide }));
   panel.name = 'vr-panel';
-  panel.position.set(0, 1.55, -0.95);
+  panel.position.set(0, 1.32, -1.55);
   rig.add(panel);
 
+  // Pierścień teleportu: mniejszy i półprzezroczysty (270 mm zamiast 400 mm, opacity 0.55/0.4) — nie zasłania podłogi.
   marker = new THREE.Mesh(
-    new THREE.RingGeometry(140, 200, 40),
-    new THREE.MeshBasicMaterial({ color: 0x44ff88, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.RingGeometry(MARKER_RADIUS_IN, MARKER_RADIUS_OUT, 36),
+    new THREE.MeshBasicMaterial({ color: 0x44ff88, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
   );
+  marker.name = 'vr-teleport-marker';
   marker.rotation.x = -Math.PI / 2;
   marker.position.y = 4;
   marker.visible = false;
@@ -432,8 +513,8 @@ function setupRig() {
     const c = R.xr.getController(i);
     c.userData.vrIndex = i;
     const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.85 }));
-    line.scale.z = 3;
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: VR_LINE_IDLE, transparent: true, opacity: 0.85 }));
+    line.scale.z = VR_LINE_LEN;
     c.add(line);
     const onSelect = () => onControllerSelect(c);
     c.addEventListener('select', onSelect);
@@ -487,6 +568,7 @@ function restoreSaved() {
   }
   try { if (scene.setVrMode) scene.setVrMode(false); } catch (e) {}
   try { if (scene.setPhotoreal) scene.setPhotoreal(s.photoreal); } catch (e) {}
+  try { if (scene.buildScene) scene.buildScene(); } catch (e) {} // przywróć oznaczenia diagnostyczne edytora
   try { R.setPixelRatio(s.pixelRatio); } catch (e) {}
   try { if (C) C.enabled = s.controlsEnabled; } catch (e) {}
   try { if (s.camState && scene.setCamState) scene.setCamState(s.camState); } catch (e) {}
@@ -500,6 +582,7 @@ function finishSession() {
   lastTime = 0;
   frameCount = 0;
   turnLocked = false;
+  markerCooldownUntil = 0;
   try { scene.renderer.setAnimationLoop(null); } catch (e) {}
   cleanupRig();
   restoreSaved();
@@ -522,6 +605,7 @@ export async function enterVR() {
   if (!(await checkSupported())) { showUnsupported(); return false; }
   const R = scene.renderer;
   if (!R || !scene.scene) { showUnsupported(); return false; }
+  if (R.xr && R.xr.isPresenting) return false; // trwa już sesja XR (np. AR) — nie wchodzimy w drugą
   if (scene.isRaytracing && scene.isRaytracing()) { try { scene.stopRaytrace(); } catch (e) {} }
 
   // zapamiętaj stan zwykłego UI/kamery/renderera do przywrócenia po wyjściu
@@ -546,10 +630,13 @@ export async function enterVR() {
   try { if (scene.setVrMode) scene.setVrMode(true); } catch (e) {}
   try { if (scene.setPhotoreal) scene.setPhotoreal(true); } catch (e) {}
   try { if (scene.scene) scene.scene.background = new THREE.Color(0x171a20); } catch (e) {}
+  // VR: czyste materiały PBR (bez czerwonych oklein/kolizji, X-ray, obrysów krawędzi) — przebuduj meble.
+  try { if (scene.buildScene) scene.buildScene(); } catch (e) {}
   if (scene.controls) scene.controls.enabled = false;
   R.xr.enabled = true;
   R.xr.cameraAutoUpdate = false; // union-kamerę XR liczymy sami (patrz updateXrCameraUnion — rig ma skalę 1000)
   R.setPixelRatio(1);
+  try { R.setScissorTest(false); } catch (e) {} // po widoku 2×2 nie zostawiaj nożyc przy renderze XR
 
   let sess = null;
   try {
@@ -577,9 +664,15 @@ export async function enterVR() {
   drawPanel();
 
   R.setAnimationLoop(vrFrame);
+  // Aktywne PRZED startem sesji: pierwsze klatki XR (zanim setSession się rozwiąże) mają już renderować scenę,
+  // a nie zostawiać warstwy gogli z nieczyszczonym buforem.
+  active = true;
+  document.body.classList.add('vr-active');
   try {
     await R.xr.setSession(sess);
   } catch (e) {
+    active = false;
+    document.body.classList.remove('vr-active');
     try { await sess.end(); } catch (_) {}
     cleanupRig();
     restoreSaved();
@@ -589,8 +682,6 @@ export async function enterVR() {
     return false;
   }
   sess.addEventListener('end', onSessionEnd);
-  active = true;
-  document.body.classList.add('vr-active');
   return true;
 }
 

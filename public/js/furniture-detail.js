@@ -12,6 +12,7 @@ import { isConnType } from './connectors.js';
 import {
   furnitureTarget, targetBox, explodeOffsets, connectorRows, holeSummary, drillingMarkers, groupPartRows
 } from './furniture-detail-model.js';
+import { furnitureDrawingSVG } from './detail-drawing.js';
 
 const $ = store.$;
 const esc = store.escapeHtml;
@@ -423,6 +424,8 @@ export function open(selectedId) {
   try { drillMap = computeDrilling(store.state.elements, scope, { groups: store.state.groups }); } catch (e) { console.warn('fd drilling:', e); }
   const holes = holeSummary(drillMap, target.members, i18n.getLang());
   const markers = drillingMarkers(drillMap, target.members);
+  let drawingSvg = '';
+  try { drawingSvg = furnitureDrawingSVG(target.members, { name: target.name }); } catch (e) { console.warn('fd drawing:', e); }
 
   const title = $('fd-title');
   if (title) title.textContent = i18n.t('fd.title') + ' — ' + target.name;
@@ -439,6 +442,7 @@ export function open(selectedId) {
   const pEl = $('fd-parts'); if (pEl) pEl.innerHTML = partsHTML(partsData);
   const cEl = $('fd-connectors-table'); if (cEl) cEl.innerHTML = connectorsHTML(connRows);
   const dEl = $('fd-drills-table'); if (dEl) dEl.innerHTML = drillsHTML(holes);
+  const drEl = $('fd-drawing'); if (drEl) drEl.innerHTML = drawingSvg;
   const cc = $('fd-connectors-count'); if (cc) cc.textContent = '(' + connRows.reduce((s, r) => s + r.count, 0) + ')';
   const dc = $('fd-drills-count'); if (dc) dc.textContent = '(' + holes.total + ')';
 

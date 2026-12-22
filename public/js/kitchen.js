@@ -5,6 +5,8 @@ import * as templates from './templates.js';
 import * as i18n from './i18n.js';
 import * as scene from './scene.js';
 import * as decorations from './decorations.js';
+import { showBusy, hideBusy } from './busy.js';
+import { SINK_TYPES, SINK_COLORS, KITCHEN_SINK, normalizeSinkType, normalizeSinkColor, normalizeSinkDrainSide } from './sink-types.js';
 
 const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 const T = (k) => i18n.t(k);
@@ -32,6 +34,8 @@ export const KITCHEN_TYPES = [
   { key: 'waste', zone: 'base', kind: 'szafka-kosz', w: 450, h: 720, d: 560, icon: '⌫', labelKey: 'kt.type.waste', shortKey: 'kt.short.waste', params: {}, front: 'pullout' },
   { key: 'countertop', zone: 'base', kind: 'blat', w: 600, h: 38, d: 620, icon: '▭', labelKey: 'kt.type.countertop', shortKey: 'kt.short.countertop', params: {}, front: 'countertop', counterOnly: true },
   { key: 'tall', zone: 'base', kind: 'szafka', w: 600, h: 2100, d: 560, icon: '▮', labelKey: 'kt.type.tall', shortKey: 'kt.short.tall', params: { doors: 1, drawers: 0, shelfCount: 5, legs: 0 }, front: 'tall', tall: true },
+  // Lodówka do zabudowy: szafka wysoka 600×2100 (obudowa z niszą 1780 mm) + dekor lodowka-do-zabudowy (proc: fridgebuilt) w niszy
+  { key: 'fridge', zone: 'base', kind: 'obudowa-lodowki', w: 600, h: 2100, d: 560, icon: '🧊', labelKey: 'kt.type.fridge', shortKey: 'kt.short.fridge', params: { nicheHeight: 1780, nicheBottom: 100, doors: 0, drawers: 0, shelfCount: 0 }, front: 'fridge', tall: true, fridge: true },
   { key: 'wall-door', zone: 'wall', kind: 'szafka-wiszaca', w: 600, h: 700, d: 320, icon: '▯', labelKey: 'kt.type.wallDoor', shortKey: 'kt.short.wallDoor', params: { doors: 2, drawers: 0, shelfCount: 1, connectionTop: 'confirmat' }, front: 'doors' },
   { key: 'wall-drawers', zone: 'wall', kind: 'szafka-wiszaca', w: 600, h: 700, d: 320, icon: '≡', labelKey: 'kt.type.wallDrawers', shortKey: 'kt.short.wallDrawers', params: { doors: 0, drawers: 2, shelfCount: 0, connectionTop: 'confirmat' }, front: 'drawers' },
   { key: 'hood', zone: 'wall', kind: 'szafka-pod-okap', w: 600, h: 360, d: 300, icon: '⌂', labelKey: 'kt.type.hood', shortKey: 'kt.short.hood', params: { doors: 2, connectionTop: 'confirmat' }, front: 'hood' },
@@ -70,6 +74,7 @@ function defaultRun() {
     upperOffset: 0,
     slope: { enabled: false, low: Math.max(1200, roomH - 900), high: roomH, side: 'left', start: 0, len: 0 },
     ceilingHeight: roomH,
+    material: bodyMat ? bodyMat.id : null,
     bodyMaterial: bodyMat ? bodyMat.id : null,
     topMaterial: topMat ? topMat.id : null
   };
@@ -104,12 +109,49 @@ export function ensureKitchenRun() {
   run.slope.enabled = !!run.slope.enabled;
   if (!(Number(run.ceilingHeight) > 0)) run.ceilingHeight = def.ceilingHeight;
   const mats = s.materials || [];
-  if (!mats.some((m) => m.id === run.bodyMaterial)) run.bodyMaterial = def.bodyMaterial;
+  if (!mats.some((m) => m.id === run.material)) run.material = mats.some((m) => m.id === run.bodyMaterial) ? run.bodyMaterial : def.material;
+  if (!mats.some((m) => m.id === run.bodyMaterial)) run.bodyMaterial = run.material || def.bodyMaterial;
   if (!mats.some((m) => m.id === run.topMaterial)) run.topMaterial = def.topMaterial;
   return run;
 }
 
 export function getKitchenRun() { return ensureKitchenRun(); }
+
+// Materiał całej kuchni: ustawia globalny materiał ciągu (run.material + run.bodyMaterial)
+// i podmienia materiał wszystkich modułów kuchni w projekcie (płyty, drzwi, szuflady, cokoły).
+// Blat (topMaterial) i dekoracje AGD zostają bez zmian. Wywołanie: applyRunMaterial(matId)
+// albo applyRunMaterial(runId, matId) — z runId = id grupy/szczegółu, by zmienić tylko ten fragment.
+export function applyRunMaterial(runId, matId) {
+  if (matId === undefined) { matId = runId; runId = null; }
+  const run = ensureKitchenRun();
+  const mats = (store.state && store.state.materials) || [];
+  if (!run || !matId || !mats.some((m) => m.id === matId)) return 0;
+  run.material = matId;
+  run.bodyMaterial = matId;
+  const groups = ((store.state && store.state.groups) || []).filter((g) => g && g.kitchenRun && (!runId || g.id === runId || g.kitchenItemId === runId));
+  if (!groups.length) return 0;
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  let changed = 0;
+  ((store.state && store.state.elements) || []).forEach((el) => {
+    if (!el || !el.groupId) return;
+    const grp = byId.get(el.groupId);
+    if (!grp) return;
+    if (grp.kitchenPart === 'countertop') return; // blat ma własny materiał (topMaterial)
+    if (el.type === 'appliance' && el.appliance === 'fridgebuilt') {
+      // fronty lodówki do zabudowy biorą materiał kuchni (dekoracja w niszy obudowy)
+      let ch = false;
+      if (el.materialId !== matId) { el.materialId = matId; ch = true; }
+      if (el.frontMaterial != null && el.frontMaterial !== matId) { el.frontMaterial = matId; ch = true; }
+      if (el.mat != null && el.mat !== matId) { el.mat = matId; ch = true; }
+      if (ch) changed++;
+      return;
+    }
+    if (['panel', 'door', 'drawer', 'frame'].indexOf(el.type) < 0) return;
+    if (el.materialId !== matId) { el.materialId = matId; changed++; }
+    if (el.kitchenMaterialOverride) delete el.kitchenMaterialOverride;
+  });
+  return changed;
+}
 
 // Liczba półek w szafce wysokiej wg wysokości (2100 mm → 5, 2500 mm → 6; sensowne odstępy ~300-360 mm).
 export function tallShelfCount(h) {
@@ -302,7 +344,7 @@ export function counterCutoutsFor(baseItems, cr) {
     if (!b || b.item.id == null) return;
     const cx = (b.x0 + b.x1) / 2;
     if (cx < cr.x0 - 0.5 || cx > cr.x1 + 0.5) return;
-    if (b.type.key === 'sink' && b.item.sinkDecor !== false) add('sink', 560, 480, 60, cx);
+    if (b.type.key === 'sink' && b.item.sinkDecor !== false) add('sink', KITCHEN_SINK.width, KITCHEN_SINK.depth, KITCHEN_SINK.cutoutFront, cx);
     else if (b.type.key === 'oven' && b.item.agd !== false) add('hob', 560, 490, 60, cx);
   });
   return cuts;
@@ -443,6 +485,15 @@ export function buildElevationSVG(layoutArg) {
       }
       fL(x0 + 3, yB + 300, x1 - 3, yB + 300, { stroke: '#9ca3af', w: 1.1, dash: '10 8' });
       g.push(barH(cx, yB + 330, Math.min(220, w * 0.4), 13));
+    } else if (tp.front === 'fridge') {
+      // Lodówka do zabudowy: dwa fronty (chłodziarka ~64% / zamrażarka), szczelina i uchwyty poziome
+      const splitY = yB + hgt * 0.64;
+      fL(x0 + 3, splitY, x1 - 3, splitY, { w: 1.8 });
+      g.push(barH(cx, splitY - 70, Math.min(240, w * 0.46), 14));
+      g.push(barH(cx, splitY + 70, Math.min(240, w * 0.46), 14));
+      // górny front (nad zamrażarką) — delikatna linia podziału, jak w obudowie
+      const topZone = Math.min(240, Math.max(0, hgt - 1870));
+      if (topZone > 40) fL(x0 + 3, yT - topZone, x1 - 3, yT - topZone, { w: 1.2, dash: '10 6' });
     }
     // etykieta: numer, wymiary, typ
     const shortName = T(tp.shortKey || tp.labelKey);
@@ -749,7 +800,7 @@ function wallGeom(wall, W, D) {
 function buildParamsFor(tp, dims, run, item) {
   const tpl = tp.kind ? templates.getTemplate(tp.kind) : null;
   const base = Object.assign({}, tpl ? tpl.defaults : {}, tp.params || {});
-  base.materialId = run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id) || null;
+  base.materialId = run.material || run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id) || null;
   base.width = dims.w;
   base.height = dims.h;
   base.depth = dims.d;
@@ -775,7 +826,7 @@ function buildParamsFor(tp, dims, run, item) {
 function decorElementFor(decId, over) {
   const dec = decorations.decorationById(decId);
   if (!dec) return null;
-  const matId = (store.state.materials && store.state.materials[0] && store.state.materials[0].id) || null;
+  const matId = (over && over.materialId) || (store.state.materials && store.state.materials[0] && store.state.materials[0].id) || null;
   const el = {
     id: store.newId(), type: dec.proc ? 'appliance' : 'model', name: T(dec.labelKey),
     materialId: matId, width: (over && over.width) || dec.width || 600, height: (over && over.height) || dec.height || 200,
@@ -859,7 +910,7 @@ export function insertKitchenIntoProject(opts) {
       const axis = at(sCenter, dims.d);
       const el = {
         id: store.newId(), type: 'appliance', appliance: 'dishwasher', name: T('dec.dishwasher'),
-        materialId: run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id) || null,
+        materialId: run.material || run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id) || null,
         width: dims.w, height: dims.h, depth: dims.d, grain: 0,
         transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 }
       };
@@ -897,13 +948,32 @@ export function insertKitchenIntoProject(opts) {
     }
     // Zlew wbudowany w blat nad szafką pod zlew
     if (tp.key === 'sink' && it.item.sinkDecor !== false) {
-      const sinkW = Math.min(560, Math.max(300, dims.w - 40));
-      const sinkEl = decorElementFor('zlew', { width: sinkW, height: 200, depth: 480 });
+      const sinkW = Math.min(KITCHEN_SINK.width, Math.max(300, dims.w - 40));
+      const sinkEl = decorElementFor('zlew', { width: sinkW, height: 200, depth: KITCHEN_SINK.depth });
       if (sinkEl) {
+        // typ zlewu z kreatora + przesunięcie do przodu: bateria przed parapetem okna
+        sinkEl.sinkType = normalizeSinkType(it.item.sinkType);
+        if (sinkEl.sinkType === 'ceramic') sinkEl.sinkColor = normalizeSinkColor(it.item.sinkColor);
+        if (sinkEl.sinkType === 'drainer') sinkEl.sinkDrainSide = normalizeSinkDrainSide(it.item.sinkDrainSide);
         sinkEl.transform.y = TOP_TOP;
-        sinkEl.transform.z = 10;
+        sinkEl.transform.z = KITCHEN_SINK.zOffset;
         const sinkAxis = at(sCenter, TOP_DEPTH);
         addGroup([sinkEl], { axis: sinkAxis, baseY: 0, itemId: it.item.id, part: 'agd-sink', kind: 'zlew' }, 'K' + it.num + ' · ' + T('dec.zlew'));
+      }
+    }
+    // Lodówka do zabudowy: korpus obudowy (szafka wysoka 600×2100) już wygenerowany,
+    // w niszy (dół 100 mm, wysokość 1780 mm) wstawiamy dekorację lodowka-do-zabudowy.
+    if (tp.key === 'fridge') {
+      const thk = Number(params.thickness) || 18;
+      const nicheB = Math.max(0, Math.min(300, Number(params.nicheBottom != null ? params.nicheBottom : 100)));
+      const nicheH = Math.max(1000, Math.min(dims.h - 2 * thk - nicheB - 80, Number(params.nicheHeight) || 1780));
+      const frW = Math.max(300, Math.min(560, dims.w - 40));
+      const frH = Math.max(1200, Math.min(1770, nicheH - 2));
+      const frEl = decorElementFor('lodowka-do-zabudowy', { width: frW, height: frH, depth: dims.d, noCollide: true, materialId: run.material || run.bodyMaterial || null });
+      if (frEl) {
+        frEl.transform.y = nicheB;
+        frEl.transform.z = 16; // przód lodówki ~16 mm przed frontem obudowy (jak piekarnik)
+        addGroup([frEl], { axis, baseY: 0, itemId: it.item.id, part: 'agd-fridge', kind: 'lodowka-do-zabudowy' }, 'K' + it.num + ' · ' + T('dec.fridgebuilt'));
       }
     }
   });
@@ -915,10 +985,15 @@ export function insertKitchenIntoProject(opts) {
     const sCenter = (cr.x0 + cr.x1) / 2;
     const tpl = templates.getTemplate('blat');
     const cuts = counterCutoutsFor(lay.baseItems, cr);
+    // Na ścianach lewej/prawej lokalna oś X płyty biegnie przeciwnie do kierunku ciągu (rotateElements
+    // obraca panel o gw.ry), więc wycięcia trzeba odbić względem środka blatu — inaczej otwór pod zlew
+    // wypada po drugiej stronie blatu, a pod zlewem zostaje pełna płyta.
+    const mirrorX = Math.abs(gw.ry) === 90;
+    const cutouts = mirrorX ? cuts.map((c) => Object.assign({}, c, { x: Math.round((cw - c.x) * 10) / 10 })) : cuts;
     const params = Object.assign({}, tpl.defaults, {
-      materialId: run.topMaterial || run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id),
+      materialId: run.topMaterial || run.material || run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id),
       width: cw, height: TOP_CENTER_Y, depth: TOP_DEPTH, thickness: TOP_THICK,
-      cutType: 'none', cutouts: cuts
+      cutType: 'none', cutouts: cutouts
     });
     const els = templates.generateFor('blat', params);
     const axis = at(sCenter, TOP_DEPTH);
@@ -935,7 +1010,7 @@ export function insertKitchenIntoProject(opts) {
     const sCenter = (pr.x0 + pr.x1) / 2;
     const tpl = templates.getTemplate('cokol');
     const params = Object.assign({}, tpl.defaults, {
-      materialId: run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id),
+      materialId: run.material || run.bodyMaterial || (store.state.materials[0] && store.state.materials[0].id),
       width: pw, height: PLINTH_H, depth: 560, thickness: 18, recess: 50
     });
     const els = templates.generateFor('cokol', params);
@@ -1051,7 +1126,17 @@ function sideHTML(run, lay) {
       s += '<label class="kd-check"><input id="kt-sel-agd" type="checkbox"' + (sel.item.agd !== false ? ' checked' : '') + '> <span>' + esc(T('kt.agdOven')) + '</span></label>';
     }
     if (tp.key === 'sink') {
+      const curSink = normalizeSinkType(sel.item.sinkType);
       s += '<label class="kd-check"><input id="kt-sel-sink" type="checkbox"' + (sel.item.sinkDecor !== false ? ' checked' : '') + '> <span>' + esc(T('kt.sinkDecor')) + '</span></label>';
+      s += '<label class="kd-field"><span>' + esc(T('p.sinkType')) + '</span><select id="kt-sel-sinktype">' + SINK_TYPES.map((st) => '<option value="' + st.id + '"' + (curSink === st.id ? ' selected' : '') + '>' + esc(T(st.labelKey)) + '</option>').join('') + '</select></label>';
+      if (curSink === 'ceramic') {
+        const curCol = normalizeSinkColor(sel.item.sinkColor);
+        s += '<label class="kd-field"><span>' + esc(T('p.sinkColor')) + '</span><select id="kt-sel-sinkcolor">' + Object.keys(SINK_COLORS).map((c) => '<option value="' + c + '"' + (curCol === c ? ' selected' : '') + '>' + esc(T('sink.color.' + c)) + '</option>').join('') + '</select></label>';
+      }
+      if (curSink === 'drainer') {
+        const curSide = normalizeSinkDrainSide(sel.item.sinkDrainSide);
+        s += '<label class="kd-field"><span>' + esc(T('p.sinkDrainSide')) + '</span><select id="kt-sel-sinkdrain">' + ['right', 'left'].map((sd) => '<option value="' + sd + '"' + (curSide === sd ? ' selected' : '') + '>' + esc(T('sink.side.' + sd)) + '</option>').join('') + '</select></label>';
+      }
     }
     s += '</div>';
     if (tp.zone === 'wall' && sel.clipped) {
@@ -1081,6 +1166,7 @@ function sideHTML(run, lay) {
     optionsHTML(['back', 'front', 'left', 'right'].map((w) => ({ value: w, label: T('room.wall.' + w) })), run.wall) + '</select></label>';
   s += fieldRow(T('kt.wallLength'), 'kt-wall-len', run.wallLength, 300, 30000, 10, 'mm');
   s += fieldRow(T('kt.ceiling'), 'kt-ceiling', run.ceilingHeight, 1800, 4500, 10, 'mm');
+  s += '<div class="kd-field" style="grid-column:1/-1"><span>' + esc(T('kt.matAll')) + '</span><select id="kt-mat-all">' + optionsHTML(mats, run.material || run.bodyMaterial) + '</select><button type="button" class="mat-pick-btn" data-mat-pick="kt-mat-all">❤ ' + esc(T('mp.pick')) + '</button></div>';
   s += '</div>';
   s += '<details class="kd-adv"><summary>' + esc(T('kd.adv')) + '</summary>';
   s += '<div class="kd-fields">';
@@ -1286,14 +1372,26 @@ function clearRun() {
   renderAll();
 }
 
-function insertFromUI() {
-  try {
-    insertKitchenIntoProject();
-  } catch (e) {
-    console.error('kitchen insert', e);
-    return;
-  }
-  closeKitchen();
+let inserting = false;
+export function insertFromUI() {
+  if (inserting) return;
+  inserting = true;
+  // S130: natychmiastowy wskaźnik zajętości + oddanie klatki, żeby spinner zdążył się namalować
+  // przed budową sceny (kuchnia z otworami CSG potrafi zablokować główny wątek na kilkaset ms).
+  showBusy(T('busy.kitchen.add'), { delay: 0 });
+  const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : (f) => setTimeout(f, 0);
+  raf(() => setTimeout(() => {
+    try {
+      insertKitchenIntoProject();
+    } catch (e) {
+      console.error('kitchen insert', e);
+    } finally {
+      closeKitchen();
+      // spinner zostaje do pierwszej klatki z kuchnią (kompilacja shaderów/materiałów),
+      // dopiero potem chowamy overlay
+      raf(() => setTimeout(() => { hideBusy(); inserting = false; }, 0));
+    }
+  }, 0));
 }
 
 function sidebarInput(host, id, handler) {
@@ -1489,6 +1587,9 @@ function bindEditor(host, run) {
     sidebarInput(host, 'kt-sel-hood', (el) => { const it = selItem(); if (it) { it.hood = !!el.checked; renderAll(); } });
     sidebarInput(host, 'kt-sel-agd', (el) => { const it = selItem(); if (it) { it.agd = !!el.checked; renderAll(); } });
     sidebarInput(host, 'kt-sel-sink', (el) => { const it = selItem(); if (it) { it.sinkDecor = !!el.checked; renderAll(); } });
+    sidebarInput(host, 'kt-sel-sinktype', (el) => { const it = selItem(); if (it) { it.sinkType = normalizeSinkType(el.value); renderAll(); } });
+    sidebarInput(host, 'kt-sel-sinkcolor', (el) => { const it = selItem(); if (it) { it.sinkColor = normalizeSinkColor(el.value); renderAll(); } });
+    sidebarInput(host, 'kt-sel-sinkdrain', (el) => { const it = selItem(); if (it) { it.sinkDrainSide = normalizeSinkDrainSide(el.value); renderAll(); } });
   }
   sidebarInput(host, 'kt-wall', (el) => { run.wall = el.value; run.wallLength = wallInnerLen(el.value); renderAll(); });
   sidebarInput(host, 'kt-offset', (el) => { run.offset = clampNum(el.value, 0, 0, 20000); renderAll(); });
@@ -1501,7 +1602,16 @@ function bindEditor(host, run) {
   sidebarInput(host, 'kt-slope-start', (el) => { run.slope.start = clampNum(el.value, 0, 0, 30000); renderAll(); });
   sidebarInput(host, 'kt-slope-len', (el) => { run.slope.len = clampNum(el.value, 0, 0, 30000); renderAll(); });
   sidebarInput(host, 'kt-slope-side', (el) => { run.slope.side = el.value === 'right' ? 'right' : 'left'; renderAll(); });
-  sidebarInput(host, 'kt-mat-body', (el) => { run.bodyMaterial = el.value; renderAll(); });
+  sidebarInput(host, 'kt-mat-all', (el) => {
+    applyRunMaterial(el.value);
+    try { if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange(); } catch (e) {}
+    renderAll();
+  });
+  sidebarInput(host, 'kt-mat-body', (el) => {
+    applyRunMaterial(el.value);
+    try { if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange(); } catch (e) {}
+    renderAll();
+  });
   sidebarInput(host, 'kt-mat-top', (el) => { run.topMaterial = el.value; renderAll(); });
 }
 

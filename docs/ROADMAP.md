@@ -37,6 +37,10 @@ stolarz/
 │  │  ├─ assembly-diagram.js # rysunki techniczne instrukcji (izometria, cieniowanie, wymiary, rozstrzelenie, punkty łączeń)
 │  │  ├─ drc.js           # kontrola poprawności projektu
 │  │  ├─ plan.js          # rzut 2D (ściany, otwory, schody, wymiary)
+│  │  ├─ plan-openings.js # otwory w rzucie: pozycja w mm, snap 10 mm, limity, walidacja
+│  │  ├─ furniture-detail.js / furniture-detail-model.js # okno szczegółów mebla (rozkład, łączniki, x-ray, wymiary, wiercenia)
+│  │  ├─ ceiling-light.js # oświetlenie sufitowe LED (taśmy cove: obwód / linia)
+│  │  ├─ paintings.js     # obrazy: grafiki proceduralne + własne zdjęcie (dataURL)
 │  │  ├─ hints.js         # samouczek, tryb nauki, pomoc, YOUTUBE_URL
 │  │  ├─ appliances.js   # geometria dekoracji proceduralnych (AGD, elektryka, sof, prysznic, warsztat…)
 │  │  ├─ rooms-data.js   # dane pomieszczeń przykładowych (wymiary, umeblowanie, otwory, parter)
@@ -63,7 +67,7 @@ stolarz/
 
 Testy są podzielone na trzy poziomy:
 
-- **fast** — `npm test`: lekkie testy jednostkowe czystej logiki (bez three.js, przeglądarki i serwera): `cut`, `drilling`, `pricing`, `quote`, `quote-variants`, `bom`, `i18n`, `cnc`, `production`, `assembly`, `standards`, `selection-delete`, `working-drawing`, `nlp`, `nlp-geometry`, `demo-link`, `quality`, `analytics`, `photo-quote`, `ai-designer`, `furniture-detail`, `plan-dxf-import`, `plan-render`. Uruchamiaj w trakcie pracy i w podagentach (cel: kilkanaście sekund).
+- **fast** — `npm test`: lekkie testy jednostkowe czystej logiki (bez three.js, przeglądarki i serwera): `cut`, `drilling`, `pricing`, `quote`, `quote-variants`, `bom`, `i18n`, `cnc`, `production`, `assembly`, `standards`, `selection-delete`, `working-drawing`, `nlp`, `nlp-geometry`, `demo-link`, `quality`, `analytics`, `photo-quote`, `ai-designer`, `furniture-detail`, `plan-dxf-import`, `plan-render`, `plan-openings`, `ceiling-light`, `vr`. Uruchamiaj w trakcie pracy i w podagentach (cel: kilkanaście sekund).
 - **batch** — `npm run test:batch`: wszystkie testy node z `scripts/tests/*.test.mjs`, w tym cięższe i integracyjne (three.js: `decorations`, `drc`, `geometry-sofa`, `gltf-export`, `lift-pose`, `obj-export`, `openings`, `pbr-textures`, `rooms`; eksporty: `gltf`; serwer/TLS: `mime`, `https`; procesy potomne: `eval`; biblioteki/integracje: `fitting-skus`, `llm-browser`, `module-library`, `share-manifest`, `user-library`, `render`). Uruchamiaj przed commitem.
 - **daily** — `npm run test:daily` (alias `npm run test:all`): `test:batch` + `smoke` (headless Chrome) + `test:e2e`. Uruchamiaj przed squash/push do GitHuba.
 
@@ -102,6 +106,18 @@ Tryb Prezentacji (dzień, bez `?share`) dostrojony pod render Cycles/AgX:
 - Cienie: `renderer.shadowMap.autoUpdate = false` + `needsUpdate` tylko po zmianach sceny, światła, widoczności ścian lub animacji (statyczna prezentacja nie przelicza mapy co klatkę). Mapa słońca 2048² (Auto po adaptacji / Niska: 1024).
 - Jakość: menu Tryb renderowania → Auto (adaptacyjna) / Wysoka / Niska (`localStorage stolarz_quality`, domyślnie Auto). Auto w prezentacji mierzy FPS (~1,5 s, histereza) i schodzi stopniowo: DPR min(dpr×1.5, 2) → 1.5 → 1.0 → 0.75 → bez SSAO → cienie 1024; przy >50 FPS wraca. W edycji Auto ma DPR ≤ 1.5 i bez adaptacji; Wysoka = MSAA 4× + DPR max 2 + SSAO + cienie 2048; Niska = DPR 1.0 + MSAA 2×/FXAA + bez SSAO + cienie 1024.
 - Podgląd/testy: `window.__renderStats` (profil, dpr, msaa, ssao, shadowSize, shadowAutoUpdate, shadowUpdates, fxaa, fps), `scene.debugQualitySample(fps)`; testy w `scripts/tests/quality.test.mjs` i `npm run smoke`.
+
+## Nowości 21.12 — notatki techniczne
+
+- **Okno szczegółów mebla** (`furniture-detail.js`, `furniture-detail-model.js`): otwierane ikoną 🔍 przy zaznaczeniu (`#btn-furniture-detail`), z menu PPM albo komendą `detail`; własny renderer three.js, suwak rozkładu (exploded), przełączniki łączników, x-ray, wymiarów i miejsc wiercenia oraz tabele elementów, łączników i otworów. Testy: `furniture-detail.test.mjs`, smoke.
+- **Rzut 2D — okna i drzwi**: `plan-openings.js` liczy pozycję otworu w mm od początku ściany i snap (10 mm), waliduje szerokość/wysokość/parapet oraz typ okna (`window-types.js`); panel `#plan-opening-panel` (pozycja, wymiary, typ) działa z przeciąganiem w `plan.js` i undo. Drzwi wewnętrzne (luźne elementy `door`) rysuje `collectInternalDoors` w `plan-render.js` (skrzydło + łuk), a linie pomocnicze wymiarów `dimLine` w `working-drawing.js` (odstęp od elementu + przedłużenie za grot).
+- **Wycena per mebel**: `bom.furnitureBreakdown(scope, totals)` zwraca koszt bezpośredni per grupa + `common`; `quote.js` przelicza to na kwoty brutto (tylko kwota mebla + „Wspólne”, bez podziału na materiały/robociznę) i domyka sumę do wyceny całkowitej.
+- **Oświetlenie sufitowe LED** (`ceiling-light.js`): `store.ceilingLight` (`enabled`, `variant: perimeter|line`, `color: warm|white`, `brightness 0..100`); obwód 220 mm od ścian albo linia przez środek (0,68 dłuższej ściany); tylko płaski sufit (pomijane przy skosie). Panel pomieszczenia + komenda `ceiling [on|off] [perimeter|line] [warm|white] [0-100]`; przykłady Salon boho i Kuchnia z wyspą mają włączone.
+- **Dekoracje**: `paintings.js` — 4 style proceduralne + własne zdjęcie (JPG/PNG/WebP → dataURL, max 1024 px) i ramy `wood|black|gold|white`; zasłony `curtains` z animowanym `curtainOpen` (Alt+klik / klik w zaznaczone); nowe modele GLB (deski, ekspresy, kwiaty, miska z owocami, butelka, czajnik, talerze, słoik, młynek itd.) z wariantem live/render (`?render=1`); wanna wolnostojąca, mozaika i kosmetyki.
+- **Nowe pokoje i slugi `?demo=`**: Łazienka z wanną (`lazienka-z-wanna`), Pokój niemowlaka (`pokoj-niemowlaka`), Pokój 5-latka (`pokoj-5-latka`); aliasy bez zmian (`nastolatek`, `salon2`, `poddasze-szafa`, `mieszkanie`, …).
+- **Prezentacje HDRI i UI**: menu ☰ → Prezentacje (HDRI) (`kuchnia`, `biuro`, `kuchnia-z-wyspa` noc) ustawia tryb prezentacja + jakość Wysoka i ładuje `?share=` (`share-view.js`); splash z logo w `index.html` (`window.__hideSplash`) oraz `busy.js` — nakładka postępu z procentem przy wczytywaniu pokoi/prezentacji.
+- **VR**: `vr.js` używa wyglądu prezentacji (AgX, studyjne env, słońce ×1,65), czystych materiałów PBR, świateł w mm, mniejszego panelu i małego pierścienia teleportu. Testy: `vr.test.mjs`, `vr-frame.test.mjs`.
+- **DRC `drc.noAccess`** (droga od drzwi, `planReachability`): przykłady nie mają ostrzeżeń noAccess (Salon boho, Pralnia, Salon — wariant 2, Mieszkanie w bloku poprawione; smoke sprawdza 0 ostrzeżeń).
 
 ## Historia
 

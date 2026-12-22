@@ -184,10 +184,8 @@ export const ROOM_FURNISH = {
     { dec: 'pralka', x: -60, z: -850, ry: 0 },
     // duży blat roboczy nad pralką i suszarką na całą szerokość ciągu (od ściany do ściany, 2000 mm)
     { kind: 'blat', x: 0, z: -840, ry: 0, material: 'm-white18', overrides: { width: 2000, height: 870, depth: 620, thickness: 38 } },
-    // szafki wiszące nad pralkami jednego typu: 600×500×320, 1 drzwi, 2 półki (ten sam typ co w Łazience)
-    // nad suszarką i nad pralką; zawiasy po prawej, żeby drzwi otwierały się w głąb pokoju, a nie na lewą ścianę
-    { kind: 'szafka-wiszaca', x: -660, z: -990, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 600, height: 500, depth: 320, doors: 1, doorOpenDir: 'right', shelfCount: 2 } },
-    { kind: 'szafka-wiszaca', x: -60, z: -990, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 600, height: 500, depth: 320, doors: 1, doorOpenDir: 'right', shelfCount: 2 } },
+    // szeroka szafka wisząca 1200×500×320 nad suszarką i pralką (2 skrzydła, 2 półki) — od ściany lewej do wnęki
+    { kind: 'szafka-wiszaca', x: -360, z: -990, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 1200, height: 500, depth: 320, doors: 2, shelfCount: 2 } },
     // wąska otwarta wnęka między szafkami (środki piorące) — 230 mm na wymiar
     { kind: 'szafka-wiszaca', x: 355, z: -1000, y: 1450, ry: 0, material: 'm-whitegloss18', overrides: { width: 230, height: 500, depth: 300, doors: 0, shelfCount: 2 } },
     { kind: 'szafka', x: 630, z: -820, ry: 0, material: 'm-whitegloss18', overrides: { width: 700, height: 850, depth: 520, doors: 2, shelfCount: 2 } },
@@ -197,7 +195,7 @@ export const ROOM_FURNISH = {
     { kind: 'szafka-wiszaca', x: -850, z: 150, y: 1550, ry: -90, material: 'm-whitegloss18', overrides: { width: 600, height: 700, depth: 300, doors: 2, shelfCount: 2 } },
     // wysoka szafka z kreatora mebla: 4 półki + kosz na dole
     {
-      kind: 'mebel-generyczny', x: 805, z: 250, ry: 90,
+      kind: 'mebel-generyczny', x: 805, z: 420, ry: 90,
       cabinet: _mkCabinet('skrzydlowa', {
         width: 500, height: 1900, depth: 350, materialId: 'm-whitegloss18',
         plinth: { enabled: true, height: 80, type: 'board' },
@@ -207,8 +205,10 @@ export const ROOM_FURNISH = {
         doors: { perSection: [{ count: 1, rows: 1, splitH: 0 }] }
       })
     },
+    // kosz na pranie pod oknem (prawy przedni narożnik, obok szafki wysokiej)
+    { dec: 'kosz-na-pranie', x: 760, z: 895, ry: 0 },
     // deska do prasowania (złożona) bezpośrednio przy szafce wysokiej (prawa ściana, wnęka między blatem a szafką)
-    { dec: 'deska-do-prasowania', x: 930, z: -190, ry: 90 },
+    { dec: 'deska-do-prasowania', x: 930, z: -20, ry: 90 },
     { dec: 'dywanik', x: -400, z: 900 },
     { dec: 'wazon-kwiaty', x: 630, z: -820, y: 889 },
     { dec: 'gniazdko', x: 630, z: -1116, y: 1100 },
@@ -222,7 +222,7 @@ export const ROOM_FURNISH = {
     // szafa przesuwna na wymiar (kreator mebla) w prawym przednim narożniku, pod sufit (2500):
     // 2 piony / 2 skrzydła — 1) drążek na długie ubrania + 2 szuflady u dołu, 2) drążek + półki na stosy + 2 kosze cargo.
     {
-      kind: 'mebel-generyczny', x: 1480, z: 890, ry: 90, openDoors: [1, 0],
+      kind: 'mebel-generyczny', x: 1455, z: 890, ry: 90, openDoors: [1, 0],
       cabinet: _mkCabinet('przesuwna', {
         width: 1400, height: 2500, depth: 620, materialId: 'm-white18', leaves: 2, hangers: 6,
         plinth: { enabled: true, height: 80, type: 'board' },
@@ -239,7 +239,6 @@ export const ROOM_FURNISH = {
     { dec: 'klawiatura', x: 950, z: -1180, y: 750 },
     { dec: 'myszka', x: 1200, z: -1185, y: 750 },
     { dec: 'lampka', x: 1420, z: -1250, y: 750 },
-    { dec: 'dywan', x: -300, z: 650 },
     { dec: 'obraz-geometryczny', x: -1250, z: -1576, y: 1480, w: 520, h: 520, art: 'geometric', frame: 'black' },
     { dec: 'gniazdko-podwojne', x: 950, z: -1584, y: 300 },
     { dec: 'gniazdko', x: 1784, z: -700, y: 300, ry: -90 },
@@ -412,8 +411,9 @@ export const ROOM_FURNISH = {
     // blat roboczy na 2 szerokości pralki (1200 mm) — połowa nad pralką, połowa na składanie prania
     { kind: 'blat', x: -940, z: 900, ry: 90, material: 'm-white18', overrides: { width: 1200, height: 870, depth: 620, thickness: 38 } },
     // szafka wisząca nad pralką — ten sam typ co w Pralni (600×500×320, 1 drzwi, 2 półki);
-    // frontem do wnętrza (+X), przy ścianie lewej — drzwi otwierają się do pokoju, nie w ścianę
-    { kind: 'szafka-wiszaca', x: -1090, z: 1160, y: 1450, ry: -90, material: 'm-whitegloss18', overrides: { width: 600, height: 500, depth: 320, doors: 1, doorOpenDir: 'right', shelfCount: 2 } },
+    // frontem do wnętrza (+X), przy ścianie lewej; zawias po lewej (strona ściany frontowej),
+    // odsunięta 200 mm od narożnika, żeby otwarte skrzydło (110°) nie wchodziło w ścianę frontową
+    { kind: 'szafka-wiszaca', x: -1090, z: 960, y: 1450, ry: -90, material: 'm-whitegloss18', overrides: { width: 600, height: 500, depth: 320, doors: 1, doorOpenDir: 'left', shelfCount: 2 } },
     // kosz na pranie pod blatem, obok pralki (przy lewej ścianie)
     { dec: 'kosz-na-pranie', x: -1040, z: 500, ry: 0 },
     // WC na prawej ścianie (bliżej prysznica), szczotka i kosz na śmieci tuż obok WC
@@ -521,12 +521,12 @@ export const ROOM_FURNISH = {
     { dec: 'wazon-kwiaty', x: 900, z: 980, y: 750 },
     { dec: 'talerze', x: 1400, z: 1000, y: 750 },
     { dec: 'stojak-noze', x: 530, z: -1440, y: 859 },
-    { dec: 'zaluzje', x: -740, z: -1707, y: 1400, w: 1200 },
+    { dec: 'zaluzje', x: -930, z: -1707, y: 1400, w: 1200 },
     { dec: 'obraz', x: -1912, z: 900, y: 1500, ry: 90 },
     { dec: 'okap-podszafkowy', x: -30, z: -1500, y: 1280, w: 560 },
     { dec: 'lodowka', x: 1700, z: -1390, ry: 0 },
     { dec: 'gniazdko-podwojne', x: 1200, z: -1734, y: 1100 },
-    { dec: 'gniazdko', x: -680, z: -1734, y: 1100 },
+    { dec: 'gniazdko', x: 320, z: -1734, y: 1100 },
     { dec: 'gniazdko', x: -1984, z: 400, y: 300, ry: 90 },
     { dec: 'przelacznik', x: -350, z: 1734, y: 1050, ry: 180 },
     { dec: 'lampa-sufitowa', x: 0, z: 0 }
@@ -551,20 +551,20 @@ export const ROOM_FURNISH = {
     { dec: 'obraz', x: -2377, z: 1250, y: 1680, ry: 90, w: 520, h: 560, art: 'abstract', frame: 'wood' },
     { dec: 'obraz-botanika', x: -2377, z: 1750, y: 1760, ry: 90, w: 400, h: 420, art: 'botanical', frame: 'black' },
     // strefa wypoczynkowa: kanapa naprzeciw TV, dywan, stolik kawowy, fotel
-    { dec: 'sofa-2', x: -350, z: 950, ry: 180 },
-    { dec: 'poduszki', x: -650, z: 900, y: 485, ry: 180 },
-    { dec: 'poduszki', x: -50, z: 900, y: 485, ry: 180 },
-    { dec: 'dywan', x: -350, z: 350, w: 2000 },
-    { kind: 'stol', x: -350, z: 0, ry: 0, material: 'm-walnut18', overrides: { width: 900, height: 420, depth: 500 } },
-    { dec: 'wazon-kwiaty', x: -520, z: 0, y: 420 },
-    { dec: 'ksiazki', x: -140, z: 0, y: 420 },
-    { dec: 'fotel', x: 1450, z: -100, ry: -135 },
+    { dec: 'sofa-2', x: 50, z: 950, ry: 180 },
+    { dec: 'poduszki', x: -250, z: 900, y: 485, ry: 180 },
+    { dec: 'poduszki', x: 350, z: 900, y: 485, ry: 180 },
+    { dec: 'dywan', x: 50, z: 350, w: 2000 },
+    { kind: 'stol', x: 50, z: 0, ry: 0, material: 'm-walnut18', overrides: { width: 900, height: 420, depth: 500 } },
+    { dec: 'wazon-kwiaty', x: -120, z: 0, y: 420 },
+    { dec: 'ksiazki', x: 260, z: 0, y: 420 },
+    { dec: 'fotel', x: 1600, z: -300, ry: -135 },
     // rośliny (GLB): duża w prawym tylnym narożniku, średnia przy oknie, mała przy regale
     { dec: 'monstera-duza', x: 1800, z: -1500 },
     { dec: 'monstera-srednia', x: 1850, z: 1500 },
-    { dec: 'monstera-mala', x: -1750, z: -1750 },
-    { dec: 'kot', x: 520, z: 160, ry: -60 },
-    { dec: 'lampa-wiszaca', x: -350, z: 0 },
+    { dec: 'monstera-mala', x: -1750, z: -600 },
+    { dec: 'kot', x: 920, z: 160, ry: -60 },
+    { dec: 'lampa-wiszaca', x: 50, z: 0 },
     { dec: 'lampa-sufitowa', x: 1300, z: 1300 },
     { dec: 'zaslony', x: -2310, z: -210, y: 0, ry: 90, w: 1600, h: 2460, color: 'terracotta' },
     { dec: 'zaluzje', x: 2357, z: 840, y: 1400, ry: -90, w: 1300 },
@@ -617,13 +617,14 @@ export const ROOM_FURNISH = {
   'Kuchnia z wyspą': [
     // ciąg kuchenny budowany kreatorem 2D (zielone korpusy, dębowy blat, szafki górne do sufitu)
     { kitchenRun: true },
-    // wyspa: 2 szafki bazowe (szuflady + zamykana) pod blatem 2000×900 z wycięciem pod zlew
-    { kind: 'szuflady-kuchnia', x: -400, z: -420, ry: 0, material: 'm-green18', overrides: { width: 800, height: 720, depth: 560, drawers: 4 } },
+    // wyspa: szafka pod zlew (pod otworem w blacie, bez szuflad pod misą) + szafka z szufladami pod blatem 2000×900
+    { kind: 'szafka-pod-zlew', x: -400, z: -420, ry: 0, material: 'm-green18', overrides: { width: 800, height: 720, depth: 560, doors: 2, shelfCount: 0 } },
     { kind: 'szuflady-kuchnia', x: 400, z: -420, ry: 0, material: 'm-green18', overrides: { width: 800, height: 720, depth: 560, drawers: 3 } },
-    { kind: 'blat', x: 0, z: -250, ry: 0, material: 'm-oak-natural18', overrides: { width: 2000, height: 840, depth: 900, thickness: 38, cutType: 'sink', cutW: 500, cutD: 430, cutX: 600, cutFront: 220 } },
-    { kind: 'krzeslo', x: -350, z: 420, ry: 180, material: 'm-walnut18' },
-    { kind: 'krzeslo', x: 300, z: 420, ry: 180, material: 'm-walnut18' },
-    { dec: 'zlew', x: -400, z: -235, y: 859 },
+    // blat z wycięciem pod zlew cofniętym od frontu (400 mm) — misa mieści się w szafce pod zlewem, nie w wystającym blacie
+    { kind: 'blat', x: 0, z: -250, ry: 0, material: 'm-oak-natural18', overrides: { width: 2000, height: 840, depth: 900, thickness: 38, cutType: 'sink', cutW: 500, cutD: 430, cutX: 600, cutFront: 400 } },
+    { kind: 'krzeslo', x: -350, z: 500, ry: 180, material: 'm-walnut18' },
+    { kind: 'krzeslo', x: 300, z: 500, ry: 180, material: 'm-walnut18' },
+    { dec: 'zlew', x: -400, z: -415, y: 859, sinkType: 'bowl' },
     { dec: 'talerze', x: 250, z: -260, y: 859 },
     // deska do krojenia z chlebem na wyspie (nowe modele GLB)
     { dec: 'deska-do-krojenia', x: 80, z: -180, y: 859, ry: 0 },
@@ -869,18 +870,18 @@ export const ROOM_OPENINGS = {
   ],
   'Kuchnia': [
     { type: 'door', wall: 'front', pos: 0.25 },
-    { type: 'window', wall: 'back', pos: 0.315, w: 1200 }
+    { type: 'window', wall: 'back', pos: 0.2675, w: 1200 }
   ],
   'Pralnia': [
     { type: 'door', wall: 'front', pos: 0.35 },
-    { type: 'window', wall: 'right', pos: 0.85, w: 600 }
+    { type: 'window', wall: 'right', pos: 0.90, w: 440 }
   ],
   'Pokój nastolatka': [
     { type: 'door', wall: 'front', pos: 0.25 },
     { type: 'window', wall: 'back', pos: 0.55, w: 1200 }
   ],
   'Salon — wariant 2': [
-    { type: 'door', wall: 'front', pos: 0.15 },
+    { type: 'door', wall: 'front', pos: 0.85 },
     { type: 'window', wall: 'left', pos: 0.3 },
     { type: 'window', wall: 'right', pos: 0.7 }
   ],
@@ -1004,7 +1005,7 @@ export const MIESZKANIE_FURNISH = [
 
   // ── Łazienka (x -3840..-1760, z 560..2840) ──
   {
-    kind: 'mebel-generyczny', x: -3400, z: 795, ry: 0,
+    kind: 'mebel-generyczny', x: -2120, z: 2605, ry: 180,
     cabinet: _mkCabinet('dolna', {
       width: 600, height: 850, depth: 470, materialId: 'm-whitegloss18',
       plinth: { enabled: true, height: 80, type: 'board' },
@@ -1015,8 +1016,8 @@ export const MIESZKANIE_FURNISH = [
       doors: { perSection: [{ count: 1, rows: 1, splitH: 0 }, { count: 1, rows: 1, splitH: 0, openDir: 'right' }] }
     })
   },
-  { dec: 'zlew', x: -3400, z: 795, y: 850 },
-  { kind: 'szafka-lustro', x: -3400, z: 645, y: 1150, ry: 0, material: 'm-whitegloss18', overrides: { width: 600, height: 700, depth: 170, doors: 2, shelfCount: 1 } },
+  { dec: 'zlew', x: -2120, z: 2605, y: 850, ry: 180 },
+  { kind: 'szafka-lustro', x: -2120, z: 2755, y: 1150, ry: 180, material: 'm-whitegloss18', overrides: { width: 600, height: 700, depth: 170, doors: 2, shelfCount: 1 } },
   { dec: 'prysznic', x: -2210, z: 1010, ry: 0 },
   { dec: 'wc', x: -3515, z: 1450, ry: 90 },
   { dec: 'szczotka-wc', x: -3040, z: 1720 },
@@ -1025,7 +1026,7 @@ export const MIESZKANIE_FURNISH = [
   { dec: 'pralka', x: -3540, z: 2450, ry: 90 },
   { dec: 'kosz-na-pranie', x: -3500, z: 1900, ry: 0 },
   { dec: 'roleta', x: -2800, z: 2795, y: 1400, ry: 180, w: 780 },
-  { dec: 'gniazdko-podwojne', x: -3400, z: 566, y: 1900 },
+  { dec: 'gniazdko-podwojne', x: -2120, z: 2834, y: 1900, ry: 180 },
   { dec: 'gniazdko', x: -3834, z: 2450, y: 1150, ry: 90 },
   { dec: 'przelacznik', x: -1766, z: 1500, y: 1050, ry: -90 },
   { dec: 'lampa-sufitowa', x: -2800, z: 1700 },
@@ -1079,12 +1080,12 @@ export const MIESZKANIE_FURNISH = [
     })
   },
   { dec: 'lodowka', x: 3505, z: 430, ry: -90 },
-  { dec: 'talerze', x: 2550, z: 2050, y: 750 },
+  { dec: 'talerze', x: 2000, z: 2050, y: 750 },
   { dec: 'stojak-noze', x: 3590, z: 820, y: 859 },
   { dec: 'zaluzje', x: 2340, z: 2795, y: 1400, ry: 180, w: 1300 },
-  { kind: 'stol', x: 2350, z: 2000, ry: 0, material: 'm-oak-natural18', overrides: { width: 1000, depth: 600 } },
-  { kind: 'krzeslo', x: 2350, z: 1450, ry: 0, material: 'm-oak-natural18' },
-  { kind: 'krzeslo', x: 2350, z: 2550, ry: 180, material: 'm-oak-natural18' },
+  { kind: 'stol', x: 1800, z: 2000, ry: 0, material: 'm-oak-natural18', overrides: { width: 1000, depth: 600 } },
+  { kind: 'krzeslo', x: 1800, z: 1450, ry: 0, material: 'm-oak-natural18' },
+  { kind: 'krzeslo', x: 1800, z: 2550, ry: 180, material: 'm-oak-natural18' },
   { dec: 'gniazdko', x: 3834, z: 1900, y: 1200, ry: -90 },
 
   // ── Sypialnia (mniejsza; x -3840..-460, z -2840..440) ──

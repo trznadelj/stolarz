@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { t } from './i18n.js';
+import * as kitchen from './kitchen.js';
 
 // Okno wyboru materiału — ulubione (localStorage), kategorie, duże kafle, mało opcji naraz.
 export const FAV_KEY = 'stolarz_fav_materials';
@@ -12,6 +13,42 @@ let page = 0;
 let currentId = null;
 let pickHandler = null;
 let hintText = '';
+let scopeMode = 'kitchen'; // 'kitchen' = cała kuchnia (gdy zaznaczony element należy do ciągu), 'single' = tylko ten element
+let scopeAllowed = true;
+
+// Zaznaczony element należy do ciągu kuchennego (grupa z kitchenRun)? Wtedy materiał można zmienić całej kuchni.
+function kitchenTargetForSelection() {
+  if (!store.state || !store.getEl) return null;
+  const ids = (store.multiSelect && store.multiSelect.length > 1) ? store.multiSelect : [store.selectedId];
+  if (!ids || ids.length !== 1 || !ids[0]) return null;
+  const el = store.getEl(ids[0]);
+  if (!el || !el.groupId) return null;
+  if (['panel', 'door', 'drawer', 'frame'].indexOf(el.type) < 0) return null;
+  const grp = store.getGroup ? store.getGroup(el.groupId) : null;
+  if (!grp || !grp.kitchenRun) return null;
+  if (grp.kitchenPart === 'countertop') return null; // blat ma własny materiał (topMaterial)
+  return { el, group: grp };
+}
+
+function ensureScope(ov) {
+  if (!ov) return null;
+  let box = ov.querySelector('#mp-scope');
+  if (box) return box;
+  box = document.createElement('div');
+  box.id = 'mp-scope';
+  box.className = 'mp-scope hidden';
+  box.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 8px;padding:8px 10px;border:1px solid var(--border,#d9dde3);border-radius:8px;background:var(--panel,#f7f8fa)';
+  box.innerHTML = '<span style="font-weight:600">' + store.escapeHtml(t('mp.scope.label')) + '</span>' +
+    '<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="mp-scope-mode" value="kitchen" checked> ' + store.escapeHtml(t('mp.scope.kitchen')) + '</label>' +
+    '<label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="radio" name="mp-scope-mode" value="single"> ' + store.escapeHtml(t('mp.scope.single')) + '</label>';
+  const hint = ov.querySelector('#mp-hint');
+  if (hint && hint.parentNode) hint.parentNode.insertBefore(box, hint.nextSibling);
+  else { const body = ov.querySelector('.mp-body') || ov; body.insertBefore(box, body.firstChild); }
+  box.querySelectorAll('input[name="mp-scope-mode"]').forEach((r) => {
+    r.addEventListener('change', () => { if (r.checked) scopeMode = r.value === 'single' ? 'single' : 'kitchen'; });
+  });
+  return box;
+}
 
 export function getFavorites() {
   try {
@@ -132,6 +169,14 @@ function render(ov) {
     hint.textContent = hintText || '';
     hint.classList.toggle('hidden', !hintText);
   }
+  const scopeBox = ensureScope(ov);
+  if (scopeBox) {
+    const kt = scopeAllowed ? kitchenTargetForSelection() : null;
+    scopeBox.classList.toggle('hidden', !kt);
+    if (kt) {
+      scopeBox.querySelectorAll('input[name="mp-scope-mode"]').forEach((r) => { r.checked = (r.value === scopeMode); });
+    }
+  }
   renderCats(ov);
   const grid = ov.querySelector('#mp-grid');
   const empty = ov.querySelector('#mp-empty');
@@ -194,6 +239,8 @@ export function openMaterialPicker(opts) {
   currentId = o.currentId || null;
   pickHandler = typeof o.onPick === 'function' ? o.onPick : null;
   hintText = o.hint || '';
+  scopeAllowed = !o.noScope;
+  scopeMode = 'kitchen';
   const cur = currentId ? (store.state.materials || []).find((m) => m.id === currentId) : null;
   const favs = getFavorites();
   if (o.startCat && pickerCategories().indexOf(o.startCat) >= 0) activeCat = o.startCat;
@@ -211,11 +258,18 @@ export function openMaterialPicker(opts) {
 
 function applyToSelection(id) {
   if (!store.state) return;
+  const kt = kitchenTargetForSelection();
+  if (kt && scopeMode === 'kitchen') {
+    store.pushUndo('Materiał kuchni');
+    kitchen.applyRunMaterial(id);
+    if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange();
+    return;
+  }
   const ids = (store.multiSelect && store.multiSelect.length > 1) ? store.multiSelect.slice() : [store.selectedId];
   const targets = ids.map((x) => store.getEl(x)).filter(Boolean);
   if (!targets.length) return;
   store.pushUndo('Materiał');
-  targets.forEach((el) => { el.materialId = id; });
+  targets.forEach((el) => { el.materialId = id; if (kt) el.kitchenMaterialOverride = true; });
   if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange();
 }
 
@@ -234,9 +288,18 @@ export function initMaterialPicker() {
     const selId = btn.getAttribute('data-mat-pick');
     const sel = selId ? $(selId) : null;
     if (sel) {
+      const inKitchenEditor = !!(sel.closest && sel.closest('#overlay-kitchen'));
       openMaterialPicker({
         currentId: sel.value,
+        noScope: inKitchenEditor,
         onPick: (id) => {
+          if (!inKitchenEditor && scopeAllowed && scopeMode === 'kitchen' && kitchenTargetForSelection()) {
+            store.pushUndo('Materiał kuchni');
+            kitchen.applyRunMaterial(id);
+            sel.value = id;
+            if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange();
+            return;
+          }
           sel.value = id;
           sel.dispatchEvent(new Event('change', { bubbles: true }));
         }

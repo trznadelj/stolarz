@@ -1,11 +1,14 @@
 import * as store from './store.js';
 import { buildScene, setSelected, elementAnchor, toggleLamp, toggleCurtain } from './scene.js';
-import { isLampElement, isCurtainElement } from './decorations.js';
+import { isLampElement, isCurtainElement, paintingPoseOnWall, nearestWallForPoint, freeWallHangSlot } from './decorations.js';
 import { PAINTING_STYLES, PAINTING_FRAMES, fileToPaintingDataURL } from './paintings.js';
 import { CURTAIN_COLORS } from './appliances.js';
+import { SINK_TYPES, SINK_COLORS, normalizeSinkType, normalizeSinkColor, normalizeSinkDrainSide } from './sink-types.js';
+import { FAUCET_COLORS, faucetTypeById, normalizeFaucetColor, faucetTypesForMount } from './element-catalog.js';
 import { rotateSelected } from './interaction.js';
 import * as templates from './templates.js';
 import * as blatTpl from './templates/blat.js';
+import { panelCutouts, setPanelCutouts, normalizeCutout, minCutoutMargin } from './panel-cutouts.js';
 import * as pricing from './pricing.js';
 import { HINGE_TYPES, hingeCountForHeight } from './hinge.js';
 import { DRAWER_SYSTEMS, drawerSystemFor, drawerDims, isStandardRunnerLength } from './drawer-systems.js';
@@ -25,6 +28,7 @@ let elemParamsOpen = true;
 let advParamsOpen = false;
 const lastSlopedByGroup = {}; // ostatnie ustawienia skosu (low/high/side/cut) — przywracane po włączeniu "Pod skos"
 let copiedStyle = null;
+const cutBlanks = {}; // puste wiersze edytora wycięć (klucz = id edytora)
 let assemblyOpen = false;
 let lastSelectionKey = null;
 
@@ -50,6 +54,129 @@ function summaryHtml(ids) {
   } catch (e) { return ''; }
 }
 
+const CUT_TYPE_OPTS = [['custom', 'a.cutCustom'], ['sink', 'a.cutSink'], ['hob', 'a.cutHob']];
+
+function cutoutInputHtml(field, value, labelKey, min, placeholder) {
+  const v = (value === null || value === undefined) ? '' : String(value);
+  return '<label class="cutout-f"><span>' + t(labelKey) + '</span><input type="number" data-f="' + field + '" value="' + v + '"' +
+    (min != null ? ' min="' + min + '"' : '') + (placeholder ? ' placeholder="' + placeholder + '"' : '') + ' step="1"></label>';
+}
+
+function cutoutRowHtml(c, i) {
+  const type = CUT_TYPE_OPTS.some(([v]) => v === (c.type || 'custom')) ? (c.type || 'custom') : 'custom';
+  return '<div class="cutout-row" data-ci="' + i + '">' +
+    '<div class="cutout-row-head"><span class="cutout-nr">' + t('a.cutouts') + ' ' + (i + 1) + '</span>' +
+    '<select data-f="type" title="' + t('a.cutType') + '">' + CUT_TYPE_OPTS.map(([v, k]) => '<option value="' + v + '"' + (type === v ? ' selected' : '') + '>' + t(k) + '</option>').join('') + '</select>' +
+    '<button type="button" class="cut-del" title="' + t('a.cutRemove') + '">×</button></div>' +
+    '<div class="cutout-grid">' +
+    cutoutInputHtml('x', c.x != null ? c.x : (c.x === 0 ? 0 : ''), 'a.cutXlbl', null, 'auto') +
+    cutoutInputHtml('front', c.front != null ? c.front : '', 'a.cutYlbl', 0, '60') +
+    cutoutInputHtml('w', c.w != null ? c.w : '', 'a.cutWlbl', 20, '500') +
+    cutoutInputHtml('d', c.d != null ? c.d : '', 'a.cutDlbl', 20, '400') +
+    cutoutInputHtml('r', c.r != null ? c.r : '', 'a.cutRlbl', 0, '10') +
+    '</div></div>';
+}
+
+function blankCutoutRowHtml() {
+  return '<div class="cutout-row cutout-blank">' +
+    '<div class="cutout-row-head"><span class="cutout-nr">' + t('a.cutoutNew') + '</span>' +
+    '<button type="button" class="cut-del" title="' + t('a.cutRemove') + '">×</button></div>' +
+    '<div class="cutout-grid">' +
+    cutoutInputHtml('x', '', 'a.cutXlbl', null, 'auto') +
+    cutoutInputHtml('front', '', 'a.cutYlbl', 0, '60') +
+    cutoutInputHtml('w', '', 'a.cutWlbl', 20, '500') +
+    cutoutInputHtml('d', '', 'a.cutDlbl', 20, '400') +
+    cutoutInputHtml('r', '', 'a.cutRlbl', 0, '10') +
+    '</div></div>';
+}
+
+// Edytor listy wycięć: wiersze istniejących wycięć + puste wiersze (domyślnie 1, gdy brak wycięć).
+function cutoutsEditorHtml(id, cuts, W, D, blanks) {
+  const list = Array.isArray(cuts) ? cuts : [];
+  const nBlanks = blanks != null ? Math.max(0, Number(blanks) || 0) : (list.length ? 0 : 1);
+  let rows = '';
+  list.forEach((c, i) => { rows += cutoutRowHtml(c, i); });
+  for (let b = 0; b < nBlanks; b++) rows += blankCutoutRowHtml();
+  let minM = null;
+  list.forEach((c) => { const m = minCutoutMargin(c, Number(W) || 0, Number(D) || 0); if (m != null) minM = minM == null ? m : Math.min(minM, m); });
+  const errHtml = (minM != null && minM < 40 - 0.01)
+    ? '<div class="hint cut-err-hint">' + t('a.cutMarginHint') + ': ' + Math.round(minM) + ' mm (min. 40 mm)</div>' : '';
+  return '<div class="cutouts-editor" id="' + id + '" data-w="' + (Number(W) || 0) + '" data-d="' + (Number(D) || 0) + '">' +
+    '<div class="cutouts-head"><b>' + t('a.cutouts') + '</b></div>' +
+    '<div class="hint cutouts-hint">' + t('a.cutoutsHint') + '</div>' +
+    '<div class="cutouts-list">' + rows + '</div>' + errHtml +
+    '<button type="button" class="wide cut-add">+ ' + t('a.cutAdd') + '</button>' +
+    '</div>';
+}
+
+function readCutoutsFromEditor(editor, skipRow) {
+  const W = Number(editor.dataset.w) || 0, D = Number(editor.dataset.d) || 0;
+  const cuts = [];
+  editor.querySelectorAll('.cutout-row').forEach((row) => {
+    if (row === skipRow) return;
+    const fv = (f) => row.querySelector('[data-f="' + f + '"]');
+    const wEl = fv('w'), dEl = fv('d');
+    if (!wEl || !dEl) return;
+    const w = Number(wEl.value), d = Number(dEl.value);
+    if (!(w >= 20 && d >= 20)) return;
+    const xv = fv('x') ? fv('x').value : '';
+    const fv2 = fv('front') ? fv('front').value : '';
+    const rv = fv('r') ? fv('r').value : '';
+    const c = {
+      type: fv('type') ? fv('type').value : 'custom',
+      w, d,
+      r: rv === '' ? 10 : Math.max(0, Number(rv) || 0),
+      x: xv === '' ? null : Number(xv),
+      front: fv2 === '' ? 60 : Math.max(0, Number(fv2) || 0)
+    };
+    const n = normalizeCutout(c, W, D);
+    if (n) cuts.push(n);
+  });
+  return cuts;
+}
+
+function cutoutsEditorValid(editor) {
+  let ok = true;
+  editor.querySelectorAll('.cutout-row').forEach((row) => {
+    const w = Number((row.querySelector('[data-f="w"]') || {}).value) || 0;
+    const d = Number((row.querySelector('[data-f="d"]') || {}).value) || 0;
+    const existing = !row.classList.contains('cutout-blank');
+    if (existing) { if (!(w >= 20 && d >= 20)) ok = false; }
+    else if (w > 0 || d > 0) { if (!(w >= 20 && d >= 20)) ok = false; }
+  });
+  return ok;
+}
+
+// Podpina zdarzenia edytora: zmiana dowolnego pola / usunięcie / dodanie pustego wiersza.
+function bindCutoutsEditor(editor, save) {
+  if (!editor) return;
+  const id = editor.id;
+  editor.querySelectorAll('.cut-del').forEach((btn) => {
+    btn.onclick = () => {
+      const row = btn.closest('.cutout-row');
+      if (!row) return;
+      if (row.classList.contains('cutout-blank')) {
+        const current = editor.querySelectorAll('.cutout-blank').length;
+        cutBlanks[id] = Math.max(0, current - 1);
+        refreshProps();
+        return;
+      }
+      save(readCutoutsFromEditor(editor, row));
+    };
+  });
+  const addBtn = editor.querySelector('.cut-add');
+  if (addBtn) addBtn.onclick = () => {
+    const current = editor.querySelectorAll('.cutout-blank').length;
+    cutBlanks[id] = current + 1;
+    refreshProps();
+  };
+  const onChange = () => {
+    if (!cutoutsEditorValid(editor)) return; // czekamy, aż wiersz będzie kompletny
+    save(readCutoutsFromEditor(editor));
+  };
+  editor.querySelectorAll('input, select').forEach((inp) => { inp.onchange = onChange; });
+}
+
 export function refreshProps() {
   const wrap = $('props');
   const empty = $('props-empty');
@@ -66,6 +193,7 @@ export function refreshProps() {
     lastSelectionKey = selKey;
     assemblyOpen = groupScope;
     elemParamsOpen = !groupScope;
+    Object.keys(cutBlanks).forEach((k) => { delete cutBlanks[k]; });
   }
 
   const md = store.materialDef(el.materialId);
@@ -154,15 +282,8 @@ export function refreshProps() {
       const asmMatOptions = store.state.materials.map((m) => '<option value="' + m.id + '"' + ((p.materialId || store.state.materials[0].id) === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + ' (' + m.thickness + ' mm)</option>').join('');
       const connField = (sid, labelKey, val) => { const cur = (val === 'eccentric' || val === 'through') ? val : 'confirmat'; return '<div class="props-field"><label>' + t(labelKey) + '</label><select id="as-connection-' + sid + '">' + [['confirmat', 'hw.confirmat'], ['eccentric', 'hw.eccentric'], ['through', 'hw.through']].map(([v, k]) => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + t(k) + '</option>').join('') + '</select></div>'; };
       const isBlat = kind === 'blat';
-      const blatCutType = isBlat ? (p.cutType || 'none') : 'none';
-      const cutDef = blatTpl.cutoutDefaults(blatCutType) || { w: 500, h: 400, r: 10 };
-      const cutWv = Number(p.cutW) > 0 ? Number(p.cutW) : cutDef.w;
-      const cutDv = Number(p.cutD) > 0 ? Number(p.cutD) : cutDef.h;
-      const cutRv = (p.cutR === null || p.cutR === undefined || p.cutR === '') ? cutDef.r : Number(p.cutR);
-      const cutXv = (p.cutX !== null && p.cutX !== undefined && p.cutX !== '' && Number.isFinite(Number(p.cutX))) ? Number(p.cutX) : (Number(p.width) || 0) / 2;
-      const cutFrontv = (p.cutFront !== null && p.cutFront !== undefined && p.cutFront !== '' && Number.isFinite(Number(p.cutFront))) ? Number(p.cutFront) : 60;
-      const cutMargins = isBlat ? blatTpl.cutoutMargins({ width: p.width, depth: p.depth, cutType: blatCutType, cutW: cutWv, cutD: cutDv, cutR: cutRv, cutX: cutXv, cutFront: cutFrontv }) : null;
-      const cutErr = !!(cutMargins && cutMargins.min < 40 - 0.01);
+      const blatCuts = isBlat ? blatTpl.resolveCutouts(p) : [];
+      const blatBlanks = isBlat ? (cutBlanks['as-cutouts'] != null ? cutBlanks['as-cutouts'] : (blatCuts.length ? 0 : 1)) : 0;
       assemblyHtml = '<details class="asm-details" id="asm-params-details"' + (assemblyOpen ? ' open' : '') + '><summary>' + t('p.assembly') + ': ' + store.escapeHtml(grp.name) + '</summary><div style="padding:6px;border:1px solid var(--accent);border-radius:6px">' +
         '<div class="props-field"><label>' + t('p.material') + '</label><select id="as-material">' + asmMatOptions + '</select><button type="button" id="as-mat-pick" class="mat-pick-btn" data-mat-pick="as-material">❤ ' + t('mp.pick') + '</button></div>' +
         '<div class="props-field"><button id="btn-rot-asm" class="wide">↻ ' + t('p.rotate') + '</button></div>' +
@@ -186,13 +307,7 @@ export function refreshProps() {
         (kind === 'szafka-pod-okap' ? '<div class="props-field"><label><input type="checkbox" id="as-hood"' + (p.hood === false ? '' : ' checked') + '> ' + t('a.hoodBuiltIn') + '</label></div>' : '') +
         (kind === 'obudowa-lodowki' ? '<div class="props-row"><div class="props-field"><label>' + t('a.nicheHeight') + '</label><input type="number" id="as-nicheh" value="' + (p.nicheHeight != null ? p.nicheHeight : 1780) + '" min="1000" step="10"></div><div class="props-field"><label>' + t('a.nicheBottom') + '</label><input type="number" id="as-nicheb" value="' + (p.nicheBottom != null ? p.nicheBottom : 100) + '" min="0" max="300" step="10"></div></div>' : '') +
         (isBlat
-          ? '<div class="props-field"><label>' + t('a.cutType') + '</label><select id="as-cuttype">' + [['none', 'a.cutNone'], ['sink', 'a.cutSink'], ['hob', 'a.cutHob'], ['custom', 'a.cutCustom']].map(([v, k]) => '<option value="' + v + '"' + (blatCutType === v ? ' selected' : '') + '>' + t(k) + '</option>').join('') + '</select></div>' +
-            (blatCutType !== 'none'
-              ? '<div class="cut-fields' + (cutErr ? ' cut-err' : '') + '"><div class="props-row"><div class="props-field"><label>' + t('a.cutW') + '</label><input type="number" id="as-cutw" value="' + cutWv + '" min="20" step="10"></div><div class="props-field"><label>' + t('a.cutD') + '</label><input type="number" id="as-cutd" value="' + cutDv + '" min="20" step="10"></div><div class="props-field"><label>' + t('a.cutR') + '</label><input type="number" id="as-cutr" value="' + cutRv + '" min="0" max="60" step="1"></div></div>' +
-                '<div class="props-row"><div class="props-field"><label>' + t('a.cutX') + '</label><input type="number" id="as-cutx" value="' + cutXv + '" step="10"></div><div class="props-field"><label>' + t('a.cutFront') + '</label><input type="number" id="as-cutfront" value="' + cutFrontv + '" min="0" step="5"></div></div>' +
-                (cutErr ? '<div class="hint" style="color:#ff6b6b">' + t('a.cutMarginHint') + ': ' + Math.round(cutMargins.min) + ' mm (min. 40 mm)</div>' : '') +
-              '</div>'
-              : '') +
+          ? cutoutsEditorHtml('as-cutouts', blatCuts, p.width, p.depth, blatBlanks) +
             '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-fartuch"' + (p.fartuch ? ' checked' : '') + '> ' + t('a.fartuch') + '</label></div><div class="props-field"><label>' + t('a.fartuchH') + '</label><input type="number" id="as-fartuchh" value="' + (p.fartuchH != null ? p.fartuchH : 80) + '" min="20" max="600" step="10"></div><div class="props-field"><label>' + t('a.fartuchT') + '</label><input type="number" id="as-fartucht" value="' + (p.fartuchT != null ? p.fartuchT : 18) + '" min="8" max="40" step="1"></div></div>'
           : '') +
         (KITCHEN_LEG_KINDS.indexOf(kind) >= 0
@@ -272,11 +387,14 @@ export function refreshProps() {
   if (el.type === 'appliance' && el.appliance === 'painting') {
     const curStyle = el.image ? 'custom' : (PAINTING_STYLES.indexOf(el.art) >= 0 ? el.art : 'abstract');
     const curFrame = PAINTING_FRAMES.indexOf(el.frame) >= 0 ? el.frame : 'wood';
+    const hangMid = Math.round((Number(el.transform.y) || 0) + (Number(el.height) || 0) / 2);
     const styleOpts = PAINTING_STYLES.map((s) => '<option value="' + s + '"' + (curStyle === s ? ' selected' : '') + '>' + t('art.' + s) + '</option>').join('') + (el.image ? '<option value="custom"' + (curStyle === 'custom' ? ' selected' : '') + '>' + t('art.custom') + '</option>' : '');
     const frameOpts = PAINTING_FRAMES.map((f) => '<option value="' + f + '"' + (curFrame === f ? ' selected' : '') + '>' + t('frame.' + f) + '</option>').join('');
     decorHtml = '<div class="props-field"><label>' + t('p.paintingStyle') + '</label><select id="p-art">' + styleOpts + '</select></div>' +
       '<div class="props-field"><label>' + t('p.frame') + '</label><select id="p-frame">' + frameOpts + '</select></div>' +
       '<div class="props-field"><label><input type="checkbox" id="p-matte"' + (el.matte !== false ? ' checked' : '') + '> ' + t('p.matte') + '</label></div>' +
+      '<div class="props-field"><label>' + t('p.paintHeight') + '</label><input type="number" id="p-paint-height" step="10" value="' + hangMid + '"></div>' +
+      '<div class="props-field"><button type="button" id="btn-paint-hang" class="wide">' + t('p.paintHang') + '</button></div>' +
       '<div class="props-field"><button type="button" id="btn-art-upload" class="wide">🖼️ ' + t('p.changeImage') + '</button>' +
       (el.image ? '<button type="button" id="btn-art-clear" class="wide">🗑 ' + t('p.removeImage') + '</button>' : '') +
       '<input type="file" id="p-art-file" accept="image/jpeg,image/png,image/webp" class="hidden"></div>' +
@@ -286,6 +404,29 @@ export function refreshProps() {
     const colOpts = Object.keys(CURTAIN_COLORS).map((c) => '<option value="' + c + '"' + (curCol === c ? ' selected' : '') + '>' + t('col.' + c) + '</option>').join('');
     decorHtml = '<div class="props-field"><label>' + t('p.curtainColor') + '</label><select id="p-curtain-color">' + colOpts + '</select></div>' +
       '<div class="props-field"><button type="button" id="btn-curtain-toggle" class="wide">' + (el.curtainOpen ? '↔ ' + t('p.curtainClose') : '↔ ' + t('p.curtainOpen')) + '</button></div>';
+  } else if (el.type === 'appliance' && el.appliance === 'sink') {
+    // Biblioteka zlewów: typ (1-/1,5-/2-komorowy, z ociekaczem, podblatowy, ceramiczny) + kolor/ociekacz
+    const curSink = normalizeSinkType(el.sinkType);
+    const sinkOpts = SINK_TYPES.map((st) => '<option value="' + st.id + '"' + (curSink === st.id ? ' selected' : '') + '>' + t(st.labelKey) + '</option>').join('');
+    decorHtml = '<div class="props-field"><label>' + t('p.sinkType') + '</label><select id="p-sink-type">' + sinkOpts + '</select></div>';
+    if (curSink === 'ceramic') {
+      const curCol = normalizeSinkColor(el.sinkColor);
+      decorHtml += '<div class="props-field"><label>' + t('p.sinkColor') + '</label><select id="p-sink-color">' + Object.keys(SINK_COLORS).map((c) => '<option value="' + c + '"' + (curCol === c ? ' selected' : '') + '>' + t('sink.color.' + c) + '</option>').join('') + '</select></div>';
+    }
+    if (curSink === 'drainer') {
+      const curSide = normalizeSinkDrainSide(el.sinkDrainSide);
+      decorHtml += '<div class="props-field"><label>' + t('p.sinkDrainSide') + '</label><select id="p-sink-drain-side">' + ['right', 'left'].map((sd) => '<option value="' + sd + '"' + (curSide === sd ? ' selected' : '') + '>' + t('sink.side.' + sd) + '</option>').join('') + '</select></div>';
+    }
+  } else if (el.type === 'appliance' && el.appliance === 'faucet') {
+    // Baterie (S133): typ z katalogu (stojące albo ścienne) + kolor (chrom / czarny mat / mosiądz / stal).
+    const curFaucet = faucetTypeById(el.faucetType);
+    const mount = el.faucetMount === 'wall' || curFaucet.mount === 'wall' ? 'wall' : 'deck';
+    const typeOpts = faucetTypesForMount(mount).map((ft) => '<option value="' + ft.id + '"' + (curFaucet.id === ft.id ? ' selected' : '') + '>' + t(ft.labelKey) + '</option>').join('');
+    const curFaucetColor = normalizeFaucetColor(el.faucetColor);
+    const colorOpts = Object.keys(FAUCET_COLORS).map((c) => '<option value="' + c + '"' + (curFaucetColor === c ? ' selected' : '') + '>' + t(FAUCET_COLORS[c].labelKey) + '</option>').join('');
+    decorHtml = '<div class="props-field"><label>' + t('p.faucetType') + '</label><select id="p-faucet-type">' + typeOpts + '</select></div>' +
+      '<div class="props-field"><label>' + t('p.faucetColor') + '</label><select id="p-faucet-color">' + colorOpts + '</select></div>' +
+      (mount === 'wall' ? '<div class="hint">' + t('p.faucetWallHint') + '</div>' : '');
   }
   if (isLampElement(el)) {
     decorHtml += '<div class="props-field"><button type="button" id="btn-lamp-toggle" class="wide">' + (el.lightOn === false ? '💡 ' + t('p.lampOn') : '🌙 ' + t('p.lampOff')) + '</button></div>';
@@ -301,6 +442,10 @@ export function refreshProps() {
   const kitchenEditBtn = (kGrpBtn && kGrpBtn.kitchenRun) ? '<button id="btn-edit-kitchen" class="wide" style="width:100%;margin:0 0 8px">🍳 ' + t('btn.kitchenResume') + '</button>' : '';
   const wardrobeEditBtn = (kGrpBtn && kGrpBtn.assembly && kGrpBtn.assembly.kind === 'szafa-przesuwna') ? '<button id="btn-edit-wardrobe-2d" class="wide" style="width:100%;margin:0 0 8px">👔 ' + t('btn.wardrobeEdit') + '</button>' : '';
   const cabinetEditBtn = (kGrpBtn && kGrpBtn.assembly && kGrpBtn.assembly.kind === 'mebel-generyczny') ? '<button id="btn-edit-cabinet" class="wide" style="width:100%;margin:0 0 8px">🗄️ ' + t('btn.cabinetEdit') + '</button>' : '';
+  const elGrp = el.groupId ? store.getGroup(el.groupId) : null;
+  const panelCutHtml = (el.type === 'panel' && !(elGrp && elGrp.assembly))
+    ? cutoutsEditorHtml('p-cutouts', panelCutouts(el), el.width || 0, el.height || 0, cutBlanks['p-cutouts'] != null ? cutBlanks['p-cutouts'] : ((el.cutout || (el.cutouts && el.cutouts.length)) ? 0 : 1))
+    : '';
   const scopeIds = groupScope ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [el.id];
   const selSummary = summaryHtml(scopeIds);
   const showAdv = profiles.currentProfile().advanced !== false;
@@ -316,6 +461,7 @@ export function refreshProps() {
     '<details class="asm-details" id="elem-params-details"' + (elemParamsOpen ? ' open' : '') + '><summary>' + t('p.elementParams') + '</summary><div style="padding:2px">' +
     '<div class="props-field"><label>' + t('p.name') + '</label><input type="text" id="p-name"></div>' +
     dims +
+    panelCutHtml +
     '<div class="props-field"><label>' + t('p.material') + '</label><select id="p-mat">' + matOptions + '</select><button type="button" id="p-mat-pick" class="mat-pick-btn" data-mat-pick="p-mat">❤ ' + t('mp.pick') + '</button></div>' +
     coverHtml +
     decorHtml +
@@ -582,14 +728,11 @@ export function refreshProps() {
       if ($('as-legs')) $('as-legs').onchange = applyParams;
       if ($('as-legson')) $('as-legson').onchange = applyParams;
       if ($('as-recess')) $('as-recess').onchange = applyParams;
-      if ($('as-cuttype')) $('as-cuttype').onchange = (e) => {
-        const v = e.target.value;
-        const d = blatTpl.cutoutDefaults(v);
-        const patch = { cutType: v, cutouts: [] };
-        if (v !== 'none' && d) { patch.cutW = d.w; patch.cutD = d.h; patch.cutR = d.r; }
-        templates.updateAssemblyParams(el.groupId, patch);
-      };
-      ['as-cutw', 'as-cutd', 'as-cutr', 'as-cutx', 'as-cutfront', 'as-fartuchh', 'as-fartucht'].forEach((id) => { if ($(id)) $(id).onchange = applyParams; });
+      if ($('as-cutouts')) bindCutoutsEditor($('as-cutouts'), (cuts) => {
+        delete cutBlanks['as-cutouts'];
+        templates.updateAssemblyParams(el.groupId, { cutouts: cuts, cutType: 'none', cutW: null, cutD: null, cutR: null, cutX: null, cutFront: null });
+      });
+      ['as-fartuchh', 'as-fartucht'].forEach((id) => { if ($(id)) $(id).onchange = applyParams; });
       if ($('as-fartuch')) $('as-fartuch').onchange = applyParams;
       ['as-armA', 'as-armB', 'as-hood', 'as-nicheh', 'as-nicheb', 'as-bed-headboard', 'as-bed-drawers', 'as-bed-lift', 'as-bed-legs', 'as-tv-shelf', 'as-tv-led', 'as-tv-mount', 'as-g-sections', 'as-g-shelves', 'as-g-drawers', 'as-g-doublerail', 'as-g-mirror', 'as-g-doors', 'as-g-hangers', 'as-sk-low', 'as-sk-high', 'as-sk-side', 'as-sk-doors', 'as-sk-legs', 'as-sk-shelves', 'as-sk-rail'].forEach((id) => { if ($(id)) $(id).onchange = applyParams; });
       const applyPos = () => {
@@ -665,8 +808,71 @@ export function refreshProps() {
     };
     if ($('btn-art-clear')) $('btn-art-clear').onclick = () => { store.pushUndo('Usunięcie zdjęcia'); el.image = null; el.imageAspect = null; el.art = PAINTING_STYLES.indexOf(el.art) >= 0 ? el.art : 'abstract'; buildScene(); refreshProps(); };
   }
+  if ($('p-paint-height')) {
+    $('p-paint-height').oninput = (e) => {
+      const cy = Math.max(0, Number(e.target.value) || 0);
+      el.transform.y = store.round(cy - (Number(el.height) || 0) / 2, 1);
+      el.hangCenterY = cy;
+      buildScene();
+    };
+  }
+  if ($('btn-paint-hang')) {
+    $('btn-paint-hang').onclick = () => {
+      store.pushUndo('Powieś obraz');
+      const r = store.room || {};
+      const mid = (Number(el.transform.y) || 0) + (Number(el.height) || 0) / 2;
+      const centerY = mid > 1000 ? Math.max(1000, Math.min(2200, mid)) : 1500;
+      const nw = nearestWallForPoint(r, Number(el.transform.x) || 0, Number(el.transform.z) || 0);
+      // Wolne pole na ścianie: poza oknami/drzwiami i skosem; gdy brak miejsca — najbliższa inna ściana (S122).
+      const slot = freeWallHangSlot(r, nw.wall, nw.along, { width: el.width, height: el.height, depth: el.depth, centerY, slope: store.slope || 0, slopeAngle: store.slopeAngle || 40 }, store.openings);
+      const pose = paintingPoseOnWall(r, slot.wall, slot.along, { width: el.width, height: el.height, depth: el.depth, centerY });
+      el.wallHung = pose.wall;
+      el.hangCenterY = centerY;
+      el.transform.x = pose.x; el.transform.y = pose.y; el.transform.z = pose.z;
+      el.transform.rx = 0; el.transform.ry = pose.ry; el.transform.rz = 0;
+      buildScene();
+      refreshProps();
+      try { if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange(); } catch (e) {}
+    };
+  }
   if ($('p-curtain-color')) {
     $('p-curtain-color').onchange = (e) => { el.color = e.target.value; buildScene(); };
+  }
+  if ($('p-sink-type')) {
+    $('p-sink-type').onchange = (e) => {
+      store.pushUndo('Typ zlewu');
+      el.sinkType = normalizeSinkType(e.target.value);
+      if (el.sinkType === 'ceramic' && !el.sinkColor) el.sinkColor = 'white';
+      buildScene();
+      refreshProps();
+    };
+  }
+  if ($('p-sink-color')) {
+    $('p-sink-color').onchange = (e) => { el.sinkColor = normalizeSinkColor(e.target.value); buildScene(); };
+  }
+  if ($('p-sink-drain-side')) {
+    $('p-sink-drain-side').onchange = (e) => { el.sinkDrainSide = normalizeSinkDrainSide(e.target.value); buildScene(); };
+  }
+  if ($('p-faucet-type')) {
+    $('p-faucet-type').onchange = (e) => {
+      store.pushUndo('Typ baterii');
+      const nt = faucetTypeById(e.target.value);
+      el.faucetType = nt.id;
+      el.faucetMount = nt.mount;
+      el.width = nt.width; el.height = nt.height; el.depth = nt.depth;
+      if (!el.faucetColor) el.faucetColor = nt.defaultColor;
+      if (el.wallHung && nt.mount === 'wall') {
+        // Zmiana typu na ścianie (bateria ↔ deszczownica): zachowaj dół montażu z katalogu.
+        const bottom = nt.mountBottom != null ? nt.mountBottom : 1000;
+        el.hangCenterY = bottom + nt.height / 2;
+        el.transform.y = bottom;
+      }
+      buildScene();
+      refreshProps();
+    };
+  }
+  if ($('p-faucet-color')) {
+    $('p-faucet-color').onchange = (e) => { store.pushUndo('Kolor baterii'); el.faucetColor = normalizeFaucetColor(e.target.value); buildScene(); };
   }
   if ($('btn-lamp-toggle')) {
     $('btn-lamp-toggle').onclick = () => { toggleLamp(el.id); };
@@ -674,11 +880,18 @@ export function refreshProps() {
   if ($('btn-curtain-toggle')) {
     $('btn-curtain-toggle').onclick = () => { toggleCurtain(el.id); };
   }
+  if ($('p-cutouts')) bindCutoutsEditor($('p-cutouts'), (cuts) => {
+    delete cutBlanks['p-cutouts'];
+    store.pushUndo('Wycięcia');
+    setPanelCutouts(el, cuts);
+    buildScene();
+    refreshProps();
+  });
   $('rot-x').onclick = () => rotateSelected('x');
   $('rot-y').onclick = () => rotateSelected('y');
   $('rot-z').onclick = () => rotateSelected('z');
   $('p-x').oninput = (e) => { const a = elementAnchor(el.id); el.transform.x = (Number(e.target.value) || 0) + (a ? a.offset.x : 0); buildScene(); };
-  $('p-y').oninput = (e) => { const a = elementAnchor(el.id); el.transform.y = (Number(e.target.value) || 0) + (a ? a.offset.y : 0); buildScene(); };
+  $('p-y').oninput = (e) => { const a = elementAnchor(el.id); const ny = (Number(e.target.value) || 0) + (a ? a.offset.y : 0); el.transform.y = ny; if (el.wallHung) el.hangCenterY = ny + (Number(el.height) || 0) / 2; buildScene(); };
   $('p-z').oninput = (e) => { const a = elementAnchor(el.id); el.transform.z = (Number(e.target.value) || 0) + (a ? a.offset.z : 0); buildScene(); };
 }
 

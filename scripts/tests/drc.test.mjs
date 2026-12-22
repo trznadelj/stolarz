@@ -52,7 +52,7 @@ test('DRC dekoracje: dotyk / przenikanie poniżej progu / ta sama grupa — bez 
 test('DRC dekoracje: normalne przypadki bez fałszywych alarmów (dywan, gniazdko, obraz, lampa sufitowa)', () => {
   const rug = { id: 'd1', type: 'model', model: 'dywan.glb', name: 'Dywan', flat: true };
   const socket = { id: 'd2', type: 'appliance', appliance: 'socket', name: 'Gniazdko' };
-  const picture = { id: 'd3', type: 'model', model: 'obraz.glb', name: 'Obraz' };
+  const picture = { id: 'd3', type: 'appliance', appliance: 'painting', name: 'Obraz' };
   const ceilingLamp = { id: 'd4', type: 'appliance', appliance: 'ceiling-plafond', name: 'Plafon' };
   const leg = { id: 'f1', type: 'panel', name: 'Noga', groupId: 'g1' };
   const wallPanel = { id: 'f2', type: 'panel', name: 'Tył', groupId: 'g2' };

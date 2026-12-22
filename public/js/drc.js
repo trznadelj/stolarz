@@ -8,6 +8,7 @@ import { hingeCountForHeight } from './hinge.js';
 import { runStandardsCheck } from './standards.js';
 import { isConnType, connectorSpec } from './connectors.js';
 import { windowDims } from './window-types.js';
+import { wallHangOpeningConflicts } from './decorations.js';
 
 function box(id) {
   const g = elementGroups.get(id);
@@ -49,11 +50,34 @@ export function decorFurnitureClashes(decorBoxes, furniBoxes) {
     const h = b.max.y - b.min.y;
     // dywany / wycieraczki leżące na podłodze nie kolidują z meblami stojącymi na nich
     if (b.min.y <= 1 && h <= 40) continue;
+    // Zlew wbudowany w wycięcie płyty mebla (np. blat szafki pod umywalkę): misa należy do tej szafki.
+    // Grupy z takim wycięciem pod zlew są wyłączone z kolizji z tym zlewem (blat, szuflady, boki).
+    let insetGroups = null;
+    if (el.appliance === 'sink') {
+      furniBoxes.forEach((f) => {
+        const se = f.el, sb = f.b;
+        if (!se || !sb || !se.groupId || se.type !== 'panel' || !Array.isArray(se.cutouts)) return;
+        if (!se.cutouts.some((c) => c && c.type === 'sink')) return;
+        const ox = Math.min(b.max.x, sb.max.x) - Math.max(b.min.x, sb.min.x);
+        const oy = Math.min(b.max.y, sb.max.y) - Math.max(b.min.y, sb.min.y);
+        const oz = Math.min(b.max.z, sb.max.z) - Math.max(b.min.z, sb.min.z);
+        // Płyta (blat) ma tylko 18 mm grubości, więc w pionie wystarczy dodatnie nakładanie (misa dochodzi do blatu).
+        if (ox > DECOR_MIN_PEN && oz > DECOR_MIN_PEN && oy > 0) {
+          if (!insetGroups) insetGroups = new Set();
+          insetGroups.add(se.groupId);
+        }
+      });
+    }
     for (const f of furniBoxes) {
       const se = f.el, sb = f.b;
       if (!se || !sb || el.id === se.id) continue;
       if (el.groupId && se.groupId && el.groupId === se.groupId) continue; // ta sama grupa meblowa
+      if (insetGroups && se.groupId && insetGroups.has(se.groupId)) continue; // zlew wbudowany w grupę z wycięciem
       if (se.type === 'door' && !se.groupId) continue; // skrzydło drzwi pomieszczenia (nie mebel)
+      // Zlew i płyta indukcyjna są wbudowane w wycięcie blatu (misa / korpus wchodzą pod blat) — to nie kolizja.
+      if (se.isCountertop && (el.appliance === 'sink' || el.appliance === 'cooktop')) continue;
+      // Misa zlewu wchodzi w wycięcie płyty (np. blat szafki pod umywalkę) — to nie kolizja.
+      if (el.appliance === 'sink' && se.type === 'panel' && Array.isArray(se.cutouts) && se.cutouts.some((c) => c && c.type === 'sink')) continue;
       const ox = Math.min(b.max.x, sb.max.x) - Math.max(b.min.x, sb.min.x);
       if (ox <= DECOR_MIN_PEN) continue;
       const oy = Math.min(b.max.y, sb.max.y) - Math.max(b.min.y, sb.min.y);
@@ -930,6 +954,7 @@ export function runDRC() {
     store.state.elements.forEach((el) => {
       if (isConnType(el.type)) return;
       if (el.type === 'door') return; // skrzydła drzwi należą do otworu
+      if (el.wallHung) return; // dekoracje wiszące na ścianie — osobna reguła 5e (wallOnOpening, bez progu minOvY)
       if (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds' || el.appliance === 'curtains')) return; // rolety/żaluzje/zasłony mają zasłaniać okna
       const b = box(el.id);
       if (b) allBoxes.push({ el, b });
@@ -961,6 +986,26 @@ export function runDRC() {
         const label = o.type === 'window' ? t('room.window') : (o.type === 'garage' ? t('room.garage') : t('room.door'));
         issues.push({ kind: 'warning', elId: el.id, text: t('drc.blocksOpening') + ': „' + el.name + '” — ' + label });
       });
+    });
+  }
+
+  // 5e) Dekoracje wiszące na ścianie (el.wallHung) nie mogą wisieć na otworze (okno/drzwi/garaz) w tej samej ścianie
+  // ani wchodzić w skos dachu (okna dachowe leżą w połaci). Pełny obrys obrazu [x±w/2, y±h/2] vs otwór — bez progu 300 mm.
+  if (store.room && store.room.width > 0 && store.room.depth > 0) {
+    const opts = { slope: store.slope || 0, slopeAngle: store.slopeAngle || 40 };
+    store.state.elements.forEach((el) => {
+      if (!el.wallHung || !el.transform) return;
+      const conflicts = wallHangOpeningConflicts(store.room, el, store.openings, opts);
+      if (!conflicts.length) return;
+      const labels = [];
+      let slope = false;
+      conflicts.forEach((c) => {
+        if (c.type === 'slope') { slope = true; return; }
+        const lab = c.type === 'window' ? t('room.window') : (c.type === 'garage' ? t('room.garage') : t('room.door'));
+        if (labels.indexOf(lab) < 0) labels.push(lab);
+      });
+      if (labels.length) issues.push({ kind: 'error', elId: el.id, text: t('drc.wallOnOpening') + ': „' + el.name + '” — ' + labels.join(', ') });
+      if (slope) issues.push({ kind: 'error', elId: el.id, text: t('drc.wallOnSlope') + ': „' + el.name + '”' });
     });
   }
 
@@ -1205,6 +1250,8 @@ export function runDRC() {
       const swingDecor = [];
       store.state.elements.forEach((e) => {
         if (!isDecorationElement(e) || e.noCollide) return;
+        // Zlew wbudowany w blat/szafkę nie zasłania skrzydła — misa jest pod blatem, w korpusie szafki.
+        if (e.appliance === 'sink') return;
         const b = box(e.id);
         if (!b) return;
         const bh = b.max.y - b.min.y;

@@ -678,7 +678,8 @@ try {
         drcShelfWarn: issues.filter((i) => /Nad szufladami brak półki|No shelf above drawers/i.test(i.text || '')).length,
         shelfTops: st.state.elements.filter((e) => e.type === 'panel' && /Blat nad szufladami|Top over drawers/i.test(e.name || '')).length,
         drcErr: issues.filter((i) => i.kind === 'error').slice(0, 3).map((i) => i.text),
-        drcSwing: issues.filter((i) => /Skrzydło drzwi|Drzwi otwierają/i.test(i.text || '')).length
+        drcSwing: issues.filter((i) => /Skrzydło drzwi|Drzwi otwierają/i.test(i.text || '')).length,
+        drcNoAccess: issues.filter((i) => /Brak dojścia od drzwi|No access from the door/i.test(i.text || '')).length
       };
     });
   }
@@ -710,6 +711,7 @@ try {
   check(Object.values(roomInfos).every((r) => r.drcShelfWarn === 0), 'Przykłady: nad szufladami wszędzie blat/półka (DRC 0d — 0 ostrzeżeń)');
   check(roomInfos['szafa pod skos'] && roomInfos['szafa pod skos'].shelfTops >= 1, 'Poddasze — szafa pod skos: blat nad szufladami w szafie (' + (roomInfos['szafa pod skos'] ? roomInfos['szafa pod skos'].shelfTops : 0) + ' panel)');
   check(roomInfos['Kuchnia z wyspą'] && roomInfos['Kuchnia z wyspą'].drcSwing === 0, 'Kuchnia z wyspą: drzwi słupka i szafek górnych bez blokad (DRC doorSwing 0)');
+  check(Object.values(roomInfos).every((r) => r.drcNoAccess === 0), 'Przykłady: każdy duży mebel dostępny od drzwi (DRC noAccess — 0 ostrzeżeń' + (Object.values(roomInfos).some((r) => r.drcNoAccess) ? ': ' + Object.entries(roomInfos).filter(([, r]) => r.drcNoAccess).map(([n, r]) => n + '=' + r.drcNoAccess).join(', ') : '') + ')');
   const newThumbs = await page.evaluate(async () => {
     const out = [];
     for (const s of ['salon-boho', 'sypialnia-hotelowa', 'kuchnia-z-wyspa', 'niemowlak', 'pieciolatek', 'lazienka-z-wanna']) {
@@ -824,6 +826,24 @@ try {
   });
   check(/javascript/.test(mimeCheck.mjs) && mimeCheck.wasm === 'application/wasm', 'MIME .mjs/.wasm: ' + mimeCheck.mjs + ' | ' + mimeCheck.wasm);
 
+  // S109: AR na telefonie — przycisk w menu Pomoc obok VR (na desktopie bez AR wyszarzony + tooltip).
+  const arMenu = await page.evaluate(async () => {
+    const btn = document.getElementById('btn-ar');
+    const vr = document.getElementById('btn-vr');
+    const ar = await import('/js/ar.js');
+    const supported = await ar.isARSupported();
+    ar.initAR({});
+    for (let i = 0; i < 40 && !btn.dataset.xr; i++) await new Promise((r) => setTimeout(r, 50));
+    return {
+      exists: !!btn && !!vr,
+      label: btn ? btn.textContent : '',
+      group: btn && btn.closest('[data-menu-group]') ? btn.closest('[data-menu-group]').getAttribute('data-menu-group') : '',
+      title: btn ? btn.title : '',
+      xr: btn ? btn.dataset.xr : null,
+      supported, suppressed: btn ? btn.classList.contains('ar-unavailable') : false, active: ar.isActive()
+    };
+  });
+  check(arMenu.exists && /AR/i.test(arMenu.label) && arMenu.group === 'help' && arMenu.active === false && (arMenu.supported ? arMenu.xr === '1' : (arMenu.xr === '0' && arMenu.suppressed && /Chrome|ARCore|WebXR/i.test(arMenu.title))), 'S109 AR: przycisk Zobacz w AR w menu Pomoc (obok VR), bez AR wyszarzony z tooltipem (' + JSON.stringify(arMenu) + ')');
   if (shotPath) await page.screenshot({ path: shotPath });
 
   try { await page.close(); } catch (e) {} // zwolnij pamięć/GPU głównej karty przed testami deep link

@@ -136,6 +136,8 @@
           <button id="btn-profile-menu" data-i18n="profile.menu">👤 Profil / Dla kogo…</button>
           <button id="btn-learn-menu" data-i18n="btn.learn">Tryb nauki</button>
           <button id="btn-vr" data-i18n="vr.enter">VR / Oculus</button>
+          <button id="btn-ar" data-i18n="ar.enter">📱 Zobacz w AR</button>
+          <button id="btn-ar-assembly" data-i18n="ar.menuAssembly">📱 Montuj w AR</button>
           <button id="btn-help" data-i18n="btn.help">Pomoc</button>
           <button id="btn-analytics-optout" class="fm-ai-toggle fm-check-toggle" type="button" role="menuitemcheckbox" aria-checked="false"><span data-i18n="analytics.optoutMenu">Nie licz moich wizyt w statystykach (tutaj)</span><span class="fm-ai-check" aria-hidden="true">✓</span></button>
         </div>
@@ -350,6 +352,10 @@
       <label class="axis-lock"><input type="checkbox" id="band-enabled"> <span data-i18n="room.band">Płytki (pas na dole)</span></label>
       <label class="axis-lock"><span data-i18n="room.bandHeight">Wysokość pasa</span> <input type="number" id="band-height" value="1200" style="width:64px"> mm</label>
       <label class="axis-lock"><span data-i18n="room.bandColor">Kolor pasa</span> <input type="color" id="band-color" value="#a8c8d8"></label>
+      <label class="axis-lock"><span data-i18n="room.tileStyle">Kafelki — wzór / kolor</span> <select id="tile-style"><option value="white" data-i18n="tile.style.white">Biel</option><option value="cream" data-i18n="tile.style.cream">Krem</option><option value="bottleGreen" data-i18n="tile.style.bottleGreen">Zieleń butelkowa</option><option value="pompeian" data-i18n="tile.style.pompeian">Ceglany / pompejański</option><option value="marble" data-i18n="tile.style.marble">Marmur</option><option value="terrazzo" data-i18n="tile.style.terrazzo">Lastryko (terrazzo)</option></select></label>
+      <label class="axis-lock"><span data-i18n="room.tileFormat">Format kafelków</span> <select id="tile-format"><option value="10x10" data-i18n="tile.format.10x10">10 × 10 cm</option><option value="20x20" data-i18n="tile.format.20x20">20 × 20 cm</option><option value="30x60" data-i18n="tile.format.30x60">30 × 60 cm</option><option value="60x30" data-i18n="tile.format.60x30">60 × 30 cm</option><option value="mosaic25" data-i18n="tile.format.mosaic25">Mozaika 25 × 25 mm</option></select></label>
+      <label class="axis-lock"><span data-i18n="room.tileOrient">Ułożenie kafelków</span> <select id="tile-orient"><option value="h" data-i18n="room.tileOrient.h">Poziomo</option><option value="v" data-i18n="room.tileOrient.v">Pionowo</option></select></label>
+      <label class="axis-lock"><span data-i18n="room.tileGrout">Fuga</span> <select id="tile-grout"><option value="light" data-i18n="room.tileGrout.light">Jasna</option><option value="dark" data-i18n="room.tileGrout.dark">Ciemna</option></select></label>
       <label class="axis-lock"><input type="checkbox" id="baseboard-enabled"> <span data-i18n="room.baseboard">Listwy przypodłogowe</span></label>
       <label class="axis-lock"><span data-i18n="room.baseboardHeight">Wysokość listwy</span> <input type="number" id="baseboard-height" value="80" style="width:64px"> mm</label>
       <label class="axis-lock"><span data-i18n="room.baseboardColor">Kolor listwy</span> <input type="color" id="baseboard-color" value="#e8e2d6"></label>
@@ -479,7 +485,7 @@
         <div class="plan-bg-hint" data-i18n="plan.bg.hint">Przeciągnij tło w trybie Zaznacz, aby przesunąć. JPG/PNG/SVG, zmniejszane do 1600 px.</div>
       </div>
       <div id="plan-opening-panel" class="plan-opening-panel hidden">
-        <div class="plan-bg-head"><b id="opening-panel-title">Okno</b><button id="opening-panel-close" title="Zamknij">✕</button></div>
+        <div class="plan-bg-head"><b id="opening-panel-title">Okno</b><button id="opening-panel-close" title="Zamknij" data-i18n-title="elv.close">✕</button></div>
         <div class="plan-opening-row" id="opening-win-type-row">
           <label for="opening-win-type" data-i18n="room.windowType">Typ okna</label>
           <select id="opening-win-type"></select>
@@ -786,6 +792,8 @@
         <label class="fd-check"><input type="checkbox" id="fd-drills"> <span data-i18n="fd.drills">Miejsca wiercenia</span></label>
         <label class="fd-slider"><span data-i18n="fd.explode">Rozkład</span> <input type="range" id="fd-explode" min="0" max="100" step="1" value="0"> <output id="fd-explode-val">0%</output></label>
       </div>
+      <h3 data-i18n="fd.drawing">Rysunek techniczny 2D</h3>
+      <div id="fd-drawing" class="fd-drawing"></div>
       <div id="fd-summary" class="fd-summary"></div>
       <h3 data-i18n="fd.parts">Elementy mebla</h3>
       <div id="fd-parts" class="fd-table-wrap"></div>
@@ -1075,7 +1083,13 @@
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="dec.hint">Wybierz dekorację, aby dodać ją do projektu.</p>
+      <input type="search" id="decorations-search" data-i18n-ph="dec.search" placeholder="Szukaj dekoracji…" autocomplete="off">
+      <select id="decorations-cat" style="margin-bottom:10px" aria-label="Kategoria dekoracji">
+        <option value="" data-i18n="dec.catAll">Wszystkie</option>
+        <option value="install" data-i18n="dec.catInstall">Instalacje</option>
+      </select>
       <div id="decorations-grid" class="templates-grid"></div>
+      <div id="decorations-empty" class="hint tpl-empty hidden" data-i18n="dec.noResults">Brak pasujących dekoracji</div>
     </div>
   </div>
 </div>

@@ -1,7 +1,7 @@
 // Wspólny renderer rzutu 2D (styl techniczny "papier"): model + prymitywy w mm.
 // Te same prymitywy rysuje canvas (plan.js) i eksport SVG (buildPlanSVG) — spójny styl i wymiary.
 import * as store from './store.js';
-import { windowDims } from './window-types.js';
+import { windowDims, windowLayout } from './window-types.js';
 
 export const PLAN = {
   paper: '#fbfaf6', floor: '#ffffff', wall: '#465161', wallLine: '#111827',
@@ -422,9 +422,26 @@ export function buildPlanPrimitives(opts) {
       O({ t: 'line', x1: x0, y1: zI, x2: x0, y2: zO, stroke: PLAN.wallLine, w: 8 });
       O({ t: 'line', x1: x1, y1: zI, x2: x1, y2: zO, stroke: PLAN.wallLine, w: 8 });
       if (o.type === 'window') {
+        const lay = windowLayout(o.o);
         const z34 = zI + (zO - zI) * 0.30, z66 = zI + (zO - zI) * 0.70;
-        O({ t: 'line', x1: x0, y1: z34, x2: x1, y2: z34, stroke: PLAN.winLine, w: 11 });
-        O({ t: 'line', x1: x0, y1: z66, x2: x1, y2: z66, stroke: PLAN.winLine, w: 11 });
+        if (lay.kind === 'sliding') {
+          // drzwi tarasowe/przesuwne: naprzemienne panele na dwóch torach
+          const n = lay.leaves.length;
+          for (let li = 0; li < n; li++) {
+            const lx0 = x0 + (x1 - x0) * li / n, lx1 = x0 + (x1 - x0) * (li + 1) / n;
+            const zl = li % 2 === 0 ? z34 : z66;
+            O({ t: 'line', x1: lx0, y1: zl, x2: lx1, y2: zl, stroke: PLAN.winLine, w: 14 });
+          }
+        } else {
+          O({ t: 'line', x1: x0, y1: z34, x2: x1, y2: z34, stroke: PLAN.winLine, w: 11 });
+          O({ t: 'line', x1: x0, y1: z66, x2: x1, y2: z66, stroke: PLAN.winLine, w: 11 });
+          // podział na skrzydła (słupki) — linie poprzeczne w świetle otworu
+          const n = lay.kind === 'fixed' ? 0 : lay.sashes;
+          for (let si = 1; si < n; si++) {
+            const mx = x0 + (x1 - x0) * si / n;
+            O({ t: 'line', x1: mx, y1: Math.min(zI, zO), x2: mx, y2: Math.max(zI, zO), stroke: PLAN.winLine, w: 6 });
+          }
+        }
       } else if (o.type === 'garage') {
         const z34 = zI + (zO - zI) * 0.34, z66 = zI + (zO - zI) * 0.66;
         O({ t: 'line', x1: x0, y1: z34, x2: x1, y2: z34, stroke: PLAN.garageLine, w: 9 });
@@ -445,9 +462,24 @@ export function buildPlanPrimitives(opts) {
       O({ t: 'line', x1: xI, y1: z0, x2: xO, y2: z0, stroke: PLAN.wallLine, w: 8 });
       O({ t: 'line', x1: xI, y1: z1, x2: xO, y2: z1, stroke: PLAN.wallLine, w: 8 });
       if (o.type === 'window') {
+        const lay = windowLayout(o.o);
         const x30 = xI + (xO - xI) * 0.30, x70 = xI + (xO - xI) * 0.70;
-        O({ t: 'line', x1: x30, y1: z0, x2: x30, y2: z1, stroke: PLAN.winLine, w: 11 });
-        O({ t: 'line', x1: x70, y1: z0, x2: x70, y2: z1, stroke: PLAN.winLine, w: 11 });
+        if (lay.kind === 'sliding') {
+          const n = lay.leaves.length;
+          for (let li = 0; li < n; li++) {
+            const lz0 = z0 + (z1 - z0) * li / n, lz1 = z0 + (z1 - z0) * (li + 1) / n;
+            const xl = li % 2 === 0 ? x30 : x70;
+            O({ t: 'line', x1: xl, y1: lz0, x2: xl, y2: lz1, stroke: PLAN.winLine, w: 14 });
+          }
+        } else {
+          O({ t: 'line', x1: x30, y1: z0, x2: x30, y2: z1, stroke: PLAN.winLine, w: 11 });
+          O({ t: 'line', x1: x70, y1: z0, x2: x70, y2: z1, stroke: PLAN.winLine, w: 11 });
+          const n = lay.kind === 'fixed' ? 0 : lay.sashes;
+          for (let si = 1; si < n; si++) {
+            const mz = z0 + (z1 - z0) * si / n;
+            O({ t: 'line', x1: Math.min(xI, xO), y1: mz, x2: Math.max(xI, xO), y2: mz, stroke: PLAN.winLine, w: 6 });
+          }
+        }
       } else if (o.type === 'garage') {
         const x34 = xI + (xO - xI) * 0.34, x66 = xI + (xO - xI) * 0.66;
         O({ t: 'line', x1: x34, y1: z0, x2: x34, y2: z1, stroke: PLAN.garageLine, w: 9 });

@@ -5,6 +5,7 @@
 import { parseJsonLoose } from './nlp.js';
 import { chatCompletionsUrl, extractAssistantText } from './photo-quote.js';
 import { windowDims } from './window-types.js';
+import { wallDockLimit } from './wall-geometry.js';
 
 export const DESIGNER_MAX_ITEMS = 40;
 export const DEFAULT_GRID_MM = 50;
@@ -638,6 +639,8 @@ function snapToGrid(v, grid) { return Math.round(v / grid) * grid; }
 function wallDockCandidates(item, r, rawX, rawZ, grid) {
   const out = [];
   const hw = r.width / 2, hd = r.depth / 2;
+  // Meble przy ścianie zostawiają 10 mm szczeliny od lica ściany (koniec płyty = half - 20).
+  const lw = wallDockLimit(hw), ld = wallDockLimit(hd);
   const walls = [
     { wall: 'back', ry: 0 },
     { wall: 'front', ry: 180 },
@@ -646,12 +649,12 @@ function wallDockCandidates(item, r, rawX, rawZ, grid) {
   ];
   for (const wd of walls) {
     const ext = rotatedExtents(item.width, item.depth, wd.ry);
-    if (ext.w > r.width + 0.5 || ext.d > r.depth + 0.5) continue;
+    if (ext.w > 2 * lw + 0.5 || ext.d > 2 * ld + 0.5) continue;
     let fixed, alongMin, alongMax, desiredAlong, alongIsX;
-    if (wd.wall === 'back') { fixed = -hd + ext.d / 2; alongMin = -hw + ext.w / 2; alongMax = hw - ext.w / 2; desiredAlong = rawX; alongIsX = true; }
-    else if (wd.wall === 'front') { fixed = hd - ext.d / 2; alongMin = -hw + ext.w / 2; alongMax = hw - ext.w / 2; desiredAlong = rawX; alongIsX = true; }
-    else if (wd.wall === 'left') { fixed = -hw + ext.w / 2; alongMin = -hd + ext.d / 2; alongMax = hd - ext.d / 2; desiredAlong = rawZ; alongIsX = false; }
-    else { fixed = hw - ext.w / 2; alongMin = -hd + ext.d / 2; alongMax = hd - ext.d / 2; desiredAlong = rawZ; alongIsX = false; }
+    if (wd.wall === 'back') { fixed = -ld + ext.d / 2; alongMin = -lw + ext.w / 2; alongMax = lw - ext.w / 2; desiredAlong = rawX; alongIsX = true; }
+    else if (wd.wall === 'front') { fixed = ld - ext.d / 2; alongMin = -lw + ext.w / 2; alongMax = lw - ext.w / 2; desiredAlong = rawX; alongIsX = true; }
+    else if (wd.wall === 'left') { fixed = -lw + ext.w / 2; alongMin = -ld + ext.d / 2; alongMax = ld - ext.d / 2; desiredAlong = rawZ; alongIsX = false; }
+    else { fixed = lw - ext.w / 2; alongMin = -ld + ext.d / 2; alongMax = ld - ext.d / 2; desiredAlong = rawZ; alongIsX = false; }
     if (alongMin > alongMax + 0.01) continue;
     const base = clamp(snapToGrid(desiredAlong == null ? 0 : desiredAlong, grid), alongMin, alongMax);
     const positions = new Set([base, alongMin, alongMax]);
@@ -689,10 +692,11 @@ function poseCandidates(item, r, grid) {
   const hw = r.width / 2, hd = r.depth / 2;
 
   if (item.wallAffine) {
+    const lw = wallDockLimit(hw), ld = wallDockLimit(hd);
     wallDockCandidates(item, r, rawX, rawZ, grid).forEach((c) => {
       const ext = rotatedExtents(item.width, item.depth, c.ry);
-      c.x = clamp(c.x, -hw + ext.w / 2, hw - ext.w / 2);
-      c.z = clamp(c.z, -hd + ext.d / 2, hd - ext.d / 2);
+      c.x = clamp(c.x, -lw + ext.w / 2, lw - ext.w / 2);
+      c.z = clamp(c.z, -ld + ext.d / 2, ld - ext.d / 2);
       push(c.x, c.z, c.ry, 'wall');
     });
     if (item.mount === 'wall') return list;

@@ -376,6 +376,16 @@ export function generateVanityCabinet(p) {
   const d = Math.max(300, Number(p.depth) || 500);
   const t = Math.max(14, Number(p.thickness) || 18);
   const els = boxCabinet(w, h, d, t, matId, p.backType || 'board', p.backMount || 'rear', p.topOverlap || 'sides');
+  // Wycięcie w blacie szafki pod umywalkę (pod misę zlewu/umywalki) — bez niego blat zasłania misę i zlew wygląda płasko.
+  if (p.sinkCutout !== false) {
+    const top = els.find((e) => e && e.name === tr('n.top'));
+    if (top && top.width > 160 && top.height > 160) {
+      const cw = Math.max(80, Math.min(520, top.width - 40));
+      const cd = Math.max(80, Math.min(420, top.height - 40));
+      top.cutout = { type: 'sink', w: cw, d: cd, r: 10, x: top.width / 2, front: (top.height - cd) / 2 };
+      top.cutouts = [top.cutout];
+    }
+  }
   const innerW = w - 2 * t;
   const innerD = d - 2 * t;
   const gap = 3;
@@ -394,7 +404,8 @@ export function generateVanityCabinet(p) {
       bottomThickness: sys.bottomThickness || 16,
       materialId: matId, x: 0, y: cy, z: d / 2, handle: true
     });
-    if (k === 0) el.siphonCutout = { w: Math.round(Math.min(innerW - 80, 260)), d: Math.round(Math.min(boxDepth - 100, 240)) };
+    // Górna szuflada pod umywalką: wycięcie (typu U) na całą misę zlewu w dnie i tyle skrzyni — misa wchodzi w szafkę.
+    if (k === 0) el.siphonCutout = { w: Math.round(Math.min(620, Math.max(300, innerW - 140))), d: Math.round(Math.min(420, Math.max(240, boxDepth - 60))) };
     els.push(el);
   }
   const conns = makeCornerConnections(p.connectionTop || 'confirmat', p.connectionBottom || 'confirmat', w, h, d, t, p.topOverlap || 'sides');

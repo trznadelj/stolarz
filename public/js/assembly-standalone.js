@@ -4,6 +4,7 @@ import { buildBTL, buildWoodWop, buildTCN, buildGCode, cncFileName } from './cnc
 import { edgeBandHTMLFromRows, hardwareCatalogByTypeFromRows, runnerListHTMLFromRows, assemblyExplodedSVGFromRows, panelLabelsHTMLFromRows } from './production.js';
 import { panelWorkingDrawingSVG } from './working-drawing.js';
 import { buildDiagramParts, renderAssemblySVG, partsBounds, partJoinPoints } from './assembly-diagram.js';
+import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
 
 (function () {
   var raw = localStorage.getItem('stolarz_assembly_data');
@@ -29,12 +30,7 @@ import { buildDiagramParts, renderAssemblySVG, partsBounds, partJoinPoints } fro
   }
   var rows = data.rows, hw = data.hardware || {};
   rows.forEach(function (r, i) { if (!r.nr) r.nr = 'P' + (i + 1); });
-  function hwName(k) {
-    var key = 'hw.' + k, nm = t(key);
-    return (nm && nm !== key) ? nm : k;
-  }
-  var hwParts = Object.keys(hw).filter(function (k) { return hw[k] > 0; }).map(function (k) { return hwName(k) + ': ' + hw[k] + ' ' + t('bom.pieces'); });
-  var hwText = hwParts.join(' • ');
+  var hwText = hardwareSummary(hw);
   metaEl.textContent = (data.name ? tf('asm.metaProject', { name: data.name }) + ' • ' : '') + tf('asm.metaParts', { n: rows.length }) + (hwText ? ' • ' + hwText : '');
 
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -43,73 +39,7 @@ import { buildDiagramParts, renderAssemblySVG, partsBounds, partJoinPoints } fro
   var parts = buildDiagramParts(rows);
 
   function furnOf(r) { return r.furniture && r.furniture !== '-' ? r.furniture : t('asm.otherGroup'); }
-  var groups = [], gmap = {};
-  rows.forEach(function (r) {
-    var f = furnOf(r);
-    if (!gmap[f]) { gmap[f] = { name: f, rows: [] }; groups.push(gmap[f]); }
-    gmap[f].rows.push(r);
-  });
-  function names(rs) { return rs.map(function (r) { return r.nr + ' ' + r.name; }).join(', '); }
-  function byName(rs, re) { return rs.filter(function (r) { return re.test(r.name || '') || re.test(r.kind || ''); }); }
-
-  var steps = [];
-  steps.push({ title: t('asm.prep.title'), text: tf('asm.prep.text', { hw: hwText || t('asm.prep.noHw') }), group: null, hl: [] });
-
-  groups.forEach(function (g) {
-    var allRows = g.rows;
-    // Szuflady (części skrzyń: front/bok/tył/dno szuflady) mają osobny, pracochłonny etap
-    var drawerRows = allRows.filter(function (r) { return r.elType === 'drawer' || /szuflad|drawer/i.test(r.kind || ''); });
-    var rs = allRows.filter(function (r) { return drawerRows.indexOf(r) < 0; });
-    var sides = byName(rs, /^bok|side/i);
-    var bottom = byName(rs, /^dno|bottom/i);
-    var top = byName(rs, /^wierzch|top/i);
-    var shelves = byName(rs, /^półka|shelf/i);
-    var backs = byName(rs, /^tył|plecy|back|mdf/i);
-    var fronts = byName(rs, /^drzwi|front|door/i);
-    var rails = byName(rs, /^wieniec|rama|belka|rail|frame/i);
-    var legs = byName(rs, /noga|leg/i);
-    function push(title, text, hlRows) {
-      steps.push({ title: title, text: text, group: g.name, hl: hlRows.map(function (r) { return r.nr; }) });
-    }
-    if (sides.length || bottom.length || top.length || rails.length) {
-      var pp = [].concat(sides, bottom, top, rails);
-      push(tf('asm.step.carcass.title', { g: g.name }), tf('asm.step.carcass.text', { top: top.length ? t('asm.step.carcass.top') : t('asm.step.carcass.noTop'), items: names(pp) }), pp);
-    }
-    if (shelves.length) push(tf('asm.step.shelves.title', { g: g.name }), tf('asm.step.shelves.text', { items: names(shelves) }), shelves);
-    if (backs.length) push(tf('asm.step.back.title', { g: g.name }), tf('asm.step.back.text', { items: names(backs) }), backs);
-    if (fronts.length) push(tf('asm.step.fronts.title', { g: g.name }), tf('asm.step.fronts.text', { items: names(fronts) }), fronts);
-    if (drawerRows.length) {
-      // zbierz szuflady po elemencie (elId) lub nazwie („Szuflada 1 — front", „Szuflada 1 — bok"...)
-      var dmap = {}, dorder = [];
-      drawerRows.forEach(function (r) {
-        var nm = String(r.name || '').split(' — ')[0].trim() || t('n.drawer');
-        var key = r.elId || nm;
-        if (!dmap[key]) { dmap[key] = { name: nm, rows: [] }; dorder.push(key); }
-        dmap[key].rows.push(r);
-      });
-      var dlines = dorder.map(function (k) {
-        var dm = dmap[k];
-        var kinds = dm.rows.map(function (r) { return (r.kind || r.name || '') + ' ' + r.w + '×' + r.h + '×' + r.t; });
-        return dm.name + ': ' + kinds.join(', ');
-      });
-      var dtext = tf('asm.step.drawers.text', { parts: dlines.join(' | ') });
-      if (dorder.length > 1) {
-        // kilka szuflad w jednym meblu: krok zbiorczy (metoda) + osobny krok z rysunkiem dla każdej szuflady
-        steps.push({ title: tf('asm.step.drawers.title', { g: g.name }), text: dtext, group: null, hl: [] });
-        dorder.forEach(function (k, di) {
-          var dm = dmap[k];
-          push(tf('asm.step.drawer.title', { i: di + 1, n: dorder.length, g: g.name }), tf('asm.step.drawer.text', { items: names(dm.rows) }), dm.rows);
-        });
-      } else {
-        push(tf('asm.step.drawers.title', { g: g.name }), dtext, drawerRows);
-      }
-    }
-    if (legs.length) push(tf('asm.step.legs.title', { g: g.name }), tf('asm.step.legs.text', { items: names(legs) }), legs);
-    if (!sides.length && !bottom.length && !fronts.length && !shelves.length) {
-      push(tf('asm.step.generic.title', { g: g.name }), tf('asm.step.generic.text', { items: names(rs) }), rs);
-    }
-  });
-  steps.push({ title: t('asm.finish.title'), text: t('asm.finish.text'), group: null, hl: [] });
+  var steps = buildAssemblySteps(rows, { hardware: hw });
 
   // ---- mapy wierceń (sekcja przed krokami montażu) ----
   var lang = getLang();
