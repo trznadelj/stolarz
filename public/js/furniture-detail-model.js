@@ -26,6 +26,9 @@ function qRot(q, v) {
   ];
 }
 function trOf(el) { const tr = (el && el.transform) || {}; return { x: tr.x || 0, y: tr.y || 0, z: tr.z || 0, rx: tr.rx || 0, ry: tr.ry || 0, rz: tr.rz || 0 }; }
+
+// S209: domyślne ustawienia okna „Szczegóły mebla” (krawędzie ON niezależnie od trybu Mebel).
+export const DETAIL_DEFAULTS = { edges: true, xray: false, connectors: false, dimensions: false, drills: false, view: '3d' };
 function r1(v) { return Math.round(v * 10) / 10; }
 
 // Wymiary lokalne elementu: X = szerokość, Y = wysokość, Z = głębokość/grubość.
@@ -207,7 +210,7 @@ export function connectorRows(members) {
     if (el.type === 'eccentric') {
       sku = eccentricSku(el.variant);
       label = t('hw.eccentric');
-      dims = 'Ø' + spec.camDia + '×' + spec.camDepth + ' / Ø' + spec.boltDia + '×' + spec.boltLen;
+      dims = 'Ø' + spec.camDia + '×' + spec.camDepth + ' / tunel Ø' + spec.tunnelDia + '×' + spec.tunnelDepth + ' (krawędź) / śruba Ø' + spec.screwDia + '×' + spec.screwDepth + ' (lico) + 2× kołek Ø' + spec.dowels.dia + '×' + spec.dowels.len;
     } else if (el.type === 'through') {
       sku = throughSku(el.variant);
       label = t('hw.through');
@@ -215,7 +218,7 @@ export function connectorRows(members) {
     } else {
       sku = confirmatSku();
       label = t('hw.confirmat');
-      dims = 'Ø8 / Ø5×34';
+      dims = 'Ø9,5 Hex 4 / Ø7×50 (otwór Ø8 + Ø5×34)';
     }
     const key = el.type + '|' + sku;
     if (!map.has(key)) map.set(key, { type: el.type, sku, name: label, dims, count: 0 });
@@ -240,7 +243,7 @@ export function holeLocalPoint(el, hole) {
 }
 
 // Punkty otworów szuflady (front/boki/tył/dno) w lokalnym układzie elementu szuflady (jak w scene.js).
-function drawerHolePoints(el, d) {
+export function drawerHolePoints(el, d) {
   const out = [];
   if (!d || !d.drawer || el.dimsV !== 2) return out;
   let dv;
@@ -257,7 +260,18 @@ function drawerHolePoints(el, d) {
   return out;
 }
 
+// S209: punkt w lokalnym układzie elementu (środek = środek płyty) → układ świata mebla.
+// Otwór jest wywiercony w płycie, więc musi przejść przez ten sam obrót co płyta (boki: ry=90°, dno/wierzch: rx=-90°).
+export function elementLocalToWorld(el, p) {
+  if (!el || !p) return null;
+  const tr = trOf(el);
+  const r = qRot(eulerQuat(tr.rx, tr.ry, tr.rz), p);
+  return [r[0] + tr.x, r[1] + tr.y, r[2] + tr.z];
+}
+
 // Markery otworów do podglądu 3D: [{ elId, type, dia, depth, pos:[x,y,z] }] w lokalnym układzie elementu.
+// UWAGA: to układ płyty (środek w zerze, X w prawo, Y w górę, Z na lico) — w podglądzie trzeba je podpiąć
+// pod węzeł z obrotem elementu (nie pod nieobróconą kotwicę) i ewentualnie obrócić do świata.
 export function drillingMarkers(drillMap, members) {
   const out = [];
   (members || []).forEach((el) => {

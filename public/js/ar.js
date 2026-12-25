@@ -25,7 +25,6 @@ const SELECTION_BLUES = [0x3b82f6, 0x2563eb, 0x1f4f86]; // niebieskie podświetl
 const AR_INTERACT_FAR = 8000; // S113: mm — zasięg „stuknięcia” w AR (promień ze środka ekranu)
 const AIM_INTERVAL = 100; // S113: ms — odświeżanie celownika (raycast co ~100 ms, nie każdą klatkę)
 
-let api = null;
 let active = false;
 let session = null;
 let rig = null;
@@ -92,28 +91,6 @@ export async function isARSupported() {
 
 function showUnsupported() { try { alert(t('ar.unsupported')); } catch (e) {} }
 function showError(key) { try { alert(t(key)); } catch (e) {} }
-
-export function initAR(options) {
-  api = options || {};
-  const wire = (id, handler, titleKey) => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.onclick = handler;
-    (async () => {
-      const ok = await isARSupported();
-      btn.dataset.xr = ok ? '1' : '0';
-      btn.title = ok ? t(titleKey) : t('ar.unavailable');
-      btn.classList.toggle('ar-ready', !!ok);
-      btn.classList.toggle('ar-unavailable', !ok);
-      if (btn.setAttribute) {
-        btn.setAttribute('aria-disabled', ok ? 'false' : 'true');
-        btn.setAttribute('data-xr', ok ? '1' : '0');
-      }
-    })();
-  };
-  wire('btn-ar', () => { enterAR().catch((err) => { console.warn('AR:', err); showUnsupported(); }); }, 'ar.enterTitle');
-  wire('btn-ar-assembly', () => { enterAssemblyAR().catch((err) => { console.warn('AR:', err); showUnsupported(); }); }, 'ar.assembly.enterTitle');
-}
 
 function markUi() { uiGuardUntil = (lastTime || 0) + 450; }
 
@@ -991,6 +968,8 @@ function restoreSaved() {
     else if (R.setClearAlpha) R.setClearAlpha(s.clearAlpha);
   } catch (e) {}
   arMode = 'room';
+  // S145: po przywróceniu sceny (buildScene przebudowuje grupy) tryb Mebel może ponownie nałożyć izolację.
+  try { window.dispatchEvent(new Event('stolarz-xr-restored')); } catch (e) {}
 }
 
 function finishSession() {
@@ -1029,7 +1008,6 @@ function finishSession() {
   document.body.classList.remove('ar-active');
   try { scene.updateSize(); } catch (e) {}
   try { window.dispatchEvent(new Event('resize')); } catch (e) {}
-  if (api && api.onExit) { try { api.onExit(); } catch (e) {} }
 }
 
 function onSessionEnd() {

@@ -2,15 +2,21 @@
 // Te same prymitywy rysuje canvas (plan.js) i eksport SVG (buildPlanSVG) — spójny styl i wymiary.
 import * as store from './store.js';
 import { windowDims, windowLayout } from './window-types.js';
+import { tileSpecFor, lamelSlatsFor, bandWallSelection } from './element-catalog.js';
 
 export const PLAN = {
   paper: '#fbfaf6', floor: '#ffffff', wall: '#465161', wallLine: '#111827',
-  grid: '#cdd2da', dim: '#2563eb', dimText: '#1d4ed8', ext: '#94a3b8',
+  grid: '#8a96a8', dim: '#2563eb', dimText: '#1d4ed8', ext: '#94a3b8',
   furnFill: 'rgba(148,163,184,0.18)', furnLine: '#5b6b82', furnText: '#334155',
   winFill: '#eaf4fb', winLine: '#0f6cbd', doorLine: '#8a4b12', garageLine: '#475569',
   stairsFill: '#f8fafc', stairsLine: '#475569', label: '#0f172a', slope: '#b45309',
   title: '#374151', muted: '#64748b'
 };
+// S220: paleta do druku/PDF — papier biały, pokój biały, ściany jasnoszare z ciemnym obrysem.
+export const PLAN_PRINT = Object.assign({}, PLAN, {
+  paper: '#ffffff', floor: '#ffffff', wall: '#e5e7eb', wallLine: '#111827',
+  grid: '#c2c8d0', furnFill: 'rgba(148,163,184,0.14)'
+});
 export const WALL_T = 120;
 export const PLAN_MARGIN = 1000;
 export const DIM_OFF_CHAIN = 190;
@@ -36,6 +42,8 @@ function rotXYZ(x, y, z, rx, ry, rz) {
 }
 
 // AABB elementu (płyty/drzwi/szuflady/ramy) w świecie 3D — do rzutu i elewacji.
+// S240: rzut i elewacje zawsze w stanie ZAMKNIĘTYM — ignorujemy el.open / el._open
+// (stan animacji 3D: otwarte drzwi, wysunięta szuflada, cargo, okno dachowe).
 export function elementBox(el) {
   if (!el || el.light) return null;
   const t = el.transform || {};
@@ -46,7 +54,13 @@ export function elementBox(el) {
     x0 = -w / 2; x1 = w / 2; y0 = -h / 2; y1 = h / 2; z0 = -th / 2; z1 = th / 2;
   } else if (el.type === 'drawer') {
     const dp = Number(el.depth) || 400, ft = Number(el.frontThickness) || 18;
-    x0 = -w / 2; x1 = w / 2; y0 = -h / 2; y1 = h / 2; z0 = -dp / 2; z1 = dp / 2 + ft;
+    x0 = -w / 2; x1 = w / 2; y0 = -h / 2; y1 = h / 2;
+    if (el.dimsV === 2) {
+      // S240: transform = płaszczyzna frontu korpusu (z = 0); skrzynia za frontem (-z), front na +z.
+      z0 = -dp; z1 = ft;
+    } else {
+      z0 = -dp / 2; z1 = dp / 2 + ft;
+    }
   } else if (el.type === 'frame') {
     const dp = Number(el.depth) || 18;
     x0 = -w / 2; x1 = w / 2; y0 = -h / 2; y1 = h / 2; z0 = -dp / 2; z1 = dp / 2;
@@ -78,6 +92,15 @@ export function collectFurniture() {
   const groups = (store.state && store.state.groups) || [];
   const gmap = new Map(); const loose = [];
   for (const el of els) {
+    // S239: słup konstrukcyjny (appliance column) — element dekoracyjny, obrys z transformu.
+    if (el.type === 'appliance' && el.appliance === 'column') {
+      const t = el.transform || {};
+      const tx = Number(t.x) || 0, tz = Number(t.z) || 0;
+      const cw = Math.max(20, Number(el.width) || 300), cd = Math.max(20, Number(el.depth) || 300);
+      const ch = Math.max(20, Number(el.height) || 2500);
+      loose.push({ id: el.id, box: { minX: tx - cw / 2, maxX: tx + cw / 2, minY: 0, maxY: ch, minZ: tz - cd / 2, maxZ: tz + cd / 2 }, name: el.name || 'Słup konstrukcyjny', kind: 'column' });
+      continue;
+    }
     const b = elementBox(el);
     if (!b) continue;
     if (el.groupId) {
@@ -85,7 +108,9 @@ export function collectFurniture() {
       if (!cur) gmap.set(el.groupId, { id: el.groupId, box: Object.assign({}, b) });
       else unionBox(cur.box, b);
     } else if (el.type !== 'door') {
-      loose.push({ id: el.id, box: b, name: '' });
+      // S239: słup konstrukcyjny (obudowa) — osobny symbol w rzucie.
+      const isCol = el.type === 'appliance' && el.appliance === 'column';
+      loose.push({ id: el.id, box: b, name: isCol ? (el.name || 'Słup') : '', kind: isCol ? 'column' : undefined });
     }
   }
   const names = new Map(groups.map((g) => [g.id, g.name || '']));
@@ -265,7 +290,8 @@ export function planWorldExtents(model) {
 
 // ───────────────────────── Prymitywy (wspólne dla canvas i SVG) ─────────────────────────
 
-function addStairs(P, stairs, push) {
+function addStairs(P, stairs, push, pal) {
+  const C = pal || PLAN;
   stairs.forEach((st) => {
     const xa = Math.min(st.x1, st.x2) + 40, xb = Math.max(st.x1, st.x2) - 40;
     const za = Math.min(st.z1, st.z2) + 40, zb = Math.max(st.z1, st.z2) - 40;
@@ -276,21 +302,21 @@ function addStairs(P, stairs, push) {
     const leftZones = 3;
     const leftEnd = za + landing + step * leftZones;
     const g = 'plan-stairs';
-    push({ t: 'rect', x: xa, y: za, w: xb - xa, h: zb - za, fill: PLAN.stairsFill, stroke: PLAN.stairsLine, sw: 7, g });
-    push({ t: 'line', x1: xa, y1: za + landing, x2: xb, y2: za + landing, stroke: PLAN.stairsLine, w: 6, g });
-    push({ t: 'line', x1: mid, y1: za + landing, x2: mid, y2: leftEnd, stroke: PLAN.stairsLine, w: 6, g });
-    push({ t: 'line', x1: xa, y1: leftEnd, x2: mid, y2: leftEnd, stroke: PLAN.stairsLine, w: 6, g });
+    push({ t: 'rect', x: xa, y: za, w: xb - xa, h: zb - za, fill: C.stairsFill, stroke: C.stairsLine, sw: 7, g });
+    push({ t: 'line', x1: xa, y1: za + landing, x2: xb, y2: za + landing, stroke: C.stairsLine, w: 6, g });
+    push({ t: 'line', x1: mid, y1: za + landing, x2: mid, y2: leftEnd, stroke: C.stairsLine, w: 6, g });
+    push({ t: 'line', x1: xa, y1: leftEnd, x2: mid, y2: leftEnd, stroke: C.stairsLine, w: 6, g });
     for (let i = 1; i <= leftZones; i++) {
       const z = za + landing + step * i;
-      push({ t: 'line', x1: xa + 15, y1: z, x2: mid - 20, y2: z, stroke: PLAN.stairsLine, w: 5, g });
+      push({ t: 'line', x1: xa + 15, y1: z, x2: mid - 20, y2: z, stroke: C.stairsLine, w: 5, g });
     }
     for (let z = za + landing + step; z < zb - 20; z += step) {
-      push({ t: 'line', x1: mid + 20, y1: z, x2: xb - 15, y2: z, stroke: PLAN.stairsLine, w: 5, g });
+      push({ t: 'line', x1: mid + 20, y1: z, x2: xb - 15, y2: z, stroke: C.stairsLine, w: 5, g });
     }
     const ax = (mid + xb) / 2, ay0 = zb - 120, ay1 = za + landing + 110;
-    push({ t: 'line', x1: ax, y1: ay0, x2: ax, y2: ay1, stroke: PLAN.stairsLine, w: 7, g });
-    push({ t: 'line', x1: ax - 70, y1: ay1 + 120, x2: ax, y2: ay1, stroke: PLAN.stairsLine, w: 7, g });
-    push({ t: 'line', x1: ax + 70, y1: ay1 + 120, x2: ax, y2: ay1, stroke: PLAN.stairsLine, w: 7, g });
+    push({ t: 'line', x1: ax, y1: ay0, x2: ax, y2: ay1, stroke: C.stairsLine, w: 7, g });
+    push({ t: 'line', x1: ax - 70, y1: ay1 + 120, x2: ax, y2: ay1, stroke: C.stairsLine, w: 7, g });
+    push({ t: 'line', x1: ax + 70, y1: ay1 + 120, x2: ax, y2: ay1, stroke: C.stairsLine, w: 7, g });
   });
 }
 
@@ -299,6 +325,7 @@ export function buildPlanPrimitives(opts) {
   const model = opts.model || computePlanModel();
   const { w, d, h, wallT, openings, walls, labels, stairs, furniture, slope } = model;
   const doors = model.doors || [];
+  const pal = opts.print ? PLAN_PRINT : PLAN;
   const P = [];
   const push = (p) => P.push(p);
   const rect = (x, y, ww, hh, o) => push(Object.assign({ t: 'rect', x, y, w: ww, h: hh }, o || {}));
@@ -307,11 +334,11 @@ export function buildPlanPrimitives(opts) {
   const text = (x, y, str, size, o) => push(Object.assign({ t: 'text', x, y, text: String(str), size, fill: '#111827', weight: 400, anchor: 'middle', rot: 0 }, o || {}));
 
   // Podłoga pomieszczenia (papier wokół rysuje canvas / tło SVG).
-  rect(-w / 2, -d / 2, w, d, { fill: PLAN.floor, stroke: 'none' });
+  rect(-w / 2, -d / 2, w, d, { fill: pal.floor, stroke: 'none' });
 
   // Tło rysunku (import) pod siatką i ścianami.
   const bg = opts.bg;
-  if (bg && bg.visible !== false && bg.image) {
+  if (!opts.print && bg && bg.visible !== false && bg.image) {
     const sc = Number(bg.scale) || 1;
     const iw = (Number(bg.w) || 0) * sc, ih = (Number(bg.h) || 0) * sc;
     if (iw > 0 && ih > 0) {
@@ -326,10 +353,59 @@ export function buildPlanPrimitives(opts) {
   // Siatka 1 m × 1 m (kreskowana, tylko wewnątrz pomieszczenia).
   if (opts.grid) {
     for (let x = -w / 2 + 1000; x < w / 2 - 1; x += 1000) {
-      line(x, -d / 2, x, d / 2, { stroke: PLAN.grid, w: 5, dash: [45, 50], g: 'plan-grid' });
+      line(x, -d / 2, x, d / 2, { stroke: PLAN.grid, w: 8, dash: [55, 40], g: 'plan-grid' });
     }
     for (let z = -d / 2 + 1000; z < d / 2 - 1; z += 1000) {
-      line(-w / 2, z, w / 2, z, { stroke: PLAN.grid, w: 5, dash: [45, 50], g: 'plan-grid' });
+      line(-w / 2, z, w / 2, z, { stroke: PLAN.grid, w: 8, dash: [55, 40], g: 'plan-grid' });
+    }
+  }
+
+  // S239: pas wykończenia ścian (płytki / lamele / kamień) — pasek przy ścianie z wzorem (fugi / listwy).
+  {
+    const wb = store.wallBand;
+    if (wb && wb.enabled && (Number(wb.height) || 0) > 0) {
+      const sp = tileSpecFor(wb);
+      const wallsSel = bandWallSelection(wb);
+      const sw = 110; // szerokość pasa na rysunku (mm)
+      const col = sp.color || '#a8c8d8';
+      const lineCol = sp.bandType === 'lamel' ? '#4b3a28' : (sp.groutColor || '#8a8a8a');
+      const gaB = { 'data-band-type': sp.bandType || 'tiles', 'data-pattern': sp.pattern || 'plain' };
+      const B = (p) => push(Object.assign({ g: 'plan-band', ga: gaB }, p));
+      const addStrip = (key) => {
+        if (wallsSel.indexOf(key) < 0) return;
+        const range = wb.spans && wb.spans[key];
+        const horiz = key === 'front' || key === 'back';
+        let a0 = horiz ? -w / 2 : -d / 2, a1 = horiz ? w / 2 : d / 2;
+        if (Array.isArray(range) && range.length >= 2) {
+          const r0 = Number(range[0]), r1 = Number(range[1]);
+          if (isFinite(r0) && isFinite(r1)) { a0 = Math.max(a0, Math.min(r0, r1)); a1 = Math.min(a1, Math.max(r0, r1)); }
+        }
+        if (a1 - a0 < 10) return;
+        const y0 = key === 'front' ? d / 2 - sw : -d / 2;
+        const x0 = key === 'right' ? w / 2 - sw : -w / 2;
+        if (horiz) B({ t: 'rect', x: a0, y: y0, w: a1 - a0, h: sw, fill: col, stroke: lineCol, sw: 3, opacity: 0.55 });
+        else B({ t: 'rect', x: x0, y: a0, w: sw, h: a1 - a0, fill: col, stroke: lineCol, sw: 3, opacity: 0.55 });
+        const pattern = sp.bandType === 'lamel' ? 'lamel' : sp.pattern;
+        const marks = [];
+        let markW = 3;
+        if (pattern === 'lamel') {
+          markW = Math.max(6, (sp.slatW || 30) * 0.6);
+          lamelSlatsFor(a0, a1, sp).forEach((s) => marks.push({ s: s.cx, w: markW }));
+        } else {
+          const step = Math.max(60, sp.tileW || 300);
+          const period = Math.max(1, sp.periodW || step * 2);
+          const start = a0 + (((period - (a0 % period)) % period));
+          for (let s = start; s <= a1; s += step) marks.push({ s, w: 3 });
+          if (pattern === 'plain' && sp.bond && sp.bond !== 'stack') {
+            for (let s = start + step / 2; s <= a1; s += step) marks.push({ s, w: 2 });
+          }
+        }
+        marks.forEach((mk) => {
+          if (horiz) B({ t: 'line', x1: mk.s, y1: y0, x2: mk.s, y2: y0 + sw, stroke: lineCol, w: mk.w });
+          else B({ t: 'line', x1: x0, y1: mk.s, x2: x0 + sw, y2: mk.s, stroke: lineCol, w: mk.w });
+        });
+      };
+      ['front', 'back', 'left', 'right'].forEach(addStrip);
     }
   }
 
@@ -337,18 +413,24 @@ export function buildPlanPrimitives(opts) {
   if (slope.drop > 0) {
     const xl = slope.run >= w ? -w / 2 : w / 2 - slope.run;
     if (xl > -w / 2 + 20) {
-      line(xl, -d / 2 + 10, xl, d / 2 - 10, { stroke: PLAN.slope, w: 9, dash: [80, 50], g: 'plan-slope' });
+      line(xl, -d / 2 + 10, xl, d / 2 - 10, { stroke: pal.slope, w: 9, dash: [80, 50], g: 'plan-slope' });
     }
     const lx = slope.run >= w ? -w / 2 + 420 : (xl + w / 2) / 2;
-    text(lx, -d / 2 + 190, 'SKOS ' + fmt(slope.low) + '–' + fmt(h) + ' mm', 58, { fill: PLAN.slope, weight: 700, g: 'plan-slope' });
+    text(lx, -d / 2 + 190, 'SKOS ' + fmt(slope.low) + '–' + fmt(h) + ' mm', 58, { fill: pal.slope, weight: 700, g: 'plan-slope' });
   }
 
-  addStairs(P, stairs, push);
+  addStairs(P, stairs, push, pal);
 
   // Meble (obrysy grup: lekki fill + obrys).
   for (const f of furniture) {
     const bx = f.box.minX, bz = f.box.minZ, bw = f.box.maxX - f.box.minX, bh = f.box.maxZ - f.box.minZ;
-    push({ t: 'rect', x: bx, y: bz, w: bw, h: bh, rx: 14, fill: PLAN.furnFill, stroke: PLAN.furnLine, sw: 7, g: 'plan-furniture' });
+    if (f.kind === 'column') {
+      push({ t: 'rect', x: bx, y: bz, w: bw, h: bh, fill: 'rgba(70,81,97,0.55)', stroke: pal.wallLine, sw: 8, g: 'plan-column', ga: { 'data-column': '1' } });
+      line(bx, bz, bx + bw, bz + bh, { stroke: pal.wallLine, w: 5, g: 'plan-column' });
+      line(bx + bw, bz, bx, bz + bh, { stroke: pal.wallLine, w: 5, g: 'plan-column' });
+      continue;
+    }
+    push({ t: 'rect', x: bx, y: bz, w: bw, h: bh, rx: 14, fill: pal.furnFill, stroke: pal.furnLine, sw: 7, g: 'plan-furniture' });
   }
   // Etykiety mebli: małe, bez nakładania, tylko dla większych brył.
   {
@@ -381,15 +463,15 @@ export function buildPlanPrimitives(opts) {
       if (!ok) continue;
       const tx0 = ok.cx - tw / 2 - 12, ty0 = ok.cy - th / 2 - 4;
       placed.push({ x0: tx0, x1: tx0 + tw + 24, y0: ty0, y1: ty0 + th + 8 });
-      text(ok.cx, ok.cy, nm, ok.fs, { fill: PLAN.furnText, weight: 600, g: 'plan-furniture' });
+      text(ok.cx, ok.cy, nm, ok.fs, { fill: pal.furnText, weight: 600, g: 'plan-furniture' });
     }
   }
 
   // Ściany zewnętrzne: 4 pasy o grubości wallT na zewnątrz obrysu pomieszczenia.
-  push({ t: 'rect', x: -w / 2 - wallT, y: -d / 2 - wallT, w: w + 2 * wallT, h: wallT, fill: PLAN.wall, stroke: 'none', g: 'plan-walls' });
-  push({ t: 'rect', x: -w / 2 - wallT, y: d / 2, w: w + 2 * wallT, h: wallT, fill: PLAN.wall, stroke: 'none', g: 'plan-walls' });
-  push({ t: 'rect', x: -w / 2 - wallT, y: -d / 2, w: wallT, h: d, fill: PLAN.wall, stroke: 'none', g: 'plan-walls' });
-  push({ t: 'rect', x: w / 2, y: -d / 2, w: wallT, h: d, fill: PLAN.wall, stroke: 'none', g: 'plan-walls' });
+  push({ t: 'rect', x: -w / 2 - wallT, y: -d / 2 - wallT, w: w + 2 * wallT, h: wallT, fill: pal.wall, stroke: 'none', g: 'plan-walls' });
+  push({ t: 'rect', x: -w / 2 - wallT, y: d / 2, w: w + 2 * wallT, h: wallT, fill: pal.wall, stroke: 'none', g: 'plan-walls' });
+  push({ t: 'rect', x: -w / 2 - wallT, y: -d / 2, w: wallT, h: d, fill: pal.wall, stroke: 'none', g: 'plan-walls' });
+  push({ t: 'rect', x: w / 2, y: -d / 2, w: wallT, h: d, fill: pal.wall, stroke: 'none', g: 'plan-walls' });
 
   // Ściany działowe (planWalls) — pas o zadanej grubości.
   for (const pw of walls) {
@@ -401,11 +483,11 @@ export function buildPlanPrimitives(opts) {
       [pw.x2 - nx * ht, pw.z2 - nz * ht],
       [pw.x1 - nx * ht, pw.z1 - nz * ht]
     ];
-    poly(pts, { closed: true, fill: PLAN.wall, stroke: PLAN.wallLine, sw: 6, g: 'plan-walls' });
+    poly(pts, { closed: true, fill: pal.wall, stroke: pal.wallLine, sw: 6, g: 'plan-walls' });
   }
   // Czyste narożniki: obrys zewnętrzny i wewnętrzny bez szwów.
-  push({ t: 'rect', x: -w / 2 - wallT, y: -d / 2 - wallT, w: w + 2 * wallT, h: d + 2 * wallT, fill: 'none', stroke: PLAN.wallLine, sw: 10, g: 'plan-walls' });
-  push({ t: 'rect', x: -w / 2, y: -d / 2, w, h: d, fill: 'none', stroke: PLAN.wallLine, sw: 8, g: 'plan-walls' });
+  push({ t: 'rect', x: -w / 2 - wallT, y: -d / 2 - wallT, w: w + 2 * wallT, h: d + 2 * wallT, fill: 'none', stroke: pal.wallLine, sw: 10, g: 'plan-walls' });
+  push({ t: 'rect', x: -w / 2, y: -d / 2, w, h: d, fill: 'none', stroke: pal.wallLine, sw: 8, g: 'plan-walls' });
 
   // Otwory (okna/drzwi/bramy) — wyłamanie w ścianie + symbol techniczny.
   for (const o of openings) {
@@ -418,9 +500,9 @@ export function buildPlanPrimitives(opts) {
       const zO = o.wall === 'front' ? d / 2 + wallT : -d / 2 - wallT;
       const x0 = o.cx - o.len / 2, x1 = o.cx + o.len / 2;
       const yTop = Math.min(zI, zO), hh = wallT;
-      O({ t: 'rect', x: x0, y: yTop, w: o.len, h: hh, fill: o.type === 'window' ? PLAN.winFill : PLAN.floor, stroke: 'none' });
-      O({ t: 'line', x1: x0, y1: zI, x2: x0, y2: zO, stroke: PLAN.wallLine, w: 8 });
-      O({ t: 'line', x1: x1, y1: zI, x2: x1, y2: zO, stroke: PLAN.wallLine, w: 8 });
+      O({ t: 'rect', x: x0, y: yTop, w: o.len, h: hh, fill: o.type === 'window' ? pal.winFill : pal.floor, stroke: 'none' });
+      O({ t: 'line', x1: x0, y1: zI, x2: x0, y2: zO, stroke: pal.wallLine, w: 8 });
+      O({ t: 'line', x1: x1, y1: zI, x2: x1, y2: zO, stroke: pal.wallLine, w: 8 });
       if (o.type === 'window') {
         const lay = windowLayout(o.o);
         const z34 = zI + (zO - zI) * 0.30, z66 = zI + (zO - zI) * 0.70;
@@ -430,37 +512,37 @@ export function buildPlanPrimitives(opts) {
           for (let li = 0; li < n; li++) {
             const lx0 = x0 + (x1 - x0) * li / n, lx1 = x0 + (x1 - x0) * (li + 1) / n;
             const zl = li % 2 === 0 ? z34 : z66;
-            O({ t: 'line', x1: lx0, y1: zl, x2: lx1, y2: zl, stroke: PLAN.winLine, w: 14 });
+            O({ t: 'line', x1: lx0, y1: zl, x2: lx1, y2: zl, stroke: pal.winLine, w: 14 });
           }
         } else {
-          O({ t: 'line', x1: x0, y1: z34, x2: x1, y2: z34, stroke: PLAN.winLine, w: 11 });
-          O({ t: 'line', x1: x0, y1: z66, x2: x1, y2: z66, stroke: PLAN.winLine, w: 11 });
+          O({ t: 'line', x1: x0, y1: z34, x2: x1, y2: z34, stroke: pal.winLine, w: 11 });
+          O({ t: 'line', x1: x0, y1: z66, x2: x1, y2: z66, stroke: pal.winLine, w: 11 });
           // podział na skrzydła (słupki) — linie poprzeczne w świetle otworu
           const n = lay.kind === 'fixed' ? 0 : lay.sashes;
           for (let si = 1; si < n; si++) {
             const mx = x0 + (x1 - x0) * si / n;
-            O({ t: 'line', x1: mx, y1: Math.min(zI, zO), x2: mx, y2: Math.max(zI, zO), stroke: PLAN.winLine, w: 6 });
+            O({ t: 'line', x1: mx, y1: Math.min(zI, zO), x2: mx, y2: Math.max(zI, zO), stroke: pal.winLine, w: 6 });
           }
         }
       } else if (o.type === 'garage') {
         const z34 = zI + (zO - zI) * 0.34, z66 = zI + (zO - zI) * 0.66;
-        O({ t: 'line', x1: x0, y1: z34, x2: x1, y2: z34, stroke: PLAN.garageLine, w: 9 });
-        O({ t: 'line', x1: x0, y1: z66, x2: x1, y2: z66, stroke: PLAN.garageLine, w: 9 });
+        O({ t: 'line', x1: x0, y1: z34, x2: x1, y2: z34, stroke: pal.garageLine, w: 9 });
+        O({ t: 'line', x1: x0, y1: z66, x2: x1, y2: z66, stroke: pal.garageLine, w: 9 });
       } else {
         const hx = x0, hz = zI;
         const px = hx + inward[0] * o.len, pz = hz + inward[1] * o.len;
-        O({ t: 'line', x1: hx, y1: hz, x2: px, y2: pz, stroke: PLAN.doorLine, w: 17, cap: 'round' });
+        O({ t: 'line', x1: hx, y1: hz, x2: px, y2: pz, stroke: pal.doorLine, w: 17, cap: 'round' });
         const put = arcPts(hx, hz, o.len, [1, 0], inward);
-        O({ t: 'poly', pts: put, closed: false, stroke: PLAN.doorLine, w: 7, opacity: 0.85 });
+        O({ t: 'poly', pts: put, closed: false, stroke: pal.doorLine, w: 7, opacity: 0.85 });
       }
     } else {
       const xI = o.wall === 'left' ? -w / 2 : w / 2;
       const xO = o.wall === 'left' ? -w / 2 - wallT : w / 2 + wallT;
       const z0 = o.cz - o.len / 2, z1 = o.cz + o.len / 2;
       const xLeft = Math.min(xI, xO);
-      O({ t: 'rect', x: xLeft, y: z0, w: wallT, h: o.len, fill: o.type === 'window' ? PLAN.winFill : PLAN.floor, stroke: 'none' });
-      O({ t: 'line', x1: xI, y1: z0, x2: xO, y2: z0, stroke: PLAN.wallLine, w: 8 });
-      O({ t: 'line', x1: xI, y1: z1, x2: xO, y2: z1, stroke: PLAN.wallLine, w: 8 });
+      O({ t: 'rect', x: xLeft, y: z0, w: wallT, h: o.len, fill: o.type === 'window' ? pal.winFill : pal.floor, stroke: 'none' });
+      O({ t: 'line', x1: xI, y1: z0, x2: xO, y2: z0, stroke: pal.wallLine, w: 8 });
+      O({ t: 'line', x1: xI, y1: z1, x2: xO, y2: z1, stroke: pal.wallLine, w: 8 });
       if (o.type === 'window') {
         const lay = windowLayout(o.o);
         const x30 = xI + (xO - xI) * 0.30, x70 = xI + (xO - xI) * 0.70;
@@ -469,27 +551,27 @@ export function buildPlanPrimitives(opts) {
           for (let li = 0; li < n; li++) {
             const lz0 = z0 + (z1 - z0) * li / n, lz1 = z0 + (z1 - z0) * (li + 1) / n;
             const xl = li % 2 === 0 ? x30 : x70;
-            O({ t: 'line', x1: xl, y1: lz0, x2: xl, y2: lz1, stroke: PLAN.winLine, w: 14 });
+            O({ t: 'line', x1: xl, y1: lz0, x2: xl, y2: lz1, stroke: pal.winLine, w: 14 });
           }
         } else {
-          O({ t: 'line', x1: x30, y1: z0, x2: x30, y2: z1, stroke: PLAN.winLine, w: 11 });
-          O({ t: 'line', x1: x70, y1: z0, x2: x70, y2: z1, stroke: PLAN.winLine, w: 11 });
+          O({ t: 'line', x1: x30, y1: z0, x2: x30, y2: z1, stroke: pal.winLine, w: 11 });
+          O({ t: 'line', x1: x70, y1: z0, x2: x70, y2: z1, stroke: pal.winLine, w: 11 });
           const n = lay.kind === 'fixed' ? 0 : lay.sashes;
           for (let si = 1; si < n; si++) {
             const mz = z0 + (z1 - z0) * si / n;
-            O({ t: 'line', x1: Math.min(xI, xO), y1: mz, x2: Math.max(xI, xO), y2: mz, stroke: PLAN.winLine, w: 6 });
+            O({ t: 'line', x1: Math.min(xI, xO), y1: mz, x2: Math.max(xI, xO), y2: mz, stroke: pal.winLine, w: 6 });
           }
         }
       } else if (o.type === 'garage') {
         const x34 = xI + (xO - xI) * 0.34, x66 = xI + (xO - xI) * 0.66;
-        O({ t: 'line', x1: x34, y1: z0, x2: x34, y2: z1, stroke: PLAN.garageLine, w: 9 });
-        O({ t: 'line', x1: x66, y1: z0, x2: x66, y2: z1, stroke: PLAN.garageLine, w: 9 });
+        O({ t: 'line', x1: x34, y1: z0, x2: x34, y2: z1, stroke: pal.garageLine, w: 9 });
+        O({ t: 'line', x1: x66, y1: z0, x2: x66, y2: z1, stroke: pal.garageLine, w: 9 });
       } else {
         const hx = xI, hz = z0;
         const px = hx + inward[0] * o.len, pz = hz + inward[1] * o.len;
-        O({ t: 'line', x1: hx, y1: hz, x2: px, y2: pz, stroke: PLAN.doorLine, w: 17, cap: 'round' });
+        O({ t: 'line', x1: hx, y1: hz, x2: px, y2: pz, stroke: pal.doorLine, w: 17, cap: 'round' });
         const put = arcPts(hx, hz, o.len, [0, 1], inward);
-        O({ t: 'poly', pts: put, closed: false, stroke: PLAN.doorLine, w: 7, opacity: 0.85 });
+        O({ t: 'poly', pts: put, closed: false, stroke: pal.doorLine, w: 7, opacity: 0.85 });
       }
     }
   }
@@ -506,7 +588,7 @@ export function buildPlanPrimitives(opts) {
       const label = o.type === 'window' ? (fmt(o.len) + '×' + fmt(o.h)) : fmt(o.len);
       push({
         t: 'text', x: tx, y: tz, text: label, size: 56,
-        fill: o.type === 'window' ? PLAN.winLine : (o.type === 'garage' ? PLAN.garageLine : PLAN.doorLine),
+        fill: o.type === 'window' ? pal.winLine : (o.type === 'garage' ? pal.garageLine : pal.doorLine),
         weight: 600, g: 'plan-opening-label',
         ga: { 'data-type': o.type, 'data-wall': o.wall, 'data-pos': String(o.pos), 'data-w': fmt(o.len), 'data-h': fmt(o.h) }
       });
@@ -525,9 +607,9 @@ export function buildPlanPrimitives(opts) {
     const hx = dr.x - dxv * half, hz = dr.z - dzv * half;
     const tipX = hx + ox * dr.w, tipZ = hz + oz * dr.w;
     const ga = { 'data-type': 'door', 'data-wall': 'internal', 'data-w': fmt(dr.w) };
-    push({ t: 'line', x1: hx, y1: hz, x2: tipX, y2: tipZ, stroke: PLAN.doorLine, w: 18, cap: 'round', g: 'plan-door', ga });
+    push({ t: 'line', x1: hx, y1: hz, x2: tipX, y2: tipZ, stroke: pal.doorLine, w: 18, cap: 'round', g: 'plan-door', ga });
     const arc = arcPts(hx, hz, dr.w, [dxv, dzv], [ox, oz]);
-    push({ t: 'poly', pts: arc, closed: false, stroke: PLAN.doorLine, w: 7, opacity: 0.85, g: 'plan-door', ga });
+    push({ t: 'poly', pts: arc, closed: false, stroke: pal.doorLine, w: 7, opacity: 0.85, g: 'plan-door', ga });
   }
 
   // Wymiary ścian działowych + wymiary zewnętrzne (4 strony).
@@ -542,16 +624,16 @@ export function buildPlanPrimitives(opts) {
       const ax = pw.x1 + nx * off, az = pw.z1 + nz * off, bx = pw.x2 + nx * off, bz = pw.z2 + nz * off;
       // Linie pomocnicze od krawędzi ściany (z odstępem ~8 mm) do linii wymiarowej i trochę za nią.
       const e0 = pw.t / 2 + 8, e1 = off + 55;
-      push({ t: 'line', x1: pw.x1 + nx * e0, y1: pw.z1 + nz * e0, x2: pw.x1 + nx * e1, y2: pw.z1 + nz * e1, stroke: PLAN.ext, w: 4, dash: [55, 45], g: 'plan-dims' });
-      push({ t: 'line', x1: pw.x2 + nx * e0, y1: pw.z2 + nz * e0, x2: pw.x2 + nx * e1, y2: pw.z2 + nz * e1, stroke: PLAN.ext, w: 4, dash: [55, 45], g: 'plan-dims' });
-      push({ t: 'line', x1: ax, y1: az, x2: bx, y2: bz, stroke: PLAN.dim, w: 6, g: 'plan-dims' });
-      push({ t: 'line', x1: ax - 24, y1: az + 24, x2: ax + 24, y2: az - 24, stroke: PLAN.dim, w: 7, g: 'plan-dims' });
-      push({ t: 'line', x1: bx - 24, y1: bz + 24, x2: bx + 24, y2: bz - 24, stroke: PLAN.dim, w: 7, g: 'plan-dims' });
+      push({ t: 'line', x1: pw.x1 + nx * e0, y1: pw.z1 + nz * e0, x2: pw.x1 + nx * e1, y2: pw.z1 + nz * e1, stroke: pal.ext, w: 4, dash: [55, 45], g: 'plan-dims' });
+      push({ t: 'line', x1: pw.x2 + nx * e0, y1: pw.z2 + nz * e0, x2: pw.x2 + nx * e1, y2: pw.z2 + nz * e1, stroke: pal.ext, w: 4, dash: [55, 45], g: 'plan-dims' });
+      push({ t: 'line', x1: ax, y1: az, x2: bx, y2: bz, stroke: pal.dim, w: 6, g: 'plan-dims' });
+      push({ t: 'line', x1: ax - 24, y1: az + 24, x2: ax + 24, y2: az - 24, stroke: pal.dim, w: 7, g: 'plan-dims' });
+      push({ t: 'line', x1: bx - 24, y1: bz + 24, x2: bx + 24, y2: bz - 24, stroke: pal.dim, w: 7, g: 'plan-dims' });
       const label = fmt(pw.len);
       const fs = 56, tw = label.length * 0.56 * fs + 34;
       const tx = (ax + bx) / 2, ty = (az + bz) / 2;
       push({ t: 'rect', x: tx - tw / 2, y: ty - fs * 0.8, w: tw, h: fs * 1.6, rx: 10, fill: 'rgba(251,250,246,0.92)', stroke: 'none', g: 'plan-dims' });
-      text(tx, ty, label, fs, { fill: PLAN.dimText, weight: 600, g: 'plan-dims' });
+      text(tx, ty, label, fs, { fill: pal.dimText, weight: 600, g: 'plan-dims' });
     }
 
     const map = (side, along, off) => {
@@ -563,11 +645,11 @@ export function buildPlanPrimitives(opts) {
     const D = (p) => push(Object.assign({ g: 'plan-dims' }, p));
     const tick = (side, along, off) => {
       const a = map(side, along - 26, off - 26), b = map(side, along + 26, off + 26);
-      D({ t: 'line', x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: PLAN.dim, w: 8 });
+      D({ t: 'line', x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: pal.dim, w: 8 });
     };
     const ext = (side, along, offTo) => {
       const a = map(side, along, 8), b = map(side, along, offTo);
-      D({ t: 'line', x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: PLAN.ext, w: 4, dash: [55, 45] });
+      D({ t: 'line', x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: pal.ext, w: 4, dash: [55, 45] });
     };
     const sideSpec = [['top', w], ['bottom', w], ['left', d], ['right', d]];
     for (const [side, L] of sideSpec) {
@@ -576,7 +658,7 @@ export function buildPlanPrimitives(opts) {
       const vert = side === 'left' || side === 'right';
       if (hasOpen) {
         const p0 = map(side, 0, DIM_OFF_CHAIN), p1 = map(side, L, DIM_OFF_CHAIN);
-        D({ t: 'line', x1: p0[0], y1: p0[1], x2: p1[0], y2: p1[1], stroke: PLAN.dim, w: 6 });
+        D({ t: 'line', x1: p0[0], y1: p0[1], x2: p1[0], y2: p1[1], stroke: pal.dim, w: 6 });
         for (const b of new Set(segs.flatMap((s) => [Math.round(s.a), Math.round(s.b)]))) ext(side, b, DIM_OFF_CHAIN + 55);
         for (const s of segs) {
           tick(side, s.a, DIM_OFF_CHAIN); tick(side, s.b, DIM_OFF_CHAIN);
@@ -585,24 +667,33 @@ export function buildPlanPrimitives(opts) {
           const p = map(side, (s.a + s.b) / 2, DIM_OFF_CHAIN + (vert ? 74 : 70));
           const lbl = fmt(len);
           const narrow = vert || len < (64 * 0.56 * lbl.length * 1.25);
-          text(p[0], p[1], lbl, narrow ? 56 : 68, { rot: narrow ? -90 : 0, fill: PLAN.dimText, weight: 600, g: 'plan-dims' });
+          text(p[0], p[1], lbl, narrow ? 56 : 68, { rot: narrow ? -90 : 0, fill: pal.dimText, weight: 600, g: 'plan-dims' });
         }
       }
-      const t0 = map(side, 0, DIM_OFF_TOTAL), t1 = map(side, L, DIM_OFF_TOTAL);
-      D({ t: 'line', x1: t0[0], y1: t0[1], x2: t1[0], y2: t1[1], stroke: PLAN.dim, w: 8 });
-      tick(side, 0, DIM_OFF_TOTAL); tick(side, L, DIM_OFF_TOTAL);
-      ext(side, 0, DIM_OFF_TOTAL + 55); ext(side, L, DIM_OFF_TOTAL + 55);
-      const pm = map(side, L / 2, DIM_OFF_TOTAL + 82);
-      text(pm[0], pm[1], fmt(L), 86, { rot: vert ? -90 : 0, fill: PLAN.dimText, weight: 700, g: 'plan-dims' });
+      // S215: wymiar zewnętrzny tylko raz na kierunek (góra = szerokość, lewa = głębokość) — mniej szumu na płótnie.
+      if (side === 'top' || side === 'left') {
+        const t0 = map(side, 0, DIM_OFF_TOTAL), t1 = map(side, L, DIM_OFF_TOTAL);
+        D({ t: 'line', x1: t0[0], y1: t0[1], x2: t1[0], y2: t1[1], stroke: pal.dim, w: 8 });
+        tick(side, 0, DIM_OFF_TOTAL); tick(side, L, DIM_OFF_TOTAL);
+        ext(side, 0, DIM_OFF_TOTAL + 55); ext(side, L, DIM_OFF_TOTAL + 55);
+        const pm = map(side, L / 2, DIM_OFF_TOTAL + 82);
+        text(pm[0], pm[1], fmt(L), 86, { rot: vert ? -90 : 0, fill: pal.dimText, weight: 700, g: 'plan-dims' });
+      }
     }
   }
 
   // Nazwy pomieszczeń (z lekkim tłem, żeby były czytelne nad meblami).
   for (const lb of labels) {
     const nm = String(lb.name);
-    const fs = 108, tw = nm.length * 0.56 * fs + 70;
-    push({ t: 'rect', x: lb.x - tw / 2, y: lb.z - fs * 0.75, w: tw, h: fs * 1.5, rx: 18, fill: 'rgba(255,255,255,0.86)', stroke: 'none', g: 'plan-labels' });
-    text(lb.x, lb.z, nm, fs, { weight: 700, fill: PLAN.label, g: 'plan-labels' });
+    const fs = 96, tw = nm.length * 0.56 * fs + 70;
+    // S215: nazwa nie wychodzi za ściany (nie nachodzi na wymiary zewnętrzne).
+    const margin = 30;
+    const minX = -w / 2 + tw / 2 + margin, maxX = w / 2 - tw / 2 - margin;
+    const cx = minX <= maxX ? clamp(Number(lb.x) || 0, minX, maxX) : 0;
+    const minZ = -d / 2 + fs * 0.8 + margin, maxZ = d / 2 - fs * 0.8 - margin;
+    const cz = minZ <= maxZ ? clamp(Number(lb.z) || 0, minZ, maxZ) : 0;
+    push({ t: 'rect', x: cx - tw / 2, y: cz - fs * 0.75, w: tw, h: fs * 1.5, rx: 18, fill: 'rgba(255,255,255,0.86)', stroke: 'none', g: 'plan-labels' });
+    text(cx, cz, nm, fs, { weight: 700, fill: pal.label, g: 'plan-labels' });
   }
 
   // Tytuł / opis arkusza pod wymiarem.
@@ -612,8 +703,8 @@ export function buildPlanPrimitives(opts) {
     const tz = Math.max(d / 2, ext.maxZ) + wallT + 660;
     const titleStr = (model.name || 'Projekt') + '  ·  RZUT 2D';
     const subStr = fmt(w) + ' × ' + fmt(d) + ' mm  ·  ' + model.area.toFixed(2).replace('.', ',') + ' m²  ·  wymiary w mm';
-    text(tx, tz, titleStr, 86, { weight: 700, fill: PLAN.title, g: 'plan-title' });
-    text(tx, tz + 110, subStr, 62, { weight: 500, fill: PLAN.muted, g: 'plan-title' });
+    text(tx, tz, titleStr, 86, { weight: 700, fill: pal.title, g: 'plan-title' });
+    text(tx, tz + 110, subStr, 62, { weight: 500, fill: pal.muted, g: 'plan-title' });
   }
 
   return P;
@@ -642,7 +733,8 @@ export function primitivesToSVG(prims, vb, opts) {
   const outH = Math.max(200, Math.round(outW * vb.height / vb.width));
   const P = [];
   P.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + r2(vb.x) + ' ' + r2(vb.y) + ' ' + r2(vb.width) + ' ' + r2(vb.height) + '" width="' + outW + '" height="' + outH + '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(opts.ariaLabel || 'Rzut 2D') + '">');
-  P.push('<rect x="' + r2(vb.x) + '" y="' + r2(vb.y) + '" width="' + r2(vb.width) + '" height="' + r2(vb.height) + '" fill="' + PLAN.paper + '"/>');
+  const paper = opts.paper || PLAN.paper;
+  P.push('<rect x="' + r2(vb.x) + '" y="' + r2(vb.y) + '" width="' + r2(vb.width) + '" height="' + r2(vb.height) + '" fill="' + paper + '"/>');
   let curGroup = null;
   const closeGroup = () => { if (curGroup !== null) { P.push('</g>'); curGroup = null; } };
   const openGroup = (p) => {
@@ -686,13 +778,14 @@ export function primitivesToSVG(prims, vb, opts) {
 
 export function buildPlanSVG(opts) {
   opts = opts || {};
+  const print = !!opts.print;
   const model = opts.model || computePlanModel();
-  const bg = opts.bg || store.planBg || null;
-  const prims = buildPlanPrimitives({ model, dims: opts.dims !== false, grid: opts.grid !== false, bg, bgImg: null, title: opts.title !== false });
+  const bg = print ? null : (opts.bg || store.planBg || null);
+  const prims = buildPlanPrimitives({ model, dims: opts.dims !== false, grid: opts.grid !== false, bg, bgImg: null, title: opts.title !== false, print });
   const ext = planWorldExtents(model);
   const margin = PLAN_MARGIN;
   const vb = { x: ext.minX - margin, y: ext.minZ - margin, width: (ext.maxX - ext.minX) + 2 * margin, height: (ext.maxZ - ext.minZ) + 2 * margin };
-  return primitivesToSVG(prims, vb, { width: opts.width || 1800, ariaLabel: 'Rzut 2D ' + (model.name || '') });
+  return primitivesToSVG(prims, vb, { width: opts.width || 1800, ariaLabel: 'Rzut 2D ' + (model.name || ''), paper: print ? PLAN_PRINT.paper : PLAN.paper });
 }
 
 // ───────────────────────── Backend canvas ─────────────────────────

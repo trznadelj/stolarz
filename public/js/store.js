@@ -1,6 +1,9 @@
 import { t } from './i18n.js';
 import { connectionName, isConnType, DEFAULT_ECCENTRIC_VARIANT, DEFAULT_THROUGH_VARIANT } from './connectors.js';
 import { normalizeCeilingLight } from './ceiling-light.js';
+import * as floorLib from './floor-library.js';
+import { PROJECT_SCHEMA_VERSION, serializeProject as normalizeProjectData, normalizeProject } from './project-schema.js';
+import { ELEMENT_TYPES } from './constants.js';
 // Wspólny stan, narzędzia, fabryki elementów, undo/redo.
 export const UNITS = 'mm';
 // Tryb demo: ustawiane na true przez workflow GitHub Pages (statyczna wersja).
@@ -8,14 +11,55 @@ export const DEMO = false;
 
 export const HW_NAMES = {
   confirmat: 'Konfirmat',
+  runnerScrew: 'Wkręty do prowadnic 4×16 mm (płyta)',
+  dowel: 'Kołek meblowy Ø8×30',
+  shelfPin: 'Bolec podpółkowy (podpórka)',
   eccentric: 'Mimośród',
   through: 'Połączenie przelotowe',
   hinge: 'Zawias',
+  flapHinge: 'Zawias klapowy',
+  liftStrut: 'Siłownik Aventos',
+  aventosHk: 'Podnośnik Blum Aventos HK (kpl.)',
+  aventosHl: 'Podnośnik Blum Aventos HL (kpl.)',
+  aventosHf: 'Podnośnik Blum Aventos HF (kpl.)',
   suspension: 'Zawieszenie',
   cargo: 'System cargo',
   legs: 'Nóżki regulowane',
   gasLift: 'Siłownik gazowy',
-  waste: 'Kosz 2×30 l z prowadnicą'
+  waste: 'Kosz 2×30 l z prowadnicą',
+  // S157: kosze kuchenne / segregacja / akcesoria
+  cargo150: 'Cargo 150',
+  cargo200: 'Cargo 200',
+  cargo250: 'Cargo 250',
+  cargo300: 'Cargo 300',
+  cargo400: 'Cargo 400',
+  cargo500: 'Cargo 500',
+  cargoMaxima: 'Cargo Maxima (2 kosze)',
+  waste2x15: 'Segregacja odpadów 2×15 l',
+  waste3x15: 'Segregacja odpadów 3×15 l',
+  ociekacz: 'Ociekacz GTV Basic',
+  reling: 'Reling kuchenny',
+  // S160: oswietlenie meblowe
+  lightLedMb: 'Taśma LED (mb)',
+  lightAluMb: 'Profil LED OPAL (mb)',
+  lightCobMb: 'Taśma COB (mb)',
+  lightPsu30: 'Zasilacz LED 30 W',
+  lightPsu60: 'Zasilacz LED 60 W',
+  lightPsu100: 'Zasilacz LED 100 W',
+  lightSensorPir: 'Czujnik PIR',
+  lightSensorTouch: 'Czujnik dotykowy',
+  lightSensorIr: 'Czujnik IR',
+  lightDimmer: 'Ściemniacz dotykowy',
+  // S161: drobne okucia Belmeb
+  grilleK1: 'Kratka meblowa K-1',
+  grilleK2: 'Kratka meblowa K-2',
+  grilleK3: 'Kratka meblowa K-3',
+  lockSiso: 'Zamek meblowy Siso',
+  lockGtv: 'Zamek meblowy GTV',
+  lockMaster: 'Zamek meblowy Master',
+  latch: 'Zatrzask magnetyczny/rolkowy',
+  bumper: 'Odbojnik silikonowy',
+  hoker: 'Hoker barowy'
 };
 
 // Kategorie dekorów (pogrupowane w oknie wyboru materiału i w panelu bocznym).
@@ -38,6 +82,8 @@ export const DEFAULT_MATERIALS = [
   { id: 'm-beige18', name: 'Beż piaskowy', thickness: 18, kind: 'plain', color: '#d9c7ad', price: 36, category: 'uni' },
   { id: 'm-cappuccino18', name: 'Cappuccino', thickness: 18, kind: 'plain', color: '#b79b82', price: 38, category: 'uni' },
   { id: 'm-sand18', name: 'Piaskowy', thickness: 18, kind: 'plain', color: '#d8c9b0', price: 36, category: 'uni' },
+  // S244: szałwiowa zieleń (fronty shaker kuchni szałwiowej) - matowy laminat 18 mm
+  { id: 'm-sage18', name: 'Szałwiowa zieleń', thickness: 18, kind: 'plain', color: '#a9b9a5', price: 40, category: 'uni' },
   { id: 'm-lightgrey18', name: 'Jasny szary', thickness: 18, kind: 'plain', color: '#d3d3d0', price: 39, category: 'uni' },
   { id: 'm-darkgrey18', name: 'Ciemny szary', thickness: 18, kind: 'plain', color: '#777b80', price: 40, category: 'uni' },
   { id: 'm-brown18', name: 'Brązowy', thickness: 18, kind: 'plain', color: '#6a4b34', price: 41, category: 'uni' },
@@ -147,6 +193,72 @@ export const $ = (id) => document.getElementById(id);
 export function newId(prefix) { return (prefix || 'e') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 export function clone(o) { return JSON.parse(JSON.stringify(o)); }
 export function round(n, d) { const m = Math.pow(10, d || 2); return Math.round(n * m) / m; }
+// S190: swobodny obrót w stopniach (0-359) wokół osi pionowej Y.
+export function normDeg(deg) { const d = Number(deg); if (!Number.isFinite(d)) return 0; const r = ((d % 360) + 360) % 360; return Math.abs(r - 360) < 1e-9 ? 0 : r; }
+export function degToRad(deg) { return normDeg(deg) * Math.PI / 180; }
+export function radToDeg(rad) { const r = Number(rad); if (!Number.isFinite(r)) return 0; return normDeg(r * 180 / Math.PI); }
+export function roundDeg(deg) { const d = normDeg(deg); const r = Math.round(d); return r >= 360 ? 0 : r; }
+export function normRad(rad) { const r = Number(rad) || 0; return ((r % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2); }
+// Obraca członki grupy o deltaRad wokół ich środka (X/Z); dodaje kąt do transform.ry (konwencja rotateGroup).
+export function rotateElementsY(members, deltaRad, center) {
+  if (!Array.isArray(members) || !members.length) return;
+  const d = Number(deltaRad) || 0;
+  if (!d) return;
+  let cx = 0, cz = 0;
+  if (center && Number.isFinite(Number(center.x)) && Number.isFinite(Number(center.z))) {
+    cx = Number(center.x); cz = Number(center.z);
+  } else {
+    members.forEach((m) => {
+      if (!m.transform) m.transform = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
+      cx += Number(m.transform.x) || 0; cz += Number(m.transform.z) || 0;
+    });
+    cx /= members.length; cz /= members.length;
+  }
+  const cos = Math.cos(d), sin = Math.sin(d);
+  members.forEach((m) => {
+    const t = m.transform;
+    const dx = (Number(t.x) || 0) - cx, dz = (Number(t.z) || 0) - cz;
+    t.x = cx + dx * cos - dz * sin;
+    t.z = cz + dx * sin + dz * cos;
+    t.ry = normRad((Number(t.ry) || 0) + d);
+  });
+}
+// Ustawia kąt Y (stopnie): elementowi absolutnie (transform.ry), grupie obrotem o różnicę kątów.
+// Zapisuje undo i woła afterStateChange (odświeżenie sceny/DRC). Zwraca true, gdy stan się zmienił.
+export function applyYawDeg(el, deg, opts) {
+  if (!el) return false;
+  const o = opts || {};
+  const target = normDeg(deg);
+  if (o.group && el.groupId && state && state.elements) {
+    const members = state.elements.filter((x) => x.groupId === el.groupId);
+    if (!members.length) return false;
+    const cur = radToDeg((el.transform && el.transform.ry) || 0);
+    if (Math.abs(normDeg(target - cur)) < 1e-6) return false;
+    const grp = state.groups ? state.groups.find((g) => g.id === el.groupId) : null;
+    const asm = grp && grp.assembly ? grp.assembly : null;
+    const origin = asm && asm.origin ? asm.origin : null;
+    const delta = target - cur;
+    pushUndo(o.label || t('p.rotUndo'));
+    rotateElementsY(members, delta * Math.PI / 180, origin);
+    // rotation zestawu ma odwrotny znak do transform.ry (rotateElements) - utrzymujemy spójność przy regeneracji.
+    if (asm) asm.rotation = normDeg((Number(asm.rotation) || 0) - delta);
+    if (typeof hooks.afterStateChange === 'function') hooks.afterStateChange();
+    return true;
+  }
+  if (!el.transform) el.transform = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
+  const cur = radToDeg(el.transform.ry || 0);
+  if (Math.abs(normDeg(target - cur)) < 1e-6) return false;
+  pushUndo(o.label || t('p.rotUndo'));
+  el.transform.ry = degToRad(target);
+  if (typeof hooks.afterStateChange === 'function') hooks.afterStateChange();
+  return true;
+}
+// Obrót względny o deltaDeg (np. -90 / +90) - element lub cała grupa (opts.group).
+export function rotateYawByDeg(el, deltaDeg, opts) {
+  if (!el) return false;
+  const cur = radToDeg((el.transform && el.transform.ry) || 0);
+  return applyYawDeg(el, cur + (Number(deltaDeg) || 0), opts);
+}
 export function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
 export let state = null;
@@ -158,6 +270,9 @@ let redoLabels = [];
 // Równoległe migawki otworów (pokój/okna/drzwi) dla undo/redo — stan mebli jest w undoStack/redoStack.
 let undoOpenings = [];
 let redoOpenings = [];
+// Migawki danych rzutu 2D (sciany dzialowe, schody, nazwy pomieszczen) - wspolna historia z projektem.
+let undoPlan = [];
+let redoPlan = [];
 export let multiSelect = [];
 export let xray = false;
 export let gridSize = 1;
@@ -171,9 +286,9 @@ export let layers = {
 };
 export function layerOfElement(el) {
   const t = el && el.type;
-  if (t === 'door') return 'doors';
+  if (t === ELEMENT_TYPES.DOOR) return 'doors';
   if (isConnType(t)) return 'joints';
-  if (t === 'model' || t === 'appliance' || t === 'decor' || t === 'decoration') return 'decor';
+  if (t === ELEMENT_TYPES.MODEL || t === ELEMENT_TYPES.APPLIANCE || t === ELEMENT_TYPES.DECOR || t === ELEMENT_TYPES.DECORATION) return 'decor';
   return 'panels';
 }
 export function setLayerProp(id, prop, val) {
@@ -192,17 +307,60 @@ export function setLayers(next) {
 }
 export let collisionResist = true;
 export let snapEnabled = true; // przyciąganie do krawędzi sąsiadów
-export let workMode = 'construction'; // 'construction' | 'furniture' | 'presentation'
+export let workMode = 'furniture'; // S227: start w Pokoju (brak mebla) | 'construction' | 'furniture' | 'presentation'
 export let tool = 'move'; // 'move' | 'resize' — narzędzie aktywne (przesuń / rozciągnij)
 export let edgeHighlight = false;
 export let bwMode = false; // tryb czarno-bialy (szkic techniczny) — pass w scene.js
 export let showFurnitureDims = false; // wymiary mebli w rzutach (izo/góra/przód/bok) w trybie Ustawianie
+// S185: ustawienia wyświetlania (krawędzie, X-ray, czarno-biały, wymiary, siatka) są per tryb pracy.
+// Każdy tryb pamięta swoje ustawienia; Mebel startuje z krawędziami ON, Prezentacja z OFF.
+export const DISPLAY_DEFAULTS = {
+  plan: { edgeHighlight: false, xray: false, bwMode: false, showFurnitureDims: false, gridSize: 1 },
+  construction: { edgeHighlight: true, xray: false, bwMode: false, showFurnitureDims: false, gridSize: 1 },
+  furniture: { edgeHighlight: false, xray: false, bwMode: false, showFurnitureDims: false, gridSize: 1 },
+  presentation: { edgeHighlight: false, xray: false, bwMode: false, showFurnitureDims: false, gridSize: 1 }
+};
+const displayByMode = {};
+let displayMode = null;
+function cloneDisplaySettings(s) {
+  return {
+    edgeHighlight: !!(s && s.edgeHighlight),
+    xray: !!(s && s.xray),
+    bwMode: !!(s && s.bwMode),
+    showFurnitureDims: !!(s && s.showFurnitureDims),
+    gridSize: s && s.gridSize != null ? s.gridSize : 1
+  };
+}
+function touchDisplaySetting(key, val) { if (displayMode && displayByMode[displayMode]) displayByMode[displayMode][key] = val; }
+// Zapisz bieżące ustawienia wyświetlania dla trybu, z którego wychodzimy.
+export function rememberDisplaySettings(mode) {
+  if (!mode) return;
+  displayByMode[mode] = cloneDisplaySettings({ edgeHighlight, xray, bwMode, showFurnitureDims, gridSize });
+}
+// Wczytaj (lub ustaw domyślne) ustawienia wyświetlania dla trybu i zwróć je.
+export function loadDisplaySettings(mode) {
+  if (!displayByMode[mode]) displayByMode[mode] = cloneDisplaySettings(DISPLAY_DEFAULTS[mode] || DISPLAY_DEFAULTS.construction);
+  const s = displayByMode[mode];
+  edgeHighlight = !!s.edgeHighlight;
+  xray = !!s.xray;
+  bwMode = !!s.bwMode;
+  showFurnitureDims = !!s.showFurnitureDims;
+  gridSize = s.gridSize;
+  displayMode = mode;
+  return cloneDisplaySettings(s);
+}
+export function resetDisplaySettings() {
+  displayMode = null;
+  Object.keys(displayByMode).forEach((k) => { delete displayByMode[k]; });
+  edgeHighlight = false; xray = false; bwMode = false; showFurnitureDims = false; gridSize = 1;
+}
 export let pickedGroup = true;
 export let room = { width: 3000, height: 2500, depth: 4000 };
 export let showRoom = true;
 export let wallColor = '#e9e3d6';
 export let floorColor = '#b07a45'; // kolor podłogi (deski lub płytki)
 export let floorType = 'planks'; // 'planks' | 'tiles' | 'microcement'
+export let floorPreset = ''; // id presetu z biblioteki podłóg (S197): '' = brak (stary projekt), 'custom' = własny kolor
 export let wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
 export let baseboard = { enabled: true, height: 80, color: '#e8e2d6' }; // listwy przypodłogowe (domyślnie włączone)
 export let ceilingLight = { enabled: false, variant: 'perimeter', color: 'warm', brightness: 75 }; // oświetlenie sufitowe LED (cove/halo) — domyślnie wyłączone
@@ -214,7 +372,12 @@ export let lampBrightness = 1; // globalna jasność lampek/źródeł światła 
 export let token = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_token')) || null;
 export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
 
-export const hooks = { afterStateChange: () => {}, afterProjectLoad: () => {}, refreshProps: () => {}, draftSoon: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {} };
+export const hooks = { afterStateChange: () => {}, afterProjectLoad: () => {}, refreshProps: () => {}, draftSoon: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {}, onEdit: () => {} };
+
+// S195: tryb podglądu (link read-only) — blokuje edycję i zapis szkicu.
+export let readOnly = false;
+export function setReadOnly(v) { readOnly = !!v; }
+export function isReadOnly() { return readOnly; }
 
 export function getEl(id) { return state && state.elements ? state.elements.find((e) => e.id === id) || null : null; }
 export function getGroup(id) { return state && state.groups ? state.groups.find((g) => g.id === id) || null : null; }
@@ -243,7 +406,7 @@ export function drawerFrontGrain(el) { return el && el.frontGrain === 90 ? 90 : 
 
 export function emptyState(name) {
   return {
-    version: 1,
+    version: PROJECT_SCHEMA_VERSION,
     name: name || 'Nowy projekt',
     units: UNITS,
     materials: clone(DEFAULT_MATERIALS),
@@ -337,13 +500,30 @@ export function wallHit(box, eps) {
   return false;
 }
 
+function planSnapshot() {
+  return {
+    planWalls: clone(planWalls),
+    planStairs: clone(planStairs),
+    planLabels: clone(planLabels)
+  };
+}
+function restorePlanSnapshot(snap) {
+  if (!snap) return;
+  planWalls = clone(snap.planWalls || []);
+  planStairs = clone(snap.planStairs || []);
+  planLabels = clone(snap.planLabels || []);
+}
 export function pushUndo(label) {
+  if (readOnly) return;
+  if (typeof hooks.onEdit === 'function') { try { hooks.onEdit(label || ''); } catch (e) {} }
   undoStack.push(clone(state));
   undoOpenings.push(clone(openings));
+  undoPlan.push(planSnapshot());
   undoLabels.push(label || '');
-  if (undoStack.length > 120) { undoStack.shift(); undoOpenings.shift(); undoLabels.shift(); }
+  if (undoStack.length > 120) { undoStack.shift(); undoOpenings.shift(); undoPlan.shift(); undoLabels.shift(); }
   redoStack = [];
   redoOpenings = [];
+  redoPlan = [];
   redoLabels = [];
   updateUndoButtons();
 }
@@ -352,25 +532,29 @@ function afterUndoRedo() {
   if (typeof hooks.afterOpeningChange === 'function') hooks.afterOpeningChange();
 }
 export function undo() {
-  if (!undoStack.length) return;
+  if (readOnly || !undoStack.length) return;
   redoStack.push(clone(state));
   redoOpenings.push(clone(openings));
+  redoPlan.push(planSnapshot());
   redoLabels.push(undoLabels.length ? undoLabels[undoLabels.length - 1] : '');
   state = undoStack.pop();
   const opSnap = undoOpenings.pop();
   if (opSnap) openings = opSnap;
+  restorePlanSnapshot(undoPlan.pop());
   if (undoLabels.length) undoLabels.pop();
   selectedId = null;
   afterUndoRedo();
 }
 export function redo() {
-  if (!redoStack.length) return;
+  if (readOnly || !redoStack.length) return;
   undoStack.push(clone(state));
   undoOpenings.push(clone(openings));
+  undoPlan.push(planSnapshot());
   undoLabels.push(redoLabels.length ? redoLabels[redoLabels.length - 1] : '');
   state = redoStack.pop();
   const opSnap = redoOpenings.pop();
   if (opSnap) openings = opSnap;
+  restorePlanSnapshot(redoPlan.pop());
   if (redoLabels.length) redoLabels.pop();
   selectedId = null;
   afterUndoRedo();
@@ -390,30 +574,60 @@ export function updateUndoButtons() {
 }
 export function setState(s) { state = s; }
 export function setSelectedId(id) { selectedId = id; }
-export function clearHistory() { undoStack = []; redoStack = []; undoLabels = []; redoLabels = []; undoOpenings = []; redoOpenings = []; }
+export function clearRedo() { redoStack = []; redoOpenings = []; redoPlan = []; redoLabels = []; updateUndoButtons(); }
+export function clearHistory() { undoStack = []; redoStack = []; undoLabels = []; redoLabels = []; undoOpenings = []; redoOpenings = []; undoPlan = []; redoPlan = []; }
 export function setMultiSelect(arr) { multiSelect = arr; }
-export function setXray(v) { xray = v; }
-export function setGridSize(v) { gridSize = v; }
+export function setXray(v) { xray = !!v; touchDisplaySetting('xray', xray); }
+// S275: X-ray to podglad edycji - w Prezentacji meble musza byc nieprzezroczyste.
+export function xrayVisible() { return !!(xray && workMode !== 'presentation'); }
+export function setGridSize(v) { gridSize = v; touchDisplaySetting('gridSize', v); }
 export function setLayer(v) { layer = v; }
 export function setCollisionResist(v) { collisionResist = v; }
 export function setSnapEnabled(v) { snapEnabled = v; }
 export function setWorkMode(v) { workMode = v; }
+// S227: przy starcie pustego projektu (brak mebla) domyślny tryb to Pokój (furniture);
+// gdy projekt ma meble, zostaje preferencja profilu (np. Mebel = construction).
+export function pickStartMode(preferred, hasFurniture) {
+  const p = preferred || 'furniture';
+  if (!hasFurniture && p === 'construction') return 'furniture';
+  return p;
+}
 export function setTool(v) { tool = v; }
-export function setEdgeHighlight(v) { edgeHighlight = v; }
-export function setBwMode(v) { bwMode = !!v; }
-export function setShowFurnitureDims(v) { showFurnitureDims = v; }
+export function setEdgeHighlight(v) { edgeHighlight = !!v; touchDisplaySetting('edgeHighlight', edgeHighlight); }
+export function setBwMode(v) { bwMode = !!v; touchDisplaySetting('bwMode', bwMode); }
+export function setShowFurnitureDims(v) { showFurnitureDims = !!v; touchDisplaySetting('showFurnitureDims', showFurnitureDims); }
 export function setPickedGroup(v) { pickedGroup = v; }
 export function setRoom(r) { room = r; }
 export function setShowRoom(v) { showRoom = v; }
 export function setWallColor(v) { wallColor = v; }
-export function setFloorColor(v) { floorColor = v; }
-export function setFloorType(v) { floorType = v === 'tiles' ? 'tiles' : (v === 'microcement' ? 'microcement' : 'planks'); }
+export function setFloorColor(v) { floorColor = v; floorPreset = ''; }
+export function setFloorType(v) { floorType = v === 'tiles' ? 'tiles' : (v === 'microcement' ? 'microcement' : 'planks'); floorPreset = ''; }
+export function setFloorPreset(id) {
+  if (id === 'custom') { floorPreset = 'custom'; return; }
+  const p = floorLib.getPreset(id);
+  if (!p) { floorPreset = ''; return; }
+  floorPreset = p.id;
+  floorColor = p.base;
+  floorType = floorLib.presetToFloorType(p);
+}
+export function setFloorCustomColor(v) { floorColor = v; floorPreset = 'custom'; }
+export function setFloorCustomType(v) { floorType = v === 'tiles' ? 'tiles' : (v === 'microcement' ? 'microcement' : 'planks'); floorPreset = 'custom'; }
 export function setWallBand(v) { wallBand = v; }
 export function setBaseboard(v) { baseboard = v; }
 export function setCeilingLight(v) { ceilingLight = normalizeCeilingLight(v); }
 // Ściany rysowane w rzucie (wielopokojowe mieszkanie): odcinki w mm [x1,z1,x2,z2,grubość, wysokość].
 export let planWalls = [];
 export function addPlanWall(w) { planWalls.push(w); }
+export function updatePlanWall(wall, patch) {
+  if (!wall || planWalls.indexOf(wall) < 0) return null;
+  Object.assign(wall, patch || {});
+  return wall;
+}
+export function removePlanWall(wall) {
+  const i = wall ? planWalls.indexOf(wall) : -1;
+  if (i < 0) return null;
+  return planWalls.splice(i, 1)[0];
+}
 export function clearPlanWalls() { planWalls = []; }
 export function removeLastPlanWall() { return planWalls.pop(); }
 // Schody (klatka) rysowane w rzucie: { x1, z1, x2, z2 } — obrys klatki.
@@ -466,6 +680,7 @@ export function serializeProject() {
   data.wallColor = wallColor;
   data.floorColor = floorColor;
   data.floorType = floorType;
+  data.floorPreset = floorPreset;
   data.wallBand = clone(wallBand);
   data.baseboard = clone(baseboard);
   data.ceilingLight = clone(ceilingLight);
@@ -479,7 +694,8 @@ export function serializeProject() {
   data.planLabels = clone(planLabels);
   data.planBg = planBg ? clone(planBg) : null;
   data.layers = clone(layers);
-  return data;
+  // S201: schemat projektu — walidacja, migracja starych pól, stempel wersji.
+  return normalizeProjectData(data);
 }
 export function resetProjectDefaults() {
   room = { width: 3000, height: 2500, depth: 4000 };
@@ -487,6 +703,7 @@ export function resetProjectDefaults() {
   wallColor = '#e9e3d6';
   floorColor = '#b07a45';
   floorType = 'planks';
+  floorPreset = '';
   wallBand = { enabled: false, height: 1200, color: '#a8c8d8' };
   baseboard = { enabled: true, height: 80, color: '#e8e2d6' };
   ceilingLight = normalizeCeilingLight();
@@ -503,11 +720,17 @@ export function resetProjectDefaults() {
 }
 export function applyProjectData(data) {
   if (!data) return;
+  // S201: normalizacja/migracja danych projektu (stare projekty, niebezpieczne pola).
+  const normalized = normalizeProject(data, { defaultMaterials: DEFAULT_MATERIALS });
+  if (!normalized) return;
+  data = normalized;
   if (data.room && typeof data.room === 'object') room = clone(data.room);
   if (typeof data.showRoom === 'boolean') showRoom = data.showRoom;
   if (typeof data.wallColor === 'string') wallColor = data.wallColor;
   if (typeof data.floorColor === 'string') floorColor = data.floorColor;
   if (data.floorType === 'tiles' || data.floorType === 'planks' || data.floorType === 'microcement') floorType = data.floorType;
+  if (typeof data.floorPreset === 'string' && (data.floorPreset === 'custom' || floorLib.getPreset(data.floorPreset))) floorPreset = data.floorPreset;
+  else floorPreset = '';
   if (data.wallBand && typeof data.wallBand === 'object') wallBand = clone(data.wallBand);
   if (data.baseboard && typeof data.baseboard === 'object') baseboard = clone(data.baseboard);
   ceilingLight = normalizeCeilingLight(data.ceilingLight);

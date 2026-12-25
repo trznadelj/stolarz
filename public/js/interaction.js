@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import * as store from './store.js';
-import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, toggleOpening, setHoverElement, toggleLamp, toggleCurtain, isLampElement, isCurtainElement, markShadowsDirty, elementWorldBox, positionElementGroup, scene as threeScene } from './scene.js';
+import { raycaster, pointer, elementGroups, raycasterMeshes, connectionMeshes, panelMeshes, camera, controls, buildScene, applyHighlight, setSelected, updateDimensions, handleMeshes, updateHandles, showDragArrow, hideDragArrow, isQuadView, getQuadCamera, showFaceHighlight, hideFaceHighlight, pickOpening, isWalking, toggleOpening, setHoverElement, toggleLamp, toggleCurtain, toggleCeilingLights, toggleLightsNearSwitch, pokeCat, isLampElement, isCurtainElement, isSwitchElement, isCatElement, markShadowsDirty, elementWorldBox, positionElementGroup, scene as threeScene } from './scene.js';
 import { rotateAssembly, rotateGroup } from './templates.js';
 import { t as i18nText } from './i18n.js';
 import { findSupportTop, isSupportElement, shouldAutoHeight, SUPPORT_HYSTERESIS } from './drag-height.js';
 import { wallDockLimit } from './wall-geometry.js';
+import { isCoverElement, snapCoverToOpening, applyCoverFit } from './decorations.js';
 
 let axisLock = 'dominant';
 let drag = null;
@@ -17,24 +18,55 @@ let snapGuide = null;
 let snapGuideLabel = null;
 let measure = null;
 let measureVis = null;
+// S229: dwuklik w Pokoju (furniture) — pierwszy klik na drzwiach/szufladzie/klamce nie zaznacza od razu,
+// czekamy chwilę na drugi klik; wtedy onDoubleClick otwiera/zamyka bez zaznaczania i bez niebieskiej nakładki.
+export const DBLCLICK_SELECT_DELAY_MS = 320;
+let pendingClick = null; // { timer, prev, elId }
+let lastDeferredClick = null; // { prev, elId, at } — gdy wolny dwuklik zdążył już zaznaczyć
+export function isDblclickTarget(el) {
+  if (!el) return false;
+  if (el.liftPart) return true;
+  if (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds')) return true;
+  return el.type === 'door' || el.type === 'drawer';
+}
+function cancelPendingClick() { if (pendingClick) { clearTimeout(pendingClick.timer); pendingClick = null; } }
+function restoreSelection(prev) {
+  if (!prev) return;
+  store.setPickedGroup(!!prev.pickedGroup);
+  store.setMultiSelect((prev.multiSelect || []).slice());
+  setSelected(prev.selectedId || null);
+  updateDimensions();
+}
 let measureLabelEl = null;
+let measureStartVis = null;
+let measureHover = null;
 
-export function clearMeasure() { measure = null; clearMeasureVisual(); }
+export function clearMeasure() { measure = null; clearMeasureVisual(); if (measureHover) measureHover.visible = false; }
 function clearMeasureVisual() {
   if (measureVis) { threeScene.remove(measureVis); measureVis = null; }
+  if (measureStartVis) { threeScene.remove(measureStartVis); measureStartVis = null; }
   if (measureLabelEl) { measureLabelEl.remove(); measureLabelEl = null; }
 }
-function snapMeasurePoint(pt, elId) {
+function snapMeasurePoint(pt, elId, maxDist) {
   const g = elementGroups.get(elId);
   if (!g) return null;
   g.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(g);
   const xs = [box.min.x, box.max.x], ys = [box.min.y, box.max.y], zs = [box.min.z, box.max.z];
+  const c = box.getCenter(new THREE.Vector3());
+  const lim = maxDist || 90;
+  // Środki ścian (środki bryły) — też łapiemy.
+  const centers = [
+    [xs[0], c.y, c.z], [xs[1], c.y, c.z], [c.x, ys[0], c.z], [c.x, ys[1], c.z], [c.x, c.y, zs[0]], [c.x, c.y, zs[1]]
+  ];
+  let bestC = null, bdC = lim;
+  for (const m of centers) { const v = new THREE.Vector3(m[0], m[1], m[2]); const d = v.distanceTo(pt); if (d < bdC) { bdC = d; bestC = v; } }
+  if (bestC) return bestC;
   const segs = [];
   for (const y of ys) for (const z of zs) segs.push([new THREE.Vector3(xs[0], y, z), new THREE.Vector3(xs[1], y, z)]);
   for (const x of xs) for (const z of zs) segs.push([new THREE.Vector3(x, ys[0], z), new THREE.Vector3(x, ys[1], z)]);
   for (const x of xs) for (const y of ys) segs.push([new THREE.Vector3(x, y, zs[0]), new THREE.Vector3(x, y, zs[1])]);
-  let best = null, bd = Infinity;
+  let best = null, bd = lim;
   const line = new THREE.Line3();
   for (const [a, b] of segs) {
     line.set(a, b);
@@ -43,34 +75,109 @@ function snapMeasurePoint(pt, elId) {
     const d = q.distanceTo(pt);
     if (d < bd) { bd = d; best = q; }
   }
-  return bd <= 90 ? best : null;
+  return best;
+}
+// S184: Metr — snap do narożników/krawędzi/środków (wspólne punkty elementów) z większym promieniem, potem siatka 5 mm.
+function measurePointFromHit(pt, elId, cam) {
+  const maxDist = Math.max(45, worldPerPixel(cam || camera, pt) * 18);
+  let best = null, bd = maxDist;
+  const cands = collectSnapPoints();
+  for (const c of cands) { const d = c.distanceTo(pt); if (d < bd) { bd = d; best = c.clone(); } }
+  if (best) return { pt: best, snapped: true, kind: 'snap' };
+  if (elId) { const sn = snapMeasurePoint(pt, elId, maxDist); if (sn) return { pt: sn, snapped: true, kind: 'edge' }; }
+  const g = pt.clone();
+  g.x = Math.round(g.x / 5) * 5; g.y = Math.round(g.y / 5) * 5; g.z = Math.round(g.z / 5) * 5;
+  return { pt: g, snapped: false, kind: 'grid' };
+}
+function ensureMeasureHover() {
+  if (!measureHover) {
+    measureHover = new THREE.Mesh(new THREE.SphereGeometry(16, 16, 12), new THREE.MeshBasicMaterial({ color: 0x00e5ff, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 }));
+    measureHover.renderOrder = 2003;
+    measureHover.visible = false;
+    threeScene.add(measureHover);
+  }
+  return measureHover;
+}
+function showMeasureStart(a) {
+  clearMeasureVisual();
+  const g = new THREE.Group();
+  // S185: jasna taśma krawiecka z ciemną obwódką — czytelna na ciemnym i jasnym tle.
+  const ink = new THREE.MeshBasicMaterial({ color: 0x0f172a, depthTest: false, depthWrite: false });
+  const tape = new THREE.MeshBasicMaterial({ color: 0xf8fafc, depthTest: false, depthWrite: false });
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(21, 16, 12), ink);
+  halo.position.copy(a); halo.renderOrder = 2001; g.add(halo);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(17, 16, 12), tape);
+  dot.position.copy(a); dot.renderOrder = 2002; g.add(dot);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(31, 5, 8, 28), ink);
+  ring.position.copy(a); ring.rotation.x = Math.PI / 2; ring.renderOrder = 2001; g.add(ring);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(31, 2.5, 8, 28), tape);
+  ring2.position.copy(a); ring2.rotation.x = Math.PI / 2; ring2.renderOrder = 2002; g.add(ring2);
+  threeScene.add(g);
+  measureStartVis = g;
 }
 function showMeasureVisual(a, b, cam) {
   clearMeasureVisual();
   const g = new THREE.Group();
-  const mat = new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false });
-  // Metr mierzy GŁÓWNY wymiar (oś X, Y lub Z), nie przekątną — linia też wyrównana do osi
-  const ddx = b.x - a.x, ddy = b.y - a.y, ddz = b.z - a.z;
-  const adx = Math.abs(ddx), ady = Math.abs(ddy), adz = Math.abs(ddz);
-  let axis, dist, bb;
-  if (adx >= ady && adx >= adz) { axis = 'X'; dist = adx; bb = new THREE.Vector3(b.x, a.y, a.z); }
-  else if (ady >= adx && ady >= adz) { axis = 'Y'; dist = ady; bb = new THREE.Vector3(a.x, b.y, a.z); }
-  else { axis = 'Z'; dist = adz; bb = new THREE.Vector3(a.x, a.y, b.z); }
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a.clone(), bb.clone()]), mat);
-  line.renderOrder = 2000; g.add(line);
-  const dotMat = new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false });
-  for (const p of [a, bb]) { const m = new THREE.Mesh(new THREE.SphereGeometry(12, 12, 12), dotMat); m.position.copy(p); m.renderOrder = 2001; g.add(m); }
+  // S185: metr krawiecki — jasna taśma z ciemną obwódką i podziałką (100 mm / 500 mm).
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+  const total = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const dir = new THREE.Vector3(dx, dy, dz);
+  const len = dir.length();
+  const ink = new THREE.MeshBasicMaterial({ color: 0x0f172a, depthTest: false, depthWrite: false });
+  const tape = new THREE.MeshBasicMaterial({ color: 0xf8fafc, depthTest: false, depthWrite: false });
+  if (len > 0.01) {
+    dir.normalize();
+    const outline = new THREE.Mesh(new THREE.CylinderGeometry(5.4, 5.4, len, 12), ink);
+    outline.position.copy(a).addScaledVector(dir, len / 2);
+    outline.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    outline.renderOrder = 1999; g.add(outline);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.8, len, 12), tape);
+    bar.position.copy(outline.position);
+    bar.quaternion.copy(outline.quaternion);
+    bar.renderOrder = 2000; g.add(bar);
+    // Podziałka co 100 mm (co 500 mm dłuższa kreska).
+    const ticks = Math.min(80, Math.floor(len / 100));
+    if (ticks > 0) {
+      const tickGroup = new THREE.Group();
+      tickGroup.position.copy(a);
+      tickGroup.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+      for (let i = 1; i <= ticks; i++) {
+        const major = i % 5 === 0;
+        const tick = new THREE.Mesh(new THREE.BoxGeometry(4, major ? 17 : 9, 4), ink);
+        tick.position.set(i * 100, 0, 0);
+        tick.renderOrder = 2001;
+        tickGroup.add(tick);
+      }
+      g.add(tickGroup);
+    }
+    // Groty na obu końcach (skierowane na zewnątrz).
+    const coneOut = new THREE.ConeGeometry(13, 32, 12);
+    const coneIn = new THREE.ConeGeometry(9, 25, 12);
+    const addCone = (pos, outDir) => {
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), outDir);
+      const o = new THREE.Mesh(coneOut, ink); o.position.copy(pos); o.quaternion.copy(q); o.renderOrder = 2000; g.add(o);
+      const m = new THREE.Mesh(coneIn, tape); m.position.copy(pos); m.quaternion.copy(q); m.renderOrder = 2001; g.add(m);
+    };
+    addCone(a.clone().addScaledVector(dir, -16), dir.clone().negate());
+    addCone(b.clone().addScaledVector(dir, 16), dir.clone());
+  }
+  // Uchwyty (kule) na końcach pomiaru.
+  for (const p of [a, b]) {
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(21, 16, 12), ink); halo.position.copy(p); halo.renderOrder = 2001; g.add(halo);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(17, 16, 12), tape); m.position.copy(p); m.renderOrder = 2002; g.add(m);
+  }
   threeScene.add(g);
   measureVis = g;
-  const mid = a.clone().add(bb).multiplyScalar(0.5);
+  const mid = a.clone().add(b).multiplyScalar(0.5);
   const c = cam || camera;
   const v = mid.clone().project(c);
   const wrap = store.$('viewport-wrap');
   const r = wrap ? wrap.getBoundingClientRect() : { left: 0, top: 0, width: 1, height: 1 };
   const lbl = document.createElement('div');
   lbl.id = 'measure-label';
-  lbl.textContent = Math.round(dist) + ' mm (' + (dist / 10).toFixed(1) + ' cm) · ' + axis;
-  lbl.style.cssText = 'position:absolute;z-index:9999;pointer-events:none;background:rgba(16,17,21,.9);color:#ffd166;border:1px solid rgba(255,209,102,.5);border-radius:6px;padding:4px 8px;font:600 12px system-ui;white-space:nowrap;transform:translate(-50%,-140%)';
+  lbl.className = 'measure-tape-label';
+  lbl.innerHTML = '<div class="mt-total">' + Math.round(total) + ' mm</div>' +
+    '<div class="mt-deltas"><span>ΔX ' + Math.round(dx) + ' mm</span><span>ΔY ' + Math.round(dy) + ' mm</span><span>ΔZ ' + Math.round(dz) + ' mm</span></div>';
   lbl.style.left = ((v.x * 0.5 + 0.5) * r.width) + 'px';
   lbl.style.top = ((-v.y * 0.5 + 0.5) * r.height) + 'px';
   if (wrap) wrap.appendChild(lbl);
@@ -200,23 +307,51 @@ function setPointer(e) {
   pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 }
 
+// S252: Raycaster (three r160) sprawdza tylko warstwy, nie `visible` — a izolacja trybu Mebel
+// ukrywa CALY elementGroup (rodzica meshy). Sprawdzamy widocznosc cala sciezke rodzicow.
+export function isEffectivelyVisible(o) {
+  for (let p = o; p; p = p.parent) if (p.visible === false) return false;
+  return true;
+}
+
+function layerHidden(el) {
+  const lid = store.layerOfElement(el);
+  const lcfg = store.layers && store.layers[lid];
+  return !!(lcfg && (lcfg.visible === false || lcfg.selectable === false));
+}
+
+// S252: pierwsze trafienie, ktore faktycznie mozna wybrac — pomija obiekty ukryte
+// (takze przez ukrytego rodzica, np. izolacja trybu Mebel) oraz warstwy wylaczone/nieklikalne.
+// `blocked` = promien trafil w mebel ukryty przez izolacje (widoczny wg warstwy, ale z ukrytym
+// rodzicem) — taki klik nie moze zmienic zaznaczenia (inaczej odznaczylby aktywny mebel).
+export function resolvePickHits(hits) {
+  let blocked = false;
+  for (const hit of hits || []) {
+    const o = hit && hit.object;
+    if (!o) continue;
+    const el = store.getEl(o.userData.elId);
+    if (!isEffectivelyVisible(o)) {
+      if (el && !layerHidden(el)) blocked = true;
+      continue;
+    }
+    if (o.userData.isGround) return { hit: null, blocked: false };
+    if (!el) continue;
+    if (layerHidden(el)) continue;
+    return { hit, blocked: false };
+  }
+  return { hit: null, blocked };
+}
+
+export function pickHitFromList(hits) {
+  return resolvePickHits(hits).hit;
+}
+
 function pickHitAt(clientX, clientY, cam, rect) {
   pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, cam);
   const hits = raycaster.intersectObjects(raycasterMeshes, false);
-  for (const hit of hits) {
-    const o = hit.object;
-    if (o.visible === false) continue;
-    if (o.userData.isGround) return null;
-    const el = store.getEl(o.userData.elId);
-    if (!el) continue;
-    const lid = store.layerOfElement(el);
-    const lcfg = store.layers && store.layers[lid];
-    if (lcfg && (lcfg.visible === false || lcfg.selectable === false)) continue;
-    return hit;
-  }
-  return null;
+  return pickHitFromList(hits);
 }
 
 function isTouchPick(e) {
@@ -297,26 +432,27 @@ function pickTouch(e, cam, rect) {
   return { elId: best.elId, point: best.hit.point, normal: best.hit.face ? best.hit.face.normal.clone().transformDirection(o.matrixWorld) : null };
 }
 
-export function pick(e) {
+function pickWithMeta(e) {
   const { cam } = quadView(e);
   if (isQuadView() || !isTouchPick(e)) {
     setPointer(e);
     raycaster.setFromCamera(pointer, cam);
     const hits = raycaster.intersectObjects(raycasterMeshes, false);
-    for (const hit of hits) {
-      const o = hit.object;
-      if (o.visible === false) continue;
-      if (o.userData.isGround) return null;
-      const el = store.getEl(o.userData.elId);
-      if (!el) continue;
-      const lid = store.layerOfElement(el);
-      const lcfg = store.layers && store.layers[lid];
-      if (lcfg && (lcfg.visible === false || lcfg.selectable === false)) continue;
-      return { elId: o.userData.elId, point: hit.point, normal: hit.face ? hit.face.normal.clone().transformDirection(o.matrixWorld) : null };
-    }
-    return null;
+    const res = resolvePickHits(hits);
+    if (!res.hit) return { hit: null, blocked: res.blocked };
+    const o = res.hit.object;
+    return { hit: { elId: o.userData.elId, point: res.hit.point, normal: res.hit.face ? res.hit.face.normal.clone().transformDirection(o.matrixWorld) : null }, blocked: false };
   }
-  return pickTouch(e, cam, store.$('canvas').getBoundingClientRect());
+  const t = pickTouch(e, cam, store.$('canvas').getBoundingClientRect());
+  if (t) return { hit: t, blocked: false };
+  setPointer(e);
+  raycaster.setFromCamera(pointer, cam);
+  const res = resolvePickHits(raycaster.intersectObjects(raycasterMeshes, false));
+  return { hit: null, blocked: res.blocked };
+}
+
+export function pick(e) {
+  return pickWithMeta(e).hit;
 }
 
 function pickConnection(e) {
@@ -326,7 +462,7 @@ function pickConnection(e) {
   const hits = raycaster.intersectObjects(connectionMeshes, false);
   for (const hit of hits) {
     const o = hit.object;
-    if (o.visible === false) continue;
+    if (!isEffectivelyVisible(o)) continue;
     return { elId: o.userData.elId, point: hit.point };
   }
   return null;
@@ -337,7 +473,8 @@ function pickHandle(e) {
   setPointer(e);
   raycaster.setFromCamera(pointer, cam);
   const hits = raycaster.intersectObjects(handleMeshes, false);
-  return hits.length ? hits[0].object : null;
+  const h = hits.find((x) => isEffectivelyVisible(x.object));
+  return h ? h.object : null;
 }
 
 // --- Ołówek (jak w SketchUpie): rysowanie prostokąta na powierzchni → nowa płyta ---
@@ -450,16 +587,32 @@ function finishPencil() {
   });
   el.transform = { x: store.round(pos.x, 1), y: store.round(pos.y, 1), z: store.round(pos.z, 1), rx: eul.x, ry: eul.y, rz: eul.z };
   store.state.elements.push(el);
-  store.setMultiSelect([el.id]);
-  store.setPickedGroup(false);
-  store.setSelectedId(el.id);
+  // S185: w trybie Mebel nie auto-zaznaczamy nowej płyty — auto-select + izolacja S150
+  // powodowały, że po narysowaniu ołówkiem widoczna była tylko nowa płyta.
+  const inMebel = store.workMode === 'construction';
+  if (inMebel) {
+    store.setMultiSelect([]);
+    store.setPickedGroup(false);
+    store.setSelectedId(null);
+  } else {
+    store.setMultiSelect([el.id]);
+    store.setPickedGroup(false);
+    store.setSelectedId(el.id);
+  }
   store.hooks.afterStateChange();
-  setSelected(el.id);
+  if (inMebel) {
+    setSelected(null);
+    if (store.hooks.refreshProps) store.hooks.refreshProps();
+  } else {
+    setSelected(el.id);
+  }
   updateDimensions();
 }
 
 export function onPointerDown(e) {
+  if (typeof isWalking === 'function' && isWalking()) return; // S250: w trybie chodzenia canvas sluzy do rozgladania (scene.js), nie do zaznaczania
   if (e.target !== store.$('canvas') || e.button !== 0) return;
+  cancelPendingClick(); // S229: nowy klik anuluje odroczone zaznaczenie poprzedniego
   const v = quadView(e);
   if (store.tool !== 'measure' && measure) clearMeasure();
   hideSnapGuide();
@@ -468,20 +621,20 @@ export function onPointerDown(e) {
     setPointer(e);
     raycaster.setFromCamera(pointer, v.cam);
     const hits = raycaster.intersectObjects(raycasterMeshes, false);
-    let pt = null;
-    if (hits.length) {
+    let pt = null, elId = null;
+    const h0 = hits.find((x) => isEffectivelyVisible(x.object));
+    if (h0) {
       pauseOrbit(); // na obiekcie: bez przesuwania kamery (LPM = pan tylko na pustym tle)
-      pt = hits[0].point.clone();
-      const elId = hits[0].object.userData.elId;
-      if (elId) { const sn = snapMeasurePoint(pt, elId); if (sn) pt = sn; }
+      pt = h0.point.clone();
+      elId = h0.object.userData.elId || null;
     } else {
       const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const p0 = new THREE.Vector3();
       if (raycaster.ray.intersectPlane(plane, p0)) pt = p0;
     }
     if (!pt) return;
-    pt.x = Math.round(pt.x / 5) * 5; pt.y = Math.round(pt.y / 5) * 5; pt.z = Math.round(pt.z / 5) * 5;
-    if (!measure || measure.b) { measure = { a: pt, b: null }; clearMeasureVisual(); }
+    pt = measurePointFromHit(pt, elId, v.cam).pt;
+    if (!measure || measure.b) { measure = { a: pt, b: null }; clearMeasureVisual(); showMeasureStart(pt); }
     else { measure.b = pt; showMeasureVisual(measure.a, measure.b, v.cam); }
     return;
   }
@@ -498,6 +651,10 @@ export function onPointerDown(e) {
       const lel = store.getEl(hitP.elId);
       if (lel && isLampElement(lel)) { pauseOrbit(); toggleLamp(lel.id); }
       else if (lel && isCurtainElement(lel)) { pauseOrbit(); toggleCurtain(lel.id); }
+      else if (lel && isSwitchElement(lel)) { pauseOrbit(); if (lel.appliance === 'wall-switch' || lel.appliance === 'socket-switch') toggleLightsNearSwitch(lel.id); else toggleCeilingLights(); }
+      else if (lel && isCatElement(lel)) { pauseOrbit(); pokeCat(lel.id); }
+      // S318: w Prezentacji pojedynczy klik w skrzydlo/szuflade otwiera i zamyka (drzwi w Mieszkaniu/Pokoju).
+      else if (lel && (lel.type === 'door' || lel.type === 'drawer')) { pauseOrbit(); lel.open = lel.open ? 0 : 1; store.hooks.refreshProps(); }
     }
     return;
   }
@@ -528,7 +685,7 @@ export function onPointerDown(e) {
     const cam = v.cam;
     raycaster.setFromCamera(pointer, cam);
     const hits = raycaster.intersectObjects(panelMeshes, false);
-    const h = hits.find((x) => x.object.visible !== false && x.face);
+    const h = hits.find((x) => isEffectivelyVisible(x.object) && x.face);
     if (!h) return;
     const normal = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, h.point);
@@ -544,7 +701,15 @@ export function onPointerDown(e) {
     updatePencilPreview();
     return;
   }
-  const hit = e.altKey ? (pickConnection(e) || pick(e)) : pick(e);
+  let hit = null, pickBlocked = false;
+  if (e.altKey) {
+    hit = pickConnection(e);
+    if (!hit) { const r = pickWithMeta(e); hit = r.hit; pickBlocked = r.blocked; }
+  } else {
+    const r = pickWithMeta(e); hit = r.hit; pickBlocked = r.blocked;
+  }
+  // S252: klik w niewidoczny mebel (izolacja trybu Mebel) nie zmienia zaznaczenia — nie odznaczaj aktywnego.
+  if (!hit && pickBlocked && store.workMode === 'construction') return;
   const target = hit && hit.elId ? hit.elId : null;
   const el = target ? store.getEl(target) : null;
   const isConn = el ? (el.type === 'confirmat' || el.type === 'eccentric' || el.type === 'through') : false;
@@ -828,7 +993,46 @@ function markDragShadowsThrottled(d) {
 }
 
 export function onPointerMove(e) {
-  if (store.workMode === 'presentation') return;
+  if (typeof isWalking === 'function' && isWalking()) return; // S250: chodzenie — bez kursora-lapki i bez zaznaczania
+  if (store.workMode === 'presentation') {
+    // Kursor "łapki" nad elementami klikalnymi w Prezentacji (lampy, zasłony, przełączniki światła).
+    if (e.target === store.$('canvas') && (!e.pointerType || e.pointerType === 'mouse')) {
+      const c = store.$('canvas');
+      if (c && c.style) {
+        const hit = pick(e);
+        const hel = hit && hit.elId ? store.getEl(hit.elId) : null;
+        c.style.cursor = (hel && (isLampElement(hel) || isCurtainElement(hel) || isSwitchElement(hel) || isCatElement(hel) || hel.type === 'door' || hel.type === 'drawer')) ? 'pointer' : '';
+      }
+    }
+    return;
+  }
+  // S184: Metr — podświetlenie celu (snap do narożników/krawędzi/środków lub siatki) przed kliknięciem.
+  if (store.tool === 'measure') {
+    const c = store.$('canvas');
+    if (c && c.style) c.style.cursor = 'crosshair';
+    const hv = ensureMeasureHover();
+    if (e.target !== c || !quadView(e)) { hv.visible = false; return; }
+    const v = quadView(e);
+    setPointer(e);
+    raycaster.setFromCamera(pointer, v.cam);
+    const hits = raycaster.intersectObjects(raycasterMeshes, false);
+    let pt = null, elId = null;
+    const h0 = hits.find((x) => isEffectivelyVisible(x.object));
+    if (h0) { pt = h0.point.clone(); elId = h0.object.userData.elId || null; }
+    else {
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const p0 = new THREE.Vector3();
+      if (raycaster.ray.intersectPlane(plane, p0)) pt = p0;
+    }
+    if (!pt) { hv.visible = false; return; }
+    const res = measurePointFromHit(pt, elId, v.cam);
+    hv.position.copy(res.pt);
+    hv.visible = true;
+    const r = Math.max(10, worldPerPixel(v.cam, res.pt) * 7);
+    hv.scale.setScalar(r / 16);
+    hv.material.color.setHex(res.snapped ? 0x00e5ff : 0xffd166);
+    return;
+  }
   // Podswietlenie calego mebla pod kursorem w trybie Ustawianie (delikatny niebieski)
   if (!drag && !stretch && !pencil && store.workMode === 'furniture' && (!e.pointerType || e.pointerType === 'mouse')) {
     if (e.target === store.$('canvas')) {
@@ -1177,7 +1381,15 @@ function canRoomSnapDrag(d) {
 function smartSnapDrag(d) {
   if (!d || !d.moved || (store.workMode !== 'furniture' && store.workMode !== 'construction')) return;
   const el = store.getEl(d.elId);
-  if (!el || !el.groupId) return;
+  if (!el) return;
+  // S148: roleta/żaluzje — przyciągnij do okna na ścianie, gdy upuszczone blisko niego.
+  if (isCoverElement(el)) {
+    if (d.members && d.members.length !== 1) return;
+    const fit = snapCoverToOpening(store.room, el, store.openings, { depth: el.depth });
+    if (fit) applyCoverFit(el, fit);
+    return;
+  }
+  if (!el.groupId) return;
   if (!d.members || d.members.length <= 1) return; // tylko cały mebel, nie pojedyncza płyta
   const gid = el.groupId;
   const memberIds = new Set(d.members.map((m) => m.id));
@@ -1233,6 +1445,7 @@ function smartSnapDrag(d) {
 }
 
 export function onPointerUp(e) {
+  if (typeof isWalking === 'function' && isWalking()) return; // S250: nie wlaczaj z powrotem OrbitControls w trybie chodzenia
   resumeOrbit();
   if (pencil) { finishPencil(); return; }
   hideDragArrow();
@@ -1248,6 +1461,8 @@ export function onPointerUp(e) {
   drag = null;
   if (!d) { updateDimensions(); return; }
   if (d.moved) {
+    cancelPendingClick();
+    lastDeferredClick = null;
     if (d.elId && d.elId !== store.selectedId) {
       const el = store.getEl(d.elId);
       if (el) {
@@ -1260,6 +1475,15 @@ export function onPointerUp(e) {
     // Kliknięcie w lampę: Alt+klik zawsze, albo zwykły klik w już zaznaczoną lampę → włącz/wyłącz światło.
     // (Pierwszy klik w trybie edycji tylko zaznacza lampę — nie gasi jej przypadkiem.)
     const lampEl = store.getEl(d.elId);
+    // S268: kot reaguje na klik (miau/mruczenie + podskok) takze poza Prezentacja - w edycji dodatkowo zaznacza.
+    if (lampEl && isCatElement(lampEl) && !d.ctrl) {
+      store.setPickedGroup(d.scope);
+      store.setMultiSelect([d.elId]);
+      setSelected(d.elId);
+      pokeCat(d.elId);
+      updateDimensions();
+      return;
+    }
     const wasSelectedOnly = store.selectedId === d.elId && store.multiSelect.length === 1 && store.multiSelect[0] === d.elId;
     if (lampEl && isLampElement(lampEl) && ((e && e.altKey) || wasSelectedOnly)) {
       store.setPickedGroup(d.scope);
@@ -1278,18 +1502,50 @@ export function onPointerUp(e) {
       updateDimensions();
       return;
     }
+    // Kliknięcie w przełącznik światła: Alt+klik albo klik w już zaznaczony przełącznik → gaś/zapal światło na górze.
+    // (Pierwszy klik w edycji tylko zaznacza przełącznik - nie gasi światła przypadkiem.)
+    if (lampEl && isSwitchElement(lampEl) && ((e && e.altKey) || wasSelectedOnly)) {
+      store.setPickedGroup(d.scope);
+      store.setMultiSelect([d.elId]);
+      setSelected(d.elId);
+      if (lampEl.appliance === 'wall-switch' || lampEl.appliance === 'socket-switch') toggleLightsNearSwitch(lampEl.id); else toggleCeilingLights();
+      updateDimensions();
+      return;
+    }
     if (d.ctrl) {
+      cancelPendingClick();
       const idx = store.multiSelect.indexOf(d.elId);
       if (idx >= 0) store.multiSelect.splice(idx, 1);
       else store.multiSelect.push(d.elId);
       store.setPickedGroup(false);
       setSelected(d.elId);
+    } else if (store.workMode === 'furniture' && isDblclickTarget(store.getEl(d.elId))) {
+      // S229: w Pokoju klik na drzwiach/szufladzie/klamce: poczekaj na ewentualny drugi klik (dwuklik otwiera/zamyka).
+      if (pendingClick && pendingClick.elId !== d.elId) cancelPendingClick();
+      if (!pendingClick) {
+        const prev = { selectedId: store.selectedId, multiSelect: (store.multiSelect || []).slice(), pickedGroup: store.pickedGroup };
+        const elId = d.elId, scope = d.scope;
+        const timer = setTimeout(() => {
+          if (!pendingClick || pendingClick.timer !== timer) return;
+          pendingClick = null;
+          lastDeferredClick = { prev, elId, at: Date.now() };
+          if (store.workMode !== 'furniture' || !store.getEl(elId)) return;
+          store.setPickedGroup(scope);
+          store.setMultiSelect([elId]);
+          setSelected(elId);
+          updateDimensions();
+        }, DBLCLICK_SELECT_DELAY_MS);
+        pendingClick = { timer, prev, elId };
+      }
     } else {
+      cancelPendingClick();
       store.setPickedGroup(d.scope);
       store.setMultiSelect([d.elId]);
       setSelected(d.elId);
     }
   } else {
+    cancelPendingClick();
+    lastDeferredClick = null;
     store.setMultiSelect([]);
     store.setPickedGroup(false);
     setSelected(null);
@@ -1306,12 +1562,35 @@ export function onPointerUp(e) {
   }
 }
 
+// S263: wysuw koszy cargo ? jesli w grupie jest front pullout, otwiera sie front; inaczej kosze
+// wysuwaja sie same (np. modul cargo w szafie przesuwnej z kreatora mebla).
+export function toggleCargoOpen(el) {
+  if (!el) return false;
+  const all = store.state.elements || [];
+  const front = (el.cargoGroup && all.find((x) => x && x.doorType === 'pullout' && x.cargoGroup === el.cargoGroup)) || all.find((x) => x && x.doorType === 'pullout' && x.groupId === el.groupId);
+  if (front) { front.open = front.open ? 0 : 1; return true; }
+  const members = (el.cargoGroup ? all.filter((x) => x && x.cargoGroup === el.cargoGroup) : [el]).filter((x) => x && x.type === 'appliance');
+  if (!members.length) return false;
+  const target = members.some((x) => x.open) ? 0 : 1;
+  members.forEach((x) => { x.open = target; });
+  return true;
+}
+
 export function onDoubleClick(e) {
   if (e.target !== store.$('canvas')) return;
   const hit = pick(e);
   if (!hit || !hit.elId) return;
   const el = store.getEl(hit.elId);
   if (!el) return;
+  // S229: dwuklik w Pokoju (furniture) — otwiera/zamyka od razu, bez zaznaczania i bez nakładki.
+  // Anuluje odroczone zaznaczenie z pierwszego kliku (a przy wolnym dwukliku przywraca poprzedni wybór).
+  if (pendingClick || (lastDeferredClick && lastDeferredClick.elId === el.id && Date.now() - lastDeferredClick.at < 1000)) {
+    const slowPrev = (lastDeferredClick && lastDeferredClick.elId === el.id && Date.now() - lastDeferredClick.at < 1000) ? lastDeferredClick.prev : null;
+    const prev = slowPrev || (pendingClick && pendingClick.elId === el.id ? pendingClick.prev : null);
+    cancelPendingClick();
+    lastDeferredClick = null;
+    if (prev) restoreSelection(prev);
+  }
   // Łóżko ze stelażem podnoszonym: podwójny klik podnosi/opuszcza stelaż z materacem
   if (el.liftPart) {
     const gid = el.groupId;
@@ -1319,6 +1598,11 @@ export function onDoubleClick(e) {
     const target = parts.some((x) => x.open) ? 0 : 1;
     parts.forEach((x) => { x.open = target; });
     store.hooks.refreshProps();
+    return;
+  }
+  // S263: dwuklik na koszu cargo/segregacji ? wysuwa (lub chowa) kosze / front pullout.
+  if (el.type === 'appliance' && (el.appliance === 'cargo-basket' || el.appliance === 'waste-bin')) {
+    if (toggleCargoOpen(el)) store.hooks.refreshProps();
     return;
   }
   if (el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds')) {

@@ -7,4 +7,4 @@ export const defaults = {
   materialId: null, width: 800, height: 720, depth: 560, thickness: 18,
   shelfCount: 0, doors: 2, drawers: 0, drawerThickness: 18,
   connectionTop: 'eccentric', connectionBottom: 'confirmat',
-  doorMount: 'external', doorOpenDir: 'left', backType: 'board', backMount: 'rear', topOverlap: 'top', legsOn: true, legs: 100, noTop: true };
+  doorMount: 'external', doorOpenDir: 'left', backType: 'mdf', backMount: 'rear', topOverlap: 'top', legsOn: true, legs: 100, noTop: true, drainer: false };

@@ -4,16 +4,27 @@ import * as store from './store.js';
 import * as bom from './bom.js';
 import * as cut from './cut.js';
 import * as pricing from './pricing.js';
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
 import { drawerSystemFor, drawerDims } from './drawer-systems.js';
 import { slidingSystemById } from './sliding-systems.js';
 import { handleById } from './handles.js';
 import { eccentricVariant, throughVariant } from './connectors.js';
 import { confirmatSku, eccentricSku, throughSku, hingeSku, runnerSku, handleSku, slidingSku, hardwareSku } from './fitting-skus.js';
+import { LIGHT_BOM_ITEMS } from './light-kit.js';
 
 function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function zl(n) { return r2(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł'; }
 function qtyFmt(n) { return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 }); }
+function tv(key, vars) {
+  let s = t(key);
+  if (vars) Object.keys(vars).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
+  return s;
+}
+function numLocale(n) {
+  const lang = getLang();
+  try { return Number(n).toLocaleString(lang === 'pl' ? 'pl-PL' : 'en-US', { maximumFractionDigits: 2 }); }
+  catch (e) { return String(n).replace('.', ','); }
+}
 function shopPrice(key, fallback) {
   const sp = pricing.PRICES.shop || {};
   const v = sp[key];
@@ -70,7 +81,10 @@ export function computeShopping(scope, opts) {
   // 1) PŁYTY — arkusze 2800×2070 wg rozkroju per materiał albo wariant cięty na wymiar (m²).
   const bw = cut.DEFAULT_BOARD_W, bh = cut.DEFAULT_BOARD_H, kerf = cut.DEFAULT_KERF;
   const boardArea = (bw * bh) / 1e6;
-  const plan = cut.computeCutPlan(bw, bh, kerf, scope);
+  // Tryb „arkusze” korzysta z rozkroju auto (cała płyta / połówka 1400×2070).
+  const autoRes = boardMode === 'sheets' ? cut.computeCutPlanAuto(kerf, scope) : null;
+  const plan = autoRes ? autoRes.plan : cut.computeCutPlan(bw, bh, kerf, scope);
+  const useHalf = !!(autoRes && autoRes.mode === 'half');
   const boardItems = [];
   const matById = (id) => (store.state.materials || []).find((m) => m.id === id) || null;
   const matByName = (name, t2) => (store.state.materials || []).find((m) => m.name === name && Math.abs((m.thickness || 18) - t2) < 0.01) || null;
@@ -88,6 +102,15 @@ export function computeShopping(scope, opts) {
         group: 'boards', name: t('shop.item.boardCut') + ': ' + g.mat + ' ' + g.t + ' mm',
         qty: area, unit: t('shop.unit.m2'), unitPrice: r2(priceM2), total: r2(area * priceM2),
         note: t('shop.note.formats') + ': ' + sheets
+      });
+    } else if (useHalf) {
+      const halves = g.count;
+      const eq = halves / 2;
+      const up = pricing.halfSheetPrice(md) || r2(boardArea * priceM2 / 2);
+      boardItems.push({
+        group: 'boards', name: t('shop.item.boardHalf') + ': ' + g.mat + ' ' + g.t + ' mm',
+        qty: halves, unit: t('shop.unit.half'), unitPrice: up, total: r2(halves * up),
+        note: tv(eq === 1 ? 'shop.note.halfOne' : 'shop.note.half', { w: cut.HALF_BOARD_W, h: cut.HALF_BOARD_H, n: halves, eq: numLocale(eq) })
       });
     } else {
       const up = r2(boardArea * priceM2);
@@ -157,6 +180,16 @@ export function computeShopping(scope, opts) {
     const up = r2(pricing.PRICES.hardware.eccentric);
     fitItems.push({ group: 'fittings', sku: eccentricSku(null), name: t('shop.item.eccentric'), qty: hw.eccentric, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.eccentric * up), note: '' });
   }
+  // S169: 2 kołki meblowe Ø8×30 do każdego mimośrodu (SKU + cena z PRICES.hardware)
+  if (hw.dowel > 0) {
+    const up = r2(pricing.PRICES.hardware.dowel);
+    fitItems.push({ group: 'fittings', sku: hardwareSku('dowel'), name: t('shop.item.dowel'), qty: hw.dowel, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.dowel * up), note: '' });
+  }
+  // S178: bolce podpółkowe (4 szt. na półkę, SKU belmeb-bolec-polkowy)
+  if (hw.shelfPin > 0) {
+    const up = r2(pricing.PRICES.hardware.shelfPin);
+    fitItems.push({ group: 'fittings', sku: hardwareSku('shelfPin'), name: t('hw.shelfPin'), qty: hw.shelfPin, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.shelfPin * up), note: '' });
+  }
   const throughList = (b.throughVariants || []);
   let throughInVariants = 0;
   throughList.forEach(([id, cnt]) => {
@@ -174,6 +207,7 @@ export function computeShopping(scope, opts) {
   const hingeMap = new Map();
   els.forEach((el) => {
     if (el.type !== 'door' || el.light) return;
+    if (el.doorType === 'flap' || el.hingeType === 'flap') return; // S158: zawiasy klapowe liczone osobno (flapHinge)
     const cnt = Number(el.hingeCount) || 0;
     if (cnt <= 0) return;
     const model = pricing.hingeModel(el.hingeModel);
@@ -209,17 +243,58 @@ export function computeShopping(scope, opts) {
     const up = r2(pricing.PRICES.hardware.suspension);
     fitItems.push({ group: 'fittings', sku: hardwareSku('suspension'), name: t('shop.item.suspension'), qty: hw.suspension, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.suspension * up), note: '' });
   }
-  if (hw.cargo > 0) {
-    const up = r2(pricing.PRICES.hardware.cargo);
-    fitItems.push({ group: 'fittings', sku: hardwareSku('cargo'), name: t('shop.item.cargo'), qty: hw.cargo, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.cargo * up), note: '' });
-  }
-  if (hw.waste > 0) {
-    const up = r2(pricing.PRICES.hardware.waste || shopPrice('waste', 240));
-    fitItems.push({ group: 'fittings', sku: hardwareSku('waste'), name: t('shop.item.waste'), qty: hw.waste, unit: t('shop.unit.set'), unitPrice: up, total: r2(hw.waste * up), note: '' });
-  }
+  // S157: kosze kuchenne (cargo 150-500, Maxima), segregacja odpadów, ociekacz GTV, reling.
+  const addHwItem = (key, label, qty, unit, unitPrice) => {
+    if (!(qty > 0)) return;
+    const up = r2(unitPrice);
+    fitItems.push({ group: 'fittings', sku: hardwareSku(key), name: label, qty: qty, unit: unit, unitPrice: up, total: r2(qty * up), note: '' });
+  };
+  [[ 'cargo150', 150 ], [ 'cargo200', 200 ], [ 'cargo250', 250 ], [ 'cargo300', 300 ], [ 'cargo400', 400 ], [ 'cargo500', 500 ], [ 'cargo600', 600 ]].forEach(([key, w]) => {
+    addHwItem(key, t('shop.item.cargoW').split('{w}').join(String(w)), hw[key], t('shop.unit.set'), pricing.PRICES.hardware[key] || pricing.PRICES.hardware.cargo);
+  });
+  addHwItem('cargoMaxima', t('shop.item.cargoMaxima'), hw.cargoMaxima, t('shop.unit.set'), pricing.PRICES.hardware.cargoMaxima);
+  addHwItem('cargo', t('shop.item.cargo'), hw.cargo, t('shop.unit.set'), pricing.PRICES.hardware.cargo);
+  addHwItem('waste', t('shop.item.waste'), hw.waste, t('shop.unit.set'), pricing.PRICES.hardware.waste || shopPrice('waste', 240));
+  addHwItem('waste2x15', t('shop.item.waste2x15'), hw.waste2x15, t('shop.unit.set'), pricing.PRICES.hardware.waste2x15);
+  addHwItem('waste3x15', t('shop.item.waste3x15'), hw.waste3x15, t('shop.unit.set'), pricing.PRICES.hardware.waste3x15);
+  addHwItem('ociekacz', t('shop.item.ociekacz'), hw.ociekacz, t('shop.unit.set'), pricing.PRICES.hardware.ociekacz);
+  addHwItem('reling', t('shop.item.reling'), hw.reling, t('shop.unit.pcs'), pricing.PRICES.hardware.reling);
+  // S233: mechanizmy narożne (karuzela 3/4, LeMans, Magic corner)
+  addHwItem('karuzela34', t('shop.item.karuzela34'), hw.karuzela34, t('shop.unit.set'), pricing.PRICES.hardware.karuzela34);
+  addHwItem('lemans', t('shop.item.lemans'), hw.lemans, t('shop.unit.set'), pricing.PRICES.hardware.lemans);
+  addHwItem('magicCorner', t('shop.item.magicCorner'), hw.magicCorner, t('shop.unit.set'), pricing.PRICES.hardware.magicCorner);
+  // S162: wkręty do prowadnic szuflad 4×16 (1:1 z otworami runner)
+  addHwItem('runnerScrew', t('shop.item.runnerScrew'), hw.runnerScrew, t('shop.unit.pcs'), pricing.PRICES.hardware.runnerScrew);
+  // S161: drobne okucia Belmeb (kratki meblowe, zamki, zatrzask, odbojniki)
+  addHwItem('grilleK1', t('shop.item.grilleK1'), hw.grilleK1, t('shop.unit.pcs'), pricing.PRICES.hardware.grilleK1);
+  addHwItem('grilleK2', t('shop.item.grilleK2'), hw.grilleK2, t('shop.unit.pcs'), pricing.PRICES.hardware.grilleK2);
+  addHwItem('grilleK3', t('shop.item.grilleK3'), hw.grilleK3, t('shop.unit.pcs'), pricing.PRICES.hardware.grilleK3);
+  addHwItem('lockSiso', t('shop.item.lockSiso'), hw.lockSiso, t('shop.unit.pcs'), pricing.PRICES.hardware.lockSiso);
+  addHwItem('lockGtv', t('shop.item.lockGtv'), hw.lockGtv, t('shop.unit.pcs'), pricing.PRICES.hardware.lockGtv);
+  addHwItem('lockMaster', t('shop.item.lockMaster'), hw.lockMaster, t('shop.unit.pcs'), pricing.PRICES.hardware.lockMaster);
+  addHwItem('latch', t('shop.item.latch'), hw.latch, t('shop.unit.pcs'), pricing.PRICES.hardware.latch);
+  addHwItem('bumper', t('shop.item.bumper'), hw.bumper, t('shop.unit.pcs'), pricing.PRICES.hardware.bumper);
+  // S160: oswietlenie meblowe - profile LED/COB, zasilacze, czujniki, sciemniacz
+  LIGHT_BOM_ITEMS.forEach((it) => {
+    addHwItem(it.key, t(it.nameKey), hw[it.key], t(it.unit === 'mb' ? 'shop.unit.mb' : 'shop.unit.pcs'), pricing.PRICES.hardware[it.key]);
+  });
   if (hw.gasLift > 0) {
     const up = r2(pricing.PRICES.hardware.gasLift || 35);
     fitItems.push({ group: 'fittings', sku: hardwareSku('gasLift'), name: t('shop.item.gasLift'), qty: hw.gasLift, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.gasLift * up), note: '' });
+  }
+  // S158: podnosniki Blum Aventos (HK/HL/HF), silowniki i zawiasy klapowe
+  [['aventosHk', 'shop.item.aventosHk'], ['aventosHl', 'shop.item.aventosHl'], ['aventosHf', 'shop.item.aventosHf']].forEach(([key, labelKey]) => {
+    if (!(hw[key] > 0)) return;
+    const up = r2(pricing.PRICES.hardware[key] || 0);
+    fitItems.push({ group: 'fittings', sku: hardwareSku(key), name: t(labelKey), qty: hw[key], unit: t('shop.unit.set'), unitPrice: up, total: r2(hw[key] * up), note: '' });
+  });
+  if (hw.liftStrut > 0) {
+    const up = r2(pricing.PRICES.hardware.liftStrut || 40);
+    fitItems.push({ group: 'fittings', sku: hardwareSku('liftStrut'), name: t('shop.item.liftStrut'), qty: hw.liftStrut, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.liftStrut * up), note: '' });
+  }
+  if (hw.flapHinge > 0) {
+    const up = r2(pricing.PRICES.hardware.flapHinge || 15);
+    fitItems.push({ group: 'fittings', sku: hardwareSku('flapHinge'), name: t('shop.item.flapHinge'), qty: hw.flapHinge, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.flapHinge * up), note: '' });
   }
   if (hw.legs > 0) {
     const up = r2(pricing.PRICES.hardware.legs || shopPrice('leg', 13));
@@ -249,7 +324,7 @@ export function computeShopping(scope, opts) {
 
   // 3b) AGD KUCHENNE (zlew, piekarnik, płyta, okap itd.) — elementy oznaczone kitchenRun.
   const agdItems = [];
-  const AGD_PRICE = { oven: ['ovenBuilt', 1800], cooktop: ['inductionHob', 900], sink: ['kitchenSink', 450], hoodbuilt: ['hoodBuilt', 600], dishwasher: ['dishwasher', 1600] };
+  const AGD_PRICE = { oven: ['ovenBuilt', 1800], cooktop: ['inductionHob', 900], sink: ['kitchenSink', 450], hoodbuilt: ['hoodBuilt', 600], 'hood-island': ['hoodIsland', 1400], hoker: ['hoker', 450], dishwasher: ['dishwasher', 1600], microwave: ['microwaveBuilt', 800], 'fridge-under': ['fridgeUnder', 2200] };
   const agdSeen = new Map();
   els.forEach((el) => {
     if (!el || !el.kitchenRun) return;
@@ -275,11 +350,7 @@ export function computeShopping(scope, opts) {
     const up = r2(shopPrice('glue', 24));
     accItems.push({ group: 'accessories', name: t('shop.item.glue'), qty, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(qty * up), note: t('shop.note.est') });
   }
-  const connCnt = (Number(hw.confirmat) || 0) + (Number(hw.eccentric) || 0);
-  if (connCnt > 0) {
-    const up = r2(shopPrice('dowel', 0.18));
-    accItems.push({ group: 'accessories', name: t('shop.item.dowel'), qty: connCnt, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(connCnt * up), note: t('shop.note.est') });
-  }
+  // S169: kołki meblowe są w grupie Okucia (2 szt. na mimośród, z SKU) — nie dublujemy ich w akcesoriach.
   if (backArea > 0) {
     const qty = Math.max(1, Math.ceil(backArea / 3));
     const up = r2(shopPrice('tapeRoll', 14));
@@ -294,7 +365,7 @@ export function computeShopping(scope, opts) {
   const vatPct = Number(ps.vatPct) || 0;
   const vat = r2(net * vatPct / 100);
   const gross = r2(net + vat);
-  return { groups, totals: { net, vat, vatPct, gross }, boardMode };
+  return { groups, totals: { net, vat, vatPct, gross }, boardMode, boardAuto: autoRes ? { mode: autoRes.mode, halves: autoRes.halves, sheets: autoRes.sheets, boardW: autoRes.boardW, boardH: autoRes.boardH } : null };
 }
 
 export function shopHTML(scope, opts) {

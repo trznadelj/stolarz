@@ -148,6 +148,47 @@ export const MODULE_LIBRARY = [
     dims: { w: 300, h: 720, d: 560 },
     params: { width: 300, height: 720, depth: 560, doors: 1, shelfCount: 3 }
   },
+  // S157: kosze kuchenne Belmeb / GTV — cargo 150, Maxima (2 kosze), segregacja odpadów 2×15 / 3×15.
+  {
+    id: 'szafka-cargo-150',
+    category: 'kitchen',
+    kind: 'szafka-cargo',
+    icon: '🥫',
+    labelKey: 'kt.type.cargo150',
+    specKey: 'tpl.cargo',
+    dims: { w: 150, h: 720, d: 560 },
+    params: { width: 150, height: 720, depth: 560, doors: 1, shelfCount: 3 }
+  },
+  {
+    id: 'szafka-cargo-maxima-300',
+    category: 'kitchen',
+    kind: 'szafka-cargo',
+    icon: '🥫',
+    labelKey: 'kt.type.cargoMaxima',
+    specKey: 'tpl.cargo',
+    dims: { w: 300, h: 720, d: 560 },
+    params: { width: 300, height: 720, depth: 560, doors: 1, shelfCount: 2, cargoMaxima: true }
+  },
+  {
+    id: 'szafka-kosz-2x15-450',
+    category: 'kitchen',
+    kind: 'szafka-kosz',
+    icon: '♻️',
+    labelKey: 'kt.type.waste2x15',
+    specKey: 'tpl.wasteCabinet',
+    dims: { w: 450, h: 720, d: 560 },
+    params: { width: 450, height: 720, depth: 560, doors: 0, wasteConfig: '2x15' }
+  },
+  {
+    id: 'szafka-kosz-3x15-600',
+    category: 'kitchen',
+    kind: 'szafka-kosz',
+    icon: '♻️',
+    labelKey: 'kt.type.waste3x15',
+    specKey: 'tpl.wasteCabinet',
+    dims: { w: 600, h: 720, d: 560 },
+    params: { width: 600, height: 720, depth: 560, doors: 0, wasteConfig: '3x15' }
+  },
 
   // ── Garderoby ──
   {

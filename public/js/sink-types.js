@@ -54,6 +54,54 @@ export const SINK_GEOM = {
 export const KITCHEN_SINK = {
   width: 560,
   depth: 460,
-  zOffset: 40,
-  cutoutFront: 40
+  zOffset: 40
 };
+
+// Wycięcie w blacie pod zlew (S152): zawsze MNIEJSZE od zewnętrznych wymiarów zlewu.
+// - zlew nablatowy: ramka (rimW 46 mm stal / 56 mm ceramika) zakrywa krawędź otworu — zakładka 20 mm na stronę;
+// - undermount: bez ramki, otwór mniejszy od wanny o 6 mm (3 mm na stronę), żeby blat zakrył górną krawędź misy.
+export const SINK_CUTOUT = {
+  rimOverlap: 20,
+  underGap: 6
+};
+
+// Zlew w kuchni (kreator 2D) dopasowany do szerokości szafki pod zlew: 560 max, 300 min, 20 mm zapasu z każdej strony.
+// Ta sama formuła dla dekoracji zlewu (appliances.js) i wycięcia blatu (kitchen.js).
+export function kitchenSinkSize(itemWidth) {
+  const iw = Number(itemWidth) || 0;
+  return {
+    w: Math.min(KITCHEN_SINK.width, Math.max(300, iw - 40)),
+    d: KITCHEN_SINK.depth
+  };
+}
+
+// Prostokąt wanny zlewu w układzie lokalnym zlewu (x wzdłuż szerokości, z w głąb, +z = przód):
+// dla nablatowych to światło ramki (wewnętrzne krawędzie), dla undermount — zewnętrzne krawędzie wanny pod blatem.
+export function sinkTubRect(type, w, d) {
+  const sType = normalizeSinkType(type);
+  const ww = Number(w) || KITCHEN_SINK.width, dd = Number(d) || KITCHEN_SINK.depth;
+  if (sType === 'undermount') return { x0: -ww / 2 + 2, x1: ww / 2 - 2, z0: -dd / 2 + 10, z1: dd / 2 - 10 };
+  const rimW = sType === 'ceramic' ? SINK_GEOM.rimWceramic : SINK_GEOM.rimW;
+  return { x0: -ww / 2 + rimW, x1: ww / 2 - rimW, z0: -dd / 2 + rimW, z1: dd / 2 - rimW };
+}
+
+// Wymiary wycięcia w blacie pod zlew danego typu i rozmiaru (sinkW × sinkD = zewnętrzne wymiary zlewu).
+export function sinkCutoutFor(type, sinkW, sinkD) {
+  const sType = normalizeSinkType(type);
+  const ww = Number(sinkW) || KITCHEN_SINK.width, dd = Number(sinkD) || KITCHEN_SINK.depth;
+  if (sType === 'undermount') {
+    const t = sinkTubRect(sType, ww, dd);
+    return {
+      w: Math.max(20, Math.round(t.x1 - t.x0 - SINK_CUTOUT.underGap)),
+      d: Math.max(20, Math.round(t.z1 - t.z0 - SINK_CUTOUT.underGap))
+    };
+  }
+  const rimW = sType === 'ceramic' ? SINK_GEOM.rimWceramic : SINK_GEOM.rimW;
+  // Nie schodzimy poniżej światła misy (w − 2*rimW): wycięcie musi być szersze niż wnętrze wanny,
+  // a węższe niż zewnętrzna krawędź zlewu (ramka zakrywa krawędź otworu).
+  const minW = ww - 2 * rimW + 2, minD = dd - 2 * rimW + 2;
+  return {
+    w: Math.round(Math.max(minW, ww - 2 * SINK_CUTOUT.rimOverlap)),
+    d: Math.round(Math.max(minD, dd - 2 * SINK_CUTOUT.rimOverlap))
+  };
+}

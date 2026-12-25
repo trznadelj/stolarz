@@ -179,7 +179,7 @@ test('VR XR: klatka z gogli ma tekstury i kolory pokoju (bez przepalonej bieli i
       if (sc.buildScene) sc.buildScene();
       let red = 0, edgeLines = 0;
       sc.scene.traverse((o) => {
-        if (o.isLineSegments && o.material && o.material.color && o.material.color.getHex() === 0x111111) edgeLines++;
+        if (o.isLineSegments && o.material && o.material.color && (o.material.color.getHex() === 0x111111 || o.material.color.getHex() === 0x0b2239)) edgeLines++;
         if (!o.isMesh) return;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         if (ms.some((m) => m && m.color && m.color.getHex() === 0xff3333)) red++;
@@ -214,7 +214,7 @@ test('VR XR: klatka z gogli ma tekstury i kolory pokoju (bez przepalonej bieli i
       let red = 0, mapped = 0, xrayMats = 0, edgeLines = 0;
       const seen = new Set();
       sc.scene.traverse((o) => {
-        if (o.isLineSegments && o.material && o.material.color && o.material.color.getHex() === 0x111111) edgeLines++;
+        if (o.isLineSegments && o.material && o.material.color && (o.material.color.getHex() === 0x111111 || o.material.color.getHex() === 0x0b2239)) edgeLines++;
         if (!o.isMesh) return;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         if (ms.some((m) => m && m.map)) mapped++;
@@ -290,7 +290,7 @@ test('VR XR: klatka z gogli ma tekstury i kolory pokoju (bez przepalonej bieli i
       await new Promise((r) => setTimeout(r, 200));
       let xrayMats = 0, edgeLines = 0, red = 0;
       sc.scene.traverse((o) => {
-        if (o.isLineSegments && o.material && o.material.color && o.material.color.getHex() === 0x111111) edgeLines++;
+        if (o.isLineSegments && o.material && o.material.color && (o.material.color.getHex() === 0x111111 || o.material.color.getHex() === 0x0b2239)) edgeLines++;
         if (!o.isMesh) return;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
         if (ms.some((m) => m && typeof m.name === 'string' && m.name.indexOf('m-') === 0 && m.transparent && Math.abs(m.opacity - 0.35) < 1e-6)) xrayMats++;

@@ -45,6 +45,8 @@ test('S131: lodowka do zabudowy — fronty biora material kuchni i zmieniaja sie
   kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
   const fr = fridgeDecoEl();
   assert.equal(fr.materialId, 'm-white18', 'dekor lodowki dziedziczy material kuchni przy wstawieniu');
+  // S244e: lodowka w kuchni rysuje wnetrze (fronty sa osobnymi drzwiami) - tu badamy material frontow deko, wiec wlaczamy je na probe
+  delete fr.fridgeInterior;
   assert.equal(frontNames(fr).filter((n) => n.startsWith('m-white18')).length, 2, 'dwa fronty w materiale bialym');
 
   const changed = kitchen.applyRunMaterial('m-green18');

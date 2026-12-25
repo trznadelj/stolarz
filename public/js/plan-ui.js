@@ -7,6 +7,7 @@ import * as windowTypes from './window-types.js';
 import { planDXF } from './plan-dxf.js';
 import { dxfWalls } from './plan-dxf-import.js';
 import * as i18n from './i18n.js';
+import * as furniturePrint from './furniture-print.js';
 
 const $ = (id) => document.getElementById(id);
 const PLAN_BG_KEY = 'stolarz_plan_bg';
@@ -31,11 +32,20 @@ export function planSetToolUI(t) {
     const b = $(id);
     if (b) b.classList.toggle('active', id === 'plan-tool-' + m);
   });
+  // S215: kontekstowa plakietka na płótnie — pokazuje tylko aktywne narzędzie rysowania.
+  const status = $('plan-tool-status');
+  if (status) {
+    const key = m === 'wall' ? 'plan.tool.wall' : (m === 'label' ? 'plan.tool.label' : '');
+    status.textContent = key ? i18n.t(key) : '';
+    status.classList.toggle('hidden', !key);
+  }
   drawPlanFull();
 }
 
 const bgMsg = (key) => { const el = $('plan-bg-msg'); if (el) el.textContent = key ? i18n.t(key) : ''; };
 const dxfMsg = (text) => { const el = $('plan-dxf-msg'); if (el) el.textContent = text || ''; };
+let refreshOpeningPanel = null;
+let refreshWallPanel = null;
 
 export const savePlanBg = () => {
   try {
@@ -71,6 +81,9 @@ export function refreshPlanAfterLoad() {
   savePlanBg();
   plan.redrawPlans();
   if (plan.validatePlanOpeningSelection) plan.validatePlanOpeningSelection();
+  if (refreshOpeningPanel) refreshOpeningPanel(true);
+  if (plan.validatePlanWallSelection) plan.validatePlanWallSelection();
+  if (refreshWallPanel) refreshWallPanel(true);
 }
 
 export function initPlanUI(deps) {
@@ -220,6 +233,7 @@ export function initPlanUI(deps) {
     if (openingMsgEl) openingMsgEl.textContent = openingMsg ? tf(openingMsg, openingMsgVars) : '';
   };
   plan.setPlanOpeningSelectCb(() => { openingMsg = ''; openingMsgVars = null; syncOpeningPanel(true); });
+  refreshOpeningPanel = syncOpeningPanel;
   if ($('opening-panel-close')) $('opening-panel-close').onclick = () => { plan.selectPlanOpening(null); };
 
   const applyOpeningSizeFromPanel = () => {
@@ -304,11 +318,114 @@ export function initPlanUI(deps) {
     posInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); posInput.blur(); } });
   }
 
+  // S147: panel zaznaczonej ściany w rzucie (mury działowe planWalls + 4 ściany pomieszczenia).
+  const wallPanel = $('plan-wall-panel');
+  const syncWallPanel = (force) => {
+    if (!wallPanel) return;
+    const sel = plan.getSelectedWall ? plan.getSelectedWall() : null;
+    if (!sel) {
+      wallPanel.classList.add('hidden');
+      return;
+    }
+    wallPanel.classList.remove('hidden');
+    const isPlan = sel.kind === 'planWall';
+    if ($('wall-plan-fields')) $('wall-plan-fields').classList.toggle('hidden', !isPlan);
+    if ($('wall-room-fields')) $('wall-room-fields').classList.toggle('hidden', isPlan);
+    if (isPlan) {
+      const w = sel.wall;
+      if ($('wall-panel-title')) $('wall-panel-title').textContent = i18n.t('plan.wall.panelTitle');
+      if ($('wall-len')) $('wall-len').textContent = Math.round(plan.wallLengthMm(w)) + ' mm';
+      const tEl = $('wall-t'), hEl = $('wall-h');
+      if (tEl && (force || document.activeElement !== tEl)) tEl.value = String(Math.round(Math.max(40, Number(w.t) || 120)));
+      if (hEl && (force || document.activeElement !== hEl)) hEl.value = String(Math.round(Number(w.h) || 0));
+    } else {
+      const side = sel.side;
+      if ($('wall-panel-title')) $('wall-panel-title').textContent = i18n.t('plan.wall.roomTitle') + ': ' + i18n.t('room.wall.' + side);
+      if ($('wall-room-info')) {
+        const len = Math.round(plan.roomWallLength(side, store.room));
+        let info = tf('plan.wall.roomInfo', { len });
+        const sl = Number(store.slope) || 0;
+        if (sl > 0) info += ' · ' + tf('plan.wall.slopeInfo', { drop: Math.round(sl) });
+        $('wall-room-info').textContent = info;
+      }
+    }
+  };
+  refreshWallPanel = syncWallPanel;
+  plan.setPlanWallSelectCb(() => syncWallPanel(true));
+  if ($('wall-panel-close')) $('wall-panel-close').onclick = () => { plan.clearPlanWallSelection(); };
+  const applyWallField = (field) => {
+    const sel = plan.getSelectedWall ? plan.getSelectedWall() : null;
+    if (!sel || sel.kind !== 'planWall') return;
+    const el = $(field === 't' ? 'wall-t' : 'wall-h');
+    const raw = Number(el && el.value);
+    if (!isFinite(raw) || (el && el.value === '')) { syncWallPanel(true); return; }
+    const patch = field === 't' ? { t: raw } : { h: raw };
+    const label = field === 't' ? 'plan.wall.undoThickness' : 'plan.wall.undoHeight';
+    plan.setPlanWallProps(patch, label);
+    syncWallPanel(true);
+  };
+  ['wall-t', 'wall-h'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('change', () => applyWallField(id === 'wall-t' ? 't' : 'h'));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
+  });
+  if ($('wall-del')) $('wall-del').onclick = () => { plan.deleteSelectedWall(); };
+  if ($('wall-room-open')) $('wall-room-open').onclick = () => {
+    const sec = $('sec-room');
+    if (sec) {
+      sec.open = true;
+      try { if (sec.scrollIntoView) sec.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    }
+    const wc = $('wall-color');
+    if (wc && wc.focus) { try { wc.focus(); } catch (e) {} }
+  };
+
   // Interakcja na kanwach rzutu (mały plan w oknie + pełnoekranowy).
-  plan.initPlan($('plan-canvas'), () => { onRoomDirty(); if (store.workMode === 'plan') drawPlanFull(); syncOpeningPanel(); });
-  plan.initPlan($('plan-full-canvas'), () => { onRoomDirty(); syncOpeningPanel(); });
+  plan.initPlan($('plan-canvas'), () => { onRoomDirty(); if (store.workMode === 'plan') drawPlanFull(); syncOpeningPanel(); syncWallPanel(); });
+  plan.initPlan($('plan-full-canvas'), () => { onRoomDirty(); syncOpeningPanel(); syncWallPanel(); });
+  // S253: przyciski zoomu rzutu (44 px, dolny róg na telefonie) + reset widoku.
+  if ($('plan-zoom-in')) $('plan-zoom-in').onclick = () => { plan.zoomPlanBy(1.25); };
+  if ($('plan-zoom-out')) $('plan-zoom-out').onclick = () => { plan.zoomPlanBy(0.8); };
+  if ($('plan-zoom-reset')) $('plan-zoom-reset').onclick = () => { plan.resetPlanView(); };
 
   $('btn-plan').onclick = () => applyWorkMode('plan');
+  // S184: w Rzucie pobieranie/import/druk pod jednym przyciskiem "Plik".
+  const planFileBtn = $('plan-file-btn'), planFileMenu = $('plan-file-menu');
+  if (planFileBtn && planFileMenu) {
+    planFileBtn.onclick = (e) => {
+      e.stopPropagation();
+      const open = planFileMenu.classList.toggle('hidden') === false;
+      planFileBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    planFileMenu.addEventListener('click', (e) => {
+      if (e.target.closest('button')) { planFileMenu.classList.add('hidden'); planFileBtn.setAttribute('aria-expanded', 'false'); }
+    });
+    document.addEventListener('click', (e) => {
+      if (planFileMenu.classList.contains('detached')) return;
+      if (!e.target.closest('#plan-file-menu') && !e.target.closest('#plan-file-btn')) {
+        planFileMenu.classList.add('hidden'); planFileBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  // S185: w Rzucie opcje widoku (siatka/wymiary/tło) pod przyciskiem "Widok" w górnym pasku.
+  const planOptsBtn = $('plan-opts-btn'), planOptsMenu = $('plan-opts-menu');
+  if (planOptsBtn && planOptsMenu) {
+    planOptsBtn.onclick = (e) => {
+      e.stopPropagation();
+      const open = planOptsMenu.classList.toggle('hidden') === false;
+      planOptsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    planOptsMenu.addEventListener('click', (e) => {
+      if (e.target.closest('button')) { planOptsMenu.classList.add('hidden'); planOptsBtn.setAttribute('aria-expanded', 'false'); }
+    });
+    document.addEventListener('click', (e) => {
+      if (planOptsMenu.classList.contains('detached')) return;
+      if (!e.target.closest('#plan-opts-menu') && !e.target.closest('#plan-opts-btn')) {
+        planOptsMenu.classList.add('hidden'); planOptsBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
   if ($('plan-tool-select')) $('plan-tool-select').onclick = () => planSetToolUI('select');
   if ($('plan-tool-wall')) $('plan-tool-wall').onclick = () => planSetToolUI('wall');
   if ($('plan-tool-label')) $('plan-tool-label').onclick = () => planSetToolUI('label');
@@ -333,6 +450,7 @@ export function initPlanUI(deps) {
       try { res = dxfWalls(String(fr.result || ''), { thickness: Number(($('plan-wall-thick') || {}).value) || 120 }); } catch (e) { res = null; }
       if (!res) { dxfMsg(i18n.t('plan.dxfImport.err')); return; }
       if (!res.walls || !res.walls.length) { dxfMsg(i18n.t('plan.dxfImport.empty')); return; }
+      store.pushUndo(i18n.t('plan.undoWall'));
       res.walls.forEach((w) => store.addPlanWall(w));
       dxfMsg(i18n.t('plan.dxfImport.ok').replace('{n}', String(res.walls.length)));
       if (deps.onRoomUpdate) deps.onRoomUpdate();
@@ -348,11 +466,21 @@ export function initPlanUI(deps) {
     let w = null;
     try { w = window.open('', '_blank'); } catch (e) {}
     if (!w) { alert(i18n.t('plan.popupBlocked')); return; }
+    // S220b: przy jednym meblu (bez urzadzonego pokoju) drukujemy rysunek mebla, nie plan pomieszczenia.
+    const one = furniturePrint.singleFurnitureProject((store.state && store.state.elements) || [], (store.state && store.state.groups) || []);
+    if (one) {
+      const html = furniturePrint.buildFurniturePrintHTML(one, { lang: i18n.getLang() });
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 400);
+      return;
+    }
     const title = ((store.state && store.state.name) || i18n.t('plan.printTitle')).replace(/[<>&]/g, '');
     let svg = '';
-    try { svg = plan.exportSVGString(); } catch (e) { svg = ''; }
+    try { svg = plan.exportSVGString({ print: true }); } catch (e) { svg = ''; }
     w.document.open();
-    w.document.write('<!doctype html><html lang="' + i18n.getLang() + '"><head><meta charset="utf-8"><title>' + title + '</title><style>@page{size:A4 landscape;margin:10mm}body{font-family:Arial,Helvetica,sans-serif;margin:12mm;color:#111}h1{font-size:16px;margin:0 0 8px}svg{width:100%;height:auto;display:block}button{margin-bottom:8px;padding:6px 12px;font-size:13px}@media print{button{display:none}}</style></head><body><button onclick="window.print()">🖨 ' + i18n.t('plan.print') + '</button><h1>' + title + ' — ' + i18n.t('plan.printTitle') + '</h1>' + svg + '</body></html>');
+    w.document.write('<!doctype html><html lang="' + i18n.getLang() + '"><head><meta charset="utf-8"><title>' + title + '</title><style>@page{size:A4 landscape;margin:10mm}html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff}h1{font-size:16px;margin:4mm 6mm 2mm}svg{display:block;width:auto;height:auto;max-width:100%;max-height:170mm;margin:0 auto;break-inside:avoid;page-break-inside:avoid}button{margin:8px 6mm;padding:6px 12px;font-size:13px}@media print{button{display:none}}</style></head><body><button onclick="window.print()">🖨 ' + i18n.t('plan.print') + '</button><h1>' + title + ' — ' + i18n.t('plan.printTitle') + '</h1>' + svg + '</body></html>');
     w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 400);
   };
@@ -370,20 +498,12 @@ export function initPlanUI(deps) {
     document.body.appendChild(a); a.click(); a.remove();
   };
   if ($('plan-walls-clear')) $('plan-walls-clear').onclick = () => {
+    if (!(store.planWalls || []).length) return;
+    store.pushUndo(i18n.t('plan.clearWalls'));
     store.clearPlanWalls();
     if (deps.onRoomUpdate) deps.onRoomUpdate();
     drawPlanFull();
     saveDraftSoon();
   };
-  if ($('plan-wall-undo')) $('plan-wall-undo').onclick = () => {
-    if (!store.removeLastPlanWall()) return;
-    if (deps.onRoomUpdate) deps.onRoomUpdate();
-    drawPlanFull();
-    saveDraftSoon();
-  };
-  if ($('plan-label-undo')) $('plan-label-undo').onclick = () => {
-    if (!store.removeLastPlanLabel()) return;
-    drawPlanFull();
-    saveDraftSoon();
-  };
+  // S185: w Rzucie jest jedno cofanie — wspólny przycisk Cofnij w górnym pasku (historia store).
 }

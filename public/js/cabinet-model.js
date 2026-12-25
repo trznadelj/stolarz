@@ -2,6 +2,8 @@
 // Układ lokalny mebla: x = 0 w środku szerokości, y = 0 na podłodze, z = 0 w środku głębokości (front +z).
 import { slidingSystemById, slidingLeafTravel, DEFAULT_SLIDING_SYSTEM } from './sliding-systems.js';
 import { normalizeConnType } from './connectors.js';
+import { normalizeLift } from './aventos.js';
+import { normalizeFrontStyle, normalizeFrontProfile, normalizeFinish } from './front-style.js';
 
 export const CABINET_KIND_KEY = 'mebel-generyczny';
 export const CABINET_TYPES = ['skrzydlowa', 'przesuwna', 'wiszaca', 'dolna', 'regal', 'slupek', 'witryna', 'nocna', 'rtv'];
@@ -110,6 +112,7 @@ export function normalizeModule(m) {
   } else if (type === 'drawer-inner') {
     if (out.height <= 0) out.height = 150;
     out.height = Math.max(60, Math.min(600, out.height));
+    if (m.handle === false) out.handle = false; // S198: szuflady wewnętrzne domyślnie z uchwytem
   } else if (type === 'drawer') {
     out.count = Math.max(1, Math.min(8, Math.round(Number(m.count) || 1)));
     out.height = Math.max(0, Math.round(Number(m.height) || 0));
@@ -122,6 +125,8 @@ export function normalizeModule(m) {
     if (Number(m.bottomThickness) > 0) out.bottomThickness = Number(m.bottomThickness);
     if (m.name) out.name = String(m.name);
     if (m.handle === false) out.handle = false;
+    // S276: szuflady wpuszczone (front w korpusie, lico z czolem) - opcja per modul albo globalnie (cfg.drawerMount)
+    if (m.mount === 'inset' || m.mount === 'internal') out.mount = 'inset';
   } else if (type === 'rod') {
     if (out.height <= 0) out.height = 60;
     out.height = Math.max(30, Math.min(200, out.height));
@@ -133,6 +138,7 @@ export function normalizeModule(m) {
     if (Number(m.basketH) > 0) out.basketH = Math.max(40, Math.min(400, Number(m.basketH)));
     if (m.spread) out.spread = true;
     if (m.insetX != null && Number.isFinite(Number(m.insetX))) out.insetX = Number(m.insetX);
+    if (m.cargoMaxima) out.cargoMaxima = true; // S157: Maxima - 2 kosze / 2 poziomy
   } else if (type === 'shelf') {
     out.height = 0;
   }
@@ -172,6 +178,7 @@ export function normalizeCabinetConfig(input) {
   const def = sampleConfig(type);
   const cfg = {
     kind: CABINET_KIND_KEY,
+    cabinetKind: typeof src.cabinetKind === 'string' ? src.cabinetKind : null, // S267: rodzaj szafki (np. szafka-wiszaca) do reguły zawiasów
     type,
     width: clampNum(src.width, def.width, 80, 6000),
     height: clampNum(src.height, def.height, 50, 4500),
@@ -179,10 +186,17 @@ export function normalizeCabinetConfig(input) {
     thickness: clampNum(src.thickness, DEFAULT_T, 12, 25),
     materialId: src.materialId || null,
     doorMaterialId: src.doorMaterialId || null,
+    topMaterialId: src.topMaterialId || null, // S317: materiał gładkiego blatu (wierzch)
+    // S237: styl frontu (flat / shaker / milled), profil frezu (rect / diamond / arch) i wykończenie (mat / gloss)
+    frontStyle: normalizeFrontStyle(src.frontStyle),
+    frontProfile: normalizeFrontProfile(src.frontProfile),
+    finish: normalizeFinish(src.finish),
     topOverlap: src.topOverlap === 'top' ? 'top' : 'sides',
     noTop: !!src.noTop,
     doorMount: src.doorMount === 'internal' ? 'internal' : 'external',
+    drawerMount: (src.drawerMount === 'inset' || src.drawerMount === 'internal') ? 'inset' : 'external',
     doorOpenDir: src.doorOpenDir === 'right' ? 'right' : 'left',
+    lift: normalizeLift(src.lift),
     connections: src.connections === false ? false : true,
     connectionTop: normalizeConnType(src.connectionTop),
     connectionBottom: normalizeConnType(src.connectionBottom),

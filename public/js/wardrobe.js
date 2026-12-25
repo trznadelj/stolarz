@@ -840,7 +840,7 @@ function tt(key, vars) {
 }
 function fieldRow(label, id, val, min, max, step, unit) {
   return '<label class="kd-field"><span>' + esc(label) + (unit ? ' (' + esc(unit) + ')' : '') + '</span><input id="' + id + '" type="number" value="' + fmt(val) + '"' +
-    (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' step="' + (step || 10) + '"></label>';
+    (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' step="' + (step || 10) + '" inputmode="decimal" enterkeyhint="done"></label>';
 }
 function optionsHTML(list, selected) {
   return list.map((o) => '<option value="' + esc(o.value) + '"' + (String(o.value) === String(selected) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
@@ -899,8 +899,8 @@ function rightHTML(run, lay) {
   const rowHTML = (si, mod, idx, count) => {
     const isDrawer = mod.type === 'drawer';
     let ctrl = '';
-    if (isDrawer) ctrl += '<input class="kt-w wd-mod-count" type="number" data-field="count" value="' + fmt(mod.count || 3) + '" min="1" max="8" step="1" title="' + esc(T('wd.mod.count')) + '"><span class="kt-unit">szt.</span>';
-    ctrl += '<input class="kt-w wd-mod-h" type="number" data-field="height" value="' + fmt(mod.height || 0) + '" min="0" max="4500" step="10" title="' + esc(T('wd.mod.height')) + '"><span class="kt-unit">mm</span>';
+    if (isDrawer) ctrl += '<input class="kt-w wd-mod-count" type="number" data-field="count" value="' + fmt(mod.count || 3) + '" min="1" max="8" step="1" title="' + esc(T('wd.mod.count')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">szt.</span>';
+    ctrl += '<input class="kt-w wd-mod-h" type="number" data-field="height" value="' + fmt(mod.height || 0) + '" min="0" max="4500" step="10" title="' + esc(T('wd.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
     ctrl += '<button type="button" data-act="up" data-sec="' + si + '" data-mid="' + esc(mod.id) + '" title="' + esc(T('wd.mod.moveUp')) + '"' + (idx >= count - 1 ? ' disabled' : '') + '>▲</button>';
     ctrl += '<button type="button" data-act="down" data-sec="' + si + '" data-mid="' + esc(mod.id) + '" title="' + esc(T('wd.mod.moveDown')) + '"' + (idx <= 0 ? ' disabled' : '') + '>▼</button>';
     ctrl += '<button type="button" data-act="del" data-sec="' + si + '" data-mid="' + esc(mod.id) + '" title="' + esc(T('wd.mod.remove')) + '" class="danger">✕</button>';

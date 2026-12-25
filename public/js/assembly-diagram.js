@@ -6,7 +6,7 @@
 //  - punkty łączeń (otwory łączników / kołków / zawiasów) na częściach bieżącego kroku.
 // Czysta matematyka + tekst SVG (bez DOM i three.js) — testowalne w Node.
 import { t } from './i18n.js';
-import { HOLE_TYPE_COLORS } from './drilling.js';
+import { HOLE_TYPE_COLORS, holeTypeMonoColor } from './drilling.js';
 import { escXml } from './format.js';
 
 const C30 = Math.cos(Math.PI / 6);
@@ -170,6 +170,9 @@ function mix(a, b, k) {
 }
 const HL_DARK = [168, 111, 22], HL_LIGHT = [247, 210, 134];
 const GH_DARK = [56, 61, 73], GH_LIGHT = [112, 120, 136];
+// Paleta czarno-biała do druku (mono): bieżący krok ciemniejsze szarości + czarny obrys, kontekst jasny.
+const HL_MONO_DARK = [92, 92, 92], HL_MONO_LIGHT = [218, 218, 218];
+const GH_MONO_DARK = [186, 186, 186], GH_MONO_LIGHT = [243, 243, 243];
 function faceShade(nw) {
   const dot = nw[0] * LIGHT[0] + nw[1] * LIGHT[1] + nw[2] * LIGHT[2];
   return clamp01((dot - 0.15) / 0.8);
@@ -207,7 +210,7 @@ function boxFaces(p) {
 
 // ---- punkty łączeń (otwory) ----
 const JOIN_TYPES = {
-  'confirmat-face': 1, 'confirmat-edge': 1, 'eccentric-cam': 1, 'eccentric-bolt': 1,
+  'confirmat-face': 1, 'confirmat-edge': 1, 'eccentric-cam': 1, 'eccentric-face': 1, 'eccentric-tunnel': 1,
   'through-face': 1, 'through-edge': 1, 'dowel': 1,
   'hinge-cup': 1, 'hinge-plate': 1, 'hinge-plate-10': 1, 'hinge-clamp': 1
 };
@@ -322,8 +325,9 @@ export function renderAssemblySVG(opts) {
   if (!all.length) return '';
   const hl = o.highlight instanceof Set ? o.highlight : new Set(o.highlight || []);
   const hasHl = all.some((p) => hl.has(p.nr));
-  const isHl = (p) => (hasHl ? hl.has(p.nr) : true);
+  const isHl = (p) => (o.ghostAll ? false : (hasHl ? hl.has(p.nr) : true));
   const mode = o.mode === 'exploded' ? 'exploded' : 'assembled';
+  const mono = !!o.mono;
   const VW = o.viewWidth || 560;
   const VHMAX = 440;
   const padL = 46, padR = 46, padT = 34, padB = 46;
@@ -350,7 +354,9 @@ export function renderAssemblySVG(opts) {
     const hi = isHl(p);
     boxFaces(p).forEach((f) => {
       const k = faceShade(f.nw);
-      const fill = hi ? mix(HL_DARK, HL_LIGHT, k) : mix(GH_DARK, GH_LIGHT, k);
+      const fill = mono
+        ? mix(hi ? HL_MONO_DARK : GH_MONO_DARK, hi ? HL_MONO_LIGHT : GH_MONO_LIGHT, k)
+        : (hi ? mix(HL_DARK, HL_LIGHT, k) : mix(GH_DARK, GH_LIGHT, k));
       (hi ? hlFaces : ghostFaces).push({ pts: f.pts.map(T), depth: f.depth, fill, hi });
     });
   });
@@ -361,7 +367,11 @@ export function renderAssemblySVG(opts) {
 
   let svg = '<svg class="step-diagram" viewBox="0 0 ' + VW + ' ' + VH + '" xmlns="http://www.w3.org/2000/svg" role="img">';
   // 1) kontekst — przygaszone „duchy"
-  ghostFaces.forEach((f) => { svg += poly(f, 'fill="' + f.fill + '" fill-opacity="0.42" stroke="#2a2e38" stroke-opacity="0.7" stroke-width="0.6" stroke-linejoin="round"'); });
+  ghostFaces.forEach((f) => {
+    svg += poly(f, mono
+      ? 'fill="' + f.fill + '" fill-opacity="0.6" stroke="#8a8a8a" stroke-opacity="0.9" stroke-width="0.6" stroke-linejoin="round"'
+      : 'fill="' + f.fill + '" fill-opacity="0.42" stroke="#2a2e38" stroke-opacity="0.7" stroke-width="0.6" stroke-linejoin="round"');
+  });
   // 2) linie prowadzące rozstrzelenia (od miejsca złożenia do wysuniętej części)
   if (mode === 'exploded') {
     drawn.forEach((p) => {
@@ -369,12 +379,13 @@ export function renderAssemblySVG(opts) {
       const c = partCenter(p);
       const a = Tw(p.guideFrom), d = Tw(c);
       if (Math.hypot(d[0] - a[0], d[1] - a[1]) < 3) return;
-      svg += '<line x1="' + r1(a[0]) + '" y1="' + r1(a[1]) + '" x2="' + r1(d[0]) + '" y2="' + r1(d[1]) + '" stroke="#f2c66d" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="4 3"/>';
-      svg += '<circle cx="' + r1(a[0]) + '" cy="' + r1(a[1]) + '" r="2" fill="none" stroke="#f2c66d" stroke-opacity="0.6" stroke-width="1"/>';
+      const gcol = mono ? '#4d4d4d' : '#f2c66d';
+      svg += '<line x1="' + r1(a[0]) + '" y1="' + r1(a[1]) + '" x2="' + r1(d[0]) + '" y2="' + r1(d[1]) + '" stroke="' + gcol + '" stroke-opacity="' + (mono ? '0.9' : '0.5') + '" stroke-width="1" stroke-dasharray="4 3"/>';
+      svg += '<circle cx="' + r1(a[0]) + '" cy="' + r1(a[1]) + '" r="2" fill="none" stroke="' + gcol + '" stroke-opacity="' + (mono ? '0.9' : '0.6') + '" stroke-width="1"/>';
     });
   }
   // 3) części bieżącego kroku — pełne, bursztynowe
-  hlFaces.forEach((f) => { svg += poly(f, 'fill="' + f.fill + '" stroke="#1b1d23" stroke-width="1.1" stroke-linejoin="round"'); });
+  hlFaces.forEach((f) => { svg += poly(f, 'fill="' + f.fill + '" stroke="' + (mono ? '#000000' : '#1b1d23') + '" stroke-width="' + (mono ? '1.25' : '1.1') + '" stroke-linejoin="round"'); });
   // 4) punkty łączeń na częściach bieżącego kroku
   const joins = [];
   let markerBudget = 48;
@@ -384,17 +395,22 @@ export function renderAssemblySVG(opts) {
       if (markerBudget <= 0) return;
       markerBudget--;
       const t2 = Tw(jp.p);
-      const col = HOLE_TYPE_COLORS[jp.type] || '#dddddd';
+      const col = mono ? holeTypeMonoColor(jp.type) : (HOLE_TYPE_COLORS[jp.type] || '#dddddd');
       joins.push({ type: jp.type, x: t2[0], y: t2[1], col });
     });
   });
   joins.forEach((j) => {
+    if (mono) {
+      svg += '<circle cx="' + r1(j.x) + '" cy="' + r1(j.y) + '" r="3.6" fill="#000000" fill-opacity="0.9"/>';
+      svg += '<circle cx="' + r1(j.x) + '" cy="' + r1(j.y) + '" r="2.2" fill="' + j.col + '" stroke="#ffffff" stroke-width="0.8"/>';
+      return;
+    }
     svg += '<circle cx="' + r1(j.x) + '" cy="' + r1(j.y) + '" r="3.9" fill="#16181d" fill-opacity="0.82"/>';
     svg += '<circle cx="' + r1(j.x) + '" cy="' + r1(j.y) + '" r="2.6" fill="' + j.col + '" stroke="#f4f0e0" stroke-width="0.7"/>';
   });
   // 5) wymiarowanie gabarytowe (widok złożony)
-  if (mode === 'assembled') {
-    const col = '#b8c0d0';
+  if (mode === 'assembled' && o.showDims !== false) {
+    const col = mono ? '#2b2b2b' : '#b8c0d0';
     const dims = [
       { a: [b.minX, b.minY, b.maxZ], c: [b.maxX, b.minY, b.maxZ], val: b.w, n: [-S30, C30] },
       { a: [b.minX, b.minY, b.maxZ], c: [b.minX, b.maxY, b.maxZ], val: b.h, n: [-1, 0] },
@@ -407,9 +423,10 @@ export function renderAssemblySVG(opts) {
   }
   // 6) etykiety numerów pozycji (najpierw bieżący krok, potem kontekst; bez nakładania)
   // Przy dużej liczbie części etykiety kontekstu tylko zaśmiecają rysunek — wtedy numerujemy sam bieżący krok.
-  const showGhostLabels = all.length <= 12;
+  const showLabels = o.labels !== false;
+  const showGhostLabels = o.ghostLabels !== false && all.length <= 12 && showLabels;
   const items = [];
-  drawn.forEach((p) => {
+  if (showLabels) drawn.forEach((p) => {
     const hi = isHl(p);
     if (!hi && !showGhostLabels) return;
     const c = partCenter(p);
@@ -426,20 +443,24 @@ export function renderAssemblySVG(opts) {
     if (!r) return;
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     if (it.hi && (Math.abs(cx - it.anchor[0]) > 3 || Math.abs(cy - it.anchor[1]) > 3)) {
-      labelsSvg += '<line x1="' + r1(it.anchor[0]) + '" y1="' + r1(it.anchor[1]) + '" x2="' + r1(cx) + '" y2="' + r1(cy) + '" stroke="#f2c66d" stroke-opacity="0.7" stroke-width="0.9"/>';
+      labelsSvg += '<line x1="' + r1(it.anchor[0]) + '" y1="' + r1(it.anchor[1]) + '" x2="' + r1(cx) + '" y2="' + r1(cy) + '" stroke="' + (mono ? '#555555' : '#f2c66d') + '" stroke-opacity="' + (mono ? '0.9' : '0.7') + '" stroke-width="0.9"/>';
     }
     if (it.hi) {
-      labelsSvg += '<rect x="' + r1(r.x) + '" y="' + r1(r.y) + '" width="' + r1(r.w) + '" height="' + r1(r.h) + '" rx="4" fill="#f2c66d" stroke="#1b1d23" stroke-width="1"/>';
-      labelsSvg += '<text x="' + r1(cx) + '" y="' + r1(cy + 4) + '" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1b1d23">' + escXml(it.txt) + '</text>';
+      labelsSvg += mono
+        ? '<rect x="' + r1(r.x) + '" y="' + r1(r.y) + '" width="' + r1(r.w) + '" height="' + r1(r.h) + '" rx="0" fill="#ffffff" stroke="#000000" stroke-width="1.1"/>'
+        : '<rect x="' + r1(r.x) + '" y="' + r1(r.y) + '" width="' + r1(r.w) + '" height="' + r1(r.h) + '" rx="4" fill="#f2c66d" stroke="#1b1d23" stroke-width="1"/>';
+      labelsSvg += '<text x="' + r1(cx) + '" y="' + r1(cy + 4) + '" text-anchor="middle" font-size="11.5" font-weight="700" fill="' + (mono ? '#000000' : '#1b1d23') + '">' + escXml(it.txt) + '</text>';
     } else {
-      labelsSvg += '<text x="' + r1(cx) + '" y="' + r1(cy + 3.5) + '" text-anchor="middle" font-size="10" fill="#aab1bf" fill-opacity="0.85" paint-order="stroke" stroke="#1b1c21" stroke-width="2.4">' + escXml(it.txt) + '</text>';
+      labelsSvg += mono
+        ? '<text x="' + r1(cx) + '" y="' + r1(cy + 3.5) + '" text-anchor="middle" font-size="10" font-weight="600" fill="#444444" paint-order="stroke" stroke="#ffffff" stroke-width="2.4">' + escXml(it.txt) + '</text>'
+        : '<text x="' + r1(cx) + '" y="' + r1(cy + 3.5) + '" text-anchor="middle" font-size="10" fill="#aab1bf" fill-opacity="0.85" paint-order="stroke" stroke="#1b1c21" stroke-width="2.4">' + escXml(it.txt) + '</text>';
     }
   });
   svg += labelsSvg;
   // 7) numer kroku w rogu rysunku
   if (o.stepNo != null) {
     const lab = t('asm.step').replace('{n}', String(o.stepNo));
-    svg += '<text x="12" y="20" font-size="11" font-weight="700" letter-spacing="0.6" fill="#8d95a6">' + escXml(lab) + '</text>';
+    svg += '<text x="12" y="20" font-size="11" font-weight="700" letter-spacing="0.6" fill="' + (mono ? '#333333' : '#8d95a6') + '">' + escXml(lab) + '</text>';
   }
   svg += '</svg>';
   return svg;

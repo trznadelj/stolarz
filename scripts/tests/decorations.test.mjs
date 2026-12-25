@@ -313,7 +313,7 @@ test('S125: DOM — pole szukajki i render kafli dekoracji filtruje po nazwie, p
   assert.equal(grid.children.length, 0, 'brak wyników = pusty grid');
 });
 
-test('S125: gniazdko PL typu E — okrągła tarcza, 2 otwory + wystający bolec, podwójne = 2 moduły', () => {
+test('S144: gniazdko PL typu E — prostokątna ramka, okrągła studzienka, 2 otwory + wystający bolec, podwójne = 2 moduły', () => {
   const partsOf = (g) => {
     const out = [];
     g.traverse((o) => { if (o.userData && o.userData.socketPart) out.push(o); });
@@ -324,35 +324,45 @@ test('S125: gniazdko PL typu E — okrągła tarcza, 2 otwory + wystający bolec
   const g = new THREE.Group();
   applianceGroup({ appliance: 'socket', width: 80, height: 80, depth: 12 }, g);
   const parts = partsOf(g);
-  assert.equal(countPart(g, 'disc'), 1, 'okrągła tarcza/puszka jednego modułu');
-  assert.equal(countPart(g, 'face'), 1, 'wkładka');
+  assert.equal(countPart(g, 'frame'), 1, 'jedna prostokątna ramka');
+  assert.equal(countPart(g, 'face'), 1, 'okrągła wstawka studzienki');
   assert.equal(countPart(g, 'hole'), 2, '2 otwory');
   assert.equal(countPart(g, 'pin'), 2, 'bolec uziemienia: trzpień + zaokrąglony koniec');
-  const disc = parts.find((o) => o.userData.socketPart === 'disc');
-  assert.equal(disc.geometry.type, 'CylinderGeometry', 'tarcza okrągła, nie kwadrat');
-  assert.ok(!g.children.some((m) => m.geometry && m.geometry.type === 'BoxGeometry'), 'brak kwadratowej płytki');
+  const frame = parts.find((o) => o.userData.socketPart === 'frame');
+  assert.notEqual(frame.geometry.type, 'CylinderGeometry', 'ramka prostokątna, nie okrągła tarcza');
+  frame.geometry.computeBoundingBox();
+  const fb = frame.geometry.boundingBox;
+  const frameW = fb.max.x - fb.min.x, frameH = fb.max.y - fb.min.y;
+  assert.ok(frameW > 70 && frameW <= 78, 'szerokość ramki ~76 mm (' + frameW.toFixed(1) + ')');
+  assert.ok(frameH > 70 && frameH <= 78, 'wysokość ramki ~76 mm (' + frameH.toFixed(1) + ')');
+  assert.ok(parts.every((o) => o.userData.socketPart !== 'disc'), 'brak okrągłej tarczy/puszki jako bryły głównej');
+  assert.ok(fb.max.z - fb.min.z >= 8 && fb.max.z - fb.min.z <= 10.5, 'grubość ramki ~10 mm (' + (fb.max.z - fb.min.z).toFixed(1) + ')');
+  const face = parts.find((o) => o.userData.socketPart === 'face');
+  assert.equal(face.geometry.type, 'CylinderGeometry', 'studzienka okrągła');
+  const well = parts.find((o) => o.userData.socketPart === 'well');
+  assert.ok(well.geometry.parameters.radiusTop > 20, 'studzienka ma sensowną średnicę');
   const hole = parts.find((o) => o.userData.socketPart === 'hole');
   const pinCyl = parts.find((o) => o.userData.socketPart === 'pin' && o.geometry.type === 'CylinderGeometry');
-  const face = parts.find((o) => o.userData.socketPart === 'face');
   assert.ok(pinCyl.position.y > hole.position.y, 'bolec uziemienia nad otworami (typ E)');
   const pinFront = pinCyl.position.z + pinCyl.geometry.parameters.height / 2;
   const faceFront = face.position.z + face.geometry.parameters.height / 2;
-  assert.ok(pinFront > faceFront + 4, 'bolec wystaje przed tarczę (' + (pinFront - faceFront).toFixed(1) + ' mm)');
+  assert.ok(pinFront > faceFront + 4, 'bolec wystaje przed studzienkę (' + (pinFront - faceFront).toFixed(1) + ' mm)');
   assert.ok(pinCyl.material.metalness > 0.5, 'bolec metalowy');
-  const c = disc.material.color;
+  const c = frame.material.color;
   assert.ok(c.r > c.b && c.r > 0.85, 'kolor biel/kość');
   const box = new THREE.Box3().setFromObject(g);
-  assert.ok(box.max.x - box.min.x < 78 && box.max.y - box.min.y < 78, 'mieszka w module 80x80');
+  assert.ok(box.max.x - box.min.x <= 80.01 && box.max.y - box.min.y <= 80.01, 'mieści się w module 80×80');
+  assert.ok(box.max.x - box.min.x > 70, 'ramka niemal pełnej szerokości modułu');
   assert.ok(box.max.z > 8, 'bolec wystaje w stronę pomieszczenia');
 
   const g2 = new THREE.Group();
   applianceGroup({ appliance: 'socket2', width: 160, height: 80, depth: 12 }, g2);
-  assert.equal(countPart(g2, 'disc'), 2, 'podwójne = dwa moduły');
+  assert.equal(countPart(g2, 'frame'), 2, 'podwójne = dwie ramki/moduły');
   assert.equal(countPart(g2, 'face'), 2);
   assert.equal(countPart(g2, 'hole'), 4, 'po 2 otwory na moduł');
   assert.equal(countPart(g2, 'pin'), 4, 'po bolcu na moduł');
-  const discs = partsOf(g2).filter((o) => o.userData.socketPart === 'disc');
-  assert.deepEqual(discs.map((d) => d.position.x).sort((a, b) => a - b), [-40, 40]);
+  const frames = partsOf(g2).filter((o) => o.userData.socketPart === 'frame');
+  assert.deepEqual(frames.map((f) => f.position.x).sort((a, b) => a - b), [-39, 39]);
   const box2 = new THREE.Box3().setFromObject(g2);
-  assert.ok(box2.max.x - box2.min.x < 158 && box2.max.x - box2.min.x > 140, 'dwa moduły obok siebie w 160 mm');
+  assert.ok(box2.max.x - box2.min.x < 160 && box2.max.x - box2.min.x > 140, 'dwie ramki obok siebie w 160 mm');
 });

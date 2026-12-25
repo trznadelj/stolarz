@@ -8,7 +8,6 @@ import { updateXrCameraUnion as updateXrCameraUnionShared } from './xr-camera.js
 // Scena jest w milimetrach, więc rig gracza ma skalę 1000 (1 m XR = 1000 mm).
 // Kamera XR jest dzieckiem riga: pozycje z sesji (m) trafiają do świata w mm.
 
-let api = null;
 let active = false;
 let session = null;
 let rig = null;
@@ -52,19 +51,6 @@ async function checkSupported() {
 
 function showUnsupported() {
   try { alert(t('vr.unsupported')); } catch (e) {}
-}
-
-export function initVR(options) {
-  api = options || {};
-  const btn = document.getElementById('btn-vr');
-  if (!btn) return;
-  btn.onclick = () => { enterVR().catch((err) => { console.warn('VR:', err); showUnsupported(); }); };
-  (async () => {
-    const ok = await checkSupported();
-    btn.dataset.xr = ok ? '1' : '0';
-    btn.title = ok ? t('vr.enter') : t('vr.unavailable');
-    btn.classList.toggle('vr-ready', !!ok);
-  })();
 }
 
 function rr(ctx, x, y, w, h, r) {
@@ -574,6 +560,8 @@ function restoreSaved() {
   try { if (s.camState && scene.setCamState) scene.setCamState(s.camState); } catch (e) {}
   try { R.xr.cameraAutoUpdate = true; } catch (e) {}
   try { R.xr.enabled = s.xrEnabled; } catch (e) {}
+  // S145: po przywróceniu sceny tryb Mebel może ponownie nałożyć izolację mebla.
+  try { window.dispatchEvent(new Event('stolarz-xr-restored')); } catch (e) {}
 }
 
 function finishSession() {
@@ -592,7 +580,6 @@ function finishSession() {
   document.body.classList.remove('vr-active');
   try { scene.updateSize(); } catch (e) {}
   window.dispatchEvent(new Event('resize'));
-  if (api && api.onExit) { try { api.onExit(); } catch (e) {} }
 }
 
 function onSessionEnd() {

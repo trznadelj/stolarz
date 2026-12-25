@@ -1,0 +1,14 @@
+{
+  "id": "kuchnia-z-wyspa-led-perimeter",
+  "title": "Kuchnia z wyspą — LED sufitu (perimeter, ciepłe) + LED podszafkowy",
+  "demo": "kuchnia-z-wyspa",
+  "generatedAt": "2026-12-23T20:24:33.072Z",
+  "hdri": "hdri.hdr",
+  "photos": [
+    "photo-1.jpg",
+    "photo-2.jpg",
+    "photo-3.jpg"
+  ],
+  "night": true,
+  "notes": "Kuchnia z wyspa 5400x4400x2600 mm w trybie nocnym: ciemne niebo za oknami, cieple lampy (lampka, 2x lampa wiszaca nad wyspa i stolem, plafon). Cycles + OIDN. Oswietlenie: LED sufitu (tasmy LED) jako glowne + listwy LED podszafkowe. HDRI: Cycles equirect 1024x512; fotki: Cycles 1600x900, OIDN, AgX, DOF f/2.8."
+}

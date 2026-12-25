@@ -185,6 +185,7 @@ export function assemblyExplodedSVGFromRows(rows, opts) {
   pts.forEach((p) => p.box.forEach((b) => all.push(b)));
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
   all.forEach((b) => { minx = Math.min(minx, b[0]); maxx = Math.max(maxx, b[0]); miny = Math.min(miny, b[1]); maxy = Math.max(maxy, b[1]); });
+  const printPal = !!(opts && opts.print);
   const VW = 640, VH = 400, pad = 30;
   const W = Math.max(1, maxx - minx), H = Math.max(1, maxy - miny);
   const scale = Math.min((VW - pad * 2) / W, (VH - pad * 2) / H);
@@ -200,13 +201,13 @@ export function assemblyExplodedSVGFromRows(rows, opts) {
         if ((pass === 0) === isTop) continue;
         const idx = FACES[fi];
         const pgon = idx.map((i) => T(p.box[i]).map((v) => v.toFixed(1)).join(',')).join(' ');
-        svg += '<polygon points="' + pgon + '" fill="' + (isTop ? '#8b93a1' : '#6b7280') + '" stroke="#25272e" stroke-width="1"/>';
+        svg += '<polygon points="' + pgon + '" fill="' + (printPal ? (isTop ? '#f1f3f5' : '#e2e5e9') : (isTop ? '#8b93a1' : '#6b7280')) + '" stroke="' + (printPal ? '#444444' : '#25272e') + '" stroke-width="1"/>';
       }
     });
   }
   pts.forEach((p) => {
     const tp = T([p.cx, p.cy]);
-    svg += '<circle cx="' + tp[0].toFixed(1) + '" cy="' + tp[1].toFixed(1) + '" r="9" fill="#f2c66d" stroke="#1c1d20" stroke-width="1"/>';
+    svg += '<circle cx="' + tp[0].toFixed(1) + '" cy="' + tp[1].toFixed(1) + '" r="9" fill="' + (printPal ? '#ffffff' : '#f2c66d') + '" stroke="' + (printPal ? '#333333' : '#1c1d20') + '" stroke-width="1"/>';
     svg += '<text x="' + tp[0].toFixed(1) + '" y="' + (tp[1] + 4).toFixed(1) + '" text-anchor="middle" font-size="10" font-weight="700" fill="#1c1d20">' + p.nr + '</text>';
   });
   svg += '</svg>';
@@ -222,7 +223,7 @@ export function edgeBandHTMLFromRows(rows) {
   const list = edgeBandListFromRows(rows);
   if (!list.length) return '<p>' + t('prod.empty') + '</p>';
   let html = '<table class="bom"><thead><tr><th>' + t('prod.edgeColor') + '</th><th>' + t('prod.edgeThickness') + '</th><th>' + t('prod.edgeMeters') + '</th><th>' + t('prod.edgePcs') + '</th></tr></thead><tbody>';
-  list.forEach((r) => { html += '<tr><td>' + store.escapeHtml(r.color) + '</td><td>' + r.thickness + ' mm</td><td>' + r.meters + ' ' + t('prod.mb') + '</td><td>' + r.count + '</td></tr>'; });
+  list.forEach((r) => { const mstr = getLang() === 'pl' ? String(r.meters).replace('.', ',') : String(r.meters); html += '<tr><td>' + store.escapeHtml(r.color) + '</td><td>' + r.thickness + ' mm</td><td>' + mstr + ' ' + t('prod.mb') + '</td><td>' + r.count + '</td></tr>'; });
   html += '</tbody></table>';
   return html;
 }
@@ -368,6 +369,7 @@ function buildLabel(row, opts) {
     edgeThickness: edgeThickness(row),
     edgeSides: sides,
     furniture: row.furniture && row.furniture !== '—' ? row.furniture : '',
+    qty: Number(row.qty) > 0 ? Number(row.qty) : 1,
     sheet,
     sheetText: sheetText(sheet),
     holesCount: Array.isArray(row.holes) ? row.holes.length : 0,
@@ -393,6 +395,7 @@ function labelHTML(l) {
   if (l.grain) html += ' · ' + esc(t('prod.label.grain')) + ': ' + esc(l.grain);
   html += '</div>';
   html += '<div class="lbl-row"><span class="lbl-k">' + esc(t('prod.label.edges')) + ':</span> ' + esc(l.edges || '—') + '</div>';
+  html += '<div class="lbl-row"><span class="lbl-k">' + esc(t('prod.label.qty')) + ':</span> ' + esc(String(l.qty || 1)) + ' ' + esc(t('prod.pcs')) + '</div>';
   if (l.furniture) html += '<div class="lbl-row"><span class="lbl-k">' + esc(t('prod.label.furniture')) + ':</span> ' + esc(l.furniture) + '</div>';
   html += '<div class="lbl-row lbl-sheet">' + esc(l.sheetText) + '</div>';
   html += '<div class="lbl-code">' + l.barcodeSVG + '</div>';
@@ -419,8 +422,10 @@ function labelsDocumentCSS() {
     '.lbl-top{display:flex;align-items:baseline;gap:2.5mm}.lbl-nr{font-size:16pt;font-weight:800;border:1.5px solid #111;border-radius:1.5mm;padding:0 2mm;line-height:1.25}' +
     '.lbl-name{font-size:12pt;font-weight:700;line-height:1.2}.lbl-dim{font-size:15pt;font-weight:800;letter-spacing:.01em}' +
     '.lbl-row{font-size:8.5pt;line-height:1.25}.lbl-k{font-weight:700}.lbl-sheet{font-weight:700}' +
-    '.lbl-code{margin-top:auto;padding-top:1mm}.lbl-code svg{display:block;width:100%;height:auto}.lbl-empty{font-size:14pt;margin:0 8mm}' +
-    '@media print{.no-print{display:none!important}.lbl-grid{padding:0}}';
+    '.lbl-code{margin-top:auto;padding-top:1mm}.lbl-code svg{display:block;width:100%;height:8mm}.lbl-empty{font-size:14pt;margin:0 8mm}' +
+    '.lbl-sum{break-before:page;page-break-before:always;padding:0 8mm 8mm}.lbl-sum h2{font-size:15pt;margin:0 0 3mm}' +
+    '.lbl-sum table{width:100%;border-collapse:collapse;font-size:9.5pt}.lbl-sum th,.lbl-sum td{border:1px solid #111;padding:1.5mm 2mm;text-align:left}.lbl-sum th{background:#eee}' +
+    '@media print{.no-print{display:none!important}.lbl-grid{padding:0}.lbl-sum{padding:0}}';
 }
 
 // Kompletny dokument etykiet do druku / zapisu PDF (nowa karta, print przez przycisk lub Ctrl+P).
@@ -435,9 +440,13 @@ export function panelLabelsHTMLFromRows(rows, opts) {
   const grid = labels.length
     ? '<div class="lbl-grid">' + labels.map(labelHTML).join('') + '</div>'
     : '<p class="lbl-empty">' + esc(t('prod.labelsEmpty')) + '</p>';
+  const summary = labels.length ? ('<section class="lbl-sum"><h2>' + esc(t('prod.labelsSummary')) + '</h2>' +
+    '<table><thead><tr><th>#</th><th>' + esc(t('prod.label.nr')) + '</th><th>' + esc(t('prod.label.name')) + '</th><th>' + esc(t('prod.label.dims')) + '</th><th>' + esc(t('prod.label.material')) + '</th><th>' + esc(t('prod.label.edges')) + '</th><th>' + esc(t('prod.label.qty')) + '</th><th>' + esc(t('prod.label.code')) + '</th></tr></thead><tbody>' +
+    labels.map((l, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(l.nr) + '</td><td>' + esc(l.name) + '</td><td>' + esc(l.dimsText) + '</td><td>' + esc(l.material || '—') + '</td><td>' + esc(l.edges || '—') + '</td><td>' + esc(String(l.qty || 1)) + '</td><td>' + esc(l.code) + '</td></tr>').join('') +
+    '</tbody></table></section>') : '';
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><title>' + esc(title) + (project ? ' — ' + esc(project) : '') + '</title><style>' + labelsDocumentCSS() + '</style></head><body>' +
     '<div class="lbl-toolbar no-print"><button type="button" onclick="window.print()">🖨 ' + esc(t('prod.printPdf')) + '</button><span>' + esc(title) + (project ? ' — ' + esc(project) : '') + ' · ' + esc(date) + ' · ' + labels.length + ' ' + esc(t('prod.pcs')) + '</span></div>' +
-    grid + '</body></html>';
+    grid + summary + '</body></html>';
 }
 
 export function panelLabelsHTML(scope, opts) {

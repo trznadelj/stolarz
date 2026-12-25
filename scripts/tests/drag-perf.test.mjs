@@ -76,6 +76,7 @@ function makeHarness() {
     'pickOpening', 'toggleOpening', 'setHoverElement', 'toggleLamp', 'toggleCurtain', 'isLampElement', 'isCurtainElement',
     'markShadowsDirty', 'elementWorldBox', 'positionElementGroup', 'threeScene', 'rotateAssembly', 'rotateGroup',
     'i18nText', 'findSupportTop', 'isSupportElement', 'shouldAutoHeight', 'SUPPORT_HYSTERESIS',
+    'isCoverElement', 'snapCoverToOpening', 'applyCoverFit',
     src + '\nreturn { onPointerDown, onPointerMove, onPointerUp, setAxisLock, clearMeasure, pick };'
   )(
     THREE, store, new THREE.Raycaster(), new THREE.Vector2(), elementGroups, raycasterMeshes, connectionMeshes, panelMeshes,
@@ -83,7 +84,8 @@ function makeHarness() {
     (from, to) => { lastArrow = { from, to }; }, () => {}, () => false, () => camera, () => {}, () => {},
     () => null, () => {}, () => {}, () => {}, () => {}, () => false, () => false,
     markShadowsDirty, elementWorldBox, positionElementGroup, scene3, () => {}, () => {},
-    (k) => k, findSupportTop, isSupportElement, shouldAutoHeight, SUPPORT_HYSTERESIS
+    (k) => k, findSupportTop, isSupportElement, shouldAutoHeight, SUPPORT_HYSTERESIS,
+    () => false, () => null, () => {}
   );
 
   const addEl = (id, x, y, z, extra) => {

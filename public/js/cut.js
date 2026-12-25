@@ -8,9 +8,20 @@ export const DEFAULT_KERF = 5;
 export const DEFAULT_TRIM = 10;
 
 // Standardowy format płyty meblowej w PL: 2800 × 2070 mm.
+export const HALF_BOARD_W = 1400;
+export const HALF_BOARD_H = 2070;
+
 export const BOARD_FORMATS = [
-  { id: '2800x2070', w: 2800, h: 2070 }
+  { id: '2800x2070', w: 2800, h: 2070, nameKey: 'cut.format.std', fraction: 1 },
+  { id: '1400x2070', w: HALF_BOARD_W, h: HALF_BOARD_H, nameKey: 'cut.format.half', fraction: 0.5 }
 ];
+
+// Połowa płyty meblowej 1400×2070 mm (cięcie w poprzek szerokości arkusza 2800×2070).
+export function isHalfBoard(w, h) { return Number(w) === HALF_BOARD_W && Number(h) === HALF_BOARD_H; }
+export function boardFraction(w, h) {
+  const full = DEFAULT_BOARD_W * DEFAULT_BOARD_H;
+  return full > 0 ? (Number(w) * Number(h)) / full : 1;
+}
 
 // Kryteria optymalizacji:
 //  ideal — ułożenie idealne (najmniej arkuszy, potem najbardziej zwarty ostatni arkusz),
@@ -46,24 +57,28 @@ export function collectPanels(scope) {
       nr++;
       const cutListC = (Array.isArray(el.cutouts) && el.cutouts.length) ? el.cutouts : (el.cutout ? [el.cutout] : []);
       const cutSuffix = cutListC.length ? ' (' + cutListC.map((c) => t(c.type === 'sink' ? 'bom.cutSink' : (c.type === 'hob' ? 'bom.cutHob' : 'bom.cutCustom'))).join(', ') + ')' : '';
-      panels.push({ nr: 'P' + nr, name: el.name + cutSuffix, w, h, t: el.thickness || 18, mat: matName, matId: el.materialId, grain: hasGrain ? (el.grain || 0) : 0, rotatable, large: !!el.large, poly: !!el.poly });
+      panels.push({ nr: 'P' + nr, elId: el.id, name: el.name + cutSuffix, w, h, t: el.thickness || 18, mat: matName, matId: el.materialId, grain: hasGrain ? (el.grain || 0) : 0, grainDir: hasGrain ? ((el.grain === 90) ? 90 : 0) : null, rotatable, edgeBanding: el.edgeBanding ? Object.assign({}, el.edgeBanding) : null, large: !!el.large, poly: !!el.poly });
     } else if (el.type === 'drawer') {
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
-        const push = (suffix, pw, ph, pt, grain) => {
+        // S217: oklejanie części szuflady wg BOM (front: 4 krawędzie, bok: góra + przód, tył: góra, dno: brak).
+        const EB_FRONT = { top: true, bottom: true, left: true, right: true };
+        const EB_SIDE = { top: true, bottom: false, left: true, right: false };
+        const EB_BACK = { top: true, bottom: false, left: false, right: false };
+        const push = (suffix, pw, ph, pt, grain, edging) => {
           nr++;
-          panels.push({ nr: 'P' + nr, name: el.name + ' — ' + suffix, w: Math.round(pw), h: Math.round(ph), t: pt, mat: matName, matId: el.materialId, grain: grain === 90 ? 90 : 0, rotatable });
+          panels.push({ nr: 'P' + nr, elId: el.id, name: el.name + ' — ' + suffix, w: Math.round(pw), h: Math.round(ph), t: pt, mat: matName, matId: el.materialId, grain: grain === 90 ? 90 : 0, grainDir: hasGrain ? (grain === 90 ? 90 : 0) : null, rotatable, edgeBanding: edging || null });
         };
-        push('front', dv.frontW, dv.frontH, dv.frontT, hasGrain ? store.drawerFrontGrain(el) : 0);
+        push('front', dv.frontW, dv.frontH, dv.frontT, hasGrain ? store.drawerFrontGrain(el) : 0, EB_FRONT);
         if (!dv.metal) {
-          push('bok', dv.boxDepth, dv.sideH, dv.sideT);
-          push('bok', dv.boxDepth, dv.sideH, dv.sideT);
-          if (dv.backH > 0) push('tył', dv.backW, dv.backH, dv.sideT);
+          push('bok', dv.boxDepth, dv.sideH, dv.sideT, 0, EB_SIDE);
+          push('bok', dv.boxDepth, dv.sideH, dv.sideT, 0, EB_SIDE);
+          if (dv.backH > 0) push('tył', dv.backW, dv.backH, dv.sideT, 0, EB_BACK);
         }
-        push('dno', dv.bottomW, dv.bottomD, dv.bottomT);
+        push('dno', dv.bottomW, dv.bottomD, dv.bottomT, 0, null);
       } else {
         nr++;
-        panels.push({ nr: 'P' + nr, name: el.name, w, h, t: el.frontThickness || 18, mat: matName, matId: el.materialId, grain: hasGrain ? store.drawerFrontGrain(el) : 0, rotatable });
+        panels.push({ nr: 'P' + nr, elId: el.id, name: el.name, w, h, t: el.frontThickness || 18, mat: matName, matId: el.materialId, grain: hasGrain ? store.drawerFrontGrain(el) : 0, grainDir: hasGrain ? (store.drawerFrontGrain(el) === 90 ? 90 : 0) : null, rotatable, edgeBanding: null });
       }
     }
   });
@@ -264,14 +279,14 @@ function packBoards(items, boardW, boardH, kerf, trim, allowRot, opts) {
   return out;
 }
 
-export function computeCutPlan(boardW, boardH, kerf, scope, trim, opts) {
+export function planPanels(panels, boardW, boardH, kerf, trim, opts) {
   const o = opts || {};
   const criterion = normCriterion(o.criterion);
   const ignoreGrain = !!o.ignoreGrain;
   const allowRot = o.allowRot !== false;
   const groups = new Map();
   const oversize = [];
-  collectPanels(scope).forEach((p) => {
+  (panels || []).forEach((p) => {
     // Elementy większe niż arkusz (lub nietypowe formatki L) — do wyceny na wymiar, poza pakowaniem gilotynowym.
     const canRot = allowRot && (p.rotatable !== false || ignoreGrain);
     const fits = (p.w <= boardW && p.h <= boardH) || (canRot && p.h <= boardW && p.w <= boardH);
@@ -293,7 +308,61 @@ export function computeCutPlan(boardW, boardH, kerf, scope, trim, opts) {
   });
   plan.oversize = oversize;
   plan.criterion = criterion;
+  plan.boardW = boardW;
+  plan.boardH = boardH;
   return plan;
+}
+
+export function computeCutPlan(boardW, boardH, kerf, scope, trim, opts) {
+  return planPanels(collectPanels(scope), boardW, boardH, kerf, trim, opts);
+}
+
+// Tryb auto: zawsze sprawdza połówkę 1400×2070 (z zachowaniem usłojenia i reguł obrotu).
+// Jeśli formatki mieszczą się na jednej połówce — wybiera połówkę (0,5 płyty).
+// W przeciwnym razie porównuje wariant połówkowy (N połówek = N/2 płyty) z pełną płytą 2800×2070
+// wg kosztu (równowartość pełnych płyt), a przy równym koszcie — wg odpadu.
+export function chooseCutMode(panels, opts) {
+  const o = opts || {};
+  const kerf = o.kerf != null ? Number(o.kerf) : DEFAULT_KERF;
+  const trim = Math.max(0, Number(o.trim) || 0);
+  const baseOpts = { criterion: o.criterion, ignoreGrain: !!o.ignoreGrain, allowRot: o.allowRot !== false };
+  const halfPlan = planPanels(panels, HALF_BOARD_W, HALF_BOARD_H, kerf, trim, baseOpts);
+  const fullPlan = planPanels(panels, DEFAULT_BOARD_W, DEFAULT_BOARD_H, kerf, trim, baseOpts);
+  const countBoards = (pl) => pl.reduce((s, g) => s + g.count, 0);
+  const halfHalves = countBoards(halfPlan);
+  const fullSheets = countBoards(fullPlan);
+  const usedArea = halfPlan.reduce((s, g) => s + g.usedArea, 0);
+  const hasPanels = (panels || []).length > 0;
+  const halfValid = halfPlan.oversize.length === 0 && (!hasPanels || halfHalves > 0);
+  const halfCost = halfHalves / 2;
+  const halfWaste = halfHalves * HALF_BOARD_W * HALF_BOARD_H - usedArea;
+  const fullWaste = fullSheets * DEFAULT_BOARD_W * DEFAULT_BOARD_H - usedArea;
+  let mode = 'full';
+  if (halfValid && hasPanels) {
+    if (halfCost < fullSheets - 1e-9) mode = 'half';
+    else if (Math.abs(halfCost - fullSheets) <= 1e-9 && halfWaste <= fullWaste + 1e-6) mode = 'half';
+  }
+  const plan = mode === 'half' ? halfPlan : fullPlan;
+  const boardW = mode === 'half' ? HALF_BOARD_W : DEFAULT_BOARD_W;
+  const boardH = mode === 'half' ? HALF_BOARD_H : DEFAULT_BOARD_H;
+  const halves = mode === 'half' ? halfHalves : 0;
+  const sheets = mode === 'half' ? halfHalves / 2 : fullSheets;
+  plan.mode = mode;
+  plan.halves = halves;
+  plan.sheets = sheets;
+  return {
+    mode, boardW, boardH, plan, halves, fullSheets,
+    halfValid, halfHalves, halfCost, fullCost: fullSheets,
+    sheets, sheetEquiv: sheets, usedArea,
+    wasteArea: mode === 'half' ? halfWaste : fullWaste
+  };
+}
+
+export function computeCutPlanAuto(kerf, scope, trim, opts) {
+  const o = Object.assign({}, opts || {});
+  o.kerf = kerf != null ? kerf : DEFAULT_KERF;
+  o.trim = trim;
+  return chooseCutMode(collectPanels(scope), o);
 }
 
 export function cutSummary(plan) {

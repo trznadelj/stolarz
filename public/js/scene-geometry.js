@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import * as store from './store.js';
 import { connectorHolesForPanel } from './drilling.js';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
+import { edgeBevelFor } from './countertop-presets.js';
 
 const csgEvaluator = new Evaluator();
 const csgMat = new THREE.MeshBasicMaterial();
 const holeGeomCache = new Map();
 
-// Prawdziwe otwory w płycie pod łączniki (CSG): przewiercone na wylot w płycie z twarzą
-// prostopadłą do osi śruby oraz ślepe (34 mm) w płycie wierconej z krawędzi.
+// Prawdziwe otwory w płycie pod łączniki (CSG): w LICU (Ø5×12 / kołki — płyta A; kieszeń Ø15 — płyta B)
+// oraz w KRAWĘDZI (tunel Ø8×34, kołki Ø8 — płyta B).
 // Płyta z ukośnym cięciem górnej krawędzi (el.cut = { left, right } — spadek w mm przy lewej/prawej stronie).
 export function cutPanelGeometry(el) {
   const w = el.width, h = el.height, t = el.thickness || 18;
@@ -31,19 +32,56 @@ export function cutPanelGeometry(el) {
   return geo;
 }
 
-// Płyta o dowolnym obrysie (el.poly = [[x,y], ...] w układzie płyty, mm): blat narożny L, dno narożnika itd.
+// Płyta o dowolnym obrysie (el.poly = [[x,y], ...] w układzie płyty, mm): blat narożny L, blat L/U, dno narożnika itd.
 export function polyPanelGeometry(el) {
   const w = el.width || 1, h = el.height || 1, t = el.thickness || 18;
   const shape = new THREE.Shape();
   (el.poly || []).forEach((pt, i) => { if (i === 0) shape.moveTo(pt[0], pt[1]); else shape.lineTo(pt[0], pt[1]); });
   shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false });
-  geo.translate(0, 0, -t / 2);
+  // S234: otwory (zlew/płyta) w blacie L/U — wycięcia w układzie płyty monolitu.
+  const cutHoles = Array.isArray(el.cutoutHoles) ? el.cutoutHoles : [];
+  cutHoles.forEach((c) => {
+    if (!c) return;
+    const cw = Math.max(5, Number(c.w) || 0), cd = Math.max(5, Number(c.d) || 0);
+    const r = Math.max(0, Math.min(Number(c.r) || 0, cw / 2 - 0.1, cd / 2 - 0.1));
+    const x0 = (Number(c.x) || 0) - cw / 2, x1 = x0 + cw;
+    const y0 = (Number(c.y) || 0) - cd / 2, y1 = y0 + cd;
+    const hole = new THREE.Path();
+    if (r > 0.01) {
+      hole.moveTo(x0 + r, y0);
+      hole.lineTo(x1 - r, y0); hole.quadraticCurveTo(x1, y0, x1, y0 + r);
+      hole.lineTo(x1, y1 - r); hole.quadraticCurveTo(x1, y1, x1 - r, y1);
+      hole.lineTo(x0 + r, y1); hole.quadraticCurveTo(x0, y1, x0, y1 - r);
+      hole.lineTo(x0, y0 + r); hole.quadraticCurveTo(x0, y0, x0 + r, y0);
+    } else {
+      hole.moveTo(x0, y0); hole.lineTo(x1, y0); hole.lineTo(x1, y1); hole.lineTo(x0, y1); hole.lineTo(x0, y0);
+    }
+    shape.holes.push(hole);
+  });
+  const geo = extrudePanelWithBevel(shape, t, edgeBevelFor(el.edgeProfile, t));
   const pos = geo.attributes.position, uv = geo.attributes.uv;
   if (pos && uv) {
     for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
     uv.needsUpdate = true;
   }
+  return geo;
+}
+
+// S234: ExtrudeGeometry z profilem krawędzi (chamfer 45° / R3 / R10) przy zachowaniu grubości płyty.
+export function extrudePanelWithBevel(shape, t, bevel) {
+  const T = Math.max(1, Number(t) || 1);
+  if (bevel && bevel.enabled) {
+    const bt = Math.min(Math.max(0.5, bevel.bevelThickness), T / 2 - 0.01);
+    const depth = Math.max(0.5, T - 2 * bt);
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth, bevelEnabled: true, bevelThickness: bt, bevelSize: Math.min(bevel.bevelSize, bt),
+      bevelSegments: bevel.bevelSegments || 3, curveSegments: 6
+    });
+    geo.translate(0, 0, -T / 2 + bt);
+    return geo;
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 6 });
+  geo.translate(0, 0, -T / 2);
   return geo;
 }
 
@@ -76,8 +114,8 @@ export function cutoutPanelGeometry(el) {
     }
     shape.holes.push(hole);
   });
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false, curveSegments: 6 });
-  geo.translate(0, 0, -t / 2);
+  // S234: profil krawędzi (faza/zaokrąglenie) także na blacie z wycięciem.
+  const geo = extrudePanelWithBevel(shape, t, edgeBevelFor(el.edgeProfile, t));
   // UV 0..1 jak na płycie prostokątnej (tekstury oklein/fornirów)
   const pos = geo.attributes.position, uv = geo.attributes.uv;
   if (pos && uv) {
@@ -159,6 +197,8 @@ export function pillowGeometry(el) {
 export function addEdgeBands(mesh, el, isIconMode) {
   if (!el.edgeBanding || el.noEdgeBands) return;
   const md = store.materialDef(el.materialId);
+  // S199: szkło i lustro nie mają okleiny - bez pasków krawędzi (i bez czerwonych "brak okleiny").
+  if (md && (md.kind === 'glass' || md.kind === 'mirror')) return;
   const faceColor = md ? md.color : '#e9e7e2';
   const bandMat = new THREE.MeshStandardMaterial({ color: faceColor, roughness: 0.6, metalness: 0.0 });
   const rawMat = (isIconMode || window.__stolarzCleanRender) ? bandMat : new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
@@ -173,6 +213,26 @@ export function addEdgeBands(mesh, el, isIconMode) {
     const strip = new THREE.Mesh(new THREE.BoxGeometry(e[1], e[2], e[3]), el.edgeBanding[e[0]] ? bandMat : rawMat);
     strip.userData.isEdgeBand = true; // okleina nie wpływa na wykrywanie kolizji / DRC
     strip.position.set(e[4], e[5], e[6]);
+    strip.userData.isHardware = true;
+    mesh.add(strip);
+  });
+}
+
+// S234: widoczne linie łączeń 45° na blacie L/U (cienkie paski na górnej powierzchni płyty).
+export function addCountertopJointMarkers(mesh, el) {
+  if (!el || !Array.isArray(el.joints) || !el.joints.length) return;
+  const t = Number(el.thickness) || 38;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x7c4a03, roughness: 0.55, metalness: 0.1 });
+  el.joints.forEach((j) => {
+    const dx = (Number(j.x2) || 0) - (Number(j.x1) || 0);
+    const dy = (Number(j.y2) || 0) - (Number(j.y1) || 0);
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(len, 5, 0.9), mat);
+    strip.position.set(((Number(j.x1) || 0) + (Number(j.x2) || 0)) / 2, ((Number(j.y1) || 0) + (Number(j.y2) || 0)) / 2, t / 2 + 0.35);
+    strip.rotation.z = Math.atan2(dy, dx);
+    strip.userData.isJointMarker = true;
+    strip.userData.jointId = j.id;
     strip.userData.isHardware = true;
     mesh.add(strip);
   });

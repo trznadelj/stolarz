@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import './helpers.mjs';
 import * as THREE from 'three';
 import * as realStore from '../../public/js/store.js';
-import { normalizeCeilingLight, ceilingLightStrips, ceilingLightPoints, ceilingLightColor } from '../../public/js/ceiling-light.js';
+import { normalizeCeilingLight, ceilingLightStrips, ceilingLightAreas, ceilingLightFills, ceilingLightPoints, ceilingLightColor } from '../../public/js/ceiling-light.js';
 import { sunInfo } from '../../public/js/sun.js';
 
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
@@ -83,20 +83,21 @@ function makeHarness(opts) {
     SCREEN_LIGHT_RANGE: sceneConst('SCREEN_LIGHT_RANGE'),
     CEILING_EMISSIVE_DAY: sceneConst('CEILING_EMISSIVE_DAY'),
     CEILING_EMISSIVE_NIGHT: sceneConst('CEILING_EMISSIVE_NIGHT'),
-    CEILING_LIGHT_BASE: sceneConst('CEILING_LIGHT_BASE'),
-    CEILING_LIGHT_BASE_PHOTO: sceneConst('CEILING_LIGHT_BASE_PHOTO'),
-    CEILING_LIGHT_RANGE: sceneConst('CEILING_LIGHT_RANGE')
+    CEILING_WASH_DAY: sceneConst('CEILING_WASH_DAY'),
+    CEILING_WASH_NIGHT: sceneConst('CEILING_WASH_NIGHT'),
+    CEILING_LIGHT_FILL_RANGE: sceneConst('CEILING_LIGHT_FILL_RANGE')
   };
+  const constsExtra = { CEILING_LIGHT_MAX_FILLS: 2 };
   const fn = new Function(
     'THREE', 'store', 'scene', 'hemiLight', 'ambientLight', 'dirLight', 'raytrace', 'isNightNow', 'sunInfo',
-    'markShadowsDirty', 'photoreal', 'iconMode', 'normalizeCeilingLight', 'ceilingLightStrips', 'ceilingLightPoints',
-    'ceilingLightColor', 'buildScene', 'isLampElement', 'isCurtainElement',
+    'markShadowsDirty', 'photoreal', 'iconMode', 'normalizeCeilingLight', 'ceilingLightStrips', 'ceilingLightAreas', 'ceilingLightFills', 'ceilingLightPoints',
+    'ceilingLightColor', 'buildScene', 'isLampElement', 'isCurtainElement', 'CEILING_LIGHT_MAX_FILLS', 'ensureRectAreaLightLib', 'sceneBuildIncomplete', 'buildSceneSteps', 'updateNightLightsSteps', 'withLightBusy',
     ...Object.keys(consts),
     src + '\nreturn { lampFactor, lampIntensity, setLampBrightness, applyLampBrightness, updateNightLights, applyCeilingLight, updateScreenGlow, nightLights: () => nightLightsGroup };'
   )(
     THREE, store, scene, hemiLight, ambientLight, dirLight, raytrace, () => O.night, sunInfo,
-    () => { shadowDirty++; }, false, false, normalizeCeilingLight, ceilingLightStrips, ceilingLightPoints,
-    ceilingLightColor, () => {}, () => false, () => false,
+    () => { shadowDirty++; }, false, false, normalizeCeilingLight, ceilingLightStrips, ceilingLightAreas, ceilingLightFills, ceilingLightPoints,
+    ceilingLightColor, () => {}, () => false, () => false, constsExtra.CEILING_LIGHT_MAX_FILLS, () => {}, false, function* () { yield; }, function* () { yield; }, (fn) => { const r = fn(); if (r && typeof r.next === 'function') { for (const _ of r) {} } },
     ...Object.values(consts)
   );
   return {
@@ -136,20 +137,20 @@ test('S120 lampki: 0% gasi wszystkie światła i emisje (lampy, LED, ekrany, ta�
   assert.equal(h.dirLight.intensity, 0, 'dir 0 przy 0%');
 });
 
-test('S120 lampki: 50% skaluje proporcjonalnie, 100% przywraca bazę, nocne wypełnienie wraca', () => {
+test('S120/S203 lampki: 50% skaluje wg krzywej percepcji (0.25), 100% przywraca bazę, nocne wypełnienie wraca', () => {
   const h = makeHarness({ night: true });
   h.fn.setLampBrightness(0);
   h.fn.updateNightLights();
   h.fn.setLampBrightness(0.5);
   const group = h.fn.nightLights();
   group.traverse((o) => {
-    if (o.isLight && o.userData.isLampLight) assert.equal(o.intensity, o.userData.lampBaseIntensity * 0.5);
-    if (o.isLight && o.userData.isCeilingLight) assert.equal(o.intensity, o.userData.ceilingBaseIntensity * 0.8 * 0.5);
+    if (o.isLight && o.userData.isLampLight) assert.equal(o.intensity, o.userData.lampBaseIntensity * 0.25);
+    if (o.isLight && o.userData.isCeilingLight) assert.equal(o.intensity, o.userData.ceilingBaseIntensity * 0.8 * 0.25);
   });
-  assert.equal(h.lampMat.emissiveIntensity, 1.8 * 0.5);
-  assert.equal(h.ledMat.emissiveIntensity, 3.5 * 0.5);
-  assert.equal(h.stripMat.emissiveIntensity, sceneConst('CEILING_EMISSIVE_NIGHT') * 0.8 * 0.5);
-  assert.equal(h.scrMat.emissiveIntensity, sceneConst('SCREEN_NIGHT_EMISSIVE_INTENSITY') * 0.5);
+  assert.equal(h.lampMat.emissiveIntensity, 1.8 * 0.25);
+  assert.equal(h.ledMat.emissiveIntensity, 3.5 * 0.25);
+  assert.equal(h.stripMat.emissiveIntensity, sceneConst('CEILING_EMISSIVE_NIGHT') * 0.8 * 0.25);
+  assert.equal(h.scrMat.emissiveIntensity, sceneConst('SCREEN_NIGHT_EMISSIVE_INTENSITY') * 0.25);
   assert.equal(h.hemiLight.intensity, 0.008, 'hemi wróciło po 0%');
   assert.equal(h.ambientLight.intensity, 0.002);
   assert.equal(h.dirLight.intensity, 0.02);

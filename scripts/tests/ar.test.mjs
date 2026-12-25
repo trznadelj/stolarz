@@ -40,6 +40,17 @@ function findById(root, id) {
   for (const c of root.children || []) { const r = findById(c, id); if (r) return r; }
   return null;
 }
+// S272: segment VR/AR w pasku trybow (.mode-xr-btn) + minimalny dokument dla querySelectorAll.
+function makeXrSegment(kind) {
+  const btn = makeEl('button');
+  btn.className = 'mode-xr-btn';
+  btn.dataset.xr = kind;
+  btn.setAttribute('data-xr', kind);
+  return btn;
+}
+function makeXrDoc(segments) {
+  return { querySelectorAll(sel) { return sel === '.mode-xr-btn' ? segments : []; } };
+}
 const dom = { created: [], byId: new Map() };
 globalThis.document = {
   documentElement: { lang: 'pl' },
@@ -111,19 +122,26 @@ function makeFrame(state) {
 }
 const tick = (state, time) => { sc.renderer._loop(time, makeFrame(state)); };
 
-test('AR: brak wsparcia — wyszarzony przycisk, komunikat PL/EN, brak sesji', async () => {
+test('AR: brak wsparcia — segment AR niedostępny w pasku, komunikat PL/EN, brak sesji', async () => {
   const i18n = await import('../../public/js/i18n.js');
   i18n.setLang('pl');
   sc.resetStub();
   XR = makeXR(false).xr;
-  const btn = makeEl('button'); btn.id = 'btn-ar'; dom.byId.set('btn-ar', btn);
+  const xrModeBar = await import('../../public/js/xr-mode-bar.js');
+  const segVr = makeXrSegment('vr');
+  const segAr = makeXrSegment('ar');
+  const barDoc = makeXrDoc([segVr, segAr]);
+  // S272: widoczność segmentu AR zależy od navigator.xr.isSessionSupported('immersive-ar')
+  const support = await xrModeBar.detectXrSupport(globalThis.navigator);
+  assert.deepEqual(support, { vr: false, ar: false });
+  xrModeBar.applyXrSupport(barDoc, support);
+  assert.equal(segAr.classList.contains('xr-supported'), false);
+  assert.equal(segAr.getAttribute('aria-hidden'), 'true');
+  assert.equal(segAr.getAttribute('tabindex'), '-1');
+  assert.equal(segVr.classList.contains('xr-supported'), false);
   const ar = await import('../../public/js/ar.js');
-  ar.initAR({});
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(btn.dataset.xr, '0');
-  assert.equal(btn.classList.contains('ar-unavailable'), true);
-  assert.equal(btn.classList.contains('ar-ready'), false);
-  assert.equal(btn.title, i18n.t('ar.unavailable'));
+  assert.equal(ar.initAR, undefined, 'S272: initAR usunięte');
+  assert.equal(await ar.isARSupported(), false);
   alerts.length = 0;
   assert.equal(await ar.enterAR(), false);
   assert.equal(alerts.length, 1);
@@ -133,6 +151,15 @@ test('AR: brak wsparcia — wyszarzony przycisk, komunikat PL/EN, brak sesji', a
   assert.equal(ar.isActive(), false);
   assert.equal(sc.scene.background.getHex(), 0x17181c);
   assert.equal(sc.renderer._clearAlpha, 1);
+  // wsparcie AR → segment staje się dostępny; VR nadal nie (tylko gogle)
+  XR = makeXR(true).xr;
+  const supportYes = await xrModeBar.detectXrSupport(globalThis.navigator);
+  assert.deepEqual(supportYes, { vr: false, ar: true });
+  xrModeBar.applyXrSupport(barDoc, supportYes);
+  assert.equal(segAr.classList.contains('xr-supported'), true);
+  assert.equal(segAr.getAttribute('aria-hidden'), 'false');
+  assert.equal(segAr.getAttribute('tabindex'), '0');
+  assert.equal(segVr.classList.contains('xr-supported'), false);
   i18n.setLang('en');
   assert.match(i18n.t('ar.unsupported'), /Chrome/);
   assert.match(i18n.t('ar.unsupported'), /Android/);
@@ -147,13 +174,8 @@ test('AR: sesja immersive-ar, hit-test, reticle, postawienie 1:1 i wyjście przy
   sc.scene.background = new THREE.Color(0x123456);
   sc.renderer._clearColor = 0x445566; sc.renderer._clearAlpha = 1;
   const state = makeXR(true); XR = state.xr;
-  const btn = makeEl('button'); btn.id = 'btn-ar'; dom.byId.set('btn-ar', btn);
   const ar = await import('../../public/js/ar.js');
-  ar.initAR({});
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(btn.dataset.xr, '1');
-  assert.equal(btn.classList.contains('ar-ready'), true);
-  assert.equal(btn.title, i18n.t('ar.enterTitle'));
+  assert.equal(await ar.isARSupported(), true);
 
   state.viewer.pos = { x: 0, y: 1.6, z: 0.2 };
   state.hit = null;
@@ -385,9 +407,21 @@ test('AR: passthrough, czyste materiały, hit-test i wspólna kamera XR w źród
   assert.match(SCENE_SRC, /if \(wallsHidden\) \{ setVis\(m, false\); return; \}/);
 });
 
-test('AR: przycisk w menu Pomoc, i18n PL/EN, profile i pętla aplikacji', async () => {
-  assert.match(INDEX_SRC, /<button id="btn-ar" data-i18n="ar\.enter">/);
-  assert.ok(INDEX_SRC.indexOf('id="btn-vr"') < INDEX_SRC.indexOf('id="btn-ar"'), 'przycisk AR obok VR');
+test('AR: tryb AR w pasku trybów (xr-mode-bar), i18n PL/EN, profile i pętla aplikacji', async () => {
+  // S272: przyciski VR/AR/Montuj w AR zniknęły z menu Pomoc — zostały tylko segmenty paska trybów.
+  assert.ok(!INDEX_SRC.includes('id="btn-vr"'), 'brak #btn-vr w index.html');
+  assert.ok(!INDEX_SRC.includes('id="btn-ar"'), 'brak #btn-ar w index.html');
+  assert.ok(!INDEX_SRC.includes('id="btn-ar-assembly"'), 'brak #btn-ar-assembly w index.html');
+  const helpStart = INDEX_SRC.indexOf('data-fm-view="help"');
+  const helpGroupStart = INDEX_SRC.indexOf('data-menu-group="help"', helpStart);
+  const helpHtml = helpStart >= 0 && helpGroupStart >= 0 ? INDEX_SRC.slice(helpGroupStart, INDEX_SRC.indexOf('</div>', helpGroupStart)) : '';
+  assert.ok(helpHtml.length > 50, 'widok Pomoc w menu');
+  assert.ok(!/btn-(vr|ar|ar-assembly)/.test(helpHtml), 'brak VR/AR w Pomocy');
+  for (const kind of ['vr', 'ar']) {
+    assert.ok(INDEX_SRC.includes('class="mode-xr-btn" type="button" data-xr="' + kind + '"'), 'segment paska trybów: ' + kind);
+  }
+  assert.ok(INDEX_SRC.includes('data-i18n-title="ar.enterTitle"'), 'i18n tooltip AR');
+  assert.ok(INDEX_SRC.includes('data-i18n-title="vr.enter"'), 'i18n tooltip VR');
   const used = [...new Set([...AR_SRC.matchAll(/'ar\.[a-zA-Z0-9.]+'/g)].map((m) => m[0]))];
   assert.ok(used.length >= 10, 'klucze ar.* w ar.js: ' + used.length);
   for (const k of used) {
@@ -398,9 +432,17 @@ test('AR: przycisk w menu Pomoc, i18n PL/EN, profile i pętla aplikacji', async 
   i18n.setLang('en'); assert.match(i18n.t('ar.unsupported'), /Chrome/); assert.match(i18n.t('ar.place'), /Place/);
   i18n.setLang('pl'); assert.match(i18n.t('ar.unsupported'), /Chrome/); assert.match(i18n.t('ar.place'), /Postaw/);
   assert.match(APP_SRC, /import\('\.\/js\/ar\.js'\)/);
-  assert.match(APP_SRC, /bindARButton\(\);/);
+  assert.match(APP_SRC, /alert\(i18n\.t\('ar\.loadError'\)\)/);
+  assert.ok(!APP_SRC.includes('bindARButton'), 'S272: brak bindARButton');
+  assert.ok(!APP_SRC.includes('bindVRButton'), 'S272: brak bindVRButton');
+  assert.ok(!APP_SRC.includes('initAR({})') && !APP_SRC.includes('initVR({})'), 'S272: bez initAR/initVR');
+  assert.match(APP_SRC, /async function enterVrMode\(\)/);
+  assert.match(APP_SRC, /async function enterArMode\(\)/);
+  assert.match(APP_SRC, /function arWantsAssembly\(\) \{ return xrModeBar\.arEntryMode\(\{ workMode: store\.workMode, selectedId: store\.selectedId \}\) === 'assembly'; \}/);
+  assert.match(APP_SRC, /arWantsAssembly\(\) \? await ar\.enterAssemblyAR\(\) : await ar\.enterAR\(\)/);
+  assert.match(APP_SRC, /xrModeBar\.initXrModeBar\(/);
   assert.match(APP_SRC, /\(ar && ar\.isActive\(\)\)/);
-  assert.ok((PROFILES_SRC.match(/'btn-vr', 'btn-ar'/g) || []).length >= 4, 'profile chowają AR tam, gdzie VR');
+  assert.ok(!PROFILES_SRC.includes('btn-vr') && !PROFILES_SRC.includes('btn-ar') && !PROFILES_SRC.includes('btn-ar-assembly'), 'profile bez ukrywania usuniętych przycisków');
 });
 
 
@@ -435,7 +477,6 @@ function makeDrawerFurnitureState() {
   ];
   return st;
 }
-
 
 function makeFurnitureState() {
   const st = store.emptyState('S111 AR');
@@ -520,7 +561,6 @@ test('S114: kolejność kroków z szufladami — prowadnice → korpus → szufl
   assert.match(stepsMod.arStepHeadline(ar.find((s) => s.key === 'handles')), /^Fit: /);
   i18n.setLang('pl');
 });
-
 
 test('AR montaż: zaznaczony mebel → sesja, postawienie 1:1, kroki (Dalej/Wstecz), podświetlenie/duchy, Gotowe i wyjście', async () => {
   const i18n = await import('../../public/js/i18n.js');
@@ -740,31 +780,38 @@ test('AR montaż: bez zaznaczenia (lub bez części) nie wchodzi w sesję; pokó
   assert.equal(ar.isActive(), false);
 });
 
-test('AR montaż: przycisk w menu Pomoc, i18n PL/EN w assembly-steps.js, profile, wyszarzenie bez AR', async () => {
+test('AR montaż: wejście z paska trybów (Pokój + zaznaczony mebel), i18n PL/EN w assembly-steps.js, brak przycisku w Pomocy', async () => {
   const STEPS_SRC = readFileSync(new URL('../../public/js/assembly-steps.js', import.meta.url), 'utf8');
   const i18n = await import('../../public/js/i18n.js');
   const ar = await import('../../public/js/ar.js');
-  assert.match(INDEX_SRC, /<button id="btn-ar-assembly" data-i18n="ar\.menuAssembly">/);
-  assert.ok(INDEX_SRC.indexOf('id="btn-ar-assembly"') > INDEX_SRC.indexOf('id="btn-ar"'), 'przycisk montażu obok „Zobacz w AR”');
+  const xrModeBar = await import('../../public/js/xr-mode-bar.js');
+  assert.ok(!INDEX_SRC.includes('id="btn-ar-assembly"'), 'S272: brak #btn-ar-assembly w index.html');
+  assert.ok(!APP_SRC.includes("'btn-ar-assembly'") && !APP_SRC.includes("'btn-ar'"), 'S272: brak przycisków AR w app.js');
+  assert.ok(!PROFILES_SRC.includes('btn-ar-assembly'), 'profile bez ukrywania przycisku montażu');
   const used = [...new Set([...AR_SRC.matchAll(/'ar\.[a-zA-Z0-9.]+'/g), ...STEPS_SRC.matchAll(/'ar\.[a-zA-Z0-9.]+'/g)].map((m) => m[0]))];
   assert.ok(used.length >= 15, 'klucze ar.* (AR + montaż): ' + used.length);
   for (const k of used) {
     const n = I18N_SRC.split(k + ':').length - 1;
     assert.equal(n, 2, 'i18n: klucz ' + k + ' w PL i EN (jest ' + n + ')');
   }
-  assert.ok((PROFILES_SRC.match(/'btn-vr', 'btn-ar', 'btn-ar-assembly'/g) || []).length >= 4, 'profile chowają montaż AR tam, gdzie AR');
-  assert.match(APP_SRC, /\['btn-ar', 'btn-ar-assembly'\]\.forEach/);
-  // initAR wiąże przycisk montażu i wyszarza go na urządzeniu bez AR
-  const btnAsm = makeEl('button'); btnAsm.id = 'btn-ar-assembly'; dom.byId.set('btn-ar-assembly', btnAsm);
-  const btnRoom = makeEl('button'); btnRoom.id = 'btn-ar'; dom.byId.set('btn-ar', btnRoom);
+  // S272: „Montuj w AR” = tryb Pokój + zaznaczony mebel → montaż (arEntryMode / arLabelKeys)
+  assert.equal(xrModeBar.arEntryMode({ workMode: 'furniture', selectedId: 'e1' }), 'assembly');
+  assert.equal(xrModeBar.arEntryMode({ workMode: 'furniture', selectedId: null }), 'room');
+  assert.equal(xrModeBar.arEntryMode({ workMode: 'construction', selectedId: 'e1' }), 'room');
+  assert.deepEqual(xrModeBar.arLabelKeys(true), { label: 'ar.menuAssembly', title: 'ar.assembly.enterTitle' });
+  assert.deepEqual(xrModeBar.arLabelKeys(false), { label: 'ar.enter', title: 'ar.enterTitle' });
+  assert.match(AR_SRC, /export async function enterAssemblyAR\(\)/);
+  // bez wsparcia immersive-ar segment AR zostaje niedostępny (bez xr-supported), a wejście w montaż zwraca false
   XR = makeXR(false).xr;
-  ar.initAR({});
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(btnAsm.dataset.xr, '0');
-  assert.equal(btnAsm.classList.contains('ar-unavailable'), true);
-  assert.equal(btnAsm.classList.contains('ar-ready'), false);
-  assert.equal(btnAsm.title, i18n.t('ar.unavailable'));
-  assert.equal(btnRoom.dataset.xr, '0');
+  const segAr = makeXrSegment('ar');
+  const support = await xrModeBar.detectXrSupport(globalThis.navigator);
+  assert.equal(support.ar, false);
+  xrModeBar.applyXrSupport(makeXrDoc([segAr]), support);
+  assert.equal(segAr.classList.contains('xr-supported'), false);
+  assert.equal(segAr.getAttribute('aria-hidden'), 'true');
+  alerts.length = 0;
+  assert.equal(await ar.enterAssemblyAR(), false);
+  assert.equal(alerts[alerts.length - 1], i18n.t('ar.unsupported'));
 });
 
 // ===== S112: AR na telefonie ma JEDEN widok XR (mono) — view-space w mm (koniec przepalonej bieli) =====

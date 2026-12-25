@@ -81,7 +81,7 @@ const HINTS = [
   ['#sec-hardware', 'Konfirmaty i mimośrody łączą płyty (DRC sprawdza otwory). Zawiasy i zawieszenia dodajesz jako okucia.', 'Confirmats and cams join panels (DRC checks holes). Hinges and suspensions are added as fittings.'],
   ['#sec-materials', 'Zmień materiał płyty — kolor i cena pochodzą z listy materiałów (PRICES).', 'Change panel material — colour and price come from the material list.'],
   ['#sec-templates', 'Gotowe meble z parametrami: szafki, szafy, biurka, kuchnia, szafka przedpokoju.', 'Ready-made furniture with parameters: cabinets, wardrobes, desks, kitchen.'],
-  ['#sec-decorations', 'Dekoracje i sprzęty AGD — modele 3D oraz sprzęty proceduralne (płyta, okap, lodówka).', 'Decorations and appliances — 3D models and procedural items (cooktop, hood, fridge).'],
+  ['#btn-decorations', 'Dekoracje i sprzęty AGD — modele 3D oraz sprzęty proceduralne (płyta, okap, lodówka).', 'Decorations and appliances — 3D models and procedural items (cooktop, hood, fridge).'],
   ['#sec-room', 'Wymiary pokoju, kolor ścian, pas płytek, listwy przypodłogowe, suwak skosu.', 'Room size, wall colour, tile band, baseboards, roof slope.'],
   ['#tool-group', 'Przesuń / Rozciągnij / Ołówek. „Ruch po" ogranicza przesuwanie i rozciąganie do wybranej osi.', 'Move / Resize / Pencil. “Move along” limits dragging to one axis.'],
   ['#view-btn', 'Zmień widok: perspektywa, izometria, 4 widoki, góra, przód, bok. Przyciski ↺ / ↻ lub strzałki ← / → obracają widok o 15°.', 'Change view: perspective, isometric, 4 views, top, front, side. ↺ / ↻ buttons or ← / → arrows rotate the view by 15°.']

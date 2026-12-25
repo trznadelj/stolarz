@@ -39,6 +39,18 @@ function runnerSummary(drawerRows) {
   return order.map((k) => k + ' × ' + counts.get(k)).join(', ');
 }
 
+// S162: liczba otworów prowadnic (runner, Ø5) w kroku — osobno korpus i boki szuflad.
+function runnerHoleCounts(rows) {
+  let carcass = 0, drawer = 0;
+  (rows || []).forEach((r) => {
+    const n = (r.holes || []).filter((h) => h && h.type === 'runner').length;
+    if (!n) return;
+    if (r.elType === 'drawer' || /szuflad|drawer/i.test(r.kind || '')) drawer += n;
+    else carcass += n;
+  });
+  return { total: carcass + drawer, carcass, drawer };
+}
+
 // Buduje kroki montażu z wierszy BOM.
 // opts.hardware — podsumowanie okuć z computeBOM (do kroku „Przygotowanie”).
 // Krok: { key, group, title, text, hl: [nr pozycji], rows: [wiersze], elIds: [id elementów sceny], partNames: [nazwy części] }
@@ -55,6 +67,7 @@ export function buildAssemblySteps(rows, opts) {
       elIds: uniq(rr.map((r) => r.elId)),
       partNames: uniq(rr.map((r) => r.name))
     });
+    return steps[steps.length - 1];
   };
   add('prep', t('asm.prep.title'), tf('asm.prep.text', { hw: hwText || t('asm.prep.noHw') }), null, []);
 
@@ -76,12 +89,16 @@ export function buildAssemblySteps(rows, opts) {
     const sides = byName(rs, /^bok|side/i);
     const bottom = byName(rs, /^dno|bottom/i);
     const top = byName(rs, /^wierzch|top/i);
-    const shelves = byName(rs, /^półka|shelf/i);
+    const shelvesAll = byName(rs, /^półka|shelf/i);
+    const trackShelf = shelvesAll.filter((r) => /pod stelaż|track/i.test(r.name || ''));
+    const shelves = shelvesAll.filter((r) => trackShelf.indexOf(r) < 0);
     const backs = byName(rs, /^tył|plecy|back|mdf/i);
-    const fronts = byName(rs, /^drzwi|front|door/i);
-    const rails = byName(rs, /^wieniec|rama|belka|rail|frame/i);
+    const slidingRows = byName(rs, /przesuw|sliding/i);
+    const fronts = byName(rs, /^drzwi|front|door/i).filter((r) => slidingRows.indexOf(r) < 0);
+    const hanging = byName(rs, /drążek|drązek|hanging rail/i);
+    const rails = byName(rs, /^wieniec|rama|belka|rail|frame/i).filter((r) => hanging.indexOf(r) < 0);
     const legs = byName(rs, /noga|leg/i);
-    const push = (key, title, text, hlRows) => add(key, title, text, g.name, hlRows);
+    const push = (key, title, text, hlRows, meta) => { const st = add(key, title, text, g.name, hlRows); if (meta) Object.assign(st, meta); return st; };
     const carcassRows = [].concat(sides, bottom, top, rails);
     // szuflady pogrupowane po elemencie („Szuflada 1 — front”, „Szuflada 1 — bok”...)
     const dmap = {}, dorder = [];
@@ -95,13 +112,23 @@ export function buildAssemblySteps(rows, opts) {
     // → złożenie szuflad → drzwi → włożenie szuflad → uchwyty.
     if (drawerRows.length) {
       const guideRows = sides.length ? sides : carcassRows;
-      push('guides', tf('asm.step.guides.title', { g: g.name }), tf('asm.step.guides.text', { items: runnerSummary(drawerRows) }), guideRows);
+      const sc = runnerHoleCounts(allRows);
+      const screws = sc.total > 0 ? tf(sc.drawer > 0 ? 'asm.step.guides.screws' : 'asm.step.guides.screwsNoDrawer', sc) : '';
+      push('guides', tf('asm.step.guides.title', { g: g.name }), tf('asm.step.guides.text', { items: runnerSummary(drawerRows), screws }), guideRows);
     }
+    const grooveBack = backs.some((r) => r.backGroove);
     if (carcassRows.length) {
-      push('carcass', tf('asm.step.carcass.title', { g: g.name }), tf('asm.step.carcass.text', { top: top.length ? t('asm.step.carcass.top') : t('asm.step.carcass.noTop'), items: names(carcassRows) }), carcassRows);
+      push('carcass', tf('asm.step.carcass.title', { g: g.name }), tf('asm.step.carcass.text', { top: top.length ? t('asm.step.carcass.top') : t('asm.step.carcass.noTop'), rails: rails.length ? t('asm.step.carcass.rails') : '', items: names(carcassRows) }) + (grooveBack ? ' ' + t('asm.step.carcass.groove') : ''), carcassRows);
     }
+    if (legs.length) push('legs', tf('asm.step.legs.title', { g: g.name }), tf('asm.step.legs.text', { items: names(legs) }), legs);
+    else if (Number(o.hardware && o.hardware.legs) > 0) {
+      const nLegs = Number(o.hardware.legs);
+      push('legs', tf('asm.step.legs.title', { g: g.name }), tf('asm.step.legs.textHw', { n: nLegs }), [], { count: nLegs });
+    }
+    if (!slidingRows.length && trackShelf.length) shelves.push.apply(shelves, trackShelf);
     if (shelves.length) push('shelves', tf('asm.step.shelves.title', { g: g.name }), tf('asm.step.shelves.text', { items: names(shelves) }), shelves);
-    if (backs.length) push('back', tf('asm.step.back.title', { g: g.name }), tf('asm.step.back.text', { items: names(backs) }), backs);
+    if (backs.length) push('back', tf('asm.step.back.title', { g: g.name }), tf(grooveBack ? 'asm.step.back.grooveText' : 'asm.step.back.text', { items: names(backs) }), backs, grooveBack ? { grooveBack: true } : undefined);
+    if (hanging.length) push('rail', tf('asm.step.rail.title', { g: g.name }), tf('asm.step.rail.text', { items: names(hanging) }), hanging);
     if (drawerRows.length) {
       const dlines = dorder.map((k) => {
         const dm = dmap[k];
@@ -117,21 +144,26 @@ export function buildAssemblySteps(rows, opts) {
           push('drawer', tf('asm.step.drawer.title', { i: di + 1, n: dorder.length, g: g.name }), tf('asm.step.drawer.text', { items: names(dm.rows) }), dm.rows);
         });
       } else {
-        push('drawers', tf('asm.step.drawers.title', { g: g.name }), dtext, drawerRows);
+        push('drawers', tf('asm.step.drawer.singleTitle', { g: g.name }), dtext, drawerRows, { single: true });
       }
     }
     if (fronts.length) push('fronts', tf('asm.step.fronts.title', { g: g.name }), tf('asm.step.fronts.text', { items: names(fronts) }), fronts);
     if (drawerRows.length) {
       const drawerNames = dorder.map((k) => dmap[k].name).join(', ') || names(drawerRows);
-      push('insertDrawers', tf('asm.step.insertDrawers.title', { g: g.name }), tf('asm.step.insertDrawers.text', { items: drawerNames }), drawerRows);
+      const insertHl = drawerRows.filter((r) => r.part === 'front');
+      push('insertDrawers', tf('asm.step.insertDrawers.title', { g: g.name }), tf('asm.step.insertDrawers.text', { items: drawerNames }), insertHl.length ? insertHl : drawerRows);
+    }
+    if (slidingRows.length) {
+      push('sliding', tf('asm.step.sliding.title', { g: g.name }), tf('asm.step.sliding.text', { items: names(slidingRows.concat(trackShelf)) }), slidingRows.concat(trackShelf), { count: slidingRows.length });
     }
     if (fronts.length || drawerRows.length) {
       const frontOfDrawer = drawerRows.filter((r) => r.part === 'front');
       const handleRows = [].concat(fronts, frontOfDrawer.length ? frontOfDrawer : drawerRows);
       push('handles', tf('asm.step.handles.title', { g: g.name }), tf('asm.step.handles.text', { items: names(handleRows) }), handleRows);
     }
-    if (legs.length) push('legs', tf('asm.step.legs.title', { g: g.name }), tf('asm.step.legs.text', { items: names(legs) }), legs);
-    if (!sides.length && !bottom.length && !fronts.length && !shelves.length && !drawerRows.length) {
+    const pipeRows = allRows.filter((r) => r && r.install === 'sink-pipes');
+    if (pipeRows.length) push('pipes', t('asm.step.pipes.title'), t('asm.step.pipes.text'), pipeRows);
+    if (!sides.length && !bottom.length && !fronts.length && !slidingRows.length && !shelves.length && !drawerRows.length) {
       push('generic', tf('asm.step.generic.title', { g: g.name }), tf('asm.step.generic.text', { items: names(rs) }), rs);
     }
   });
@@ -148,7 +180,7 @@ export function assemblyStepsForAR(rows, opts) {
 // Krótki tytuł kroku do overlaya AR („Połącz: Bok lewy + Bok prawy + Dno”).
 const AR_ACTION = {
   carcass: 'ar.assembly.act.join', shelves: 'ar.assembly.act.insert', back: 'ar.assembly.act.fit',
-  fronts: 'ar.assembly.act.hang', drawers: 'ar.assembly.act.drawer', drawer: 'ar.assembly.act.drawer',
+  fronts: 'ar.assembly.act.hang', sliding: 'ar.assembly.act.fit', drawers: 'ar.assembly.act.drawer', drawer: 'ar.assembly.act.drawer',
   guides: 'ar.assembly.act.fit', insertDrawers: 'ar.assembly.act.insert', handles: 'ar.assembly.act.fit',
   legs: 'ar.assembly.act.fit', generic: 'ar.assembly.act.generic'
 };

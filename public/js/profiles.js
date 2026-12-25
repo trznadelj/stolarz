@@ -41,12 +41,12 @@ export const PROFILES = {
     wardrobeCard: true,
     sections: {
       // W Meblu tylko podstawy: płyta, drzwi, szuflada, rama + szablony/materiały/sterowanie (bez okuć).
-      construction: ['sec-elements', 'sec-templates', 'sec-materials', 'sec-controls']
+      construction: ['sec-templates', 'sec-elements', 'sec-controls', 'sec-materials']
     },
-    toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'btn-edges', 'btn-bw', 'render-wrap', 'btn-cinema', 'btn-shot-png'],
+    toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'btn-bw', 'btn-cinema', 'btn-shot-png'],
     modeToolbarHide: {},
     modeToolbarShow: {},
-    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-price-list-menu', 'btn-vr', 'btn-ar', 'btn-ar-assembly', 'btn-learn-menu'],
+    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-price-list-menu', 'btn-learn-menu'],
     hideEls: ['btn-group', 'btn-connect'],
     tplOrder: ['case', 'shelves', 'desk', 'bedroom', 'wardrobe', 'kitchen', 'seating', 'decor', 'other']
   },
@@ -64,12 +64,12 @@ export const PROFILES = {
     wardrobeCard: true,
     sections: {
       // W prezentacji sprzedawca potrzebuje też szablonów i materiałów.
-      presentation: ['sec-templates', 'sec-decorations', 'sec-materials', 'sec-sun', 'sec-shots']
+      presentation: ['sec-templates', 'sec-sun', 'sec-shots', 'sec-materials']
     },
     toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap'],
     modeToolbarHide: {},
     modeToolbarShow: {},
-    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-cut-menu', 'btn-assembly-menu', 'btn-drc', 'btn-learn-menu', 'file-import-label', 'btn-vr', 'btn-ar', 'btn-ar-assembly'],
+    menuHidden: ['btn-cmd', 'btn-fbx', 'btn-cut-menu', 'btn-assembly-menu', 'btn-drc', 'btn-learn-menu', 'file-import-label'],
     hideEls: ['btn-group', 'btn-connect'],
     tplOrder: ['kitchen', 'wardrobe', 'case', 'bedroom', 'desk', 'shelves', 'decor', 'seating', 'other']
   },
@@ -86,10 +86,10 @@ export const PROFILES = {
     kitchenCard: true,
     wardrobeCard: true,
     sections: {},
-    toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'assist-wrap', 'btn-edges', 'btn-bw', 'btn-xray', 'render-wrap', 'btn-cinema', 'btn-shot-png'],
+    toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'assist-wrap', 'btn-bw', 'btn-xray', 'btn-cinema', 'btn-shot-png'],
     modeToolbarHide: {},
     modeToolbarShow: {},
-    menuHidden: ['btn-bom', 'btn-shop', 'btn-price-list-menu', 'btn-fbx', 'file-import-label', 'btn-cut-menu', 'btn-assembly-menu', 'btn-cmd', 'btn-drc', 'btn-vr', 'btn-ar', 'btn-ar-assembly', 'btn-learn-menu'],
+    menuHidden: ['btn-bom', 'btn-shop', 'btn-price-list-menu', 'btn-fbx', 'file-import-label', 'btn-cut-menu', 'btn-assembly-menu', 'btn-cmd', 'btn-drc', 'btn-learn-menu'],
     hideEls: ['btn-group', 'btn-connect'],
     tplOrder: ['bedroom', 'case', 'shelves', 'desk', 'seating', 'decor', 'wardrobe', 'kitchen', 'other']
   },
@@ -113,7 +113,7 @@ export const PROFILES = {
       plan: ['layer-wrap'],
       furniture: ['layer-wrap']
     },
-    menuHidden: ['btn-cut-menu', 'btn-assembly-menu', 'btn-price-list-menu', 'btn-fbx', 'btn-drc', 'btn-learn-menu', 'btn-vr', 'btn-ar', 'btn-ar-assembly'],
+    menuHidden: ['btn-cut-menu', 'btn-assembly-menu', 'btn-price-list-menu', 'btn-fbx', 'btn-drc', 'btn-learn-menu'],
     hideEls: [],
     tplOrder: ['wardrobe', 'kitchen', 'case', 'desk', 'shelves', 'bedroom', 'seating', 'decor', 'other']
   }

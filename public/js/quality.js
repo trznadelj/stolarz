@@ -5,6 +5,13 @@ export const QUALITY_STORAGE_KEY = 'stolarz_quality';
 export const DEFAULT_QUALITY = 'auto';
 export const QUALITY_PROFILES = ['auto', 'high', 'low'];
 
+// S211: tryb Szybki (bez swiatel) - minimalny renderer: DPR max 0.75, bez MSAA/SSAO/FXAA, bez cieni i HDRI.
+export const FAST_PIXEL_RATIO = 0.75;
+export function computeFastDpr(deviceDpr) {
+  const d = Math.max(0.5, Number(deviceDpr) || 1);
+  return Math.min(d, FAST_PIXEL_RATIO);
+}
+
 // Progi adaptacji (histereza): obniżamy po 2 kolejnych próbkach < LOW_FPS,
 // podnosimy po 3 kolejnych > HIGH_FPS; po zmianie COOLDOWN_SAMPLES próbek bez zmian.
 export const LOW_FPS = 29;

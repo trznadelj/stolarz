@@ -10,9 +10,11 @@ import * as i18n from './i18n.js';
 import { computeDrilling, HOLE_TYPE_COLORS } from './drilling.js';
 import { isConnType } from './connectors.js';
 import {
-  furnitureTarget, targetBox, explodeOffsets, connectorRows, holeSummary, drillingMarkers, groupPartRows
+  furnitureTarget, targetBox, explodeOffsets, connectorRows, holeSummary, drillingMarkers, groupPartRows, DETAIL_DEFAULTS
 } from './furniture-detail-model.js';
 import { furnitureDrawingSVG } from './detail-drawing.js';
+import { xrayEdgeGeometry } from './scene-edges.js';
+import { xrayConnectorMaterial, XRAY_CONN_SCALE } from './scene-materials.js';
 
 const $ = store.$;
 const esc = store.escapeHtml;
@@ -142,6 +144,40 @@ function buildDimensions(box, created) {
   return g;
 }
 
+// S165: klon elementu do podglądu bez serializowania geometrii z userData.
+// Object3D.clone(true) robi JSON.stringify(userData) — BufferGeometry w edgeSourceGeometry
+// kopiowałaby się jako ogromny obiekt, a klon traciłby źródło czystych krawędzi.
+function clonePreviewNode(src) {
+  const ud = src.userData;
+  const edgeSrc = ud && ud.edgeSourceGeometry;
+  const holeRings = ud && ud.holeRings;
+  if (edgeSrc) {
+    const clean = Object.assign({}, ud);
+    delete clean.edgeSourceGeometry;
+    src.userData = clean;
+  }
+  const c = src.clone(false);
+  if (edgeSrc) {
+    src.userData = ud;
+    c.userData.edgeSourceGeometry = edgeSrc;
+  }
+  // S180: pierścienie otworów (X-ray) jawnie przeniesione do klonu — obrys płyty + otwory w licu/kieszeni.
+  if (holeRings && holeRings.length) c.userData.holeRings = holeRings;
+  if (ud && ud.isPanelPlate) c.userData.isPanelPlate = true;
+  return c;
+}
+
+function clonePreviewTree(src) {
+  // S165: linie krawędzi z głównego widoku nie są kopiowane — X-ray tworzy własne, czyste obrysy.
+  if (src.userData && src.userData.isEdgeLines) return null;
+  const c = clonePreviewNode(src);
+  for (const ch of src.children) {
+    const cc = clonePreviewTree(ch);
+    if (cc) c.add(cc);
+  }
+  return c;
+}
+
 function initPreview(target, box, markers) {
   const overlay = state.overlay;
   const oldCanvas = $('fd-canvas');
@@ -212,6 +248,14 @@ function initPreview(target, box, markers) {
   const connMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, depthTest: false, depthWrite: false, transparent: true, opacity: 0.95 });
   connMat.userData.fdConn = true;
   created.push(connMat);
+  // S188: materiały łączników w X-ray podglądu (jaskrawe, bez cieniowania, na wierzchu).
+  const xrayConnMats = new Map();
+  const xrayConnMat = (kind) => {
+    const key = (kind === 'dowel' || kind === 'eccentric' || kind === 'through') ? kind : 'confirmat';
+    let mat = xrayConnMats.get(key);
+    if (!mat) { mat = xrayConnectorMaterial(key); xrayConnMats.set(key, mat); created.push(mat); }
+    return mat;
+  };
 
   const cloneMat = (src, flags) => {
     if (Array.isArray(src)) return src.map((x) => cloneMat(x, flags));
@@ -232,7 +276,8 @@ function initPreview(target, box, markers) {
     const srcG = scene.elementGroups.get(el.id);
     if (!srcG) return;
     const isConn = isConnType(el.type);
-    const clone = srcG.clone(true);
+    const clone = clonePreviewTree(srcG);
+    if (!clone) return;
     clone.position.set(0, 0, 0);
     clone.visible = true;
     clone.traverse((o) => { if (o !== clone) o.visible = true; });
@@ -282,27 +327,33 @@ function initPreview(target, box, markers) {
     mesh.position.set(mk.pos[0], mk.pos[1], mk.pos[2]);
     mesh.renderOrder = 1200;
     mesh.visible = false;
-    en.anchor.add(mesh);
+    // S209: marker w układzie PŁYTY — musi być dzieckiem klonu z obrotem elementu
+    // (boki mają ry=90°, dno/wierzch rx=-90°); wcześniej wisiał na nieobróconej kotwicy i „uciekał” w bok.
+    en.clone.add(mesh);
     drillMeshes.push(mesh);
   });
 
   // Krawędzie dla x-ray (tworzone leniwie)
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0x2f4a63, transparent: true, opacity: 0.6, depthWrite: false });
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x0b2239, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
   edgeMat.userData.fdEdge = true;
   created.push(edgeMat);
+  // S209: krawędzie w widoku bryły (domyślnie WŁĄCZONE w szczegółach) — czyste obrysy płyt,
+  // z testem głębokości, więc ukryte krawędzie nie prześwitują (jak tryb „Krawędzie” w głównym widoku).
+  const edgeMatSolid = new THREE.LineBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.92, depthTest: true, depthWrite: false });
+  edgeMatSolid.userData.fdEdge = true;
+  created.push(edgeMatSolid);
   function ensureEdges(o) {
     if (o.userData.fdEdges || !o.geometry) return;
-    const cnt = o.geometry.attributes && o.geometry.attributes.position ? o.geometry.attributes.position.count : 0;
-    if (cnt > 60000) return;
-    try {
-      const eg = new THREE.EdgesGeometry(o.geometry, 28);
-      created.push(eg);
-      const line = new THREE.LineSegments(eg, edgeMat);
-      line.renderOrder = 950;
-      line.visible = false;
-      o.add(line);
-      o.userData.fdEdges = line;
-    } catch (e) {}
+    // S165: tylko obrysy płyt z geometrii bazowej (przed CSG) — bez triangulacji i bez oklein/okuć.
+    const eg = xrayEdgeGeometry(o);
+    if (!eg) return;
+    created.push(eg);
+    const line = new THREE.LineSegments(eg, edgeMat);
+    line.renderOrder = 950;
+    line.visible = false;
+    line.userData.fdEdgeLine = true;
+    o.add(line);
+    o.userData.fdEdges = line;
   }
 
   state.renderer = renderer;
@@ -336,26 +387,65 @@ function initPreview(target, box, markers) {
       en.anchor.position.set(en.base.x + off.x * f, en.base.y + off.y * f, en.base.z + off.z * f);
     });
   };
-  state.applyConnectors = (on) => {
+  // S188: wspólny wygląd łączników — X-ray ma priorytet nad "Łączniki", potem oryginalne materiały.
+  state.applyConnectorLook = () => {
     if (!state) return;
+    const xr = !!state.xrayOn, cOn = !!state.connectorsOn;
     state.entries.forEach((en) => {
       if (!en.isConnector) return;
-      en.anchor.visible = !!on;
-      en.anchor.scale.setScalar(on ? 1.8 : 1);
+      en.anchor.visible = xr || cOn;
+      en.anchor.scale.setScalar(xr ? 1 : (cOn ? 1.8 : 1));
       en.meshes.forEach((m) => {
-        if (on) {
-          if (!m.userData.fdOrigMat) m.userData.fdOrigMat = m.material;
-          m.material = state.connMat;
-          m.visible = true;
+        if (!m.userData.fdOrigMat) m.userData.fdOrigMat = m.material;
+        if (xr) {
+          m.material = xrayConnMat(m.userData && m.userData.isDowel ? 'dowel' : en.el.type);
           m.renderOrder = 1100;
-        } else if (m.userData.fdOrigMat) {
+          m.scale.setScalar(en.anchor.scale.x * XRAY_CONN_SCALE);
+          m.visible = true;
+        } else if (cOn) {
+          m.material = state.connMat;
+          m.renderOrder = 1100;
+          m.scale.setScalar(1);
+          m.visible = true;
+        } else {
           m.material = m.userData.fdOrigMat;
+          m.renderOrder = 0;
+          m.scale.setScalar(1);
         }
       });
     });
   };
+  state.applyConnectors = (on) => {
+    if (!state) return;
+    state.connectorsOn = !!on;
+    state.applyConnectorLook();
+  };
+  // S209: wspólny wygląd linii krawędzi — X-ray ma priorytet (granatowe, bez testu głębokości),
+  // inaczej czarne obrysy z testem głębokości (tryb „Krawędzie”, domyślnie włączony w szczegółach).
+  const applyEdgeLook = () => {
+    if (!state) return;
+    const xr = !!state.xrayOn, ed = !!state.edgesOn;
+    state.entries.forEach((en) => {
+      if (en.isConnector) return;
+      en.clone.traverse((o) => {
+        if (!o.isMesh) return;
+        ensureEdges(o);
+        const line = o.userData.fdEdges;
+        if (!line) return;
+        line.material = xr ? edgeMat : edgeMatSolid;
+        line.visible = xr || ed;
+      });
+    });
+  };
+  state.applyEdges = (on) => {
+    if (!state) return;
+    state.edgesOn = !!on;
+    applyEdgeLook();
+  };
   state.applyXray = (on) => {
     if (!state) return;
+    state.xrayOn = !!on;
+    state.applyConnectorLook();
     state.uniqueMats.forEach((m) => {
       if (m.userData.fdConn || m.userData.fdLine || !m.userData.fdOrig) return;
       const o = m.userData.fdOrig;
@@ -364,17 +454,13 @@ function initPreview(target, box, markers) {
       m.depthWrite = on ? false : o.depthWrite;
       m.needsUpdate = true;
     });
-    state.entries.forEach((en) => {
-      if (en.isConnector) return;
-      en.clone.traverse((o) => {
-        if (!o.isMesh) return;
-        ensureEdges(o);
-        if (o.userData.fdEdges) o.userData.fdEdges.visible = !!on;
-      });
-    });
+    applyEdgeLook();
   };
   state.applyDimensions = (on) => { if (state) state.dimGroup.visible = !!on; };
   state.applyDrills = (on) => { if (state) state.drillMeshes.forEach((m) => { m.visible = !!on; }); };
+
+  // S209: krawędzie domyślnie ON (niezależnie od trybu Mebel w głównym widoku).
+  applyEdgeLook();
 
   const loop = () => {
     if (!state || state.loopId !== loopId) return;
@@ -401,8 +487,9 @@ export function dispose() {
   if (s.envRT) { try { s.envRT.dispose(); } catch (e) {} }
   if (s.renderer) { try { s.renderer.dispose(); if (s.renderer.forceContextLoss) s.renderer.forceContextLoss(); } catch (e) {} }
   if (s.overlay) s.overlay.classList.add('hidden');
-  const cbs = ['fd-xray', 'fd-connectors', 'fd-dimensions', 'fd-drills', 'fd-explode'];
+  const cbs = ['fd-xray', 'fd-connectors', 'fd-dimensions', 'fd-drills', 'fd-edges', 'fd-explode'];
   cbs.forEach((id) => { const el = $(id); if (el) { el.onchange = null; el.oninput = null; } });
+  ['fd-tab-3d', 'fd-tab-2d'].forEach((id) => { const el = $(id); if (el) el.onclick = null; });
 }
 
 export function open(selectedId) {
@@ -425,7 +512,7 @@ export function open(selectedId) {
   const holes = holeSummary(drillMap, target.members, i18n.getLang());
   const markers = drillingMarkers(drillMap, target.members);
   let drawingSvg = '';
-  try { drawingSvg = furnitureDrawingSVG(target.members, { name: target.name }); } catch (e) { console.warn('fd drawing:', e); }
+  try { drawingSvg = furnitureDrawingSVG(target.members, { name: target.name, drillMap }); } catch (e) { console.warn('fd drawing:', e); }
 
   const title = $('fd-title');
   if (title) title.textContent = i18n.t('fd.title') + ' — ' + target.name;
@@ -447,12 +534,14 @@ export function open(selectedId) {
   const dc = $('fd-drills-count'); if (dc) dc.textContent = '(' + holes.total + ')';
 
   const hint = $('fd-hint'); if (hint) hint.textContent = i18n.t('fd.hint');
-  ['fd-xray', 'fd-connectors', 'fd-dimensions', 'fd-drills'].forEach((id) => { const cb = $(id); if (cb) cb.checked = false; });
+  ['fd-xray', 'fd-connectors', 'fd-dimensions', 'fd-drills', 'fd-edges'].forEach((id) => { const cb = $(id); if (cb) cb.checked = false; });
+  // S209: krawędzie w szczegółach domyślnie WŁĄCZONE (niezależnie od trybu Mebel).
+  const edgesCb = $('fd-edges'); if (edgesCb) edgesCb.checked = !!DETAIL_DEFAULTS.edges;
   const sl = $('fd-explode'); if (sl) sl.value = '0';
   const out = $('fd-explode-val'); if (out) out.textContent = '0%';
 
   overlay.classList.remove('hidden');
-  state = { overlay, entries: [], drillMeshes: [], targetName: target.name };
+  state = { overlay, entries: [], drillMeshes: [], targetName: target.name, edgesOn: !!DETAIL_DEFAULTS.edges, view: DETAIL_DEFAULTS.view || '3d' };
 
   const bindToggle = (id, fn) => {
     const cb = $(id);
@@ -463,6 +552,30 @@ export function open(selectedId) {
   bindToggle('fd-connectors', 'applyConnectors');
   bindToggle('fd-dimensions', 'applyDimensions');
   bindToggle('fd-drills', 'applyDrills');
+  bindToggle('fd-edges', 'applyEdges');
+  // S209: przełącznik widoku 3D ↔ rysunek techniczny 2D (zakładki w nagłówku).
+  const setView = (v) => {
+    const mode = v === '2d' ? '2d' : '3d';
+    if (state) state.view = mode;
+    const body = overlay.querySelector('.fd-body');
+    if (body) {
+      body.classList.toggle('fd-mode-2d', mode === '2d');
+      // przełączenie na rysunek 2D pokazuje go od góry (także na telefonie po przewinięciu sekcji)
+      if (mode === '2d') body.scrollTop = 0;
+    }
+    [['fd-tab-3d', mode === '3d'], ['fd-tab-2d', mode === '2d']].forEach(([id, on]) => {
+      const b = $(id);
+      if (!b) return;
+      b.classList.toggle('active', !!on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (mode === '3d' && state && state.onResize) state.onResize();
+  };
+  [['fd-tab-3d', '3d'], ['fd-tab-2d', '2d']].forEach(([id, v]) => {
+    const b = $(id);
+    if (b) b.onclick = () => setView(v);
+  });
+  setView(DETAIL_DEFAULTS.view || '3d');
   const slider = $('fd-explode');
   if (slider) {
     slider.oninput = () => {
@@ -517,6 +630,8 @@ export function debugInfo() {
     dimensionsVisible: dimVisible,
     drillMarkers: (state.drillMeshes || []).length,
     drillVisible,
+    edgesOn: !!state.edgesOn,
+    view: state.view || '3d',
     explorePct: (() => { const sl = $('fd-explode'); return sl ? Number(sl.value) : 0; })(),
     canvas: state.canvas ? { w: state.canvas.width, h: state.canvas.height } : null,
     renderer: !!state.renderer

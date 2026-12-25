@@ -254,7 +254,7 @@ try {
       gid: g ? g.id : null,
       elCount: els.length, byType,
       doorCount: doors.length, drawerCount: drw.length, panelCount: panels.length,
-      hingeOk: doors.every((d) => (d.hingeCount || 0) >= Math.max(hinge.hingeCountForHeight(d.height), d.width > 650 ? 3 : 0)),
+      hingeOk: doors.every((d) => (d.hingeCount || 0) >= Math.max(hinge.hingeCountForHeight(d.height, d.width, { wall: !!d.wallFront }), d.width > 650 ? 3 : 0)),
       hingeTotal: doors.reduce((a, d) => a + (d.hingeCount || 0), 0),
       doorRows: doors.map((d) => ({ name: d.name, w: Math.round(d.width), h: Math.round(d.height), hc: d.hingeCount, side: d.hingeSide })),
       drwInfo: drw.map((d) => ({ w: Math.round(d.width), h: Math.round(d.height), d: Math.round(d.depth), z: Math.round(d.transform.z), ft: d.frontThickness })),

@@ -32,6 +32,214 @@ export function getPlanGrid() { return planGrid; }
 export function setWallThickness(t) { wallThick = Math.max(60, Math.min(500, Number(t) || 120)); }
 export function getWallThickness() { return wallThick; }
 
+// ——— S147: zaznaczanie i edycja ścian w rzucie (mury działowe planWalls + 4 ściany pomieszczenia) ———
+export const WALL_HIT_MARGIN_PX = 9;
+export const WALL_HANDLE_RADIUS_PX = 10;
+export const ROOM_WALL_SIDES = ['back', 'front', 'left', 'right'];
+let selectedWall = null; // { kind: 'planWall', wall } | { kind: 'roomWall', side }
+let hoverWall = null;
+let wallSelectCb = null;
+let wallSelectKeysReady = false;
+
+function distToSegment(wx, wz, x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const l2 = dx * dx + dz * dz;
+  let t = l2 > 0 ? ((wx - x1) * dx + (wz - z1) * dz) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(wx - (x1 + t * dx), wz - (z1 + t * dz));
+}
+function hitMarginMm(opts) {
+  opts = opts || {};
+  if (opts.marginMm != null && isFinite(Number(opts.marginMm))) return Math.max(0, Number(opts.marginMm));
+  const s = Number(opts.scale) > 0 ? Number(opts.scale) : 1;
+  const px = opts.marginPx != null ? Number(opts.marginPx) : WALL_HIT_MARGIN_PX;
+  return Math.max(0, px) / s;
+}
+// Prostokąt ściany pomieszczenia w mm (pas grubości WALL_T na zewnątrz obrysu pokoju).
+export function roomWallRect(side, room, wallT) {
+  const r = room || store.room || {};
+  const w = Math.max(600, Number(r.width) || 3000);
+  const d = Math.max(600, Number(r.depth) || 4000);
+  const t = Math.max(1, Number(wallT) || render.WALL_T || 120);
+  if (side === 'back') return { x0: -w / 2 - t, x1: w / 2 + t, z0: -d / 2 - t, z1: -d / 2 };
+  if (side === 'front') return { x0: -w / 2 - t, x1: w / 2 + t, z0: d / 2, z1: d / 2 + t };
+  if (side === 'left') return { x0: -w / 2 - t, x1: -w / 2, z0: -d / 2, z1: d / 2 };
+  if (side === 'right') return { x0: w / 2, x1: w / 2 + t, z0: -d / 2, z1: d / 2 };
+  return null;
+}
+export function roomWallLength(side, room) {
+  const r = room || store.room || {};
+  if (side === 'back' || side === 'front') return Math.max(600, Number(r.width) || 3000);
+  return Math.max(600, Number(r.depth) || 4000);
+}
+// Hit-test muru działowego (planWalls): odległość od odcinka ≤ grubość/2 + margines.
+export function planWallHitAt(wx, wz, opts) {
+  opts = opts || {};
+  const walls = opts.walls || (store.planWalls || []);
+  const margin = hitMarginMm(opts);
+  let best = null, bestScore = Infinity;
+  for (const pw of walls) {
+    if (!pw || pw.lintel) continue;
+    const x1 = Number(pw.x1) || 0, z1 = Number(pw.z1) || 0, x2 = Number(pw.x2) || 0, z2 = Number(pw.z2) || 0;
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    if (len < 1) continue;
+    const t = Math.max(40, Number(pw.t) || 120);
+    const dist = distToSegment(wx, wz, x1, z1, x2, z2);
+    if (dist > t / 2 + margin) continue;
+    const score = dist - t / 2;
+    if (score < bestScore) { bestScore = score; best = { kind: 'planWall', wall: pw, dist }; }
+  }
+  return best;
+}
+// Hit-test 4 ścian pomieszczenia (pas na zewnątrz obrysu + margines).
+export function roomWallHitAt(wx, wz, opts) {
+  opts = opts || {};
+  const room = opts.room || store.room || {};
+  const wallT = Number(opts.wallT) || render.WALL_T || 120;
+  const margin = hitMarginMm(opts);
+  let best = null, bestDist = Infinity;
+  for (const side of ROOM_WALL_SIDES) {
+    const r = roomWallRect(side, room, wallT);
+    if (!r) continue;
+    const dx = wx < r.x0 ? r.x0 - wx : (wx > r.x1 ? wx - r.x1 : 0);
+    const dz = wz < r.z0 ? r.z0 - wz : (wz > r.z1 ? wz - r.z1 : 0);
+    const dist = Math.hypot(dx, dz);
+    if (dist > margin) continue;
+    if (dist < bestDist) { bestDist = dist; best = { kind: 'roomWall', side, dist }; }
+  }
+  return best;
+}
+// Wspólny hit-test ścian: mury działowe mają pierwszeństwo przy równej odległości (są edytowalne).
+export function hitWallAt(wx, wz, opts) {
+  const pw = planWallHitAt(wx, wz, opts);
+  const rw = roomWallHitAt(wx, wz, opts);
+  if (pw && rw) {
+    const pwT = Math.max(40, Number(pw.wall.t) || 120);
+    const pwScore = pw.dist - pwT / 2;
+    return pwScore <= rw.dist ? pw : rw;
+  }
+  return pw || rw;
+}
+// Uchwyt końca ściany (0 = x1/z1, 1 = x2/z2) w pobliżu promienia w pikselach.
+export function hitWallHandle(wx, wz, wall, opts) {
+  if (!wall) return null;
+  opts = opts || {};
+  const s = Number(opts.scale) > 0 ? Number(opts.scale) : 1;
+  const rad = (opts.radiusPx != null ? Number(opts.radiusPx) : WALL_HANDLE_RADIUS_PX) / s;
+  if (Math.hypot(wx - (Number(wall.x1) || 0), wz - (Number(wall.z1) || 0)) <= rad) return 0;
+  if (Math.hypot(wx - (Number(wall.x2) || 0), wz - (Number(wall.z2) || 0)) <= rad) return 1;
+  return null;
+}
+export function wallLengthMm(wall) {
+  if (!wall) return 0;
+  return Math.hypot((Number(wall.x2) || 0) - (Number(wall.x1) || 0), (Number(wall.z2) || 0) - (Number(wall.z1) || 0));
+}
+
+// Zaznaczenie ściany w rzucie (panel właściwości ściany). Ściana i otwór wykluczają się wzajemnie.
+export function setPlanWallSelectCb(cb) { wallSelectCb = cb; }
+function sameWallSelection(a, b) {
+  if (!a || !b) return a === b;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'planWall') return a.wall === b.wall;
+  return a.side === b.side;
+}
+export function getSelectedWall() {
+  validatePlanWallSelection();
+  return selectedWall;
+}
+export function validatePlanWallSelection() {
+  if (!selectedWall) return false;
+  let ok = false;
+  if (selectedWall.kind === 'planWall') ok = (store.planWalls || []).indexOf(selectedWall.wall) >= 0;
+  else if (selectedWall.kind === 'roomWall') ok = ROOM_WALL_SIDES.indexOf(selectedWall.side) >= 0;
+  if (!ok) {
+    selectedWall = null;
+    if (wallSelectCb) wallSelectCb(null);
+  }
+  return ok;
+}
+export function selectPlanWall(sel) {
+  let next = null;
+  if (sel && sel.kind === 'planWall' && sel.wall && (store.planWalls || []).indexOf(sel.wall) >= 0) next = { kind: 'planWall', wall: sel.wall };
+  else if (sel && sel.kind === 'roomWall' && ROOM_WALL_SIDES.indexOf(sel.side) >= 0) next = { kind: 'roomWall', side: sel.side };
+  if (sameWallSelection(next, selectedWall)) return;
+  selectedWall = next;
+  if (selectedWall && selectedOpeningId) {
+    selectedOpeningId = null;
+    if (openingSelectCb) openingSelectCb(null);
+  }
+  if (wallSelectCb) wallSelectCb(selectedWall ? { kind: selectedWall.kind, wall: selectedWall.wall, side: selectedWall.side } : null);
+  redrawAll();
+}
+export function clearPlanWallSelection() {
+  if (!selectedWall) return;
+  selectPlanWall(null);
+}
+// Edycja właściwości zaznaczonej ściany działowej: grubość t (40..500 mm) i wysokość h (0 = pełna).
+export function setPlanWallProps(patch, undoLabelKey) {
+  const sel = getSelectedWall();
+  if (!sel || sel.kind !== 'planWall') return null;
+  const w = sel.wall;
+  const next = {};
+  if (patch && patch.t != null && isFinite(Number(patch.t))) {
+    const t = Math.max(40, Math.min(500, Math.round(Number(patch.t))));
+    const curT = Math.round(Math.max(40, Number(w.t) || 120));
+    if (t !== curT) next.t = t;
+  }
+  if (patch && patch.h != null && isFinite(Number(patch.h))) {
+    const h = Math.max(0, Math.min(6000, Math.round(Number(patch.h))));
+    const curH = Math.round(Number(w.h) || 0);
+    if (h !== curH) next.h = h;
+  }
+  if (!Object.keys(next).length) return null;
+  store.pushUndo(i18n.t(undoLabelKey || 'plan.wall.undoThickness'));
+  store.updatePlanWall(w, next);
+  redrawAll();
+  if (onChangeCb) onChangeCb();
+  return w;
+}
+export function deleteSelectedWall() {
+  const sel = getSelectedWall();
+  if (!sel || sel.kind !== 'planWall') return false;
+  store.pushUndo(i18n.t('plan.wall.undoDelete'));
+  store.removePlanWall(sel.wall);
+  selectedWall = null;
+  hoverWall = null;
+  if (wallSelectCb) wallSelectCb(null);
+  redrawAll();
+  if (onChangeCb) onChangeCb();
+  return true;
+}
+// Klawiatura w rzucie: Delete/Backspace usuwa zaznaczony mur działowy, Esc odznacza.
+export function handlePlanWallKey(e) {
+  if (!e || store.workMode !== 'plan') return false;
+  const tag = String((e.target && e.target.tagName) || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return false;
+  if (e.key === 'Escape') {
+    if (!getSelectedWall()) return false;
+    clearPlanWallSelection();
+    return true;
+  }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    const sel = getSelectedWall();
+    if (!sel) return false;
+    if (sel.kind === 'planWall') return deleteSelectedWall();
+    return true; // ściany pomieszczenia nie usuwamy, ale nie pozwalamy Delete skasować mebla w tle
+  }
+  return false;
+}
+function installWallSelectKeys() {
+  if (wallSelectKeysReady) return;
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  wallSelectKeysReady = true;
+  window.addEventListener('keydown', (e) => {
+    if (handlePlanWallKey(e)) {
+      if (e.preventDefault) e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+    }
+  }, true);
+}
+
 // Zaznaczenie otworu w rzucie (panel właściwości okna/drzwi).
 export function setPlanOpeningSelectCb(cb) { openingSelectCb = cb; }
 export function getSelectedOpeningId() { return selectedOpeningId; }
@@ -43,6 +251,10 @@ export function selectPlanOpening(id) {
   const next = id && (store.openings || []).some((o) => o && o.id === id && o.type !== 'roof') ? id : null;
   if (next === selectedOpeningId) return;
   selectedOpeningId = next;
+  if (next && selectedWall) {
+    selectedWall = null;
+    if (wallSelectCb) wallSelectCb(null);
+  }
   if (openingSelectCb) openingSelectCb(next);
   redrawAll();
 }
@@ -69,6 +281,7 @@ function applyTypedLength() {
   let len = Math.hypot(dx, dz);
   if (len < 1) { dx = 1; dz = 0; len = 1; }
   const p = [Math.round(last[0] + (dx / len) * val), Math.round(last[1] + (dz / len) * val)];
+  store.pushUndo(i18n.t('plan.undoWall'));
   store.addPlanWall({ x1: last[0], z1: last[1], x2: p[0], z2: p[1], t: wallThick, h: 0 });
   wallDraft.pts.push(p);
   wallDraft.cur = p;
@@ -106,9 +319,14 @@ function installWallKeys() {
 export function setPlanTool(t) {
   planTool = (t === 'wall' || t === 'label') ? t : 'select';
   wallDraft = null;
+  hoverWall = null;
   if (planTool !== 'select' && selectedOpeningId) {
     selectedOpeningId = null;
     if (openingSelectCb) openingSelectCb(null);
+  }
+  if (planTool !== 'select' && selectedWall) {
+    selectedWall = null;
+    if (wallSelectCb) wallSelectCb(null);
   }
   planCanvases.forEach((cv) => drawPlan(cv));
 }
@@ -117,12 +335,41 @@ export function cancelWallDraft() { wallDraft = null; planCanvases.forEach((cv) 
 
 const openingLen = render.openingLen;
 
-const PLAN_DEFAULT_ZOOM = 1; // start: cały arkusz z wymiarami po 4 stronach
+// S253: zoom/pan rzutu 2D. Pinch i przyciski +/- trzymają się zakresu 0.3x-5x; kółko myszy ma szerszy zakres CAD.
+export const PLAN_DEFAULT_ZOOM = 1; // start: cały arkusz z wymiarami po 4 stronach
+export const PLAN_ZOOM_MIN = 0.3;
+export const PLAN_ZOOM_MAX = 5;
+export const PLAN_WHEEL_MIN = 0.25;
+export const PLAN_WHEEL_MAX = 25;
 let planZoom = PLAN_DEFAULT_ZOOM;
 let planCenter = { x: 0, z: 0 };
 let planPanned = false;
 
-export function resetPlanView() { planZoom = PLAN_DEFAULT_ZOOM; planPanned = false; planCanvases.forEach((cv) => drawPlan(cv)); }
+export function resetPlanView() {
+  planZoom = PLAN_DEFAULT_ZOOM;
+  planCenter = { x: 0, z: 0 };
+  planPanned = false;
+  planCanvases.forEach((cv) => drawPlan(cv));
+}
+export function zoomPlanBy(factor) {
+  const f = Number(factor);
+  if (!isFinite(f) || f <= 0) return planZoom;
+  planZoom = Math.max(PLAN_ZOOM_MIN, Math.min(PLAN_ZOOM_MAX, planZoom * f));
+  planCanvases.forEach((cv) => drawPlan(cv));
+  return planZoom;
+}
+export function getPlanViewState(canvas) {
+  const cv = canvas || planCanvases[planCanvases.length - 1] || null;
+  const v = cv ? view(cv) : null;
+  return {
+    zoom: planZoom,
+    center: { x: planCenter.x, z: planCenter.z },
+    panned: planPanned,
+    scale: v ? v.s : null,
+    cx: v ? v.cx : null,
+    cz: v ? v.cz : null
+  };
+}
 function planBounds() {
   const w = (store.room && store.room.width) || 3000, d = (store.room && store.room.depth) || 3000;
   const b = { w, d, minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 };
@@ -136,14 +383,15 @@ function planBounds() {
   });
   return b;
 }
-function view(canvas) {
+function view(canvas, zoomOverride) {
   const b = planBounds();
   const m = render.PLAN_MARGIN;
   const minX = b.minX - m, maxX = b.maxX + m, minZ = b.minZ - m, maxZ = b.maxZ + m;
   const pad = 24;
   const bw = Math.max(1, maxX - minX), bd = Math.max(1, maxZ - minZ);
   const base = Math.min((canvas.width - 2 * pad) / bw, (canvas.height - 2 * pad) / bd);
-  const s = base * planZoom;
+  const zoom = zoomOverride != null ? zoomOverride : planZoom;
+  const s = base * zoom;
   const cxW = planPanned ? planCenter.x : (minX + maxX) / 2;
   const czW = planPanned ? planCenter.z : (minZ + maxZ) / 2;
   const px = (x) => canvas.width / 2 + (x - cxW) * s;
@@ -293,6 +541,101 @@ function drawBgCalib(ctx, v) {
   ctx.restore();
 }
 
+// ——— S147: nakładka zaznaczonej / podświetlonej ściany w rzucie ———
+function drawWallTag(ctx, text, lx, ly) {
+  ctx.font = '700 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(text).width + 16;
+  const bx = lx - tw / 2, by = ly - 11;
+  ctx.fillStyle = 'rgba(30,31,36,0.94)';
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, tw, 22, 5); else ctx.rect(bx, by, tw, 22);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffe9bf';
+  ctx.fillText(text, lx, ly + 1);
+}
+function drawPlanWallHighlight(ctx, v, wall, strong) {
+  const x1 = v.px(Number(wall.x1) || 0), y1 = v.pz(Number(wall.z1) || 0);
+  const x2 = v.px(Number(wall.x2) || 0), y2 = v.pz(Number(wall.z2) || 0);
+  const t = Math.max(40, Number(wall.t) || 120);
+  const tPx = Math.max(4, t * v.s);
+  ctx.save();
+  ctx.lineCap = 'butt';
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.strokeStyle = strong ? 'rgba(245,158,11,0.95)' : 'rgba(245,158,11,0.55)';
+  ctx.lineWidth = tPx + (strong ? 6 : 4);
+  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.strokeStyle = strong ? 'rgba(245,158,11,0.34)' : 'rgba(245,158,11,0.16)';
+  ctx.lineWidth = tPx;
+  ctx.stroke();
+  if (strong) {
+    const r = 6;
+    for (const p of [[x1, y1], [x2, y2]]) {
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff7e6';
+      ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  return { x1, y1, x2, y2, tPx };
+}
+function drawRoomWallHighlight(ctx, v, side, strong) {
+  const r = roomWallRect(side, store.room, render.WALL_T);
+  if (!r) return null;
+  const x0 = v.px(r.x0), x1 = v.px(r.x1), y0 = v.pz(r.z0), y1 = v.pz(r.z1);
+  ctx.save();
+  ctx.fillStyle = strong ? 'rgba(245,158,11,0.42)' : 'rgba(245,158,11,0.18)';
+  ctx.strokeStyle = strong ? '#f59e0b' : 'rgba(245,158,11,0.65)';
+  ctx.lineWidth = strong ? 2.5 : 1.5;
+  ctx.beginPath();
+  ctx.rect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+  return { x0, x1, y0, y1 };
+}
+function drawWallOverlay(ctx, v) {
+  if (!selectedWall && !hoverWall) return;
+  if (hoverWall && !sameWallSelection(hoverWall, selectedWall)) {
+    if (hoverWall.kind === 'planWall') drawPlanWallHighlight(ctx, v, hoverWall.wall, false);
+    else if (hoverWall.kind === 'roomWall') drawRoomWallHighlight(ctx, v, hoverWall.side, false);
+  }
+  const sel = selectedWall;
+  if (!sel) return;
+  ctx.save();
+  if (sel.kind === 'planWall') {
+    const g = drawPlanWallHighlight(ctx, v, sel.wall, true);
+    const w = sel.wall;
+    let nx = g.y2 - g.y1, ny = -(g.x2 - g.x1);
+    const nl = Math.hypot(nx, ny) || 1;
+    nx /= nl; ny /= nl;
+    const off = g.tPx / 2 + 26;
+    const lx = (g.x1 + g.x2) / 2 + nx * off, ly = (g.y1 + g.y2) / 2 + ny * off;
+    const len = Math.round(wallLengthMm(w));
+    drawWallTag(ctx, i18n.t('plan.wall.tag').replace('{len}', String(len)), lx, ly);
+  } else if (sel.kind === 'roomWall') {
+    const g = drawRoomWallHighlight(ctx, v, sel.side, true);
+    if (g) {
+      const r = store.room || {};
+      let lx, ly;
+      if (sel.side === 'back') { lx = (g.x0 + g.x1) / 2; ly = v.pz(-(Number(r.depth) || 4000) / 2) + 30; }
+      else if (sel.side === 'front') { lx = (g.x0 + g.x1) / 2; ly = v.pz((Number(r.depth) || 4000) / 2) - 30; }
+      else if (sel.side === 'left') { lx = v.px(-(Number(r.width) || 3000) / 2) + 110; ly = (g.y0 + g.y1) / 2; }
+      else { lx = v.px((Number(r.width) || 3000) / 2) - 110; ly = (g.y0 + g.y1) / 2; }
+      const len = Math.round(roomWallLength(sel.side, store.room));
+      drawWallTag(ctx, i18n.t('room.wall.' + sel.side) + ' · ' + i18n.t('plan.wall.tag').replace('{len}', String(len)), lx, ly);
+    }
+  }
+  ctx.restore();
+}
+
 // Nakładka zaznaczonego otworu: podświetlenie na ścianie + etykieta z pozycją środka i szerokością (mm).
 function drawOpeningOverlay(ctx, v) {
   const o = getSelectedOpening();
@@ -360,14 +703,16 @@ export function drawPlan(canvas) {
   // nakładki edycji (podgląd rysowanej ściany, kalibracja tła) w pikselach canvas
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawWallPreview(ctx, v);
+  drawWallOverlay(ctx, v);
   drawOpeningOverlay(ctx, v);
   drawBgCalib(ctx, v);
 }
 
 // Eksport SVG (wektor) i PNG — z tego samego renderera co widok na ekranie.
-export function exportSVGString() {
+export function exportSVGString(opts) {
+  const o = opts || {};
   const model = render.computePlanModel();
-  return render.buildPlanSVG({ model, dims: planDims, grid: planGrid, bg: store.planBg || null, width: 1800 });
+  return render.buildPlanSVG({ model, dims: planDims, grid: planGrid, bg: store.planBg || null, width: 1800, print: !!o.print });
 }
 
 function svgDataURL(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
@@ -398,9 +743,11 @@ export { computePlanModel } from './plan-render.js';
 export function initPlan(canvas, onChange) {
   if (planCanvases.indexOf(canvas) < 0) planCanvases.push(canvas);
   onChangeCb = onChange || onChangeCb;
+  installWallSelectKeys();
   let drag = null;
   let bgDrag = null;
   let pan = null;
+  let wallDrag = null;
   const toCanvas = (e) => {
     const rect = canvas.getBoundingClientRect();
     return [(e.clientX - rect.left) * (canvas.width / rect.width), (e.clientY - rect.top) * (canvas.height / rect.height)];
@@ -410,19 +757,24 @@ export function initPlan(canvas, onChange) {
     const v = view(canvas);
     return [(mx - v.ox) / v.s - v.w / 2, (my - v.oy) / v.s - v.d / 2];
   };
-  const toWorld = (e) => {
-    const [mx, my] = toCanvas(e);
+  const snapWorld = (wx, wz, ignoreWall) => {
     const v = view(canvas);
-    let x = (mx - v.ox) / v.s - v.w / 2;
-    let z = (my - v.oy) / v.s - v.d / 2;
     const g = Math.max(10, store.gridSize || 0);
-    x = Math.round(x / g) * g; z = Math.round(z / g) * g;
+    let x = Math.round(wx / g) * g, z = Math.round(wz / g) * g;
     const tol = 15 / v.s;
     (store.planWalls || []).forEach((w) => {
+      if (w === ignoreWall) return;
       if (Math.hypot(w.x1 - x, w.z1 - z) <= tol) { x = w.x1; z = w.z1; }
       else if (Math.hypot(w.x2 - x, w.z2 - z) <= tol) { x = w.x2; z = w.z2; }
     });
     return [x, z];
+  };
+  const toWorld = (e) => {
+    const [mx, my] = toCanvas(e);
+    const v = view(canvas);
+    const x = (mx - v.ox) / v.s - v.w / 2;
+    const z = (my - v.oy) / v.s - v.d / 2;
+    return snapWorld(x, z, null);
   };
   // Hit-test otworu: odległość od odcinka na ścianie (nie tylko od środka — działa też na końcach okna).
   const hit = (mx, my) => {
@@ -446,6 +798,13 @@ export function initPlan(canvas, onChange) {
     }
     return best;
   };
+  // Hit-test ściany (planWalls / 4 ściany pokoju) z promieniem w pikselach ekranu.
+  const hitWall = (mx, my) => {
+    const v = view(canvas);
+    const wx = (mx - v.ox) / v.s - v.w / 2;
+    const wz = (my - v.oy) / v.s - v.d / 2;
+    return hitWallAt(wx, wz, { walls: store.planWalls, room: store.room, wallT: render.WALL_T, scale: v.s, marginPx: WALL_HIT_MARGIN_PX });
+  };
   const startOpeningDrag = (e, op) => {
     const v = view(canvas);
     const p = rawWorld(e);
@@ -462,7 +821,7 @@ export function initPlan(canvas, onChange) {
     const wx = (mx - v.ox) / v.s - v.w / 2;
     const wz = (my - v.oy) / v.s - v.d / 2;
     const factor = e.deltaY > 0 ? 1 / 1.12 : 1.12;
-    planZoom = Math.max(0.25, Math.min(25, planZoom * factor));
+    planZoom = Math.max(PLAN_WHEEL_MIN, Math.min(PLAN_WHEEL_MAX, planZoom * factor));
     planPanned = true;
     const v2 = view(canvas);
     planCenter.x = wx - (mx - canvas.width / 2) / v2.s;
@@ -523,6 +882,7 @@ export function initPlan(canvas, onChange) {
       const p = toWorld(e);
       const nm = window.prompt('Nazwa pomieszczenia:', '');
       if (nm && nm.trim()) {
+        store.pushUndo(i18n.t('plan.undoLabel'));
         store.addPlanLabel({ x: p[0], z: p[1], name: nm.trim() });
         if (onChange) onChange();
         drawPlan(canvas);
@@ -533,7 +893,7 @@ export function initPlan(canvas, onChange) {
       const v0 = view(canvas);
       planPanned = true;
       planCenter.x = v0.cx; planCenter.z = v0.cz;
-      pan = { x: e.clientX, y: e.clientY, cx: planCenter.x, cz: planCenter.z };
+      pan = { x: e.clientX, y: e.clientY, cx: planCenter.x, cz: planCenter.z, moved: false };
       if (e.preventDefault) e.preventDefault();
       return;
     }
@@ -554,6 +914,7 @@ export function initPlan(canvas, onChange) {
         const tol = 15 / view(canvas).s;
         if (Math.hypot(p[0] - first[0], p[1] - first[1]) <= tol) { p[0] = first[0]; p[1] = first[1]; closing = true; }
       }
+      store.pushUndo(i18n.t('plan.undoWall'));
       store.addPlanWall({ x1: last[0], z1: last[1], x2: p[0], z2: p[1], t: wallThick, h: 0 });
       if (closing) {
         wallDraft = null;
@@ -574,7 +935,26 @@ export function initPlan(canvas, onChange) {
         if (e.preventDefault) e.preventDefault();
         return;
       }
+      // Uchwyt końca zaznaczonej ściany działowej (przeciąganie = zmiana długości/kąta).
+      const curSel = getSelectedWall();
+      if (curSel && curSel.kind === 'planWall') {
+        const v = view(canvas);
+        const p = rawWorld(e);
+        const hIdx = hitWallHandle(p[0], p[1], curSel.wall, { scale: v.s, radiusPx: WALL_HANDLE_RADIUS_PX });
+        if (hIdx != null) {
+          wallDrag = { wall: curSel.wall, end: hIdx, pushed: false, moved: false };
+          if (e.preventDefault) e.preventDefault();
+          return;
+        }
+      }
+      const wh = hitWall(mx, my);
+      if (wh) {
+        selectPlanWall(wh);
+        if (e.preventDefault) e.preventDefault();
+        return;
+      }
       if (selectedOpeningId) selectPlanOpening(null);
+      if (selectedWall) clearPlanWallSelection();
       const bg = store.planBg;
       if (bg && bg.image && bg.visible !== false) {
         const p = rawWorld(e);
@@ -585,11 +965,34 @@ export function initPlan(canvas, onChange) {
   };
   const handleMove = (e) => {
     if (pan) {
+      if (Math.abs(e.clientX - pan.x) > 3 || Math.abs(e.clientY - pan.y) > 3) pan.moved = true;
       const rect = canvas.getBoundingClientRect();
       const v = view(canvas);
       planCenter.x = pan.cx - (e.clientX - pan.x) * (canvas.width / rect.width) / v.s;
       planCenter.z = pan.cz - (e.clientY - pan.y) * (canvas.height / rect.height) / v.s;
       planCanvases.forEach((cv) => drawPlan(cv));
+      return;
+    }
+    if (wallDrag) {
+      if (!wallDrag.wall || (store.planWalls || []).indexOf(wallDrag.wall) < 0) { wallDrag = null; return; }
+      const [mx, my] = toCanvas(e);
+      const v = view(canvas);
+      const wx = (mx - v.ox) / v.s - v.w / 2;
+      const wz = (my - v.oy) / v.s - v.d / 2;
+      const p = snapWorld(wx, wz, wallDrag.wall);
+      const w = wallDrag.wall;
+      const curX = wallDrag.end === 0 ? Number(w.x1) || 0 : Number(w.x2) || 0;
+      const curZ = wallDrag.end === 0 ? Number(w.z1) || 0 : Number(w.z2) || 0;
+      const otherX = wallDrag.end === 0 ? Number(w.x2) || 0 : Number(w.x1) || 0;
+      const otherZ = wallDrag.end === 0 ? Number(w.z2) || 0 : Number(w.z1) || 0;
+      if (Math.hypot(p[0] - otherX, p[1] - otherZ) < 50) return;
+      if (Math.hypot(p[0] - curX, p[1] - curZ) > 0.01) {
+        if (!wallDrag.pushed) { store.pushUndo(i18n.t('plan.wall.undoMove')); wallDrag.pushed = true; }
+        store.updatePlanWall(w, wallDrag.end === 0 ? { x1: p[0], z1: p[1] } : { x2: p[0], z2: p[1] });
+        wallDrag.moved = true;
+        redrawAll();
+        if (onChange) onChange();
+      }
       return;
     }
     if (bgDrag) {
@@ -634,23 +1037,56 @@ export function initPlan(canvas, onChange) {
     if (e && e.button === 1) pan = null;
     drag = null;
     bgDrag = null;
+    wallDrag = null;
   };
   canvas.addEventListener('mousedown', handleDown);
   canvas.addEventListener('mousemove', (e) => {
     if (planTool === 'wall' && wallDraft) {
       wallDraft.cur = snapWallPoint(e);
       redrawAll();
+      return;
     }
+    // S147: hover — kursor i delikatne podświetlenie ściany pod kursorem w trybie Zaznacz.
+    if (planTool !== 'select' || pan || drag || bgDrag || wallDrag) return;
+    const [mx, my] = toCanvas(e);
+    let cursor = '';
+    let nextHover = null;
+    if (hit(mx, my)) {
+      cursor = 'pointer';
+    } else {
+      const curSel = getSelectedWall();
+      if (curSel && curSel.kind === 'planWall') {
+        const v = view(canvas);
+        const p = rawWorld(e);
+        if (hitWallHandle(p[0], p[1], curSel.wall, { scale: v.s, radiusPx: WALL_HANDLE_RADIUS_PX }) != null) cursor = 'move';
+      }
+      const wh = hitWall(mx, my);
+      if (wh) {
+        nextHover = wh;
+        if (!cursor) cursor = 'pointer';
+      }
+    }
+    if (canvas.style) canvas.style.cursor = cursor;
+    if (!sameWallSelection(nextHover, hoverWall)) {
+      hoverWall = nextHover;
+      redrawAll();
+    }
+  });
+  canvas.addEventListener('mouseleave', () => {
+    if (canvas.style) canvas.style.cursor = '';
+    if (hoverWall) { hoverWall = null; redrawAll(); }
   });
   canvas.addEventListener('dblclick', () => {
     if (planTool === 'wall') { wallDraft = null; redrawAll(); }
+    else if (planTool !== 'label') { resetPlanView(); }
   });
   canvas.addEventListener('contextmenu', (e) => {
     if (planTool === 'wall') { e.preventDefault(); wallDraft = null; redrawAll(); }
   });
   window.addEventListener('mousemove', handleMove);
   window.addEventListener('mouseup', handleUp);
-  // Dotyk: te same gesty co mysz (przeciąganie otworu wzdłuż ściany, rysowanie ścian, tło).
+  // S253: Dotyk — jeden palec na pustym płótnie (tryb Zaznacz) przesuwa plan,
+  // jeden palec na otworze/ścianie zaznacza i przeciąga (jak mysz), dwa palce = pinch-zoom 0.3x-5x.
   const touchEvent = (e, end) => {
     const list = end ? (e.changedTouches || []) : (e.touches || []);
     const t = list[0] || (e.changedTouches && e.changedTouches[0]);
@@ -661,24 +1097,138 @@ export function initPlan(canvas, onChange) {
       preventDefault() { if (src && src.cancelable) src.preventDefault(); }
     };
   };
+  let pinch = null;
+  let touchMode = null; // null | 'gesture' (otwór/ściana/narzędzie) | 'pan'
+  let suppressTouchUntilEnd = false;
+  const clientToCanvas = (clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    return [(clientX - rect.left) * (canvas.width / rect.width), (clientY - rect.top) * (canvas.height / rect.height)];
+  };
+  const twoTouchCenter = (e) => {
+    const list = e.touches || [];
+    if (list.length < 2) return null;
+    const [x1, y1] = clientToCanvas(list[0].clientX, list[0].clientY);
+    const [x2, y2] = clientToCanvas(list[1].clientX, list[1].clientY);
+    return { midX: (x1 + x2) / 2, midY: (y1 + y2) / 2, dist: Math.hypot(x2 - x1, y2 - y1) || 1 };
+  };
+  const beginPinch = (e) => {
+    const c = twoTouchCenter(e);
+    if (!c) return;
+    drag = null;
+    bgDrag = null;
+    wallDrag = null;
+    pan = null;
+    touchMode = null;
+    const v = view(canvas);
+    pinch = {
+      d0: c.dist,
+      zoom0: planZoom,
+      wx: (c.midX - v.ox) / v.s - v.w / 2,
+      wz: (c.midY - v.oy) / v.s - v.d / 2
+    };
+  };
   canvas.addEventListener('touchstart', (e) => {
+    activeCanvas = canvas;
+    const touches = e.touches || [];
+    if (touches.length >= 2) {
+      if (!pinch) beginPinch(e);
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (touches.length !== 1) return;
+    if (pinch || suppressTouchUntilEnd) return;
+    const tt = touches[0];
+    const [mx, my] = clientToCanvas(tt.clientX, tt.clientY);
+    let startPan = false;
+    if (planTool === 'select' && !bgCalib) {
+      startPan = !hit(mx, my);
+      if (startPan) {
+        const curSel = getSelectedWall();
+        if (curSel && curSel.kind === 'planWall') {
+          const v = view(canvas);
+          const wx = (mx - v.ox) / v.s - v.w / 2;
+          const wz = (my - v.oy) / v.s - v.d / 2;
+          if (hitWallHandle(wx, wz, curSel.wall, { scale: v.s, radiusPx: WALL_HANDLE_RADIUS_PX }) != null) startPan = false;
+        }
+        if (startPan && hitWall(mx, my)) startPan = false;
+      }
+    }
+    if (startPan) {
+      const v0 = view(canvas);
+      planPanned = true;
+      planCenter.x = v0.cx;
+      planCenter.z = v0.cz;
+      pan = { x: tt.clientX, y: tt.clientY, cx: planCenter.x, cz: planCenter.z, moved: false };
+      touchMode = 'pan';
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
     const t = touchEvent(e);
     if (!t) return;
+    touchMode = 'gesture';
     handleDown(t);
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
   canvas.addEventListener('touchmove', (e) => {
-    const t = touchEvent(e);
-    if (!t) return;
-    handleMove(t);
-    if (drag || bgDrag || pan || wallDraft) { if (e.cancelable) e.preventDefault(); }
+    const touches = e.touches || [];
+    if (pinch && touches.length >= 2) {
+      const c = twoTouchCenter(e);
+      if (!c) return;
+      const z = Math.max(PLAN_ZOOM_MIN, Math.min(PLAN_ZOOM_MAX, pinch.zoom0 * c.dist / pinch.d0));
+      planZoom = z;
+      const v2 = view(canvas, z);
+      planPanned = true;
+      planCenter.x = pinch.wx - (c.midX - canvas.width / 2) / v2.s;
+      planCenter.z = pinch.wz - (c.midY - canvas.height / 2) / v2.s;
+      planCanvases.forEach((cv) => drawPlan(cv));
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    const tt = touches[0];
+    if (!tt) return;
+    if (touchMode === 'pan' && pan) {
+      if (Math.abs(tt.clientX - pan.x) > 3 || Math.abs(tt.clientY - pan.y) > 3) pan.moved = true;
+      handleMove({ clientX: tt.clientX, clientY: tt.clientY });
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (touchMode === 'gesture') {
+      const t = touchEvent(e);
+      if (!t) return;
+      handleMove(t);
+      if (drag || bgDrag || pan || wallDrag || wallDraft) { if (e.cancelable) e.preventDefault(); }
+    }
   }, { passive: false });
-  canvas.addEventListener('touchend', (e) => {
-    const t = touchEvent(e, true);
-    if (t) handleUp(t);
-  }, { passive: true });
-  canvas.addEventListener('touchcancel', (e) => {
-    const t = touchEvent(e, true);
-    if (t) handleUp(t);
-  }, { passive: true });
+  const endTouch = (e) => {
+    const touches = e.touches || [];
+    if (pinch) {
+      if (touches.length < 2) {
+        pinch = null;
+        suppressTouchUntilEnd = touches.length > 0;
+      }
+      if (touches.length === 0) suppressTouchUntilEnd = false;
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (touchMode === 'pan') {
+      const wasPan = pan;
+      pan = null;
+      touchMode = null;
+      if (wasPan && !wasPan.moved) {
+        if (selectedOpeningId) selectPlanOpening(null);
+        if (selectedWall) clearPlanWallSelection();
+        redrawAll();
+      }
+      if (touches.length === 0) suppressTouchUntilEnd = false;
+      return;
+    }
+    if (touchMode === 'gesture') {
+      const t = touchEvent(e, true);
+      if (t) handleUp(t);
+      touchMode = null;
+    }
+    if (touches.length === 0) suppressTouchUntilEnd = false;
+  };
+  canvas.addEventListener('touchend', endTouch, { passive: false });
+  canvas.addEventListener('touchcancel', endTouch, { passive: false });
 }

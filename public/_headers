@@ -8,3 +8,15 @@
 
 /index.html
   Cache-Control: no-cache
+
+/kuchnia-na-wymiar.html
+  Cache-Control: no-cache
+
+/szafa-przesuwna.html
+  Cache-Control: no-cache
+
+/rozkroj-plyt.html
+  Cache-Control: no-cache
+
+/og-image.png
+  Cache-Control: public, max-age=86400

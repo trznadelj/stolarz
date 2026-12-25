@@ -15,6 +15,7 @@ import { showBusy, hideBusy } from './busy.js';
 const PHOTO_BADGE = 'Oświetlenie: offline HDRI';
 const PHOTO_BADGE_NIGHT = 'Oświetlenie: offline HDRI (noc)';
 const NIGHT_ENV_INTENSITY = 1.0; // nocny HDRI z pipeline'u jest liniowy (Raw) — 1.0 = jak w Blenderze
+const DAY_ENV_INTENSITY = 0.5; // dzienny HDRI (jasne wnętrze) w r160 świecił z pełną mocą — przepalał biel i spłaszczał scenę
 
 function makeEl(tag, cls, text) {
   const el = document.createElement(tag);
@@ -154,11 +155,9 @@ export async function initShare(opts = {}) {
     try { applied = !!opts.applyDemo(manifest.demo); }
     catch (e) { console.warn('[share] Nie udało się wczytać przykładu ' + manifest.demo + ':', e && e.message); }
   }
-  // 2) Tryb foto (PBR + HDRI) — realistyczne oświetlenie w prezentacji
-  if (typeof opts.onPhotoMode === 'function') {
-    try { opts.onPhotoMode(); } catch (e) { console.warn('[share] Nie udało się włączyć trybu foto:', e && e.message); }
-  }
-  // 2b) Manifest nocny: ustaw noc w aplikacji (godzina 22:00, jak przełącznik Dnia/Nocy).
+  // 2) Manifest nocny: ustaw noc w aplikacji (godzina 22:00, jak przełącznik Dnia/Nocy).
+  // Najpierw noc, potem tryb foto — onNight ustawia store.sun synchronicznie, a onPhotoMode
+  // (withLightBusy) musi zostać zaplanowany jako ostatni, inaczej anuluje włączanie trybu foto.
   window.__shareNight = manifest.night === true;
   if (manifest.night) {
     if (typeof opts.onNight === 'function') {
@@ -172,6 +171,10 @@ export async function initShare(opts = {}) {
         if (typeof scene.updateSun === 'function') scene.updateSun();
       } catch (e) { console.warn('[share] Nie udało się włączyć trybu nocnego:', e && e.message); }
     }
+  }
+  // 2b) Tryb foto (PBR + HDRI) — realistyczne oświetlenie w prezentacji
+  if (typeof opts.onPhotoMode === 'function') {
+    try { opts.onPhotoMode(); } catch (e) { console.warn('[share] Nie udało się włączyć trybu foto:', e && e.message); }
   }
 
   // 3) HUD + galeria
@@ -188,7 +191,7 @@ export async function initShare(opts = {}) {
       new RGBELoader().load(hdriUrl, (tex) => {
         try {
           tex.mapping = THREE.EquirectangularReflectionMapping;
-          const ok = scene.setEnvironmentTexture(tex, { intensity: manifest.night ? NIGHT_ENV_INTENSITY : 1.0, night: manifest.night === true });
+          const ok = scene.setEnvironmentTexture(tex, { intensity: manifest.night ? NIGHT_ENV_INTENSITY : DAY_ENV_INTENSITY, night: manifest.night === true });
           if (ok) {
             window.__shareEnv = true;
             hud.classList.remove('hidden');

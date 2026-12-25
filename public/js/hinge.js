@@ -42,14 +42,26 @@ export const HINGE_TYPES = [
 ];
 export const HINGE_MODEL_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass', 'flap', 'butt'];
 
-// Liczba zawiasów wg wysokości frontu (mm): <=900 -> 2, <=1400 -> 3, <=1900 -> 4, <=2300 -> 5, >2300 -> 6.
-export function hingeCountForHeight(h) {
+// S267: liczba zawiasów wg wysokości frontu (mm) i praktyki warsztatowej:
+//   <=900 -> 2, 900–1600 -> 3, 1600–2000 -> 4, >2000 -> 5.
+// Skrzydło wąskie (<= HINGE_NARROW_MAX_W, np. słupek 450) jest lekkie — maks. 3 zawiasy (3 wystarczą na 2,5 m).
+// Szafki wiszące (górne: szafka-wiszaca / szafka-pod-okap) — 2 zawiasy na skrzydło (lekkie, niskie fronty).
+export const HINGE_NARROW_MAX_W = 500;
+export const HINGE_WALL_KINDS = Object.freeze(['szafka-wiszaca', 'szafka-pod-okap']);
+export function isWallCabinetKind(kind) { return HINGE_WALL_KINDS.indexOf(kind) >= 0; }
+export function hingeCountForHeight(h, w, opts) {
   const hh = Number(h) || 0;
-  if (hh <= 900) return 2;
-  if (hh <= 1400) return 3;
-  if (hh <= 1900) return 4;
-  if (hh <= 2300) return 5;
-  return 6;
+  const ww = Number(w) || 0;
+  const o = opts || {};
+  if (o.wall) return 2;
+  let n = hh <= 900 ? 2 : (hh <= 1600 ? 3 : (hh <= 2000 ? 4 : 5));
+  if (ww > 0 && ww <= HINGE_NARROW_MAX_W && n > 3) n = 3;
+  return n;
+}
+// S267: liczba zawiasów dla elementu-drzwi (szerokość skrzydła + flaga szafki wiszącej wallFront).
+export function hingeCountForDoor(el) {
+  const e = el || {};
+  return hingeCountForHeight(e.height, e.width, { wall: !!e.wallFront });
 }
 
 const modelCache = new Map(); // 'type:part' -> THREE.Group (szablon)
@@ -79,8 +91,16 @@ export function buildHinge(el, hingeSign, hy) {
   const type = el.hingeType || 'cup';
   const door = new THREE.Group();
   const fixed = new THREE.Group();
-  const doorTpl = modelCache.get(type + ':door');
-  const fixedTpl = modelCache.get(type + ':fixed');
+  // S271: drzwi wpuszczone (doorMount === 'internal') używają geometrii zawiasu INSET
+  // (przegub na licu frontu, płytka na wewnętrznej ściance boku za szczeliną frontu).
+  const cupFamily = type === 'cup' || type === 'cup-half' || type === 'cup-push' || type === 'cup-inset';
+  const insetMount = el.doorMount === 'internal' && cupFamily;
+  const mountGap = Number(el.mountGap) > 0 ? Number(el.mountGap) : 3;
+  const canUseInsetModel = insetMount && (type === 'cup' || type === 'cup-inset') && Math.abs(mountGap - 3) < 0.05;
+  const modelType = insetMount ? (canUseInsetModel ? 'cup-inset' : type) : type;
+  const allowModel = !insetMount || canUseInsetModel;
+  const doorTpl = allowModel ? modelCache.get(modelType + ':door') : null;
+  const fixedTpl = allowModel ? modelCache.get(modelType + ':fixed') : null;
   if (doorTpl && fixedTpl) {
     const hw = el.width / 2;
     const place = (tpl) => {
@@ -98,7 +118,7 @@ export function buildHinge(el, hingeSign, hy) {
     if (type === 'butt') buildButt(el, hingeSign, hy, door, fixed);
     else {
       // fallback proceduralny (ten sam kształt co GLB): budowa w układzie drzwi + odbicie dla lewych zawiasów
-      const shape = buildHingeShape(THREE, type, { width: el.width, thickness: el.thickness || 18 });
+      const shape = buildHingeShape(THREE, type, { width: el.width, thickness: el.thickness || 18, mount: el.doorMount, mountGap });
       shape.door.position.y = hy;
       shape.fixed.position.y = hy;
       if (hingeSign < 0) { shape.door.scale.x = -1; shape.fixed.scale.x = -1; }

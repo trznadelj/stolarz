@@ -13,7 +13,7 @@ const walk = (dir, rel) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name); const r = rel ? rel + '/' + e.name : e.name;
     if (e.isDirectory()) walk(p, r);
-    else if (!/^\.published|sw\.js$/.test(e.name) && !isLazy(r)) files.push(r);
+    else if (!/^\.published|sw\.js$|^_headers$|^_redirects$/.test(e.name) && !isLazy(r)) files.push(r);
   }
 };
 walk(PUB, '');
@@ -34,6 +34,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  // API (np. /api/health, /api/orders) zawsze z sieci — nie cache'ujemy odpowiedzi backendu.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) return;
   // Model LLM pobierany z Hugging Face ma własny cache (transformers.js) — nie duplikujmy go w cache SW.
   if (/(^|\.)huggingface\.co$|(^|\.)hf\.co$|cdn-lfs/.test(url.hostname)) return;
   if (url.origin !== self.location.origin) {

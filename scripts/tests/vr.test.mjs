@@ -88,7 +88,8 @@ test('VR: tryb Foto w VR nie ustawia panoramy HDRI (equirect) jako tła i nie ł
   // żadna linia nie ustawia tła na equirect bez strażnika vrMode
   const lines = SCENE_SRC.split(/\r?\n/);
   const bgAssign = lines.map((l, i) => ({ l, prev: i > 0 ? lines[i - 1] : '' })).filter((x) => /scene\.background\s*=\s*equirectTexture/.test(x.l));
-  assert.ok(bgAssign.length >= 2, 'scene.js: oczekiwane przypisania equirect w trybie foto (setPhotoreal/updateSun/loadStudioHDR)');
+  // S259b: przypisanie equirect w loadStudioHDR (tlo VR chronione osobno w setPhotoreal/updateSun)
+  assert.ok(bgAssign.length >= 1, 'scene.js: oczekiwane przypisanie equirect (loadStudioHDR)');
   for (const { l, prev } of bgAssign) {
     assert.ok(/vrMode/.test(l) || (/^\s*else if \(equirectTexture\)/.test(l) && /if \(vrMode\) scene\.background = new THREE\.Color\(VR_BG\);/.test(prev)), 'scene.js: tło equirect musi być chronione flagą vrMode: ' + l.trim());
   }
@@ -215,7 +216,7 @@ test('VR: wygląd jak w prezentacji (AgX + studio env + słońce ×1.65), bez pr
   assert.ok(/if \(vrMode\) \{[\s\S]*?if \(!iconMode\) updateSun\(\);[\s\S]*?return;/.test(fnSrc), 'setPhotoreal w VR ma przejść od razu do updateSun (bez ACES 0.74/HDRI z trybu Foto)');
   assert.ok(/const vrDay = vrMode && !iconMode && !roomIconMode && !night;/.test(SCENE_SRC), 'updateSun: brak vrDay');
   assert.ok(/const presLook = vrDay \|\| \(!photoreal && !iconMode && !roomIconMode && !shareEnvTexture && store\.workMode === 'presentation' && !night\);/.test(SCENE_SRC), 'updateSun: VR dzień ma używać gałęzi presLook');
-  const sunStart = SCENE_SRC.indexOf('export function updateSun()');
+  const sunStart = SCENE_SRC.indexOf('function* updateSunSteps()');
   const vrBlock = SCENE_SRC.indexOf('if (vrMode && !iconMode && !roomIconMode) {', sunStart);
   const photoBlock = SCENE_SRC.indexOf('} else if (photoreal && !iconMode) {', vrBlock);
   assert.ok(vrBlock > sunStart && photoBlock > vrBlock, 'updateSun: blok VR ma omijać blok trybu Foto');

@@ -1,17 +1,23 @@
 import * as store from './store.js';
-import { buildScene, setSelected, elementAnchor, toggleLamp, toggleCurtain } from './scene.js';
-import { isLampElement, isCurtainElement, paintingPoseOnWall, nearestWallForPoint, freeWallHangSlot } from './decorations.js';
+import { buildScene, setSelected, elementAnchor, toggleLamp, toggleCurtain, toggleCeilingLights, toggleLightsNearSwitch } from './scene.js';
+import { isLampElement, isCurtainElement, isSwitchElement, isCatElement, paintingPoseOnWall, nearestWallForPoint, freeWallHangSlot, coverWindowForPoint, fitCoverToOpening, applyCoverFit } from './decorations.js';
 import { PAINTING_STYLES, PAINTING_FRAMES, fileToPaintingDataURL } from './paintings.js';
 import { CURTAIN_COLORS } from './appliances.js';
 import { SINK_TYPES, SINK_COLORS, normalizeSinkType, normalizeSinkColor, normalizeSinkDrainSide } from './sink-types.js';
-import { FAUCET_COLORS, faucetTypeById, normalizeFaucetColor, faucetTypesForMount } from './element-catalog.js';
-import { rotateSelected } from './interaction.js';
+import { FAUCET_COLORS, faucetTypeById, normalizeFaucetColor, faucetTypesForMount, HANDLE_FINISHES, KNOB_FINISH_IDS, HANDLE_TYPES, KNOB_TYPES, HANDLE_SPACINGS, KNOB_DIAMETERS, handleTypeById, normalizeHandleFinish, normalizeHandleSpacing, normalizeKnobDiameter } from './element-catalog.js';
+import { rotateSelected, toggleCargoOpen } from './interaction.js';
 import * as templates from './templates.js';
 import * as blatTpl from './templates/blat.js';
 import { panelCutouts, setPanelCutouts, normalizeCutout, minCutoutMargin } from './panel-cutouts.js';
 import * as pricing from './pricing.js';
-import { HINGE_TYPES, hingeCountForHeight } from './hinge.js';
-import { DRAWER_SYSTEMS, drawerSystemFor, drawerDims, isStandardRunnerLength } from './drawer-systems.js';
+
+// S199: szkło i lustro nie są okleinowane - panel nie pokazuje pól okleiny.
+function isGlassMaterialId(id) {
+  const md = store.materialDef(id);
+  return !!(md && (md.kind === 'glass' || md.kind === 'mirror'));
+}
+import { HINGE_TYPES, hingeCountForDoor } from './hinge.js';
+import { DRAWER_SYSTEMS, drawerSystemFor, drawerDims, isStandardRunnerLength, normalizeRunnerLength } from './drawer-systems.js';
 import { SYSTEM32_KINDS } from './drilling.js';
 import { SLIDING_SYSTEMS } from './sliding-systems.js';
 import { HANDLES } from './handles.js';
@@ -19,6 +25,9 @@ import { t, getLang } from './i18n.js';
 import { pricingTotals } from './bom.js';
 import * as profiles from './profiles.js';
 import { ECCENTRIC_VARIANTS, THROUGH_VARIANTS, eccentricVariant, throughVariant, connectionName, isConnType, normalizeConnType, DEFAULT_ECCENTRIC_VARIANT, DEFAULT_THROUGH_VARIANT } from './connectors.js';
+import { normalizeLift } from './aventos.js';
+import { GRILLE_TYPES, LOCK_TYPES, normalizeGrille, normalizeDoorLock, grilleDims } from './hardware-small.js';
+import { UNDER_LIGHT_TYPES, LIGHT_SENSORS, LIGHT_PSUS, lightKitFromParams, normalizeUnderLightType, normalizeLightSensor, normalizeLightPsu } from './light-kit.js';
 
 const $ = store.$;
 const handleLabel = (h) => store.escapeHtml(h.labelKey ? t(h.labelKey) : h.name);
@@ -59,7 +68,7 @@ const CUT_TYPE_OPTS = [['custom', 'a.cutCustom'], ['sink', 'a.cutSink'], ['hob',
 function cutoutInputHtml(field, value, labelKey, min, placeholder) {
   const v = (value === null || value === undefined) ? '' : String(value);
   return '<label class="cutout-f"><span>' + t(labelKey) + '</span><input type="number" data-f="' + field + '" value="' + v + '"' +
-    (min != null ? ' min="' + min + '"' : '') + (placeholder ? ' placeholder="' + placeholder + '"' : '') + ' step="1"></label>';
+    (min != null ? ' min="' + min + '"' : '') + (placeholder ? ' placeholder="' + placeholder + '"' : '') + ' step="1" inputmode="decimal" enterkeyhint="done"></label>';
 }
 
 function cutoutRowHtml(c, i) {
@@ -200,9 +209,10 @@ export function refreshProps() {
   const isWood = store.materialHasGrain(md);
   const matOptions = store.state.materials.map((m) => '<option value="' + m.id + '"' + (m.id === el.materialId ? ' selected' : '') + '>' + store.escapeHtml(m.name) + ' (' + m.thickness + ' mm)</option>').join('');
 
+  const isBlindCover = el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds');
   let dims = '';
   if (el.type === 'panel' || el.type === 'door') {
-    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" step="1"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" step="1"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="p-t" step="1"></div></div>';
+    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" step="1" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" step="1" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="p-t" step="1" inputmode="decimal" enterkeyhint="done"></div></div>';
   } else if (el.type === 'drawer') {
     const dsys = drawerSystemFor(el);
     const lang = getLang() === 'en' ? 'en' : 'pl';
@@ -214,12 +224,14 @@ export function refreshProps() {
     const dsum = dv.metal
       ? (dv.boxOuterW.toFixed(1) + ' × ' + dv.boxDepth + ' mm, bok ' + dv.sideH + ' mm (system)') 
       : (dv.boxOuterW.toFixed(1) + ' × ' + dv.boxDepth + ' mm, boki ' + dv.sideT + ' mm × ' + dv.sideH + ' mm, dno ' + dv.bottomT + ' mm');
-    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t"></div><div class="props-field"><label>' + t('p.front') + '</label><input type="number" id="p-ft"></div></div><div class="props-field"><label>' + t('p.board') + '</label><select id="p-bt"><option value="14">14 mm</option><option value="18">18 mm</option></select></div>' +
+    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" inputmode="decimal" enterkeyhint="done"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.front') + '</label><input type="number" id="p-ft" inputmode="decimal" enterkeyhint="done"></div></div><div class="props-field"><label>' + t('p.board') + '</label><select id="p-bt"><option value="14">14 mm</option><option value="18">18 mm</option></select></div>' +
       '<div class="props-field"><label>' + t('a.drawerConnector') + '</label><select id="p-conn"><option value="confirmat"' + ((el.connector || 'confirmat') === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + ((el.connector || 'confirmat') === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div>' +
-      '<div class="props-row"><div class="props-field"><label>' + t('p.runner') + '</label><select id="p-runner">' + runnerOpts + '</select></div><div class="props-field"><label>' + t('p.runnerLen') + '</label><select id="p-rlen">' + rlenOpts + '</select></div></div>' +
+      '<div class="props-row"><div class="props-field"><label>' + t('p.drawerSystem') + '</label><select id="p-runner">' + runnerOpts + '</select></div><div class="props-field"><label>' + t('p.runnerLen') + '</label><select id="p-rlen">' + rlenOpts + '</select></div></div>' +
       '<div class="hint" id="p-runner-info">' + store.escapeHtml(dsys.brand + ' • ' + dsys.loadKg + ' kg • ' + dsum + ' • ' + (dsys.note[lang] || '')) + '</div>';
   } else if (el.type === 'frame') {
-    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t"></div><div class="props-field"><label>' + t('p.profile') + '</label><input type="number" id="p-th"></div></div>';
+    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" inputmode="decimal" enterkeyhint="done"></div></div><div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.profile') + '</label><input type="number" id="p-th" inputmode="decimal" enterkeyhint="done"></div></div>';
+  } else if (isBlindCover) {
+    dims = '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="p-w" step="10" min="100" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="p-h" step="10" min="100" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="p-t" step="5" min="10" inputmode="decimal" enterkeyhint="done"></div></div>';
   }
 
   let grainHtml = '';
@@ -232,17 +244,23 @@ export function refreshProps() {
 
   let hingeHtml = '';
   if (el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout') {
-    const needH = hingeCountForHeight(el.height || 0);
+    const curGrille = normalizeGrille(el.ventGrille);
+    const curLock = normalizeDoorLock(el.doorLock);
+    const needH = hingeCountForDoor(el); // S267: wg wysokości i szerokości skrzydła + 2 dla szafek wiszących
     hingeHtml = '<div class="props-field"><label>' + t('p.doorType') + '</label><select id="p-doortype"><option value="normal"' + (el.doorType === 'flap' ? '' : ' selected') + '>' + t('p.doorType.normal') + '</option><option value="flap"' + (el.doorType === 'flap' ? ' selected' : '') + '>' + t('p.doorType.flap') + '</option></select></div>' +
-      '<div class="props-row"><div class="props-field"><label>' + t('p.hinges') + '</label><input type="number" id="p-hinges" min="0"></div><div class="props-field"><label>' + t('p.hside') + '</label><select id="p-hside"><option value="left"' + (el.hingeSide === 'right' ? '' : ' selected') + '>' + t('p.left') + '</option><option value="right"' + (el.hingeSide === 'right' ? ' selected' : '') + '>' + t('p.right') + '</option></select></div></div>' +
+      '<div class="props-row"><div class="props-field"><label>' + t('p.hinges') + '</label><input type="number" id="p-hinges" min="0" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.hside') + '</label><select id="p-hside"><option value="left"' + (el.hingeSide === 'right' ? '' : ' selected') + '>' + t('p.left') + '</option><option value="right"' + (el.hingeSide === 'right' ? ' selected' : '') + '>' + t('p.right') + '</option></select></div></div>' +
       '<div class="hint" id="p-hinges-hint">' + t('p.hingesHint') + ': <b>' + needH + '</b> (' + Math.round(el.height || 0) + ' mm) <button id="p-hinges-auto" type="button">' + t('p.hingesAuto') + ' (' + needH + ')</button></div>' +
-      '<div class="props-field"><label>' + t('p.hmodel') + '</label><select id="p-hmodel">' + pricing.PRICES.hinges.map((m) => '<option value="' + m.id + '"' + ((el.hingeModel || 'blum-clip') === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + '</option>').join('') + '</select></div>' +
+      '<div class="props-field"><label>' + t('p.hmodel') + '</label><select id="p-hmodel">' + pricing.PRICES.hinges.map((m) => '<option value="' + m.id + '"' + ((el.hingeModel || 'blum-clip') === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + '</option>').join('') + '</select><div class="hint">' + t('p.hingeRegHint') + '</div></div>' +
       '<div class="props-field"><label>' + t('p.htype') + '</label><select id="p-htype">' + HINGE_TYPES.map((h) => '<option value="' + h.id + '"' + ((el.hingeType || 'cup') === h.id ? ' selected' : '') + '>' + store.escapeHtml(h.labelKey ? t(h.labelKey) : h.label) + '</option>').join('') + '</select></div>' +
-      '<div class="props-field"><label><input type="checkbox" id="p-handle"' + (el.handle ? ' checked' : '') + '> ' + t('p.handle') + '</label></div>';
+      '<div class="props-field"><label><input type="checkbox" id="p-handle"' + (el.handle ? ' checked' : '') + '> ' + t('p.handle') + '</label></div>' +
+      '<div class="props-field"><label>' + t('p.ventGrille') + '</label><select id="p-ventgrille"><option value="">' + t('p.ventGrille.none') + '</option>' + GRILLE_TYPES.map((g) => '<option value="' + g.id + '"' + (curGrille === g.id ? ' selected' : '') + '>' + store.escapeHtml(t(g.labelKey)) + '</option>').join('') + '</select></div>' +
+      '<div class="props-field"><label>' + t('p.doorLock') + '</label><select id="p-doorlock"><option value="">' + t('p.doorLock.none') + '</option>' + LOCK_TYPES.map((l) => '<option value="' + l.id + '"' + (curLock === l.id ? ' selected' : '') + '>' + store.escapeHtml(t(l.labelKey)) + '</option>').join('') + '</select></div>' +
+      '<div class="props-field"><label><input type="checkbox" id="p-bumpers"' + (el.bumpers ? ' checked' : '') + '> ' + t('p.bumpers') + '</label></div>' +
+      '<div class="props-field"><label><input type="checkbox" id="p-latch"' + (el.latch ? ' checked' : '') + '> ' + t('p.latch') + '</label></div>';
   }
 
   let ebHtml = '';
-  if (el.type === 'panel' || el.type === 'door') {
+  if ((el.type === 'panel' || el.type === 'door') && !isGlassMaterialId(el.materialId)) {
     ebHtml = '<div class="props-field"><label>' + t('p.edge') + '</label><div class="checkbox-row">' +
       '<label><input type="checkbox" id="eb-top"> ' + t('p.edge.top') + '</label>' +
       '<label><input type="checkbox" id="eb-bottom"> ' + t('p.edge.bottom') + '</label>' +
@@ -270,7 +288,7 @@ export function refreshProps() {
       const isDesk = kind === 'biurko' || kind === 'biurko-sz';
       const isSliding = kind === 'szafa-przesuwna';
       const isWitryna = kind === 'witryna';
-      const isPlain = ['lozko', 'lozko-pojemnik', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca', 'lamele', 'panel-tv', 'szafka-przedpokoj', 'cokol', 'blat', 'blenda', 'szafka-narozna', 'blat-narozny', 'szafka-kosz', 'obudowa-lodowki', 'garderoba', 'szafka-pod-skos', 'mebel-generyczny'].indexOf(kind) >= 0;
+      const isPlain = ['lozko', 'lozko-pojemnik', 'stol', 'krzeslo', 'kwiatek', 'polka-wiszaca', 'lamele', 'panel-tv', 'szafka-przedpokoj', 'cokol', 'blat', 'blenda', 'szafka-narozna', 'blat-narozny', 'szafka-kosz', 'obudowa-lodowki', 'slupek-piekarnik', 'garderoba', 'szafka-pod-skos', 'mebel-generyczny'].indexOf(kind) >= 0;
       const isCabinet = !isDesk && !isSliding && !isWitryna && !isPlain;
       const hasShelf = isCabinet || isSliding || isWitryna;
       const hasDrawers = isCabinet || kind === 'biurko-sz';
@@ -282,6 +300,8 @@ export function refreshProps() {
       const asmMatOptions = store.state.materials.map((m) => '<option value="' + m.id + '"' + ((p.materialId || store.state.materials[0].id) === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + ' (' + m.thickness + ' mm)</option>').join('');
       const connField = (sid, labelKey, val) => { const cur = (val === 'eccentric' || val === 'through') ? val : 'confirmat'; return '<div class="props-field"><label>' + t(labelKey) + '</label><select id="as-connection-' + sid + '">' + [['confirmat', 'hw.confirmat'], ['eccentric', 'hw.eccentric'], ['through', 'hw.through']].map(([v, k]) => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + t(k) + '</option>').join('') + '</select></div>'; };
       const isBlat = kind === 'blat';
+      const asmDoor0 = store.state.elements.find((x) => x.groupId === el.groupId && x.type === 'door');
+      const asmHinge = p.hingeModel || (asmDoor0 && asmDoor0.hingeModel) || 'blum-clip';
       const blatCuts = isBlat ? blatTpl.resolveCutouts(p) : [];
       const blatBlanks = isBlat ? (cutBlanks['as-cutouts'] != null ? cutBlanks['as-cutouts'] : (blatCuts.length ? 0 : 1)) : 0;
       assemblyHtml = '<details class="asm-details" id="asm-params-details"' + (assemblyOpen ? ' open' : '') + '><summary>' + t('p.assembly') + ': ' + store.escapeHtml(grp.name) + '</summary><div style="padding:6px;border:1px solid var(--accent);border-radius:6px">' +
@@ -295,30 +315,38 @@ export function refreshProps() {
           (hasDoors ? '<div class="props-field"><button id="btn-add-door" class="wide">＋ ' + t('a.addDoor') + '</button></div>' : '') +
           '<div class="props-field"><button id="btn-add-divider" class="wide">＋ ' + t('a.addDivider') + '</button></div>' +
         '</div>' +
-        '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="as-width" value="' + p.width + '"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="as-height" value="' + p.height + '"></div></div>' +
-        '<div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="as-depth" value="' + p.depth + '"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="as-thickness" value="' + p.thickness + '"></div></div>' +
-        (kind === 'lozko-pojemnik' ? '<div class="props-row"><div class="props-field"><label>' + t('a.bedHeadboard') + '</label><input type="number" id="as-bed-headboard" value="' + (p.headboardHeight != null ? p.headboardHeight : 900) + '" min="400" step="10"></div><div class="props-field"><label>' + t('a.bedDrawers') + '</label><select id="as-bed-drawers">' + [0, 2].map((v) => '<option value="' + v + '"' + ((Number(p.drawers || 0) === v) ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div></div><div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-bed-lift"' + (p.liftUp !== false ? ' checked' : '') + '> ' + t('a.bedLift') + '</label></div><div class="props-field"><label>' + t('a.bedLegs') + '</label><input type="number" id="as-bed-legs" value="' + (p.legs != null ? p.legs : 60) + '" min="0" max="200" step="10"></div></div>' : '') +
+        '<div class="props-row"><div class="props-field"><label>' + t('p.width') + '</label><input type="number" id="as-width" value="' + p.width + '" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.height') + '</label><input type="number" id="as-height" value="' + p.height + '" inputmode="decimal" enterkeyhint="done"></div></div>' +
+        '<div class="props-row"><div class="props-field"><label>' + t('p.depth') + '</label><input type="number" id="as-depth" value="' + p.depth + '" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.thickness') + '</label><input type="number" id="as-thickness" value="' + p.thickness + '" inputmode="decimal" enterkeyhint="done"></div></div>' +
+        (kind === 'lozko-pojemnik' ? '<div class="props-row"><div class="props-field"><label>' + t('a.bedHeadboard') + '</label><input type="number" id="as-bed-headboard" value="' + (p.headboardHeight != null ? p.headboardHeight : 900) + '" min="400" step="10" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.bedDrawers') + '</label><select id="as-bed-drawers">' + [0, 2].map((v) => '<option value="' + v + '"' + ((Number(p.drawers || 0) === v) ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div></div><div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-bed-lift"' + (p.liftUp !== false ? ' checked' : '') + '> ' + t('a.bedLift') + '</label></div><div class="props-field"><label>' + t('a.bedLegs') + '</label><input type="number" id="as-bed-legs" value="' + (p.legs != null ? p.legs : 60) + '" min="0" max="200" step="10" inputmode="decimal" enterkeyhint="done"></div></div>' : '') +
         (kind === 'panel-tv' ? '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-tv-shelf"' + (p.shelf !== false ? ' checked' : '') + '> ' + t('a.tvShelf') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-tv-led"' + (p.led !== false ? ' checked' : '') + '> ' + t('a.tvLed') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-tv-mount"' + (p.wallMount !== false ? ' checked' : '') + '> ' + t('a.tvWallMount') + '</label></div></div>' : '') +
-        (kind === 'szafka-wiszaca' ? '<div class="props-field"><label><input type="checkbox" id="as-underlight"' + (p.underLight !== false ? ' checked' : '') + '> ' + t('a.underLight') + '</label></div>' : '') +
-        (kind === 'garderoba' ? '<div class="props-row"><div class="props-field"><label>' + t('a.sections') + '</label><input type="number" id="as-g-sections" value="' + (p.sections != null ? p.sections : 3) + '" min="2" max="5" step="1"></div><div class="props-field"><label>' + t('a.walkShelves') + '</label><input type="number" id="as-g-shelves" value="' + (p.shelfCount != null ? p.shelfCount : 4) + '" min="0" max="10" step="1"></div><div class="props-field"><label>' + t('a.walkDrawers') + '</label><input type="number" id="as-g-drawers" value="' + (p.drawerCount != null ? p.drawerCount : 3) + '" min="1" max="8" step="1"></div></div><div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-g-doublerail"' + (p.doubleRail !== false ? ' checked' : '') + '> ' + t('a.doubleRail') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-g-mirror"' + (p.mirror ? ' checked' : '') + '> ' + t('a.mirror') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-g-doors"' + (Number(p.doors) ? ' checked' : '') + '> ' + t('a.withDoors') + '</label></div></div><div class="props-field"><label>' + t('a.hangers') + '</label><input type="number" id="as-g-hangers" value="' + (p.hangers != null ? p.hangers : 4) + '" min="0" max="10" step="1"></div>' : '') +
-        (kind === 'szafka-pod-skos' ? '<div class="props-row"><div class="props-field"><label>' + t('a.skLow') + '</label><input type="number" id="as-sk-low" value="' + (p.heightLow != null ? p.heightLow : 1400) + '" min="500" step="10"></div><div class="props-field"><label>' + t('a.skHigh') + '</label><input type="number" id="as-sk-high" value="' + (p.heightHigh != null ? p.heightHigh : 2200) + '" min="500" step="10"></div></div><div class="props-row"><div class="props-field"><label>' + t('a.skSide') + '</label><select id="as-sk-side"><option value="left"' + ((p.slopeSide || 'left') !== 'right' ? ' selected' : '') + '>' + t('a.skLeft') + '</option><option value="right"' + (p.slopeSide === 'right' ? ' selected' : '') + '>' + t('a.skRight') + '</option></select></div><div class="props-field"><label>' + t('a.doors') + '</label><select id="as-sk-doors">' + [0, 1, 2].map((v) => '<option value="' + v + '"' + ((Number(p.doors != null ? p.doors : 2) === v) ? ' selected' : '') + '>' + (v === 0 ? t('a.noDoors') : v) + '</option>').join('') + '</select></div></div><div class="props-row"><div class="props-field"><label>' + t('a.legs') + '</label><input type="number" id="as-sk-legs" value="' + (p.legs != null ? p.legs : 100) + '" min="0" max="300" step="10"></div><div class="props-field"><label>' + t('a.walkShelves') + '</label><input type="number" id="as-sk-shelves" value="' + (p.shelfCount != null ? p.shelfCount : 2) + '" min="0" max="10" step="1"></div><div class="props-field"><label><input type="checkbox" id="as-sk-rail"' + (p.hangingRail !== false ? ' checked' : '') + '> ' + t('a.hangingRail') + '</label></div></div>' : '') +
-        (kind === 'cokol' ? '<div class="props-field"><label>' + t('a.recess') + '</label><input type="number" id="as-recess" value="' + (p.recess != null ? p.recess : 50) + '" min="0" max="300" step="5"></div>' : '') +
-        ((kind === 'szafka-narozna' || kind === 'blat-narozny') ? '<div class="props-row"><div class="props-field"><label>' + t('a.armA') + '</label><input type="number" id="as-armA" value="' + (p.armA != null ? p.armA : (kind === 'blat-narozny' ? 2400 : 900)) + '" min="300" step="50"></div><div class="props-field"><label>' + t('a.armB') + '</label><input type="number" id="as-armB" value="' + (p.armB != null ? p.armB : (kind === 'blat-narozny' ? 1800 : 900)) + '" min="300" step="50"></div></div>' : '') +
+        (kind === 'szafka-wiszaca' ? (() => {
+          const lk = lightKitFromParams(p);
+          const sel = (id, list, val) => '<select id="' + id + '">' + list.map((o) => '<option value="' + o.id + '"' + (val === o.id ? ' selected' : '') + '>' + t(o.labelKey) + '</option>').join('') + '</select>';
+          return '<div class="props-row"><div class="props-field"><label>' + t('a.underLightType') + '</label>' + sel('as-underlighttype', UNDER_LIGHT_TYPES, lk.type) + '</div>' +
+            '<div class="props-field"><label>' + t('light.sensor') + '</label>' + sel('as-lightsensor', LIGHT_SENSORS, lk.sensor) + '</div></div>' +
+            '<div class="props-row"><div class="props-field"><label>' + t('light.psu') + '</label>' + sel('as-lightpsu', LIGHT_PSUS, lk.psu) + '</div>' +
+            '<div class="props-field"><label><input type="checkbox" id="as-lightdimmer"' + (lk.dimmer ? ' checked' : '') + '> ' + t('light.dimmer') + '</label></div></div>';
+        })() +
+          '<div class="props-field"><label>' + t('a.lift') + '</label><select id="as-lift">' + [['', 'a.lift.none'], ['hk', 'lift.hk'], ['hl', 'lift.hl'], ['hf', 'lift.hf']].map(([v, k]) => '<option value="' + v + '"' + (normalizeLift(p.lift) === v ? ' selected' : '') + '>' + t(k) + '</option>').join('') + '</select></div>' : '') +
+        (kind === 'garderoba' ? '<div class="props-row"><div class="props-field"><label>' + t('a.sections') + '</label><input type="number" id="as-g-sections" value="' + (p.sections != null ? p.sections : 3) + '" min="2" max="5" step="1" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.walkShelves') + '</label><input type="number" id="as-g-shelves" value="' + (p.shelfCount != null ? p.shelfCount : 4) + '" min="0" max="10" step="1" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.walkDrawers') + '</label><input type="number" id="as-g-drawers" value="' + (p.drawerCount != null ? p.drawerCount : 3) + '" min="1" max="8" step="1" inputmode="decimal" enterkeyhint="done"></div></div><div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-g-doublerail"' + (p.doubleRail !== false ? ' checked' : '') + '> ' + t('a.doubleRail') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-g-mirror"' + (p.mirror ? ' checked' : '') + '> ' + t('a.mirror') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-g-doors"' + (Number(p.doors) ? ' checked' : '') + '> ' + t('a.withDoors') + '</label></div></div><div class="props-field"><label>' + t('a.hangers') + '</label><input type="number" id="as-g-hangers" value="' + (p.hangers != null ? p.hangers : 4) + '" min="0" max="10" step="1" inputmode="decimal" enterkeyhint="done"></div>' : '') +
+        (kind === 'szafka-pod-skos' ? '<div class="props-row"><div class="props-field"><label>' + t('a.skLow') + '</label><input type="number" id="as-sk-low" value="' + (p.heightLow != null ? p.heightLow : 1400) + '" min="500" step="10" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.skHigh') + '</label><input type="number" id="as-sk-high" value="' + (p.heightHigh != null ? p.heightHigh : 2200) + '" min="500" step="10" inputmode="decimal" enterkeyhint="done"></div></div><div class="props-row"><div class="props-field"><label>' + t('a.skSide') + '</label><select id="as-sk-side"><option value="left"' + ((p.slopeSide || 'left') !== 'right' ? ' selected' : '') + '>' + t('a.skLeft') + '</option><option value="right"' + (p.slopeSide === 'right' ? ' selected' : '') + '>' + t('a.skRight') + '</option></select></div><div class="props-field"><label>' + t('a.doors') + '</label><select id="as-sk-doors">' + [0, 1, 2].map((v) => '<option value="' + v + '"' + ((Number(p.doors != null ? p.doors : 2) === v) ? ' selected' : '') + '>' + (v === 0 ? t('a.noDoors') : v) + '</option>').join('') + '</select></div></div><div class="props-row"><div class="props-field"><label>' + t('a.legs') + '</label><input type="number" id="as-sk-legs" value="' + (p.legs != null ? p.legs : 100) + '" min="0" max="300" step="10" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.walkShelves') + '</label><input type="number" id="as-sk-shelves" value="' + (p.shelfCount != null ? p.shelfCount : 2) + '" min="0" max="10" step="1" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label><input type="checkbox" id="as-sk-rail"' + (p.hangingRail !== false ? ' checked' : '') + '> ' + t('a.hangingRail') + '</label></div></div>' : '') +
+        (kind === 'cokol' ? '<div class="props-field"><label>' + t('a.recess') + '</label><input type="number" id="as-recess" value="' + (p.recess != null ? p.recess : 50) + '" min="0" max="300" step="5" inputmode="decimal" enterkeyhint="done"></div>' : '') +
+        ((kind === 'szafka-narozna' || kind === 'blat-narozny') ? '<div class="props-row"><div class="props-field"><label>' + t('a.armA') + '</label><input type="number" id="as-armA" value="' + (p.armA != null ? p.armA : (kind === 'blat-narozny' ? 2400 : 900)) + '" min="300" step="50" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.armB') + '</label><input type="number" id="as-armB" value="' + (p.armB != null ? p.armB : (kind === 'blat-narozny' ? 1800 : 900)) + '" min="300" step="50" inputmode="decimal" enterkeyhint="done"></div></div>' : '') +
         (kind === 'szafka-pod-okap' ? '<div class="props-field"><label><input type="checkbox" id="as-hood"' + (p.hood === false ? '' : ' checked') + '> ' + t('a.hoodBuiltIn') + '</label></div>' : '') +
-        (kind === 'obudowa-lodowki' ? '<div class="props-row"><div class="props-field"><label>' + t('a.nicheHeight') + '</label><input type="number" id="as-nicheh" value="' + (p.nicheHeight != null ? p.nicheHeight : 1780) + '" min="1000" step="10"></div><div class="props-field"><label>' + t('a.nicheBottom') + '</label><input type="number" id="as-nicheb" value="' + (p.nicheBottom != null ? p.nicheBottom : 100) + '" min="0" max="300" step="10"></div></div>' : '') +
+        (kind === 'obudowa-lodowki' ? '<div class="props-row"><div class="props-field"><label>' + t('a.nicheHeight') + '</label><input type="number" id="as-nicheh" value="' + (p.nicheHeight != null ? p.nicheHeight : 1780) + '" min="1000" step="10" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.nicheBottom') + '</label><input type="number" id="as-nicheb" value="' + (p.nicheBottom != null ? p.nicheBottom : 100) + '" min="0" max="300" step="10" inputmode="decimal" enterkeyhint="done"></div></div>' : '') +
         (isBlat
           ? cutoutsEditorHtml('as-cutouts', blatCuts, p.width, p.depth, blatBlanks) +
-            '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-fartuch"' + (p.fartuch ? ' checked' : '') + '> ' + t('a.fartuch') + '</label></div><div class="props-field"><label>' + t('a.fartuchH') + '</label><input type="number" id="as-fartuchh" value="' + (p.fartuchH != null ? p.fartuchH : 80) + '" min="20" max="600" step="10"></div><div class="props-field"><label>' + t('a.fartuchT') + '</label><input type="number" id="as-fartucht" value="' + (p.fartuchT != null ? p.fartuchT : 18) + '" min="8" max="40" step="1"></div></div>'
+            '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-fartuch"' + (p.fartuch ? ' checked' : '') + '> ' + t('a.fartuch') + '</label></div><div class="props-field"><label>' + t('a.fartuchH') + '</label><input type="number" id="as-fartuchh" value="' + (p.fartuchH != null ? p.fartuchH : 80) + '" min="20" max="600" step="10" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.fartuchT') + '</label><input type="number" id="as-fartucht" value="' + (p.fartuchT != null ? p.fartuchT : 18) + '" min="8" max="40" step="1" inputmode="decimal" enterkeyhint="done"></div></div>'
           : '') +
         (KITCHEN_LEG_KINDS.indexOf(kind) >= 0
-          ? '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-legson"' + (p.legsOn === false ? '' : ' checked') + '> ' + t('a.legsOn') + '</label></div><div class="props-field"><label>' + t('a.legHeight') + '</label><input type="number" id="as-legs" value="' + templates.kitchenLegHeight(p) + '" min="80" max="150" step="5"></div></div>'
-          : (LEG_KINDS.indexOf(kind) >= 0 ? '<div class="props-field"><label>' + t('a.legs') + '</label><input type="number" id="as-legs" value="' + (p.legs || 0) + '" min="0" max="400" step="10"></div>' : '')) +
-        '<div class="props-row"><div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="as-ox" value="' + o.x + '"></div><div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="as-oy" value="' + o.y + '"></div><div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="as-oz" value="' + o.z + '"></div></div>' +
-        (hasShelf ? '<div class="props-field"><label>' + t('a.shelves') + '</label><input type="number" id="as-shelfcount" value="' + (p.shelfCount || 0) + '" min="0"></div>' : '') +
+          ? '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-legson"' + (p.legsOn === false ? '' : ' checked') + '> ' + t('a.legsOn') + '</label></div><div class="props-field"><label>' + t('a.legHeight') + '</label><input type="number" id="as-legs" value="' + templates.kitchenLegHeight(p) + '" min="80" max="150" step="5" inputmode="decimal" enterkeyhint="done"></div></div>'
+          : (LEG_KINDS.indexOf(kind) >= 0 ? '<div class="props-field"><label>' + t('a.legs') + '</label><input type="number" id="as-legs" value="' + (p.legs || 0) + '" min="0" max="400" step="10" inputmode="decimal" enterkeyhint="done"></div>' : '')) +
+        '<div class="props-row"><div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="as-ox" value="' + o.x + '" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="as-oy" value="' + o.y + '" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="as-oz" value="' + o.z + '" inputmode="decimal" enterkeyhint="done"></div></div>' +
+        (hasShelf ? '<div class="props-field"><label>' + t('a.shelves') + '</label><input type="number" id="as-shelfcount" value="' + (p.shelfCount || 0) + '" min="0" inputmode="decimal" enterkeyhint="done"></div>' : '') +
         (SYSTEM32_KINDS.indexOf(kind) >= 0 ? '<div class="props-field"><label><input type="checkbox" id="as-system32"' + (p.system32 === false ? '' : ' checked') + '> ' + t('a.system32') + '</label></div>' : '') +
-        (hasDrawers ? '<div class="props-field"><label>' + t('a.drawers') + '</label><input type="number" id="as-drawers" value="' + (p.drawers || 0) + '" min="0"></div>' : '') +
+        (hasDrawers ? '<div class="props-field"><label>' + t('a.drawers') + '</label><input type="number" id="as-drawers" value="' + (p.drawers || 0) + '" min="0" inputmode="decimal" enterkeyhint="done"></div>' : '') +
         (((p.drawers || 0) > 0 && (p.doors || 0) > 0 && templates.supportsDrawersBottom(kind)) ? '<div class="props-field"><label>' + t('a.drawersPos') + '</label><select id="as-drawerspos"><option value="top"' + (p.drawersBottom ? '' : ' selected') + '>' + t('a.drawersTop') + '</option><option value="bottom"' + (p.drawersBottom ? ' selected' : '') + '>' + t('a.drawersBottom') + '</option></select></div>' : '') +
-        ((isSliding || kind === 'szafa') ? '<div class="props-row"><div class="props-field"><label>' + t('a.hangingRail') + '</label><input type="checkbox" id="as-hangingrail"' + (p.hangingRail !== false ? ' checked' : '') + '></div>' + (isSliding ? '<div class="props-field"><label>' + t('a.interiorDrawers') + '</label><input type="number" id="as-interiordrawers" value="' + (p.interiorDrawers || 0) + '" min="0"></div>' : '') + '<div class="props-field"><label>' + t('a.hangers') + '</label><input type="number" id="as-hangers" value="' + (p.hangers != null ? p.hangers : 6) + '" min="0" max="12"></div></div>' + (isSliding ? '<div class="props-row"><div class="props-field"><label>' + t('a.topLight') + '</label><input type="checkbox" id="as-toplight"' + (p.topLight ? ' checked' : '') + '></div><div class="props-field"><label>' + t('a.trackShelf') + '</label><input type="checkbox" id="as-trackshelf"' + (p.trackShelf !== false ? ' checked' : '') + '></div></div>' : '') : '') +
+        ((isSliding || kind === 'szafa') ? '<div class="props-row"><div class="props-field"><label>' + t('a.hangingRail') + '</label><input type="checkbox" id="as-hangingrail"' + (p.hangingRail !== false ? ' checked' : '') + '></div>' + (isSliding ? '<div class="props-field"><label>' + t('a.interiorDrawers') + '</label><input type="number" id="as-interiordrawers" value="' + (p.interiorDrawers || 0) + '" min="0" inputmode="decimal" enterkeyhint="done"></div>' : '') + '<div class="props-field"><label>' + t('a.hangers') + '</label><input type="number" id="as-hangers" value="' + (p.hangers != null ? p.hangers : 6) + '" min="0" max="12" inputmode="decimal" enterkeyhint="done"></div></div>' + (isSliding ? '<div class="props-row"><div class="props-field"><label>' + t('a.topLight') + '</label><input type="checkbox" id="as-toplight"' + (p.topLight ? ' checked' : '') + '></div><div class="props-field"><label>' + t('a.trackShelf') + '</label><input type="checkbox" id="as-trackshelf"' + (p.trackShelf !== false ? ' checked' : '') + '></div></div>' : '') : '') +
         (isSliding ? (() => {
           const sl = p.slopedTop && Number(p.slopedTop.high) - Number(p.slopedTop.low) > 1 ? p.slopedTop : null;
           const slSaved = (!sl && el.groupId && lastSlopedByGroup[el.groupId]) ? lastSlopedByGroup[el.groupId] : null;
@@ -330,14 +358,15 @@ export function refreshProps() {
           const slRun = sl ? (Number(sl.slopeRun) > 0 ? Number(sl.slopeRun) : 0) : (slSaved ? Math.max(0, Number(slSaved.slopeRun) || 0) : 0);
           if (sl && el.groupId) lastSlopedByGroup[el.groupId] = { low: slLow, high: slHigh, side: slSide, cutDoors: slCut === '1' ? 1 : 0, start: slStart, slopeRun: slRun };
           return '<div class="props-row"><div class="props-field"><label><input type="checkbox" id="as-sloped"' + (sl ? ' checked' : '') + '> ' + t('a.underSlope') + '</label></div><div class="props-field"><label><input type="checkbox" id="as-builtin"' + (p.builtIn !== false ? ' checked' : '') + '> ' + t('a.builtIn') + '</label></div></div>' +
-            '<div class="props-row"><div class="props-field"><label>' + t('a.slopeLow') + '</label><input type="number" id="as-slopelow" value="' + slLow + '" min="100" step="10"></div><div class="props-field"><label>' + t('a.slopeHigh') + '</label><input type="number" id="as-slopehigh" value="' + slHigh + '" min="100" step="10"></div></div>' +
-            '<div class="props-row"><div class="props-field"><label>' + t('a.slopeStart') + '</label><input type="number" id="as-slopestart" value="' + slStart + '" min="0" step="10"></div><div class="props-field"><label>' + t('a.slopeRun') + '</label><input type="number" id="as-slopelen" value="' + slRun + '" min="0" step="10"></div></div>' +
+            '<div class="props-row"><div class="props-field"><label>' + t('a.slopeLow') + '</label><input type="number" id="as-slopelow" value="' + slLow + '" min="100" step="10" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.slopeHigh') + '</label><input type="number" id="as-slopehigh" value="' + slHigh + '" min="100" step="10" inputmode="decimal" enterkeyhint="done"></div></div>' +
+            '<div class="props-row"><div class="props-field"><label>' + t('a.slopeStart') + '</label><input type="number" id="as-slopestart" value="' + slStart + '" min="0" step="10" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label>' + t('a.slopeRun') + '</label><input type="number" id="as-slopelen" value="' + slRun + '" min="0" step="10" inputmode="decimal" enterkeyhint="done"></div></div>' +
             '<div class="props-field"><label>' + t('a.slopeSide') + '</label><select id="as-slopeside"><option value="left"' + (slSide === 'left' ? ' selected' : '') + '>' + t('a.slopeLeft') + '</option><option value="right"' + (slSide === 'right' ? ' selected' : '') + '>' + t('a.slopeRight') + '</option></select></div>' +
             '<div class="props-field"><label>' + t('a.cutDoor') + '</label><select id="as-slopedcut"><option value="0"' + (slCut === '0' ? ' selected' : '') + '>' + t('a.cutDoor.none') + '</option><option value="1"' + (slCut === '1' ? ' selected' : '') + '>' + t('a.cutDoor.low') + '</option></select></div>' +
             '<div class="hint">' + t('a.doorsCount') + ': <b>' + (p.doors || 2) + '</b>' + (sl ? ' · ' + t('a.slopeLow') + ': ' + slLow + ' mm · ' + t('a.slopeHigh') + ': ' + slHigh + ' mm' : '') + '</div>';
         })() : '') +
         (hasDrawerTh ? '<div class="props-field"><label>' + t('a.drawerThickness') + '</label><select id="as-drawerthickness"><option value="14"' + ((p.drawerThickness || 18) === 14 ? ' selected' : '') + '>14 mm</option><option value="18"' + ((p.drawerThickness || 18) === 18 ? ' selected' : '') + '>18 mm</option></select></div>' : '') +
-        (hasDrawers ? '<div class="props-field"><label>' + t('p.runner') + '</label><select id="as-runner">' + DRAWER_SYSTEMS.map((s) => '<option value="' + s.id + '"' + ((p.runner || 'lm-rolkowa') === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('') + '</select></div>' : '') +
+        (((p.drawers || 0) > 0) ? '<div class="props-field"><label>' + t('p.drawerSystem') + '</label><select id="as-runner">' + DRAWER_SYSTEMS.map((s) => '<option value="' + s.id + '"' + ((p.runner || 'lm-rolkowa') === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('') + '</select></div>' : '') +
+        (((p.drawers || 0) > 0) ? '<div class="props-field"><label>' + t('a.drawerMount') + '</label><select id="as-drawermount"><option value="external"' + (p.drawerMount === 'inset' ? '' : ' selected') + '>' + t('a.drawer.external') + '</option><option value="inset"' + (p.drawerMount === 'inset' ? ' selected' : '') + '>' + t('a.drawer.inset') + '</option></select></div>' : '') +
         (hasDrawerTh ? '<div class="props-field"><label>' + t('a.drawerConnector') + '</label><select id="as-drawerconn"><option value="confirmat"' + ((p.drawerConnector || 'confirmat') === 'eccentric' ? '' : ' selected') + '>' + t('hw.confirmat') + '</option><option value="eccentric"' + ((p.drawerConnector || 'confirmat') === 'eccentric' ? ' selected' : '') + '>' + t('hw.eccentric') + '</option></select></div>' : '') +
         (isSliding ? '<div class="props-field"><label>' + t('a.slideSystem') + '</label><select id="as-slidesys">' + SLIDING_SYSTEMS.map((s) => '<option value="' + s.id + '"' + ((p.slideSystem || 'sevroll-frame-line') === s.id ? ' selected' : '') + '>' + store.escapeHtml(s.name) + '</option>').join('') + '</select></div>' : '') +
         (isSliding ? '<div class="props-field"><label>' + t('a.mirrorLeaf') + '</label><select id="as-mirrorleaf">' + [0, 1, 2, 3, 4].map((n) => '<option value="' + n + '"' + ((Number(p.mirrorLeaf) || 0) === n ? ' selected' : '') + '>' + (n === 0 ? t('cb.slidingMirrorNone') : t('cb.mirrorLeafN').replace('{n}', String(n))) + '</option>').join('') + '</select></div>' : '') +
@@ -354,7 +383,8 @@ export function refreshProps() {
             ? '<div class="props-field"><label>' + t('a.doors') + '</label><select id="as-doors"><option value="2"' + (p.doors === 2 ? ' selected' : '') + '>2</option><option value="3"' + (p.doors === 3 ? ' selected' : '') + '>3</option><option value="4"' + (p.doors === 4 ? ' selected' : '') + '>4</option></select></div>'
             : '<div class="props-field"><label>' + t('a.doors') + '</label><select id="as-doors"><option value="0"' + (p.doors === 0 ? ' selected' : '') + '>' + t('a.noDoors') + '</option><option value="1"' + (p.doors === 1 ? ' selected' : '') + '>1</option><option value="2"' + (p.doors === 2 ? ' selected' : '') + '>2</option></select></div>') +
             (hasDoorMount
-              ? '<div class="props-field"><label>' + t('a.doorMount') + '</label><select id="as-doormount"><option value="external"' + (p.doorMount === 'internal' ? '' : ' selected') + '>' + t('a.door.external') + '</option><option value="internal"' + (p.doorMount === 'internal' ? ' selected' : '') + '>' + t('a.door.internal') + '</option></select></div>' + '<div class="props-field"><label>' + t('a.doorOpen') + '</label><select id="as-dooropen"><option value="left"' + (p.doorOpenDir === 'right' ? '' : ' selected') + '>' + t('a.doorOpen.left') + '</option><option value="right"' + (p.doorOpenDir === 'right' ? ' selected' : '') + '>' + t('a.doorOpen.right') + '</option></select></div>'
+              ? '<div class="props-field"><label>' + t('a.hingeModel') + '</label><select id="as-hingemodel">' + pricing.PRICES.hinges.map((m) => '<option value="' + m.id + '"' + (asmHinge === m.id ? ' selected' : '') + '>' + store.escapeHtml(m.name) + '</option>').join('') + '</select></div>' +
+                '<div class="props-field"><label>' + t('a.doorMount') + '</label><select id="as-doormount"><option value="external"' + (p.doorMount === 'internal' ? '' : ' selected') + '>' + t('a.door.external') + '</option><option value="internal"' + (p.doorMount === 'internal' ? ' selected' : '') + '>' + t('a.door.internal') + '</option></select></div>' + '<div class="props-field"><label>' + t('a.doorOpen') + '</label><select id="as-dooropen"><option value="left"' + (p.doorOpenDir === 'right' ? '' : ' selected') + '>' + t('a.doorOpen.left') + '</option><option value="right"' + (p.doorOpenDir === 'right' ? ' selected' : '') + '>' + t('a.doorOpen.right') + '</option></select></div>' + '<div class="props-field"><label>' + t('p.ventGrille') + '</label><select id="as-ventgrille"><option value="">' + t('p.ventGrille.none') + '</option>' + GRILLE_TYPES.map((g) => '<option value="' + g.id + '"' + ((p.ventGrille || '') === g.id ? ' selected' : '') + '>' + store.escapeHtml(t(g.labelKey)) + '</option>').join('') + '</select></div>' + '<div class="props-field"><label>' + t('p.doorLock') + '</label><select id="as-doorlock"><option value="">' + t('p.doorLock.none') + '</option>' + LOCK_TYPES.map((l) => '<option value="' + l.id + '"' + ((p.doorLock || '') === l.id ? ' selected' : '') + '>' + store.escapeHtml(t(l.labelKey)) + '</option>').join('') + '</select></div>' + '<div class="props-field"><label><input type="checkbox" id="as-bumpers"' + (p.bumpers ? ' checked' : '') + '> ' + t('p.bumpers') + '</label></div>' + '<div class="props-field"><label><input type="checkbox" id="as-latch"' + (p.latch ? ' checked' : '') + '> ' + t('p.latch') + '</label></div>'
               : '')
           : '') +
         '<button id="btn-detach-asm" class="wide" style="margin-top:8px;width:100%">' + t('a.detachAssembly') + '</button>' +
@@ -365,15 +395,14 @@ export function refreshProps() {
 
   const rotHtml = '<div class="props-field"><label>' + t('p.rotate') + '</label><div class="props-row">' +
     '<button id="rot-x" title="Obróć wokół osi X">↻ X</button><button id="rot-y" title="Obróć wokół osi Y">↻ Y</button><button id="rot-z" title="Obróć wokół osi Z">↻ Z</button></div></div>';
-  const posHtml = '<div class="props-row"><div class="props-field"><label title="' + t('p.posX') + '">X</label><input type="number" id="p-x" step="1"></div><div class="props-field"><label title="' + t('p.posY') + '">Y</label><input type="number" id="p-y" step="1"></div><div class="props-field"><label title="' + t('p.posZ') + '">Z</label><input type="number" id="p-z" step="1"></div></div>';
+  const posHtml = '<div class="props-row"><div class="props-field"><label title="' + t('p.posX') + '">X</label><input type="number" id="p-x" step="1" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label title="' + t('p.posY') + '">Y</label><input type="number" id="p-y" step="1" inputmode="decimal" enterkeyhint="done"></div><div class="props-field"><label title="' + t('p.posZ') + '">Z</label><input type="number" id="p-z" step="1" inputmode="decimal" enterkeyhint="done"></div></div>';
 
   let doorOpenHtml = '';
-  if (el.type === 'door' || el.type === 'drawer') {
+  if (el.type === 'door' || el.type === 'drawer' || (el.type === 'appliance' && (el.appliance === 'cargo-basket' || el.appliance === 'waste-bin'))) {
     doorOpenHtml = '<div class="props-field"><button id="btn-door-open" class="wide">' + (el.open ? t('p.closeDoor') : t('p.openDoor')) + '</button></div>';
   }
   // Rolety / żaluzje: stopień otwarcia 0..100% (0 = zamknięte/opuszczone, 100 = podniesione).
   let coverHtml = '';
-  const isBlindCover = el.type === 'appliance' && (el.appliance === 'roller' || el.appliance === 'blinds');
   if (isBlindCover) {
     const pct = Math.round(Math.max(0, Math.min(1, Number(el.open) || 0)) * 100);
     coverHtml = '<div class="props-field cover-ctrl">' +
@@ -381,6 +410,17 @@ export function refreshProps() {
       '<div class="props-row"><button id="btn-cover-down" class="wide">⬇ ' + t('p.coverDown') + '</button><button id="btn-cover-up" class="wide">⬆ ' + t('p.coverUp') + '</button></div>' +
       '<input type="range" id="p-cover-range" min="0" max="100" step="5" value="' + pct + '">' +
       '</div>';
+    const room = store.room || {};
+    if (room.width > 0 && store.openings && store.openings.length) {
+      const nw = nearestWallForPoint(room, Number(el.transform.x) || 0, Number(el.transform.z) || 0);
+      const cand = coverWindowForPoint(room, store.openings, Number(el.transform.x) || 0, Number(el.transform.z) || 0, { wall: nw.wall });
+      if (cand) {
+        const ww = Math.round(cand.rect.halfW * 2), wh = Math.round(cand.rect.y1 - cand.rect.y0);
+        coverHtml += '<div class="props-field"><button type="button" id="btn-cover-fit" class="wide">' + t('p.coverFit') + '</button><div class="hint">' + String(t('p.coverFitHint')).replace('{w}', String(ww)).replace('{h}', String(wh)) + '</div></div>';
+      } else {
+        coverHtml += '<div class="hint">' + t('p.coverFitNone') + '</div>';
+      }
+    }
   }
   // Dekoracje: obraz (wariant / własne zdjęcie / ramka / passe-partout), zasłony (kolor), lampa (włącznik światła)
   let decorHtml = '';
@@ -393,7 +433,7 @@ export function refreshProps() {
     decorHtml = '<div class="props-field"><label>' + t('p.paintingStyle') + '</label><select id="p-art">' + styleOpts + '</select></div>' +
       '<div class="props-field"><label>' + t('p.frame') + '</label><select id="p-frame">' + frameOpts + '</select></div>' +
       '<div class="props-field"><label><input type="checkbox" id="p-matte"' + (el.matte !== false ? ' checked' : '') + '> ' + t('p.matte') + '</label></div>' +
-      '<div class="props-field"><label>' + t('p.paintHeight') + '</label><input type="number" id="p-paint-height" step="10" value="' + hangMid + '"></div>' +
+      '<div class="props-field"><label>' + t('p.paintHeight') + '</label><input type="number" id="p-paint-height" step="10" value="' + hangMid + '" inputmode="decimal" enterkeyhint="done"></div>' +
       '<div class="props-field"><button type="button" id="btn-paint-hang" class="wide">' + t('p.paintHang') + '</button></div>' +
       '<div class="props-field"><button type="button" id="btn-art-upload" class="wide">🖼️ ' + t('p.changeImage') + '</button>' +
       (el.image ? '<button type="button" id="btn-art-clear" class="wide">🗑 ' + t('p.removeImage') + '</button>' : '') +
@@ -427,19 +467,57 @@ export function refreshProps() {
     decorHtml = '<div class="props-field"><label>' + t('p.faucetType') + '</label><select id="p-faucet-type">' + typeOpts + '</select></div>' +
       '<div class="props-field"><label>' + t('p.faucetColor') + '</label><select id="p-faucet-color">' + colorOpts + '</select></div>' +
       (mount === 'wall' ? '<div class="hint">' + t('p.faucetWallHint') + '</div>' : '');
+  } else if (el.type === 'appliance' && el.appliance === 'cabinet-grille') {
+    const curG = normalizeGrille(el.grilleType) || 'k1';
+    decorHtml = '<div class="props-field"><label>' + t('p.grilleType') + '</label><select id="p-grille-type">' + GRILLE_TYPES.map((g) => '<option value="' + g.id + '"' + (curG === g.id ? ' selected' : '') + '>' + store.escapeHtml(t(g.labelKey)) + '</option>').join('') + '</select></div>';
   }
   if (isLampElement(el)) {
     decorHtml += '<div class="props-field"><button type="button" id="btn-lamp-toggle" class="wide">' + (el.lightOn === false ? '💡 ' + t('p.lampOn') : '🌙 ' + t('p.lampOff')) + '</button></div>';
   }
+  if (isSwitchElement(el)) {
+    decorHtml += '<div class="props-field"><button type="button" id="btn-switch-lights" class="wide">' + t('p.switchLights') + '</button></div>' +
+      '<div class="hint">' + t('p.switchHint') + '</div>';
+  }
+  if (isCatElement(el)) {
+    const catArea = el.catWalkArea === 'room' || el.catWalkArea === 'counter' ? el.catWalkArea : 'floor';
+    const areaOpts = ['floor', 'room', 'counter'].map((a) => '<option value="' + a + '"' + (catArea === a ? ' selected' : '') + '>' + t('p.catArea.' + a) + '</option>').join('');
+    decorHtml += '<div class="props-field"><label><input type="checkbox" id="p-cat-walk"' + (el.catWalk ? ' checked' : '') + '> ' + t('p.catWalk') + '</label></div>' +
+      '<div class="props-field"><label>' + t('p.catArea') + '</label><select id="p-cat-area">' + areaOpts + '</select></div>' +
+      '<div class="hint">' + t('p.catWalkHint') + '</div>';
+  }
   let handleHtml = '';
   if (el.type === 'drawer' || (el.type === 'door' && el.doorType !== 'sliding')) {
     const curH = el.handle === false ? 'none' : (el.handleModel || 'bar-128-black');
-    handleHtml = '<div class="props-field"><label>' + t('p.handleType') + '</label><select id="p-handlemodel">' + HANDLES.map((h) => '<option value="' + h.id + '"' + (curH === h.id ? ' selected' : '') + '>' + handleLabel(h) + '</option>').join('') + '</select></div>';
+    const curType = handleTypeById(el.handleType);
+    const typeVal = curType ? curType.id : '';
+    const typeOpts = '<option value=""' + (!typeVal ? ' selected' : '') + '>' + t('p.handleDefault') + '</option>' +
+      '<optgroup label="' + t('cat.handles') + '">' + HANDLE_TYPES.map((ht) => '<option value="' + ht.id + '"' + (typeVal === ht.id ? ' selected' : '') + '>' + t(ht.labelKey) + '</option>').join('') + '</optgroup>' +
+      '<optgroup label="' + t('cat.knobs') + '">' + KNOB_TYPES.map((kt) => '<option value="' + kt.id + '"' + (typeVal === kt.id ? ' selected' : '') + '>' + t(kt.labelKey) + '</option>').join('') + '</optgroup>';
+    const finishes = curType ? curType.colors : KNOB_FINISH_IDS;
+    const curColor = curType ? normalizeHandleFinish(el.handleColor, curType.id) : (el.handleColor || '');
+    const colorOpts = (curType ? '' : '<option value=""' + (!curColor ? ' selected' : '') + '>' + t('p.handleDefault') + '</option>') +
+      finishes.map((f) => '<option value="' + f + '"' + (curColor === f ? ' selected' : '') + '>' + t(HANDLE_FINISHES[f].labelKey) + '</option>').join('');
+    let extraHandleHtml = '';
+    if (curType && curType.category === 'handles' && curType.mountHoles > 0) {
+      // Rozstawy per typ (S156: reling ma 128/192/256/320/384 mm; pręt/łuk/kwadrat 96–256 mm).
+      const curSp = normalizeHandleSpacing(el.handleLen, curType.id);
+      const spacings = curType.spacings && curType.spacings.length ? curType.spacings : HANDLE_SPACINGS;
+      extraHandleHtml += '<div class="props-field"><label>' + t('p.handleSpacing') + '</label><select id="p-handle-len">' + spacings.map((s) => '<option value="' + s + '"' + (curSp === s ? ' selected' : '') + '>' + s + ' mm</option>').join('') + '</select></div>';
+    }
+    if (curType && curType.category === 'knobs') {
+      const curDia = normalizeKnobDiameter(el.handleDia);
+      extraHandleHtml += '<div class="props-field"><label>' + t('p.handleDia') + '</label><select id="p-handle-dia">' + KNOB_DIAMETERS.map((d) => '<option value="' + d + '"' + (curDia === d ? ' selected' : '') + '>' + 'Ø ' + d + ' mm</option>').join('') + '</select></div>';
+    }
+    handleHtml = '<div class="props-field"><label>' + t('p.handleType') + '</label><select id="p-handlemodel">' + HANDLES.map((h) => '<option value="' + h.id + '"' + (curH === h.id ? ' selected' : '') + '>' + handleLabel(h) + '</option>').join('') + '</select></div>' +
+      '<div class="props-field"><label>' + t('p.handleShape') + '</label><select id="p-handle-type">' + typeOpts + '</select></div>' +
+      '<div class="props-field"><label>' + t('p.handleColor') + '</label><select id="p-handle-color">' + colorOpts + '</select></div>' +
+      extraHandleHtml;
   }
 
   const scopeHint = el.groupId ? ('<div class="hint" style="margin:0 0 6px;border-left:3px solid var(--accent);padding-left:6px">' + t('p.scopeLabel') + ': <b>' + (store.pickedGroup ? t('p.scope.group') : t('p.scope.element')) + '</b> <span style="opacity:.6">' + t('p.scope.hint') + '</span></div>') : '';
   const kGrpBtn = el.groupId ? store.getGroup(el.groupId) : null;
-  const kitchenEditBtn = (kGrpBtn && kGrpBtn.kitchenRun) ? '<button id="btn-edit-kitchen" class="wide" style="width:100%;margin:0 0 8px">🍳 ' + t('btn.kitchenResume') + '</button>' : '';
+  // S192/S294: "Edytuj kuchnię (2D)" dla zaznaczonego ciągu kuchennego — w trybie Mebel ORAZ w Pokoju (wracanie z Pokoju do planera 2D).
+  const kitchenEditBtn = (kGrpBtn && kGrpBtn.kitchenRun && store.workMode !== 'plan' && store.workMode !== 'presentation') ? '<button id="btn-edit-kitchen" class="wide" style="width:100%;margin:0 0 8px">🍳 ' + t('btn.kitchenResume') + '</button>' : '';
   const wardrobeEditBtn = (kGrpBtn && kGrpBtn.assembly && kGrpBtn.assembly.kind === 'szafa-przesuwna') ? '<button id="btn-edit-wardrobe-2d" class="wide" style="width:100%;margin:0 0 8px">👔 ' + t('btn.wardrobeEdit') + '</button>' : '';
   const cabinetEditBtn = (kGrpBtn && kGrpBtn.assembly && kGrpBtn.assembly.kind === 'mebel-generyczny') ? '<button id="btn-edit-cabinet" class="wide" style="width:100%;margin:0 0 8px">🗄️ ' + t('btn.cabinetEdit') + '</button>' : '';
   const elGrp = el.groupId ? store.getGroup(el.groupId) : null;
@@ -449,10 +527,20 @@ export function refreshProps() {
   const scopeIds = groupScope ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [el.id];
   const selSummary = summaryHtml(scopeIds);
   const showAdv = profiles.currentProfile().advanced !== false;
+  // S190: swobodny obrót o zadany kąt (oś Y, stopnie 0-359) dla dekoracji i mebli (element lub grupa).
+  const freeRotHtml = '<div class="props-field" id="p-rot-y-wrap"><label for="p-rot-y">' + t('p.rotation') + ' (°)</label>' +
+    '<div class="props-row" style="align-items:center">' +
+    '<input type="number" id="p-rot-y" min="0" max="359" step="1" inputmode="decimal" enterkeyhint="done" aria-label="' + t('p.rotation') + ' (°)" style="flex:1 1 80px;text-align:center;font-weight:600;min-height:44px">' +
+    '<button type="button" id="rot-y-reset" title="' + t('p.rotationReset') + '" style="flex:0 0 auto;min-width:52px;min-height:44px">0°</button></div>' +
+    '<div class="props-row" style="margin-top:6px">' +
+    '<button type="button" id="rot-y-left" title="' + t('p.rotationLeft') + '" aria-label="' + t('p.rotationLeft') + '" style="flex:1 1 0;min-height:44px">⟲ −90°</button>' +
+    '<button type="button" id="rot-y-right" title="' + t('p.rotationRight') + '" aria-label="' + t('p.rotationRight') + '" style="flex:1 1 0;min-height:44px">⟳ +90°</button></div>' +
+    '<div class="hint">' + t('p.rotationHint') + '</div></div>';
   wrap.innerHTML =
-    '<div class="props-title"><span>' + store.escapeHtml(el.name) + '</span><span style="display:flex;gap:4px;align-items:center"><button id="btn-style-copy" title="Kopiuj materiał i wykończenie">' + t('p.styleCopy') + '</button><button id="btn-style-paste" title="Zastosuj skopiowany styl">' + t('p.stylePaste') + '</button><button id="btn-del">' + t('p.delete') + '</button></span></div>' +
+    '<div class="props-title"><span>' + store.escapeHtml(el.name) + '</span><span style="display:flex;gap:4px;align-items:center"><button id="btn-style-copy" title="Kopiuj materiał i wykończenie">' + t('p.styleCopy') + '</button><button id="btn-style-paste" title="Zastosuj skopiowany styl">' + t('p.stylePaste') + '</button></span></div>' +
     selSummary +
     scopeHint +
+    freeRotHtml +
     kitchenEditBtn +
     wardrobeEditBtn +
     cabinetEditBtn +
@@ -476,26 +564,51 @@ export function refreshProps() {
   if (el.type === 'panel' || el.type === 'door') { $('p-t').value = el.thickness; }
   else if (el.type === 'drawer') { $('p-t').value = el.depth; $('p-ft').value = el.frontThickness; $('p-bt').value = el.boardThickness || 18; }
   else if (el.type === 'frame') { $('p-t').value = el.depth; $('p-th').value = el.thickness; }
+  else if (isBlindCover && $('p-t')) { $('p-t').value = el.depth; }
   if (el.type === 'door' && el.doorType !== 'sliding') { $('p-hinges').value = el.hingeCount; }
   if ($('p-handlemodel')) $('p-handlemodel').value = el.handle === false ? 'none' : (el.handleModel || 'bar-128-black');
+  if ($('p-handle-type')) {
+    const ct = handleTypeById(el.handleType);
+    $('p-handle-type').value = ct ? ct.id : '';
+    if ($('p-handle-color')) $('p-handle-color').value = ct ? normalizeHandleFinish(el.handleColor, ct.id) : (el.handleColor || '');
+    if ($('p-handle-len')) $('p-handle-len').value = String(normalizeHandleSpacing(el.handleLen, ct ? ct.id : undefined));
+    if ($('p-handle-dia')) $('p-handle-dia').value = String(normalizeKnobDiameter(el.handleDia));
+  }
   if (el.type === 'panel' || el.type === 'door') {
-    $('eb-top').checked = el.edgeBanding.top;
-    $('eb-bottom').checked = el.edgeBanding.bottom;
-    $('eb-left').checked = el.edgeBanding.left;
-    $('eb-right').checked = el.edgeBanding.right;
+    if (isGlassMaterialId(el.materialId)) {
+      el.edgeBanding = { top: false, bottom: false, left: false, right: false };
+    }
+    if ($('eb-top')) $('eb-top').checked = el.edgeBanding.top;
+    if ($('eb-bottom')) $('eb-bottom').checked = el.edgeBanding.bottom;
+    if ($('eb-left')) $('eb-left').checked = el.edgeBanding.left;
+    if ($('eb-right')) $('eb-right').checked = el.edgeBanding.right;
   }
   const anch = elementAnchor(el.id);
   $('p-x').value = anch ? store.round(anch.corner.x, 1) : el.transform.x;
   $('p-y').value = anch ? store.round(anch.corner.y, 1) : el.transform.y;
   $('p-z').value = anch ? store.round(anch.corner.z, 1) : el.transform.z;
 
-  $('btn-del').onclick = () => store.hooks.deleteSelected();
+  // S190: obrót o zadany kąt — pole absolutne (transform.ry) + szybkie −90°/+90°/0°.
+  const curYawDeg = () => store.roundDeg(store.radToDeg((el.transform && el.transform.ry) || 0));
+  const setYaw = (deg) => store.applyYawDeg(el, deg, { group: groupScope, label: t('p.rotUndo') });
+  if ($('p-rot-y')) {
+    const rotInp = $('p-rot-y');
+    rotInp.value = curYawDeg();
+    const commitRot = () => { const v = Number(rotInp.value); if (Number.isFinite(v)) setYaw(v); };
+    rotInp.onchange = commitRot;
+    rotInp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); commitRot(); if (rotInp.blur) rotInp.blur(); } };
+  }
+  if ($('rot-y-left')) $('rot-y-left').onclick = () => store.rotateYawByDeg(el, -90, { group: groupScope, label: t('p.rotUndo') });
+  if ($('rot-y-right')) $('rot-y-right').onclick = () => store.rotateYawByDeg(el, 90, { group: groupScope, label: t('p.rotUndo') });
+  if ($('rot-y-reset')) $('rot-y-reset').onclick = () => setYaw(0);
+
+  if ($('btn-del')) $('btn-del').onclick = () => store.hooks.deleteSelected();
   const styleCopyBtn = $('btn-style-copy'), stylePasteBtn = $('btn-style-paste');
   if (styleCopyBtn) styleCopyBtn.onclick = () => {
     const isSolid = (x) => ['panel', 'door', 'drawer', 'frame'].indexOf(x.type) >= 0;
     const src = isSolid(el) ? el : (groupScope ? store.state.elements.find((x) => x.groupId === el.groupId && isSolid(x)) : null);
     if (!src) return;
-    copiedStyle = { materialId: src.materialId, grain: src.grain || 0, frontGrain: src.type === 'drawer' ? store.drawerFrontGrain(src) : null, edgeBanding: src.edgeBanding ? Object.assign({}, src.edgeBanding) : null, handleModel: src.handleModel || null, hingeModel: src.hingeModel || null, runner: src.runner || null, connector: src.connector || null };
+    copiedStyle = { materialId: src.materialId, grain: src.grain || 0, frontGrain: src.type === 'drawer' ? store.drawerFrontGrain(src) : null, edgeBanding: src.edgeBanding ? Object.assign({}, src.edgeBanding) : null, handleModel: src.handleModel || null, handleType: src.handleType || null, handleColor: src.handleColor || null, handleLen: src.handleLen != null ? src.handleLen : null, handleDia: src.handleDia != null ? src.handleDia : null, hingeModel: src.hingeModel || null, runner: src.runner || null, connector: src.connector || null };
     styleCopyBtn.textContent = '✓';
     setTimeout(() => { const b = $('btn-style-copy'); if (b) b.textContent = t('p.styleCopy'); }, 900);
   };
@@ -512,6 +625,12 @@ export function refreshProps() {
       if (copiedStyle.frontGrain != null && x.type === 'drawer') x.frontGrain = copiedStyle.frontGrain;
       if (copiedStyle.edgeBanding && x.edgeBanding) x.edgeBanding = Object.assign({}, copiedStyle.edgeBanding);
       if (copiedStyle.handleModel && (x.type === 'door' || x.type === 'drawer')) x.handleModel = copiedStyle.handleModel;
+      if (x.type === 'door' || x.type === 'drawer') {
+        if (copiedStyle.handleType) x.handleType = copiedStyle.handleType; else delete x.handleType;
+        if (copiedStyle.handleColor) x.handleColor = copiedStyle.handleColor; else delete x.handleColor;
+        if (copiedStyle.handleLen != null) x.handleLen = copiedStyle.handleLen; else delete x.handleLen;
+        if (copiedStyle.handleDia != null) x.handleDia = copiedStyle.handleDia; else delete x.handleDia;
+      }
       if (copiedStyle.hingeModel && x.type === 'door') x.hingeModel = copiedStyle.hingeModel;
       if (copiedStyle.runner && x.type === 'drawer') x.runner = copiedStyle.runner;
       if (copiedStyle.connector && x.type === 'drawer') x.connector = copiedStyle.connector;
@@ -541,8 +660,8 @@ export function refreshProps() {
     $('p-h').oninput = (e) => {
       resizeH(e);
       if (el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout' && (el.hingeCount || 0) > 0) {
-        const need = hingeCountForHeight(el.height || 0);
-        if (el.hingeCount !== need) { el.hingeCount = need; const hi = $('p-hinges'); if (hi) hi.value = need; const hh = $('p-hinges-hint'); if (hh) { hh.innerHTML = t('p.hingesHint') + ': <b>' + need + '</b> (' + Math.round(el.height || 0) + ' mm) <button id="p-hinges-auto" type="button">' + t('p.hingesAuto') + ' (' + need + ')</button>'; const ab = $('p-hinges-auto'); if (ab) ab.onclick = () => { el.hingeCount = hingeCountForHeight(el.height || 0); buildScene(); refreshProps(); }; } }
+        const need = hingeCountForDoor(el);
+        if (el.hingeCount !== need) { el.hingeCount = need; const hi = $('p-hinges'); if (hi) hi.value = need; const hh = $('p-hinges-hint'); if (hh) { hh.innerHTML = t('p.hingesHint') + ': <b>' + need + '</b> (' + Math.round(el.height || 0) + ' mm) <button id="p-hinges-auto" type="button">' + t('p.hingesAuto') + ' (' + need + ')</button>'; const ab = $('p-hinges-auto'); if (ab) ab.onclick = () => { el.hingeCount = hingeCountForDoor(el); buildScene(); refreshProps(); }; } }
       }
     };
   }
@@ -552,11 +671,13 @@ export function refreshProps() {
     $('p-ft').oninput = resizeAnchored('frontThickness');
     $('p-bt').onchange = (e) => { el.boardThickness = Number(e.target.value) || 18; buildScene(); };
     if ($('p-conn')) $('p-conn').onchange = (e) => { el.connector = e.target.value; buildScene(); };
-    if ($('p-runner')) $('p-runner').onchange = (e) => { const sys = drawerSystemFor({ runner: e.target.value }); el.runner = sys.id; el.bottomThickness = sys.bottomThickness; if (el.dimsV === 2) { const maxD = Math.max(50, (el.depth || 500) + 0); } buildScene(); refreshProps(); };
+    if ($('p-runner')) $('p-runner').onchange = (e) => { const sys = drawerSystemFor({ runner: e.target.value }); el.runner = sys.id; el.bottomThickness = sys.bottomThickness; const rl = Math.round(el.runnerLength || el.depth || 500); if (!isStandardRunnerLength(sys, rl)) { const nl = normalizeRunnerLength(sys, rl); el.runnerLength = nl; el.depth = nl; } buildScene(); refreshProps(); };
     if ($('p-rlen')) $('p-rlen').onchange = (e) => { const L = Number(e.target.value) || 500; el.runnerLength = L; el.depth = L; buildScene(); refreshProps(); };
   } else if (el.type === 'frame') {
     $('p-t').oninput = resizeAnchored('depth');
     $('p-th').oninput = resizeAnchored('thickness');
+  } else if (isBlindCover && $('p-t')) {
+    $('p-t').oninput = resizeAnchored('depth');
   }
   $('p-mat').onchange = (e) => {
     const ids = (store.multiSelect && store.multiSelect.length > 1) ? store.multiSelect : [el.id];
@@ -572,20 +693,31 @@ export function refreshProps() {
   else if (isWood && el.type === 'drawer') { $('p-grain').onchange = (e) => { el.frontGrain = Number(e.target.value) === 90 ? 90 : 0; buildScene(); }; }
   if (el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout') {
     $('p-hinges').oninput = (e) => { el.hingeCount = Math.max(0, Number(e.target.value) || 0); buildScene(); };
-    if ($('p-hinges-auto')) $('p-hinges-auto').onclick = () => { el.hingeCount = hingeCountForHeight(el.height || 0); buildScene(); refreshProps(); };
+    if ($('p-hinges-auto')) $('p-hinges-auto').onclick = () => { el.hingeCount = hingeCountForDoor(el); buildScene(); refreshProps(); };
     $('p-hside').onchange = (e) => { el.hingeSide = e.target.value; buildScene(); };
     $('p-hmodel').onchange = (e) => { el.hingeModel = e.target.value; refreshProps(); };
     $('p-htype').onchange = (e) => { el.hingeType = e.target.value; buildScene(); };
-    if ($('p-doortype')) $('p-doortype').onchange = (e) => { if (e.target.value === 'flap') { el.doorType = 'flap'; if ((el.hingeCount || 0) < 2) el.hingeCount = Math.max(2, hingeCountForHeight(el.height || 0)); } else { delete el.doorType; } buildScene(); refreshProps(); };
+    if ($('p-doortype')) $('p-doortype').onchange = (e) => { if (e.target.value === 'flap') { el.doorType = 'flap'; if ((el.hingeCount || 0) < 2) el.hingeCount = Math.max(2, hingeCountForDoor(el)); } else { delete el.doorType; } buildScene(); refreshProps(); };
     $('p-handle').onchange = (e) => { el.handle = e.target.checked; buildScene(); };
+    if ($('p-ventgrille')) $('p-ventgrille').onchange = (e) => { const v = normalizeGrille(e.target.value); if (v) el.ventGrille = v; else delete el.ventGrille; buildScene(); };
+    if ($('p-doorlock')) $('p-doorlock').onchange = (e) => { const v = normalizeDoorLock(e.target.value); if (v) el.doorLock = v; else delete el.doorLock; buildScene(); };
+    if ($('p-bumpers')) $('p-bumpers').onchange = (e) => { el.bumpers = e.target.checked; buildScene(); };
+    if ($('p-latch')) $('p-latch').onchange = (e) => { el.latch = e.target.checked; buildScene(); };
   }
   if ($('p-handlemodel')) $('p-handlemodel').onchange = (e) => { el.handleModel = e.target.value; el.handle = e.target.value !== 'none'; buildScene(); refreshProps(); };
+  if ($('p-handle-type')) $('p-handle-type').onchange = (e) => { const v = e.target.value; if (v) { el.handleType = v; el.handle = true; } else delete el.handleType; buildScene(); refreshProps(); };
+  if ($('p-handle-color')) $('p-handle-color').onchange = (e) => { const v = e.target.value; if (v) el.handleColor = v; else delete el.handleColor; buildScene(); };
+  if ($('p-handle-len')) $('p-handle-len').onchange = (e) => { el.handleLen = Number(e.target.value) || 128; buildScene(); };
+  if ($('p-handle-dia')) $('p-handle-dia').onchange = (e) => { el.handleDia = Number(e.target.value) || 30; buildScene(); };
   if (el.type === 'panel' || el.type === 'door') {
+    if (isGlassMaterialId(el.materialId)) {
+      el.edgeBanding = { top: false, bottom: false, left: false, right: false };
+    }
     const eb = el.edgeBanding;
-    $('eb-top').onchange = (e) => { eb.top = e.target.checked; buildScene(); };
-    $('eb-bottom').onchange = (e) => { eb.bottom = e.target.checked; buildScene(); };
-    $('eb-left').onchange = (e) => { eb.left = e.target.checked; buildScene(); };
-    $('eb-right').onchange = (e) => { eb.right = e.target.checked; buildScene(); };
+    if ($('eb-top')) $('eb-top').onchange = (e) => { eb.top = e.target.checked; buildScene(); };
+    if ($('eb-bottom')) $('eb-bottom').onchange = (e) => { eb.bottom = e.target.checked; buildScene(); };
+    if ($('eb-left')) $('eb-left').onchange = (e) => { eb.left = e.target.checked; buildScene(); };
+    if ($('eb-right')) $('eb-right').onchange = (e) => { eb.right = e.target.checked; buildScene(); };
   }
   if (el.groupId) {
     const grpId = el.groupId;
@@ -639,7 +771,12 @@ export function refreshProps() {
           slideSystem: $('as-slidesys') ? $('as-slidesys').value : grp.assembly.params.slideSystem,
           hangers: $('as-hangers') ? Math.max(0, Math.min(12, Number($('as-hangers').value) || 0)) : ($('as-g-hangers') ? Math.max(0, Math.min(10, Number($('as-g-hangers').value) || 0)) : grp.assembly.params.hangers),
           handleModel: $('as-handlemodel') ? $('as-handlemodel').value : grp.assembly.params.handleModel,
+          ventGrille: $('as-ventgrille') ? normalizeGrille($('as-ventgrille').value) : normalizeGrille(grp.assembly.params.ventGrille),
+          doorLock: $('as-doorlock') ? normalizeDoorLock($('as-doorlock').value) : normalizeDoorLock(grp.assembly.params.doorLock),
+          bumpers: $('as-bumpers') ? $('as-bumpers').checked : !!grp.assembly.params.bumpers,
+          latch: $('as-latch') ? $('as-latch').checked : !!grp.assembly.params.latch,
           doors: $('as-doors') ? Number($('as-doors').value) : ($('as-g-doors') ? ($('as-g-doors').checked ? 2 : 0) : ($('as-sk-doors') ? Number($('as-sk-doors').value) : grp.assembly.params.doors)),
+          hingeModel: $('as-hingemodel') ? $('as-hingemodel').value : (prevP.hingeModel || 'blum-clip'),
           connectionTop: $('as-connection-top') ? $('as-connection-top').value : grp.assembly.params.connectionTop,
           connectionBottom: $('as-connection-bottom') ? $('as-connection-bottom').value : grp.assembly.params.connectionBottom,
           connectionRail: $('as-connection-rail') ? $('as-connection-rail').value : grp.assembly.params.connectionRail,
@@ -649,11 +786,17 @@ export function refreshProps() {
           backMount: $('as-backmount') ? $('as-backmount').value : grp.assembly.params.backMount,
           materialId: $('as-material').value,
           doorMount: $('as-doormount') ? $('as-doormount').value : grp.assembly.params.doorMount,
+          drawerMount: $('as-drawermount') ? $('as-drawermount').value : grp.assembly.params.drawerMount,
           doorOpenDir: $('as-dooropen') ? $('as-dooropen').value : grp.assembly.params.doorOpenDir,
+          lift: $('as-lift') ? normalizeLift($('as-lift').value) : normalizeLift(grp.assembly.params.lift),
           hangingRail: $('as-hangingrail') ? $('as-hangingrail').checked : ($('as-sk-rail') ? $('as-sk-rail').checked : grp.assembly.params.hangingRail),
           interiorDrawers: $('as-interiordrawers') ? Math.max(0, Number($('as-interiordrawers').value) || 0) : grp.assembly.params.interiorDrawers,
           topLight: $('as-toplight') ? $('as-toplight').checked : grp.assembly.params.topLight,
-          underLight: $('as-underlight') ? $('as-underlight').checked : (grp.assembly.params.underLight !== false),
+          underLight: $('as-underlighttype') ? normalizeUnderLightType($('as-underlighttype').value) !== 'none' : (grp.assembly.params.underLight !== false),
+          underLightType: $('as-underlighttype') ? normalizeUnderLightType($('as-underlighttype').value) : lightKitFromParams(grp.assembly.params).type,
+          lightSensor: $('as-lightsensor') ? normalizeLightSensor($('as-lightsensor').value) : grp.assembly.params.lightSensor,
+          lightPsu: $('as-lightpsu') ? normalizeLightPsu($('as-lightpsu').value) : grp.assembly.params.lightPsu,
+          lightDimmer: $('as-lightdimmer') ? $('as-lightdimmer').checked : !!grp.assembly.params.lightDimmer,
         trackShelf: $('as-trackshelf') ? $('as-trackshelf').checked : (grp.assembly.params.trackShelf !== false),
         mirrorLeaf: $('as-mirrorleaf') ? Math.max(0, Math.min(4, Number($('as-mirrorleaf').value) || 0)) : (Number(grp.assembly.params.mirrorLeaf) || 0),
           legsOn: $('as-legson') ? $('as-legson').checked : (grp.assembly.params.legsOn !== false),
@@ -703,6 +846,10 @@ export function refreshProps() {
       if ($('as-mirrorleaf')) $('as-mirrorleaf').onchange = applyParams;
       if ($('as-hangers')) $('as-hangers').onchange = applyParams;
       if ($('as-handlemodel')) $('as-handlemodel').onchange = applyParams;
+      if ($('as-ventgrille')) $('as-ventgrille').onchange = applyParams;
+      if ($('as-doorlock')) $('as-doorlock').onchange = applyParams;
+      if ($('as-bumpers')) $('as-bumpers').onchange = applyParams;
+      if ($('as-latch')) $('as-latch').onchange = applyParams;
       if ($('as-connection-top')) $('as-connection-top').onchange = applyParams;
       if ($('as-connection-bottom')) $('as-connection-bottom').onchange = applyParams;
       if ($('as-connection-rail')) $('as-connection-rail').onchange = applyParams;
@@ -710,12 +857,28 @@ export function refreshProps() {
       if ($('as-backtype')) $('as-backtype').onchange = applyParams;
       if ($('as-backmount')) $('as-backmount').onchange = applyParams;
       if ($('as-doors')) $('as-doors').onchange = applyParams;
+      if ($('as-hingemodel')) $('as-hingemodel').onchange = (e) => {
+        // S180: model zawiasu na poziomie szafki — ustawia wszystkim skrzydłom w grupie.
+        const val = e.target.value || 'blum-clip';
+        const gid = el.groupId;
+        store.pushUndo();
+        store.state.elements.forEach((x) => { if (x.groupId === gid && x.type === 'door') x.hingeModel = val; });
+        const g0 = store.getGroup(gid);
+        if (g0 && g0.assembly) g0.assembly.params = Object.assign({}, g0.assembly.params, { hingeModel: val });
+        buildScene();
+        refreshProps();
+        try { if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange(); } catch (err) {}
+      };
       if ($('as-doormount')) $('as-doormount').onchange = applyParams;
       if ($('as-dooropen')) $('as-dooropen').onchange = applyParams;
       if ($('as-hangingrail')) $('as-hangingrail').onchange = applyParams;
       if ($('as-interiordrawers')) $('as-interiordrawers').onchange = applyParams;
       if ($('as-toplight')) $('as-toplight').onchange = applyParams;
-      if ($('as-underlight')) $('as-underlight').onchange = applyParams;
+      if ($('as-underlighttype')) $('as-underlighttype').onchange = applyParams;
+      if ($('as-lightsensor')) $('as-lightsensor').onchange = applyParams;
+      if ($('as-lightpsu')) $('as-lightpsu').onchange = applyParams;
+      if ($('as-lightdimmer')) $('as-lightdimmer').onchange = applyParams;
+      if ($('as-lift')) $('as-lift').onchange = applyParams;
     if ($('as-trackshelf')) $('as-trackshelf').onchange = applyParams;
       if ($('as-sloped')) $('as-sloped').onchange = applyParams;
       if ($('as-slopelow')) $('as-slopelow').onchange = applyParams;
@@ -769,6 +932,7 @@ export function refreshProps() {
     }
   }
   if (el.type === 'door' || el.type === 'drawer') { $('btn-door-open').onclick = () => { el.open = el.open ? 0 : 1; refreshProps(); }; }
+  else if (el.type === 'appliance' && (el.appliance === 'cargo-basket' || el.appliance === 'waste-bin')) { $('btn-door-open').onclick = () => { toggleCargoOpen(el); refreshProps(); }; }
   if (isBlindCover) {
     const setCover = (v) => {
       el.open = Math.max(0, Math.min(1, Number(v) || 0));
@@ -779,6 +943,21 @@ export function refreshProps() {
     if ($('p-cover-range')) $('p-cover-range').oninput = (e) => setCover((Number(e.target.value) || 0) / 100);
     if ($('btn-cover-up')) $('btn-cover-up').onclick = () => setCover(1);
     if ($('btn-cover-down')) $('btn-cover-down').onclick = () => setCover(0);
+    if ($('btn-cover-fit')) {
+      $('btn-cover-fit').onclick = () => {
+        const room = store.room || {};
+        const nw = nearestWallForPoint(room, Number(el.transform.x) || 0, Number(el.transform.z) || 0);
+        const cand = coverWindowForPoint(room, store.openings, Number(el.transform.x) || 0, Number(el.transform.z) || 0, { wall: nw.wall });
+        if (!cand) return;
+        const fit = fitCoverToOpening(room, cand.opening, { depth: el.depth, gap: el.wallGap });
+        if (!fit) return;
+        store.pushUndo('Dopasowanie rolety do okna');
+        applyCoverFit(el, fit);
+        buildScene();
+        refreshProps();
+        try { if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange(); } catch (e) {}
+      };
+    }
   }
   if ($('p-art')) {
     $('p-art').onchange = (e) => {
@@ -838,6 +1017,15 @@ export function refreshProps() {
   if ($('p-curtain-color')) {
     $('p-curtain-color').onchange = (e) => { el.color = e.target.value; buildScene(); };
   }
+  if ($('p-grille-type')) {
+    $('p-grille-type').onchange = (e) => {
+      const v = normalizeGrille(e.target.value) || 'k1';
+      el.grilleType = v;
+      const dims = grilleDims(v);
+      el.width = dims.width; el.height = dims.height; el.depth = dims.depth;
+      buildScene(); refreshProps();
+    };
+  }
   if ($('p-sink-type')) {
     $('p-sink-type').onchange = (e) => {
       store.pushUndo('Typ zlewu');
@@ -877,8 +1065,28 @@ export function refreshProps() {
   if ($('btn-lamp-toggle')) {
     $('btn-lamp-toggle').onclick = () => { toggleLamp(el.id); };
   }
+  if ($('btn-switch-lights')) {
+    $('btn-switch-lights').onclick = () => { if (el.appliance === 'wall-switch' || el.appliance === 'socket-switch') toggleLightsNearSwitch(el.id); else toggleCeilingLights(); };
+  }
   if ($('btn-curtain-toggle')) {
     $('btn-curtain-toggle').onclick = () => { toggleCurtain(el.id); };
+  }
+  if ($('p-cat-walk')) {
+    $('p-cat-walk').onchange = (e) => {
+      store.pushUndo('Kot chodzi');
+      el.catWalk = !!e.target.checked;
+      if (el.catWalk && !el.catWalkArea) el.catWalkArea = 'floor';
+      buildScene();
+      refreshProps();
+      try { if (store.hooks && store.hooks.afterStateChange) store.hooks.afterStateChange(); } catch (err) {}
+    };
+  }
+  if ($('p-cat-area')) {
+    $('p-cat-area').onchange = (e) => {
+      el.catWalkArea = e.target.value === 'room' || e.target.value === 'counter' ? e.target.value : 'floor';
+      if (el.catWalk) buildScene();
+      try { if (store.hooks && store.hooks.draftSoon) store.hooks.draftSoon(); } catch (err) {}
+    };
   }
   if ($('p-cutouts')) bindCutoutsEditor($('p-cutouts'), (cuts) => {
     delete cutBlanks['p-cutouts'];
@@ -917,9 +1125,9 @@ function renderConnectionProps(wrap, el) {
     '<div class="props-field"><label>' + t('c.type') + '</label><select id="c-type">' + typeOpts + '</select></div>' +
     variantHtml +
     '<div class="props-field"><label>' + t('p.rotate') + '</label><div class="props-row"><button id="rot-x">↻ X</button><button id="rot-y">↻ Y</button><button id="rot-z">↻ Z</button></div></div>' +
-    '<div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="p-x" step="1"></div>' +
-    '<div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="p-y" step="1"></div>' +
-    '<div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="p-z" step="1"></div>' +
+    '<div class="props-field"><label>' + t('p.posX') + '</label><input type="number" id="p-x" step="1" inputmode="decimal" enterkeyhint="done"></div>' +
+    '<div class="props-field"><label>' + t('p.posY') + '</label><input type="number" id="p-y" step="1" inputmode="decimal" enterkeyhint="done"></div>' +
+    '<div class="props-field"><label>' + t('p.posZ') + '</label><input type="number" id="p-z" step="1" inputmode="decimal" enterkeyhint="done"></div>' +
     '<div class="hint" style="margin-top:10px"><p>' + t('c.hint') + '</p></div>';
   $('p-x').value = el.transform.x;
   $('p-y').value = el.transform.y;

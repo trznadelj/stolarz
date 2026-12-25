@@ -5,6 +5,7 @@ import { handleSpecFor, handleHoleOffsets, HANDLE_HOLE_DIA, HANDLE_HOLE_DEPTH } 
 import { drawerDims } from './drawer-systems.js';
 import { asciiFold, escXml as escSvg } from './format.js';
 import { isConnType, connectorSpec, eccentricVariant } from './connectors.js';
+import { renderDrillMapSVG } from './drilling-drawing.js';
 
 // ---------- wektory / kwaterniony (zgodne z THREE.Euler 'XYZ' / applyQuaternion) ----------
 function eulerQuat(rx, ry, rz) {
@@ -33,6 +34,66 @@ function vNorm(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / 
 function trOf(el) { const t = (el && el.transform) || {}; return { x: t.x || 0, y: t.y || 0, z: t.z || 0, rx: t.rx || 0, ry: t.ry || 0, rz: t.rz || 0 }; }
 function r1(v) { return Math.round(v * 10) / 10; }
 function r2(v) { return Math.round(v * 100) / 100; }
+
+// S173: układ mimośrodu (Minifix 15) względem płyty B — płyty z KRAWĘDZIĄ przy złączu (tunel + kieszeń tarczy).
+// Płyta B leży „na boku": jej krawędź dotyka LICA płyty A. Lokalny układ łącznika:
+//  +Z = oś śruby wchodząca w LICO płyty A (prostopadła do lica A); -Z = tunel Ø8×34 wchodzący w KRAWĘDŹ płyty B,
+//  +X = normalna wewnętrznego (dostępnego) lica płyty B (od krawędzi w stronę wnętrza szafki), +Y = linia złącza.
+// Początek układu = punkt na krawędzi B (początek tunelu). Kieszeń Ø15×14 leży w LICU B od wnętrza,
+// jej środek jest 34 mm od krawędzi B (koniec tunelu) — dokładnie na osi śruby/tunelu (bez przesunięcia bocznego).
+export function eccentricCamLayout(panelEl, conn) {
+  const w = panelEl.width || 0, h = panelEl.height || 0, t = panelEl.thickness || 18;
+  if (!w || !h || !conn) return null;
+  const tp = trOf(panelEl), tc = trOf(conn);
+  const Ppos = [tp.x, tp.y, tp.z], Pq = eulerQuat(tp.rx, tp.ry, tp.rz);
+  const PinvQ = qInv(Pq);
+  const Cpos = [tc.x, tc.y, tc.z], Cq = eulerQuat(tc.rx, tc.ry, tc.rz);
+  const cLocal = qRot(PinvQ, vSub(Cpos, Ppos));
+  const bLocal = vNorm(qRot(PinvQ, qRot(Cq, [0, 0, 1])));
+  if (Math.abs(bLocal[2]) > 0.75) return null;              // to płyta A (śruba wchodzi w jej lico), nie B
+  if (Math.abs(cLocal[2]) > Math.min(3, t / 2)) return null; // punkt na krawędzi B = środek grubości B
+  if (Math.abs(cLocal[0]) > w / 2 + 2 || Math.abs(cLocal[1]) > h / 2 + 2) return null;
+  const offLocal = qRot(PinvQ, qRot(Cq, [1, 0, 0]));        // +X łącznika w układzie płyty B
+  const faceSign = Math.sign(offLocal[2] || 1);             // lico B od strony wnętrza (kierunek camDir)
+  if (!faceSign) return null;
+  let td = [-bLocal[0], -bLocal[1], 0];                     // tunel: od krawędzi w głąb płyty B
+  const tl = Math.hypot(td[0], td[1]);
+  if (tl < 0.75) return null;
+  td = [td[0] / tl, td[1] / tl, 0];
+  const ox = cLocal[0], oy = cLocal[1];
+  let od = [bLocal[0], bLocal[1], 0];               // kierunek na zewnątrz krawędzi B (przeciwny do tunelu)
+  const ol = Math.hypot(od[0], od[1]) || 1;
+  od = [od[0] / ol, od[1] / ol, 0];
+  let distEdge = Infinity, edge = null;
+  if (Math.abs(od[0]) > 1e-6) {
+    const tx = ((od[0] > 0 ? w / 2 : -w / 2) - ox) / od[0];
+    if (tx >= -0.5 && tx < distEdge && Math.abs(oy + od[1] * tx) <= h / 2 + 1.5) { distEdge = Math.max(0, tx); edge = od[0] > 0 ? 'right' : 'left'; }
+  }
+  if (Math.abs(od[1]) > 1e-6) {
+    const ty = ((od[1] > 0 ? h / 2 : -h / 2) - oy) / od[1];
+    if (ty >= -0.5 && ty < distEdge && Math.abs(ox + od[0] * ty) <= w / 2 + 1.5) { distEdge = Math.max(0, ty); edge = od[1] > 0 ? 'top' : 'bottom'; }
+  }
+  if (!Number.isFinite(distEdge) || !edge || distEdge > 4) return null;
+  const spec = connectorSpec(conn);
+  const camDist = spec.camDist != null ? spec.camDist : 34;   // tunel Ø8×34: od krawędzi do środka kieszeni
+  const camR = spec.camR != null ? spec.camR : spec.camDia / 2;
+  const tunnelDia = spec.tunnelDia != null ? spec.tunnelDia : 8;
+  const edgePoint = [ox + td[0] * distEdge, oy + td[1] * distEdge];
+  const pocket = [edgePoint[0] + td[0] * camDist, edgePoint[1] + td[1] * camDist];
+  const tunnelCenter = [edgePoint[0] + td[0] * camDist / 2, edgePoint[1] + td[1] * camDist / 2, 0];
+  const validPocket = Math.abs(pocket[0]) <= w / 2 - camR - 0.5 && Math.abs(pocket[1]) <= h / 2 - camR - 0.5;
+  const ya = qRot(PinvQ, qRot(Cq, [0, 1, 0]));
+  let yd = [ya[0], ya[1], 0];
+  const yl = Math.hypot(yd[0], yd[1]) || 1;
+  yd = [yd[0] / yl, yd[1] / yl, 0];
+  return {
+    faceSign, cLocal, tunnelDir: td, yDir: yd, thickness: t, distEdge, edge, edgePoint,
+    tunnel: { center: tunnelCenter, dir: [td[0], td[1], 0], dia: tunnelDia, depth: camDist },
+    pocket, camDist, camR, validPocket,
+    camDia: spec.camDia, camDepth: spec.camDepth,
+    faceDia: spec.faceDia || 5, faceDepth: spec.faceDepth || 12
+  };
+}
 
 // ---------- otwory łączników (konfirmat / mimośród) w układzie płyty ----------
 // Ta sama matematyka, której używa scena 3D (panelHolesGeometry w scene.js) — jedno źródło prawdy.
@@ -79,56 +140,63 @@ export function connectorHolesForPanel(panelEl, elements) {
       continue;
     }
     if (c.type === 'eccentric') {
-      // Mimośród (Minifix): płyta A dostaje w licu otwór pod łeb trzpienia (Ø8×12) i kieszeń pod tarczę
-      // (Ø camDia × camDepth) przesuniętą o camOffset; płyta B dostaje otwór pod trzpień w krawędzi
-      // (Ø boltDia × boltLen), wiercony od krawędzi w głąb płyty B (przeciwnie do osi wchodzącej w A).
-      const boltWorld = screw; // lokalne +Z: oś trzpienia wchodząca w licowo wierconą płytę A
-      const camOffWorld = qRot(Cq, [1, 0, 0]); // lokalne +X: przesunięcie kieszeni tarczy w licu A
-      const bLocal = vNorm(qRot(PinvQ, boltWorld));
-      const offLocal = qRot(PinvQ, camOffWorld);
+      // S173 — Minifix 15: śruba w LICU płyty A (bez tunelu), tunel Ø8×34 w KRAWĘDZI płyty B,
+      // kieszeń Ø15×14 w LICU płyty B 34 mm od krawędzi (na osi tunelu), kołki równolegle.
+      //  płyta A (lico): Ø5×12 (gwint śruby) + 2× Ø8×12,5 (kołki) — wszystkie prostopadłe do lica A;
+      //  płyta B (krawędź + lico): tunel Ø8×34 + 2× Ø8×12,5 w KRAWĘDZI, kieszeń Ø15×14 w LICU od wnętrza.
+      //  S176: otwór kołka 12,5 mm (płyta 18 mm — kołek cofnięty, nie przebija płyty na wylot).
+      const spec = connectorSpec(c);
+      const dOff = spec.dowels ? spec.dowels.offset : 30;
+      const dDepth = spec.dowels ? spec.dowels.holeDepth : 12.5;
+      const dDia = spec.dowels ? spec.dowels.dia : 8;
+      const bLocal = vNorm(qRot(PinvQ, screw));
+      const lay = eccentricCamLayout(panelEl, c);
+      if (lay) {
+        // płyta B: tunel Ø8×34 w krawędzi (oś = oś śruby)
+        const tn = lay.tunnel;
+        holes.push({ type: 'eccentric', kind: 'tunnel', face: 0, edge: lay.edge, r: tn.dia / 2, dia: tn.dia, depth: tn.depth, center: tn.center.slice(), dir: tn.dir.slice(), connId: c.id });
+        // kieszeń Ø15×14 w LICU B 34 mm od krawędzi, na osi tunelu, od wnętrza
+        if (lay.validPocket) {
+          const depth = spec.camDepth;
+          holes.push({ type: 'eccentric', kind: 'cam', face: lay.faceSign, edge: null, r: spec.camR, dia: spec.camDia, depth, center: [lay.pocket[0], lay.pocket[1], lay.faceSign * (t / 2 - depth / 2)], dir: [0, 0, 1], connId: c.id });
+        }
+        // 2 kołki w krawędzi B (±30 mm wzdłuż linii złącza), ta sama oś co kołki w licu A
+        for (const s of [-1, 1]) {
+          const ex = lay.edgePoint[0] + s * dOff * lay.yDir[0];
+          const ey = lay.edgePoint[1] + s * dOff * lay.yDir[1];
+          const cx = ex + lay.tunnelDir[0] * dDepth / 2;
+          const cy = ey + lay.tunnelDir[1] * dDepth / 2;
+          if (Math.abs(cx) <= w / 2 - dDia / 2 - 0.5 && Math.abs(cy) <= h / 2 - dDia / 2 - 0.5) {
+            holes.push({ type: 'dowel', kind: 'edge', face: 0, edge: lay.edge, r: dDia / 2, dia: dDia, depth: dDepth, center: [cx, cy, 0], dir: lay.tunnelDir.slice(), connId: c.id });
+          }
+        }
+        continue;
+      }
+      // płyta A: Ø5×12 w LICU (gwint śruby) + 2× Ø8×12,5 w LICU (kołki) — prostopadłe do lica
       if (Math.abs(bLocal[2]) > 0.75) {
         const faceSign = Math.sign(cLocal[2] || 1);
         const inward = bLocal[2] * (-faceSign);
-        if (inward > 0.75 && Math.abs(Math.abs(cLocal[2]) - t / 2) <= 10) {
-          // otwór przelotowy pod łeb trzpienia
-          if (Math.abs(cLocal[0]) <= w / 2 - 1 && Math.abs(cLocal[1]) <= h / 2 - 1) {
-            const depth = spec.faceDepth;
-            holes.push({ type: 'eccentric', kind: 'face', face: faceSign, edge: null, r: spec.faceDia / 2, dia: spec.faceDia, depth, center: [cLocal[0], cLocal[1], faceSign * (t / 2 - depth / 2)], dir: [0, 0, 1] });
-          }
-          // kieszeń pod tarczę mimośrodu — przesunięta względem osi trzpienia
-          const cx = cLocal[0] + spec.camOffset * offLocal[0];
-          const cy = cLocal[1] + spec.camOffset * offLocal[1];
-          if (Math.abs(cx) <= w / 2 + 2 && Math.abs(cy) <= h / 2 + 2) {
-            const depth = spec.camDepth;
-            holes.push({ type: 'eccentric', kind: 'cam', face: faceSign, edge: null, r: spec.camR, dia: spec.camDia, depth, center: [cx, cy, faceSign * (t / 2 - depth / 2)], dir: [0, 0, 1] });
-          }
-        }
-      } else {
-        // otwór w krawędzi płyty B — trzpień wkręca się w głąb płyty B, czyli w stronę -boltDir
-        const eLocal = [-bLocal[0], -bLocal[1], -bLocal[2]];
-        if (Math.abs(eLocal[0]) > 0.75) {
-          const edgeSx = Math.sign(cLocal[0] || 1);
-          const distEdge = Math.abs(cLocal[0]) - w / 2;
-          const into = eLocal[0] * (-edgeSx);
-          if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal[1]) <= h / 2 - 1 && Math.abs(cLocal[2]) <= t / 2 + 1) {
-            const len = spec.edgeDepth;
-            const edgeX = edgeSx * w / 2;
-            holes.push({ type: 'eccentric', kind: 'edge', face: 0, edge: edgeSx < 0 ? 'left' : 'right', r: spec.edgeDia / 2, dia: spec.edgeDia, depth: len, center: [edgeX + eLocal[0] * len / 2, cLocal[1], cLocal[2]], dir: eLocal.slice() });
-          }
-        } else if (Math.abs(eLocal[1]) > 0.75) {
-          const edgeSy = Math.sign(cLocal[1] || 1);
-          const distEdge = Math.abs(cLocal[1]) - h / 2;
-          const into = eLocal[1] * (-edgeSy);
-          if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal[0]) <= w / 2 - 1 && Math.abs(cLocal[2]) <= t / 2 + 1) {
-            const len = spec.edgeDepth;
-            const edgeY = edgeSy * h / 2;
-            holes.push({ type: 'eccentric', kind: 'edge', face: 0, edge: edgeSy < 0 ? 'bottom' : 'top', r: spec.edgeDia / 2, dia: spec.edgeDia, depth: len, center: [cLocal[0], edgeY + eLocal[1] * len / 2, cLocal[2]], dir: eLocal.slice() });
+        if (inward > 0.75 && Math.abs(Math.abs(cLocal[2]) - t / 2) <= 10 && Math.abs(cLocal[0]) <= w / 2 - 1 && Math.abs(cLocal[1]) <= h / 2 - 1) {
+          const fd = spec.faceDepth != null ? spec.faceDepth : 12;
+          const fDia = spec.faceDia != null ? spec.faceDia : 5;
+          holes.push({ type: 'eccentric', kind: 'face', face: faceSign, edge: null, r: fDia / 2, dia: fDia, depth: fd, center: [cLocal[0], cLocal[1], faceSign * (t / 2 - fd / 2)], dir: [0, 0, 1], connId: c.id });
+          const ya = qRot(PinvQ, qRot(Cq, [0, 1, 0]));
+          let ydA = [ya[0], ya[1], 0];
+          const ylA = Math.hypot(ydA[0], ydA[1]) || 1;
+          ydA = [ydA[0] / ylA, ydA[1] / ylA, 0];
+          for (const s of [-1, 1]) {
+            const dx = cLocal[0] + s * dOff * ydA[0];
+            const dy = cLocal[1] + s * dOff * ydA[1];
+            if (Math.abs(dx) <= w / 2 - dDia / 2 - 1 && Math.abs(dy) <= h / 2 - dDia / 2 - 1) {
+              holes.push({ type: 'dowel', kind: 'face', face: faceSign, edge: null, r: dDia / 2, dia: dDia, depth: dDepth, center: [dx, dy, faceSign * (t / 2 - dDepth / 2)], dir: [0, 0, 1], connId: c.id });
+            }
           }
         }
       }
       continue;
     }
-    const r = 3.2;
+    // S176: otwór pod łeb konfirmatu Ø8 (łeb wpuszczony równo z licem — nie wystaje).
+    const r = 4;
     const rEdge = 3.2;
     // 1) otwór pod śrubę: na wylot w płycie przewiercanej albo ślepy z krawędzi
     if (Math.abs(dLocal[2]) > 0.75) {
@@ -186,15 +254,26 @@ function csgToDrill(el, ch) {
     }
     return { type: 'confirmat-edge', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: 5, depth: 34, x: r1(ch.center[0] + w / 2), y: ch.edge === 'bottom' ? 0 : r1(h), z: r1(op[2]) };
   }
-  // mimośród
-  if (ch.kind === 'face') {
-    return { type: 'eccentric-bolt', side: 'face', faceSign: ch.face || 1, dia: ch.dia || 8, depth: ch.depth || 12, x: r1(ch.center[0] + w / 2), y: r1(ch.center[1] + h / 2), z: 0 };
+  if (ch.type === 'dowel') {
+    const op = vSub(ch.center, vScale(ch.dir, ch.depth / 2));
+    if (ch.kind === 'face') {
+      return { type: 'dowel', side: 'face', faceSign: ch.face || 1, dia: ch.dia || 8, depth: ch.depth || 12.5, x: r1(ch.center[0] + w / 2), y: r1(ch.center[1] + h / 2), z: 0 };
+    }
+    if (ch.edge === 'left' || ch.edge === 'right') {
+      return { type: 'dowel', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 8, depth: ch.depth || 12.5, x: ch.edge === 'left' ? 0 : r1(w), y: r1(ch.center[1] + h / 2), z: r1(op[2]) };
+    }
+    return { type: 'dowel', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 8, depth: ch.depth || 12.5, x: r1(ch.center[0] + w / 2), y: ch.edge === 'bottom' ? 0 : r1(h), z: r1(op[2]) };
   }
+  if (ch.type === 'eccentric' && ch.kind === 'face') {
+    // S173: ślepy otwór Ø5×12 w LICU płyty A (gwint śruby MM11-34-EU)
+    return { type: 'eccentric-face', side: 'face', faceSign: ch.face || 1, dia: ch.dia || 5, depth: ch.depth || 12, x: r1(ch.center[0] + w / 2), y: r1(ch.center[1] + h / 2), z: 0 };
+  }
+  // mimośród — tunel Ø8×34 w KRAWĘDZI płyty B (do kieszeni tarczy)
   const op = vSub(ch.center, vScale(ch.dir, ch.depth / 2));
   if (ch.edge === 'left' || ch.edge === 'right') {
-    return { type: 'eccentric-bolt', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 5, depth: ch.depth || 34, x: ch.edge === 'left' ? 0 : r1(w), y: r1(ch.center[1] + h / 2), z: r1(op[2]) };
+    return { type: 'eccentric-tunnel', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 8, depth: ch.depth || 34, x: ch.edge === 'left' ? 0 : r1(w), y: r1(ch.center[1] + h / 2), z: r1(op[2]) };
   }
-  return { type: 'eccentric-bolt', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 5, depth: ch.depth || 34, x: r1(ch.center[0] + w / 2), y: ch.edge === 'bottom' ? 0 : r1(h), z: r1(op[2]) };
+  return { type: 'eccentric-tunnel', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 8, depth: ch.depth || 34, x: r1(ch.center[0] + w / 2), y: ch.edge === 'bottom' ? 0 : r1(h), z: r1(op[2]) };
 }
 
 // Punkt świata -> lokalny układ płyty (do znalezienia płyty pod płytką zawiasu / prowadnicą).
@@ -239,8 +318,18 @@ function addHandleHoles(el, holes, cx, cy, horizontal, spanLimit) {
   handleHoleOffsets(spec, horizontal, spanLimit).forEach((o) => add(cx + o.x, cy + o.y));
 }
 
+// S270: minimalny odstęp środka otworu pod półkę (Ø5) od otworu zawiasu (płytka Ø10/Ø5, miska Ø35).
+export const SHELF_HINGE_MIN_GAP = 25;
+
 // Szablony z korpusami szafek (boki z systemem 32).
 export const SYSTEM32_KINDS = ['szafka', 'szafka-pod-zlew', 'szafka-kuchenna', 'szuflady-kuchnia', 'szafka-cargo', 'szafka-cargo-wysoka', 'szafka-pod-piekarnik', 'szafka-lustro', 'szafka-wiszaca', 'szafa', 'szafa-przesuwna', 'witryna', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'regal', 'regal-schodkowy', 'slupek', 'nocna'];
+
+// S178: półka (panel poziomy w korpusie) — montowana na bolcach podpółkowych, bez kołków i wkrętów.
+export function isShelfPanel(el) {
+  if (!el || el.type !== 'panel' || el.light) return false;
+  const nm = String(el.name || '').trim();
+  return /^(półka|shelf)(\s+\d+)?$/i.test(nm) || /^(półka-połówka|half shelf)$/i.test(nm);
+}
 
 // ---------- główna funkcja: wiercenia per element ----------
 export function computeDrilling(elements, scopeSet, opts) {
@@ -276,7 +365,7 @@ export function computeDrilling(elements, scopeSet, opts) {
     const w = el.width || 0, h = el.height || 0, t = el.thickness || 18;
     if (el.doorType === 'pullout') {
       // front wysuwany (cargo/kosz): uchwyt jak w scene.js — poziomo, na środku, 5% wysokości nad środkiem
-      if (el.handle !== false) addHandleHoles(el, arr, 0, h * 0.05, true, Math.min(260, w * 0.5));
+      if (el.handle !== false) addHandleHoles(el, arr, 0, h * 0.05, true, Math.min(400, w * 0.5));
       continue;
     }
     const hingeCount = el.hingeCount || 0;
@@ -287,27 +376,39 @@ export function computeDrilling(elements, scopeSet, opts) {
     const Ppos = [tp.x, tp.y, tp.z];
     const hType = el.hingeType || 'cup';
     const isGlassHinge = hType === 'glass';
+    // S229: skrzydło szklane (witryna) — szyba bez otworów: żadnych miseczek Ø35/13, wkrętów ani uchwytu w szkle.
+    const glassFront = el.glassFront === true || isGlassHinge || el.materialId === 'm-glass4';
     const isCornerHinge = hType === 'cup-corner';
     const isHalfHinge = hType === 'cup-half';
-    const armLen = isCornerHinge ? 24 : (hType === 'cup-inset' ? 46 : 34);
-    const plateXLocal = hingeSign * (w / 2 - 15 - (isHalfHinge ? 9.5 : 0) + (isCornerHinge ? 5 : 0));
-    const plateZLocal = -t / 2 - armLen - 4;
+    // S271: drzwi wpuszczone (doorMount === 'internal') / zawias inset - płytka na wewnętrznej ściance boku
+    // (x = krawędź frontu + szczelina), oś przegubu na licu frontu (z = +t/2), płytka ~38 mm od czoła korpusu.
+    const insetMount = !isGlassHinge && !isFlap && !isCornerHinge
+      && (el.doorMount === 'internal' || hType === 'cup-inset')
+      && (hType === 'cup' || hType === 'cup-inset' || hType === 'cup-half' || hType === 'cup-push');
+    const mountGap = insetMount ? (Number(el.mountGap) > 0 ? Number(el.mountGap) : 3) : 0;
+    const armLen = isCornerHinge ? 24 : 34;
+    const plateXLocal = insetMount
+      ? hingeSign * (w / 2 + mountGap + 1 - (isHalfHinge ? 9.5 : 0))
+      : hingeSign * (w / 2 - 15 - (isHalfHinge ? 9.5 : 0) + (isCornerHinge ? 5 : 0));
+    const plateZLocal = insetMount ? (t / 2 - armLen - 4) : (-t / 2 - armLen - 4);
     if (hingeCount > 0) {
       const span = Math.max(1, hingeCount - 1);
       for (let i = 0; i < hingeCount; i++) {
         const hy = (h / 2) - 80 - i * ((h - 160) / span);
-        if (isGlassHinge) {
-          // zawias szklany: zacisk na szybie — 4 wkręty (bez miski Ø35)
-          const cxg = hingeSign * (w / 2 - 22);
-          for (const dx of [-13, 13]) for (const dy of [-14, 14]) {
-            pushIfValid(arr, w, h, { type: 'hinge-clamp', side: 'face', faceSign: 1, dia: 5, depth: 10, x: r1(cxg + dx + w / 2), y: r1(hy + dy + h / 2) });
-          }
-        } else {
-          const cupDist = isCornerHinge ? 19 : 21.5;
-          const ex = hingeSign * (w / 2 - cupDist); // środek miski (jak w hinge-shapes.js / hinge.js)
-          pushIfValid(arr, w, h, { type: 'hinge-cup', side: 'face', faceSign: -1, dia: 35, depth: 13, x: r1(ex + w / 2), y: r1(hy + h / 2) });
-          for (const dy of [-21.5, 21.5]) {
-            pushIfValid(arr, w, h, { type: 'hinge-screw', side: 'face', faceSign: -1, dia: 5, depth: 13, x: r1(ex + w / 2), y: r1(hy + dy + h / 2) });
+        if (!glassFront) {
+          if (isGlassHinge) {
+            // zawias szklany: zacisk na szybie — 4 wkręty (bez miski Ø35)
+            const cxg = hingeSign * (w / 2 - 22);
+            for (const dx of [-13, 13]) for (const dy of [-14, 14]) {
+              pushIfValid(arr, w, h, { type: 'hinge-clamp', side: 'face', faceSign: 1, dia: 5, depth: 10, x: r1(cxg + dx + w / 2), y: r1(hy + dy + h / 2) });
+            }
+          } else {
+            const cupDist = isCornerHinge ? 19 : 21.5;
+            const ex = hingeSign * (w / 2 - cupDist); // środek miski (jak w hinge-shapes.js / hinge.js)
+            pushIfValid(arr, w, h, { type: 'hinge-cup', side: 'face', faceSign: -1, dia: 35, depth: 13, x: r1(ex + w / 2), y: r1(hy + h / 2) });
+            for (const dy of [-21.5, 21.5]) {
+              pushIfValid(arr, w, h, { type: 'hinge-screw', side: 'face', faceSign: -1, dia: 5, depth: 13, x: r1(ex + w / 2), y: r1(hy + dy + h / 2) });
+            }
           }
         }
         // płytka montażowa na wewnętrznej ściance boku korpusu (world -> lokalny układ płyty)
@@ -325,10 +426,10 @@ export function computeDrilling(elements, scopeSet, opts) {
         }
       }
     }
-    if (el.handle !== false) {
+    if (el.handle !== false && !glassFront) {
       // uchwyt pionowy przy krawędzi otwierania (front uchylny — niżej, jak w scene.js)
-      const cy = isFlap ? -h * 0.36 : -h * 0.05;
-      addHandleHoles(el, arr, -hingeSign * (w / 2 - 30), cy, false, Math.min(240, h * 0.55));
+      const cy = el.handleY != null ? Number(el.handleY) || 0 : (isFlap ? -h * 0.36 : -h * 0.05); // S295: jak w scene.js
+      addHandleHoles(el, arr, -hingeSign * (w / 2 - 30), cy, false, Math.min(400, h * 0.55));
     }
   }
 
@@ -372,55 +473,84 @@ export function computeDrilling(elements, scopeSet, opts) {
     if (el.dimsV !== 2) {
       // stare szuflady (jedna bryła + front): uchwyt poziomo na środku frontu
       const arr = ensure(el.id);
-      if (el.handle !== false) addHandleHoles(el, arr, 0, 0, true, Math.min(220, (el.width || 500) * 0.5));
+      if (el.handle !== false) addHandleHoles(el, arr, 0, 0, true, Math.min(400, (el.width || 500) * 0.5));
       continue;
     }
     const dv = drawerDims(el);
     const connType = el.connector === 'eccentric' ? 'eccentric' : 'confirmat';
-    const connVariant = connType === 'eccentric' ? eccentricVariant(el.connectorVariant) : null;
-    const faceType = connType === 'eccentric' ? 'eccentric-cam' : 'confirmat-face';
-    const faceDia = connType === 'eccentric' ? connVariant.camDia : 8;
-    const faceDepth = connType === 'eccentric' ? connVariant.camDepth : 13;
-    const camOffset = connType === 'eccentric' ? (connVariant.camOffset != null ? connVariant.camOffset : 6) : 0;
-    const boltClearDia = 8, boltClearDepth = 12;
-    const edgeType = connType === 'eccentric' ? 'eccentric-bolt' : 'confirmat-edge';
-    const edgeDia = connType === 'eccentric' ? (connVariant.boltDia || 5) : 5;
-    const edgeDepth = connType === 'eccentric' ? connVariant.boltLen : 34;
+    const connSpec = connType === 'eccentric' ? connectorSpec({ type: 'eccentric', variant: el.connectorVariant }) : null;
+    const faceType = connType === 'eccentric' ? 'eccentric-face' : 'confirmat-face';
+    const faceDia = connType === 'eccentric' ? connSpec.camDia : 8;        // Ø kieszeni tarczy (mimośród) / łba (konfirmat)
+    const faceDepth = connType === 'eccentric' ? connSpec.camDepth : 13;
+    // S173: mimośród — płyta A (front od tyłu / bok od wewnątrz) ma w LICU śrubę Ø5×12 + 2× Ø8 na kołki;
+    // płyta B (krawędź + lico) ma w KRAWĘDZI tunel Ø8×34 + 2× Ø8 na kołki, a w LICU kieszeń Ø15 34 mm od krawędzi (na osi tunelu).
+    const camDist = connSpec ? connSpec.camDist : 34;
+    const tunnelDia = connSpec ? connSpec.tunnelDia : 8, tunnelDepth = connSpec ? connSpec.tunnelDepth : 34;
+    const screwDia = connSpec ? connSpec.screwDia : 5, screwDepth = connSpec ? connSpec.screwDepth : 12;
+    const dowelDia = connSpec ? connSpec.dowels.dia : 8;
+    const dowelDepth = connSpec ? connSpec.dowels.holeDepth : 12.5;
+    const dowelOffNom = connSpec ? connSpec.dowels.offset : 30;
+    const edgeType = connType === 'eccentric' ? 'eccentric-tunnel' : 'confirmat-edge';
+    const edgeDia = connType === 'eccentric' ? tunnelDia : 5;
+    const edgeDepth = connType === 'eccentric' ? tunnelDepth : 34;
     const fW = dv.frontW, fH = dv.frontH, sT = dv.sideT, sH = dv.sideH, sD = dv.boxDepth;
     const yB = -fH / 2 + 22; // jak w scene.js (dół skrzyni 22 mm nad dolną krawędzią frontu)
     const sideX = dv.boxOuterW / 2 - sT / 2;
     const sideYs = [yB + sH * 0.3, yB + sH * 0.7];
+    const dowelOffYs = Math.max(12, Math.min(dowelOffNom, (sideYs[1] - sideYs[0]) / 2 - 8));
     // front
     const front = [];
     if (!dv.metal) {
       for (const sx of [-1, 1]) for (const yy of sideYs) {
         const boltX = fW / 2 + sx * sideX;
+        const yF = yy + fH / 2;
         if (connType === 'eccentric') {
-          // płyta A = front (od tyłu): otwór Ø8 na łeb trzpienia + kieszeń tarczy przesunięta do środka frontu
-          pushIfValid(front, fW, fH, { type: 'eccentric-bolt', side: 'face', faceSign: -1, dia: boltClearDia, depth: boltClearDepth, x: r1(boltX), y: r1(yy + fH / 2), z: 0 });
-          pushIfValid(front, fW, fH, { type: faceType, side: 'face', faceSign: -1, dia: faceDia, depth: faceDepth, x: r1(boltX - sx * camOffset), y: r1(yy + fH / 2), z: 0 });
+          // płyta A = front (od tyłu, faceSign -1): śruba Ø5×12 w licu + 2 kołki Ø8 w licu;
+          // płyta B = bok szuflady: tunel Ø8×34 + 2× Ø8 w przedniej krawędzi, kieszeń Ø15 na boku 34 mm od krawędzi.
+          pushIfValid(front, fW, fH, { type: 'eccentric-face', side: 'face', faceSign: -1, dia: screwDia, depth: screwDepth, x: r1(boltX), y: r1(yF), z: 0 });
+          for (const ds of [-1, 1]) {
+            pushIfValid(front, fW, fH, { type: 'dowel', side: 'face', faceSign: -1, dia: dowelDia, depth: dowelDepth, x: r1(boltX), y: r1(yF + ds * dowelOffYs), z: 0 });
+          }
         } else {
-          pushIfValid(front, fW, fH, { type: faceType, side: 'face', faceSign: -1, dia: faceDia, depth: faceDepth, x: r1(boltX), y: r1(yy + fH / 2) });
+          pushIfValid(front, fW, fH, { type: faceType, side: 'face', faceSign: -1, dia: faceDia, depth: faceDepth, x: r1(boltX), y: r1(yF) });
         }
       }
     }
-    if (el.handle !== false) addHandleHoles({ ...el, width: fW, height: fH }, front, 0, 0, true, Math.min(220, fW * 0.5));
+    if (el.handle !== false) addHandleHoles({ ...el, width: fW, height: fH }, front, 0, 0, true, Math.min(400, fW * 0.5));
     // boki: prowadnica (2 x Ø5 na boku skrzyni) + łączniki do frontu (krawędź) i tyłu (lico)
     const sideBase = [];
     const back = [];
     const bottom = [];
     if (!dv.metal) {
       for (const yy of sideYs) {
-        // otwór pod trzpień w krawędzi przedniej boku skrzyni (płyta B)
+        // płyta B = bok szuflady (przednia krawędź): tunel Ø8×34 + 2× Ø8×12,5 na kołki; kieszeń Ø15 w licu boku 34 mm od krawędzi
         pushIfValid(sideBase, sD, sH, { type: edgeType, side: 'edge', edge: 'left', faceSign: 0, dia: edgeDia, depth: edgeDepth, x: 0, y: r1(yy - yB), z: 0 });
+        if (connType === 'eccentric') {
+          for (const ds of [-1, 1]) pushIfValid(sideBase, sD, sH, { type: 'dowel', side: 'edge', edge: 'left', faceSign: 0, dia: dowelDia, depth: dowelDepth, x: 0, y: r1(yy - yB + ds * dowelOffYs), z: 0 });
+          pushIfValid(sideBase, sD, sH, { type: 'eccentric-cam', side: 'face', faceSign: 1, dia: faceDia, depth: faceDepth, x: camDist, y: r1(yy - yB), z: 0 });
+        }
       }
       if (connType === 'eccentric') {
-        // łączniki tył–boki: płyta A = bok (od wewnątrz), płyta B = tył (krawędź)
+        // łączniki tył–boki: płyta A = bok (od wewnątrz, faceSign 1): Ø5×12 + 2× Ø8 w licu;
+        // płyta B = tył: tunel Ø8×34 + 2× Ø8 w krawędziach bocznych, kieszeń Ø15 w licu tyłu 34 mm od krawędzi.
         const backY = (dv.backH > 0) ? [0.3, 0.7].map((ey) => dv.bottomT + dv.backH * ey) : [];
         const backBoltX = sD - dv.sideT / 2;
+        const dowelOffYsB = Math.max(12, Math.min(dowelOffNom, (backY.length > 1 ? Math.abs(backY[1] - backY[0]) : 80) / 2 - 8));
         for (const yy of backY) {
-          pushIfValid(sideBase, sD, sH, { type: 'eccentric-bolt', side: 'face', faceSign: 1, dia: boltClearDia, depth: boltClearDepth, x: r1(backBoltX), y: r1(yy), z: 0 });
-          pushIfValid(sideBase, sD, sH, { type: faceType, side: 'face', faceSign: 1, dia: faceDia, depth: faceDepth, x: r1(backBoltX - camOffset), y: r1(yy), z: 0 });
+          pushIfValid(sideBase, sD, sH, { type: 'eccentric-face', side: 'face', faceSign: 1, dia: screwDia, depth: screwDepth, x: r1(backBoltX), y: r1(yy), z: 0 });
+          for (const ds of [-1, 1]) pushIfValid(sideBase, sD, sH, { type: 'dowel', side: 'face', faceSign: 1, dia: dowelDia, depth: dowelDepth, x: r1(backBoltX), y: r1(yy + ds * dowelOffYsB), z: 0 });
+        }
+        // dno: płyta A = dno (Ø5×12 + 2× Ø8 w licu); płyta B = boki (tunel Ø8×34 + 2× Ø8 w dolnej krawędzi, kieszeń Ø15 w licu)
+        const bWx = dv.bottomW, bDx = dv.bottomD;
+        if (bWx > 60 && bDx > 60) {
+          for (const bxS of [22, sD - 22]) {
+            pushIfValid(sideBase, sD, sH, { type: edgeType, side: 'edge', edge: 'bottom', faceSign: 0, dia: edgeDia, depth: edgeDepth, x: r1(bxS), y: 0, z: 0 });
+            pushIfValid(sideBase, sD, sH, { type: 'eccentric-cam', side: 'face', faceSign: 1, dia: faceDia, depth: faceDepth, x: r1(bxS), y: camDist, z: 0 });
+            for (const ds of [-1, 1]) {
+              const dx = bxS + ds * 24;
+              if (dx >= 0 && dx <= sD) pushIfValid(sideBase, sD, sH, { type: 'dowel', side: 'edge', edge: 'bottom', faceSign: 0, dia: dowelDia, depth: dowelDepth, x: r1(dx), y: 0, z: 0 });
+            }
+          }
         }
       } else {
         for (const yy of sideYs) {
@@ -430,19 +560,37 @@ export function computeDrilling(elements, scopeSet, opts) {
       const runY = Math.max(10, Math.min(sH - 10, 36));
       pushIfValid(sideBase, sD, sH, { type: 'runner', side: 'face', faceSign: 1, dia: 5, depth: 12, x: 37, y: r1(runY) });
       pushIfValid(sideBase, sD, sH, { type: 'runner', side: 'face', faceSign: 1, dia: 5, depth: 12, x: r1(sD - 37), y: r1(runY) });
-      // tył: krawędzie do boków
+      // tył: płyta B — tunel Ø8×34 + 2× Ø8 w krawędziach bocznych, kieszeń Ø15 w licu 34 mm od krawędzi
       if (dv.backH > 0) {
-        for (const ey of [0.3, 0.7]) {
-          const by = r1(dv.backH * ey);
+        const backY2 = [0.3, 0.7].map((ey) => dv.bottomT + dv.backH * ey);
+        const dOffBack = Math.max(12, Math.min(dowelOffNom, (backY2[1] - backY2[0]) / 2 - 8));
+        for (const yy of backY2) {
+          const by = r1(yy - dv.bottomT);
           pushIfValid(back, dv.backW, dv.backH, { type: edgeType, side: 'edge', edge: 'left', faceSign: 0, dia: edgeDia, depth: edgeDepth, x: 0, y: by, z: 0 });
           pushIfValid(back, dv.backW, dv.backH, { type: edgeType, side: 'edge', edge: 'right', faceSign: 0, dia: edgeDia, depth: edgeDepth, x: r1(dv.backW), y: by, z: 0 });
+          if (connType === 'eccentric') {
+            for (const ds of [-1, 1]) {
+              pushIfValid(back, dv.backW, dv.backH, { type: 'dowel', side: 'edge', edge: 'left', faceSign: 0, dia: dowelDia, depth: dowelDepth, x: 0, y: r1(by + ds * dOffBack), z: 0 });
+              pushIfValid(back, dv.backW, dv.backH, { type: 'dowel', side: 'edge', edge: 'right', faceSign: 0, dia: dowelDia, depth: dowelDepth, x: r1(dv.backW), y: r1(by + ds * dOffBack), z: 0 });
+            }
+            pushIfValid(back, dv.backW, dv.backH, { type: 'eccentric-cam', side: 'face', faceSign: 1, dia: faceDia, depth: faceDepth, x: camDist, y: by, z: 0 });
+            pushIfValid(back, dv.backW, dv.backH, { type: 'eccentric-cam', side: 'face', faceSign: 1, dia: faceDia, depth: faceDepth, x: r1(dv.backW - camDist), y: by, z: 0 });
+          }
         }
       }
-      // dno: 4 wkręty w narożnikach
+      // dno: 4 narożniki — przy mimośrodzie płyta A = dno (Ø5×12 + 2× Ø8 w licu), płyta B = boki (tunel + kieszeń); inaczej wkręty Ø8
       const bW = dv.bottomW, bD = dv.bottomD;
       if (bW > 60 && bD > 60) {
-        for (const [bx, by] of [[20, 20], [bW - 20, 20], [20, bD - 20], [bW - 20, bD - 20]]) {
-          pushIfValid(bottom, bW, bD, { type: faceType, side: 'face', faceSign: -1, dia: faceDia, depth: faceDepth, x: r1(bx), y: r1(by), z: 0 });
+        for (const [ex, ey] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+          const bx = ex ? bW - 22 : 22, by = ey ? bD - 22 : 22;
+          if (connType === 'eccentric') {
+            // płyta A = dno (faceSign -1): ślepy Ø5×12 na śrubę + 2× Ø8 na kołki w licu
+            const px = ex ? bW - 22 : 22, py = ey ? bD - 22 : 22;
+            pushIfValid(bottom, bW, bD, { type: 'eccentric-face', side: 'face', faceSign: -1, dia: screwDia, depth: screwDepth, x: r1(px), y: r1(py), z: 0 });
+            for (const ds of [-1, 1]) pushIfValid(bottom, bW, bD, { type: 'dowel', side: 'face', faceSign: -1, dia: dowelDia, depth: dowelDepth, x: r1(px), y: r1(py + ds * 24), z: 0 });
+          } else {
+            pushIfValid(bottom, bW, bD, { type: faceType, side: 'face', faceSign: -1, dia: faceDia, depth: faceDepth, x: r1(bx), y: r1(by), z: 0 });
+          }
         }
       }
     }
@@ -454,8 +602,20 @@ export function computeDrilling(elements, scopeSet, opts) {
     const Pq = eulerQuat(tp.rx, tp.ry, tp.rz);
     const Ppos = [tp.x, tp.y, tp.z];
     const openingW = dv.openingW;
-    const railY = dv.metal ? yB + 46 : (dv.sys.kind === 'undermount' ? yB - 12 : yB + 36);
-    const zs = [-37, -(sD - 37)];
+    // Wzór otworów pod prowadnice (S162):
+    //  - rail (boczna rolkowa/kulkowa): 4 otwory na stronę korpusu (37 i 69 mm od przodu oraz od tyłu);
+    //  - box (metalowy box): jak rail, 4 otwory na stronę korpusu (bok szuflady jest metalowy — bez otworów);
+    //  - undermount (ukryta pod dnem): własny wzór prowadnicy — 2 otwory na stronę korpusu (37 mm od przodu i tyłu).
+    const sysKind = dv.sys && dv.sys.kind === 'undermount' ? 'undermount' : (dv.sys && dv.sys.kind === 'box' ? 'box' : 'rail');
+    const railY = dv.metal ? yB + 46 : (sysKind === 'undermount' ? yB - 12 : yB + 36);
+    const railOffsets = (sysKind === 'rail' || sysKind === 'box') ? [37, 69] : [37];
+    const zs = [];
+    const addZ = (zz) => {
+      if (!(zz <= -10)) return;
+      if (zs.some((v) => Math.abs(v - zz) < 20)) return;
+      zs.push(zz);
+    };
+    railOffsets.forEach((off) => { addZ(-off); addZ(-(sD - off)); });
     for (const sx of [-1, 1]) {
       for (const zz of zs) {
         const localPt = [sx * (openingW / 2 + 6), railY, zz];
@@ -479,6 +639,16 @@ export function computeDrilling(elements, scopeSet, opts) {
       if (!Number.isFinite(h.x) || !Number.isFinite(h.y)) continue;
       const d = Math.hypot(h.x - x, h.y - y);
       if (d < rr + (h.dia || 0) / 2 + 2.5) return true;
+    }
+    return false;
+  };
+  // S270: otwory pod półki (Ø5, rząd systemu 32 + bolce podpółkowe) nie wchodzą w strefę zawiasu.
+  // Minimalny odstęp środków od otworu zawiasu (płytka Ø10 / Ø5, miska Ø35): 25 mm.
+  const nearHingeZone = (arr, x, y) => {
+    for (const h of arr) {
+      if (!/^hinge/i.test(h.type)) continue;
+      if (!Number.isFinite(h.x) || !Number.isFinite(h.y)) continue;
+      if (Math.hypot(h.x - x, h.y - y) < SHELF_HINGE_MIN_GAP) return true;
     }
     return false;
   };
@@ -509,8 +679,25 @@ export function computeDrilling(elements, scopeSet, opts) {
       if (hx < 5 || hx > w - 5) return;
       for (let hy = 32; hy <= h - 32 + 0.001; hy += 32) {
         if (hasCollision(arr, hx, hy, 5)) continue;
+        if (nearHingeZone(arr, hx, hy)) continue; // S270: omiń strefę zawiasu
         pushIfValid(arr, w, h, { type: 'system32', side: 'face', faceSign, dia: 5, depth: 12, x: r1(hx), y: r1(hy) });
       }
+    });
+    // S178: otwory pod bolce podpółkowe na wysokości spodu półki (Ø5, system 32)
+    const sideTr = el.transform || {};
+    els.forEach((sh) => {
+      if (!sh || sh.groupId !== el.groupId || !isShelfPanel(sh)) return;
+      const shTr = sh.transform || {};
+      if (Math.abs(Math.sin(shTr.rx || 0)) < 0.5) return; // tylko pozioma półka
+      const underY = (Number(shTr.y) || 0) - (Number(sh.thickness) || 18) / 2;
+      const sy = underY - (Number(sideTr.y) || 0) + h / 2;
+      if (sy < 10 || sy > h - 10) return;
+      [37, w - 37].forEach((hx) => {
+        if (hx < 5 || hx > w - 5) return;
+        if (hasCollision(arr, hx, sy, 5)) return;
+        if (nearHingeZone(arr, hx, sy)) return; // S270: bolce podpółkowe >= 25 mm od otworu zawiasu
+        pushIfValid(arr, w, h, { type: 'system32', side: 'face', faceSign, dia: 5, depth: 12, x: r1(hx), y: r1(sy) });
+      });
     });
   }
 
@@ -524,10 +711,12 @@ export function computeDrilling(elements, scopeSet, opts) {
 
 // ---------- etykiety typów otworów (PL/EN) ----------
 export const HOLE_TYPE_LABELS = {
-  'confirmat-face': { pl: 'Konfirmat — łeb (lico)', en: 'Confirmat — head (face)' },
-  'confirmat-edge': { pl: 'Konfirmat — krawędź', en: 'Confirmat — edge' },
-  'eccentric-cam': { pl: 'Mimośród — tarcza (kieszeń)', en: 'Eccentric — cam (pocket)' },
-  'eccentric-bolt': { pl: 'Mimośród — trzpień', en: 'Eccentric — bolt' },
+  // S164/S173: nazwy wprost mówią, co gdzie jest (mimośród Minifix 15: Ø5×12 w licu płyty A, tunel Ø8×34 w krawędzi B, kieszeń Ø15 w licu B od wewnątrz).
+  'confirmat-face': { pl: 'Konfirmat — otwór Ø8 pod łeb Ø9,5 Hex 4 wpuszczony równo z licem (nie wystaje; zakryty naklejką/zaślepką)', en: 'Confirmat — Ø8 hole for the Ø9.5 Hex 4 head recessed flush with the face (does not protrude; covered with a sticker/cap)' },
+  'confirmat-edge': { pl: 'Konfirmat — otwór Ø5 w krawędzi', en: 'Confirmat — Ø5 edge hole' },
+  'eccentric-cam': { pl: 'Mimośród — kieszeń Ø15 (lico płyty B, od wewnątrz)', en: 'Eccentric — Ø15 pocket (face of board B, inside)' },
+  'eccentric-face': { pl: 'Mimośród — otwór Ø5×12 w licu (śruba)', en: 'Eccentric — Ø5×12 face hole (bolt)' },
+  'eccentric-tunnel': { pl: 'Mimośród — tunel Ø8×34 w krawędzi (do tarczy)', en: 'Eccentric — Ø8×34 tunnel in edge (to cam)' },
   'through-face': { pl: 'Przelot — otwór na wylot (lico)', en: 'Through — through hole (face)' },
   'through-edge': { pl: 'Przelot — otwór na wylot (krawędź)', en: 'Through — through hole (edge)' },
   'hinge-cup': { pl: 'Zawias — miska Ø35', en: 'Hinge — cup Ø35' },
@@ -538,7 +727,7 @@ export const HOLE_TYPE_LABELS = {
   'hinge-clamp': { pl: 'Zawias szklany — zacisk', en: 'Glass hinge — clamp' },
   'handle': { pl: 'Uchwyt', en: 'Handle' },
   'runner': { pl: 'Prowadnica szuflady', en: 'Drawer runner' },
-  'dowel': { pl: 'Kołek', en: 'Dowel' },
+  'dowel': { pl: 'Kołek Ø8×30', en: 'Dowel Ø8×30' },
   'groove': { pl: 'Rowek pleców', en: 'Back groove' },
   'cutout': { pl: 'Wycięcie w blacie', en: 'Countertop cutout' }
 };
@@ -547,7 +736,8 @@ export const HOLE_TYPE_COLORS = {
   'confirmat-face': '#f2b84b',
   'confirmat-edge': '#f7d488',
   'eccentric-cam': '#7fb3ff',
-  'eccentric-bolt': '#b8d4ff',
+  'eccentric-face': '#b8d4ff',
+  'eccentric-tunnel': '#a8c8ff',
   'through-face': '#ff9f43',
   'through-edge': '#ffc078',
   'hinge-cup': '#ff7a7a',
@@ -562,6 +752,29 @@ export const HOLE_TYPE_COLORS = {
   'groove': '#c79cff',
   'cutout': '#ff9f43'
 };
+
+// Wersja czarno-biała (do druku): odcienie szarości zamiast kolorów akcentów.
+const HOLE_TYPE_MONO = {
+  'confirmat-face': '#000000',
+  'confirmat-edge': '#555555',
+  'eccentric-cam': '#222222',
+  'eccentric-face': '#777777',
+  'eccentric-tunnel': '#666666',
+  'through-face': '#000000',
+  'through-edge': '#555555',
+  'hinge-cup': '#000000',
+  'hinge-screw': '#888888',
+  'hinge-plate': '#333333',
+  'hinge-plate-10': '#000000',
+  'system32': '#bbbbbb',
+  'hinge-clamp': '#333333',
+  'handle': '#222222',
+  'runner': '#444444',
+  'dowel': '#777777',
+  'groove': '#000000',
+  'cutout': '#000000'
+};
+export function holeTypeMonoColor(type) { return HOLE_TYPE_MONO[type] || '#555555'; }
 
 export function holeTypeLabel(type, lang) {
   const l = HOLE_TYPE_LABELS[type];
@@ -679,72 +892,14 @@ export function buildPanelDXF(panel) {
   return out;
 }
 
-// ---------- schematyczna mapa SVG płyty ----------
-// panel: { nr, name, w, h, t, grain, holes }, tFun: (key)=>string, lang: 'pl'|'en'
-export function drillMapSVG(panel, tFun, lang) {
-  const w = Number(panel.w) || 0, h = Number(panel.h) || 0;
-  const holes = panel.holes || [];
-  const maxD = Math.max(w, h, 1);
-  const pad = Math.max(34, maxD * 0.07);
-  const VW = w + pad * 2, VH = h + pad * 2;
-  const fs = Math.max(9, maxD * 0.028);
-  const sw = Math.max(1, maxD * 0.004);
-  const cr = (dia) => Math.max(dia / 2, maxD * 0.009);
-  let svg = '<svg class="drill-map" viewBox="0 0 ' + r1(VW) + ' ' + r1(VH) + '" xmlns="http://www.w3.org/2000/svg">';
-  // obrys + wymiary
-  svg += '<rect x="' + pad + '" y="' + pad + '" width="' + w + '" height="' + h + '" fill="#23252d" stroke="#6f7686" stroke-width="' + r2(sw * 1.5) + '"/>';
-  // słój
-  if (panel.grain === 0 || panel.grain === 90) {
-    const cx = pad + w / 2, cy = pad + h / 2;
-    let x1, y1, x2, y2;
-    if (panel.grain === 0) { x1 = pad + w * 0.08; x2 = pad + w * 0.92; y1 = y2 = cy; }
-    else { y1 = pad + h * 0.08; y2 = pad + h * 0.92; x1 = x2 = cx; }
-    svg += '<line x1="' + r1(x1) + '" y1="' + r1(y1) + '" x2="' + r1(x2) + '" y2="' + r1(y2) + '" stroke="#5b6273" stroke-width="' + r2(sw) + '" stroke-dasharray="' + r1(fs * 1.2) + ' ' + r1(fs * 0.8) + '" opacity="0.7"/>';
-    const ax = panel.grain === 0 ? x2 : x1, ay = panel.grain === 0 ? y2 : y1;
-    const s = fs * 1.3;
-    svg += '<polyline points="' + [r1(ax - (panel.grain === 0 ? s : 0)), r1(ay - (panel.grain === 0 ? 0 : 0)), r1(ax), r1(ay), r1(ax - (panel.grain === 0 ? 0 : s)), r1(ay - (panel.grain === 0 ? 0 : -s))].join(' ') + '" fill="none" stroke="#5b6273" stroke-width="' + r2(sw) + '"/>';
-  }
-  // otwory
-  let n = 0;
-  holes.forEach((hole) => {
-    const col = HOLE_TYPE_COLORS[hole.type] || '#cccccc';
-    const x = pad + hole.x, y = pad + (h - hole.y); // SVG: y w dół, mapa: Y od dołu
-    if (hole.type === 'system32') {
-      // rzędy systemu 32: setki otworów — bez numerów, mniejsze kropki
-      const rs = Math.min(cr(hole.dia || 5) * 0.55, Math.max(1.4, maxD * 0.0035));
-      svg += '<circle cx="' + r1(x) + '" cy="' + r1(y) + '" r="' + r1(rs) + '" fill="' + col + '" fill-opacity="0.8"/>';
-      return;
-    }
-    n++;
-    if (hole.type === 'cutout') {
-      const rx0 = pad + (hole.x0 != null ? hole.x0 : hole.x - hole.w / 2);
-      const ry0 = pad + (h - ((hole.y0 != null ? hole.y0 : hole.y - hole.h / 2) + hole.h));
-      svg += '<rect x="' + r1(rx0) + '" y="' + r1(ry0) + '" width="' + r1(hole.w) + '" height="' + r1(hole.h) + '" rx="' + r1(hole.r || 0) + '" fill="none" stroke="' + col + '" stroke-width="' + r2(sw * 1.6) + '" stroke-dasharray="' + r1(fs * 0.8) + ' ' + r1(fs * 0.4) + '"/>';
-      return;
-    }
-    if (hole.type === 'groove') {
-      const x1 = pad + hole.x1, y1 = pad + (h - hole.y1), x2 = pad + hole.x2, y2 = pad + (h - hole.y2);
-      svg += '<line x1="' + r1(x1) + '" y1="' + r1(y1) + '" x2="' + r1(x2) + '" y2="' + r1(y2) + '" stroke="' + col + '" stroke-width="' + r1(Math.max(2, (hole.width || 4) * 0.6)) + '" stroke-dasharray="' + r1(fs * 0.9) + ' ' + r1(fs * 0.5) + '"/>';
-      svg += '<text x="' + r1(x1) + '" y="' + r1(y1 - fs * 0.5) + '" font-size="' + r1(fs * 0.85) + '" fill="' + col + '" text-anchor="start">' + n + '</text>';
-      return;
-    }
-    const rr = cr(hole.dia || 5);
-    const cy = y;
-    if (hole.side === 'edge') {
-      // otwór krawędziowy — romb na obrysie
-      const d = rr * 1.25;
-      svg += '<polygon points="' + [r1(x), r1(cy - d), r1(x + d), r1(cy), r1(x), r1(cy + d), r1(x - d), r1(cy)].join(' ') + '" fill="none" stroke="' + col + '" stroke-width="' + r2(sw * 1.4) + '"/>';
-      svg += '<circle cx="' + r1(x) + '" cy="' + r1(cy) + '" r="' + r1(d * 0.35) + '" fill="' + col + '"/>';
-    } else {
-      svg += '<circle cx="' + r1(x) + '" cy="' + r1(cy) + '" r="' + r1(rr) + '" fill="' + (hole.dia >= 15 ? 'none' : col) + '" fill-opacity="0.35" stroke="' + col + '" stroke-width="' + r2(sw * 1.35) + '"/>';
-      if (hole.dia >= 15) svg += '<circle cx="' + r1(x) + '" cy="' + r1(cy) + '" r="' + r1(rr * 0.28) + '" fill="' + col + '"/>';
-    }
-    const off = rr + fs * 0.35;
-    svg += '<text x="' + r1(x + off) + '" y="' + r1(cy - off * 0.4) + '" font-size="' + r1(fs * 0.85) + '" fill="#e8e9ec" font-weight="700">' + n + '</text>';
-  });
-  // opisy wymiarów
-  svg += '<text x="' + r1(pad + w / 2) + '" y="' + r1(pad - fs * 0.55) + '" font-size="' + r1(fs * 0.95) + '" fill="#c7ccd6" text-anchor="middle">' + Math.round(w) + ' mm</text>';
-  svg += '<text x="' + r1(pad - fs * 0.45) + '" y="' + r1(pad + h / 2) + '" font-size="' + r1(fs * 0.95) + '" fill="#c7ccd6" text-anchor="middle" transform="rotate(-90 ' + r1(pad - fs * 0.45) + ' ' + r1(pad + h / 2) + ')">' + Math.round(h) + ' mm</text>';
-  svg += '</svg>';
-  return svg;
+// ---------- rysunek warsztatowy płyty (S163) ----------
+// panel: { nr, name, w, h, t, grain, holes, edges/edgeBanding }, tFun: (key)=>string, lang: 'pl'|'en'
+// API bez zmian: zwraca SVG (przy otworach na obu stronach płyty — dwa SVG: lico + rewers).
+export function drillMapSVG(panel, tFun, lang, opts) {
+  return renderDrillMapSVG(panel, {
+    colors: HOLE_TYPE_COLORS,
+    monoColor: holeTypeMonoColor,
+    labelFn: (type) => holeTypeLabel(type, lang),
+    t: tFun
+  }, lang, opts);
 }

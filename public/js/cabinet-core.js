@@ -5,6 +5,9 @@ import * as THREE from 'three';
 import * as store from './store.js';
 import { t as tr } from './i18n.js';
 
+// S229: szklane skrzydło (witryna) to szyba 5 mm — nie płyta 18 mm, bez otworów Ø35/13 (zawiasy szklane zaciskowe).
+export const GLASS_DOOR_T = 5;
+
 export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
   return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, edgeBanding: eb ? { top: eb.top, bottom: eb.bottom, left: eb.left, right: eb.right } : { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: rx || 0, ry: ry || 0, rz: rz || 0 } };
 }
@@ -36,7 +39,9 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, f
   els.push(tplPanel(tr('n.rightSide'), fd, sideH, t, matId, w / 2 - t / 2, 0, fz, 0, Math.PI / 2, 0, ebSide));
   if (backType === 'mdf') {
     if (backMount === 'groove') {
-      els.push(tplPanel(tr('n.backMDF'), innerW, innerH, 3, 'm-mdf3', 0, 0, -d / 2 + 12, 0, 0, 0, ebNone));
+      const gb3 = tplPanel(tr('n.backMDF'), innerW, innerH, 3, 'm-mdf3', 0, 0, -d / 2 + 12, 0, 0, 0, ebNone);
+      gb3.backGroove = true;
+      els.push(gb3);
     } else {
       els.push(tplPanel(tr('n.backMDF'), w, h, 3, 'm-mdf3', 0, 0, -d / 2 - 1.5, 0, 0, 0, ebNone));
     }
@@ -79,8 +84,8 @@ export function addWardrobeAccessories(els, p, innerW, d, t, h, matId, cx, spanW
   }
 }
 
-// Rotacja (Euler XYZ) ustawiajaca lokalne +Z wzdluz boltDir (os trzpienia wchodzaca w plyte A)
-// i lokalne +X wzdluz camDir (przesuniecie srodka kieszeni tarczy w licu plyty A, prostopadle do boltDir).
+// Rotacja (Euler XYZ) ustawiajaca lokalne +Z wzdluz boltDir (os sruby wchodzaca w LICO plyty A)
+// i lokalne +X wzdluz camDir (normalna wewnetrznego lica plyty B z kieszenia tarczy, prostopadla do boltDir).
 export function connectionEuler(boltDir, camDir) {
   const z = boltDir.clone().normalize();
   const x = camDir.clone().sub(z.clone().multiplyScalar(camDir.dot(z)));
@@ -103,9 +108,10 @@ export function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverla
     [-1, 1].forEach((sz) => {
       let c;
       if (type === 'eccentric') {
-        // mimośrod: płyta A (z kieszenią tarczy i otworem Ø8) to płyta, do której przylega krawędź płyty B.
-        //  - topOverlap='top': blat/dno nachodzi na boki -> płyta A = blat/dno (od spodu/góry), płyta B = bok (krawędź górna/dolna)
-        //  - topOverlap='sides': blat/dno między bokami -> płyta A = bok (od wewnątrz), płyta B = blat/dno (krawędź boczna)
+        // S173: mimośród Minifix 15 — płyta A (lico bez tunelu) ma w LICU Ø5×12 (śruba) + 2× Ø8 (kołki),
+        // płyta B (krawędź przy złączu) ma w KRAWĘDZI tunel Ø8×34 + 2× Ø8, a w LICU od wnętrza kieszeń Ø15 (34 mm od krawędzi).
+        //  - topOverlap='top': blat/dno nachodzi na boki -> płyta A = wierzch/dno (spód/góra), płyta B = bok (krawędź górna/dolna)
+        //  - topOverlap='sides': blat/dno między bokami -> płyta A = bok (strona wewnętrzna), płyta B = wierzch/dno (krawędź boczna)
         if (topOverlap === 'top') {
           c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy * (h / 2 - t), z: sz * zoff });
           const boltDir = new THREE.Vector3(0, sy, 0);
@@ -159,6 +165,7 @@ export function makeDrawerEl(o) {
   el.boardThickness = o.boardThickness;
   if (o.bottomThickness != null) el.bottomThickness = o.bottomThickness;
   if (o.handle != null) el.handle = o.handle;
+  if (o.organizer != null) el.organizer = !!o.organizer;
   el.materialId = o.materialId;
   el.grain = 0;
   el.frontGrain = 0;

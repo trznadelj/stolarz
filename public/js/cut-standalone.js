@@ -1,6 +1,6 @@
 import { t, getLang } from './i18n.js';
 import {
-  packItems, cutDXF, cutCSV, cutListCSV, placedGrainAngle,
+  packItems, planPanels, chooseCutMode, cutDXF, cutCSV, cutListCSV, placedGrainAngle,
   DEFAULT_BOARD_W, DEFAULT_BOARD_H, DEFAULT_KERF, DEFAULT_TRIM,
   BOARD_FORMATS, CUT_CRITERIA, DEFAULT_CRITERION
 } from './cut.js';
@@ -8,6 +8,7 @@ import {
 var canvas = document.getElementById('canvas');
 var ctx = canvas.getContext('2d');
 var summaryEl = document.getElementById('summary');
+var modeNoteEl = document.getElementById('mode-note');
 var bwEl = document.getElementById('bw'), bhEl = document.getElementById('bh'), kerfEl = document.getElementById('kerf'), trimEl = document.getElementById('trim');
 var trimOnEl = document.getElementById('trimOn');
 var rotEl = document.getElementById('rot');
@@ -29,6 +30,8 @@ var trim = (data.trim != null && isFinite(Number(data.trim))) ? Math.max(0, Numb
   : ((saved.trim != null && isFinite(Number(saved.trim))) ? Math.max(0, Number(saved.trim)) : DEFAULT_TRIM);
 var criterion = CUT_CRITERIA.indexOf(saved.criterion) >= 0 ? saved.criterion : DEFAULT_CRITERION;
 var ignoreGrain = !!saved.ignoreGrain;
+var fmtMode = saved.fmtMode && (saved.fmtMode === 'auto' || saved.fmtMode === 'custom' || BOARD_FORMATS.some(function (f) { return f.id === saved.fmtMode; })) ? saved.fmtMode : 'auto';
+var modeInfo = null;
 
 function tf(key, vars) {
   var s = t(key);
@@ -47,10 +50,14 @@ function applyTexts() {
 function fillFormatSelect() {
   if (!fmtEl) return;
   fmtEl.innerHTML = '';
+  var a = document.createElement('option');
+  a.value = 'auto';
+  a.textContent = t('cut.format.auto');
+  fmtEl.appendChild(a);
   BOARD_FORMATS.forEach(function (f) {
     var o = document.createElement('option');
     o.value = f.id;
-    o.textContent = tf('cut.format.std'); // standardowy format 2800 × 2070 mm
+    o.textContent = t(f.nameKey || 'cut.format.std');
     fmtEl.appendChild(o);
   });
   var c = document.createElement('option');
@@ -60,6 +67,8 @@ function fillFormatSelect() {
 }
 function syncFormat() {
   if (!fmtEl) return;
+  if (fmtMode === 'auto') { fmtEl.value = 'auto'; return; }
+  if (fmtMode === 'custom') { fmtEl.value = 'custom'; return; }
   var match = BOARD_FORMATS.find(function (f) { return f.w === boardW && f.h === boardH; });
   fmtEl.value = match ? match.id : 'custom';
 }
@@ -87,7 +96,7 @@ function initControls() {
 function saveOpts() {
   try {
     localStorage.setItem('stolarz_cut_opts', JSON.stringify({
-      boardW: boardW, boardH: boardH, kerf: kerf, trim: trim, trimOn: trimOn,
+      boardW: boardW, boardH: boardH, kerf: kerf, trim: trim, trimOn: trimOn, fmtMode: fmtMode,
       rot: rotEl ? rotEl.checked : true, ignoreGrain: ignoreGrain, criterion: criterion
     }));
   } catch (e) {}
@@ -100,8 +109,6 @@ var scale = 0.3;
 var pad = 16;
 
 function compute() {
-  boardW = Number(bwEl.value) || DEFAULT_BOARD_W;
-  boardH = Number(bhEl.value) || DEFAULT_BOARD_H;
   kerf = Number(kerfEl.value) || DEFAULT_KERF;
   trimOn = trimOnEl ? !!trimOnEl.checked : true;
   trim = trimOn ? Math.max(0, Number(trimEl.value) || 0) : 0;
@@ -109,28 +116,58 @@ function compute() {
   criterion = criterionEl && CUT_CRITERIA.indexOf(criterionEl.value) >= 0 ? criterionEl.value : DEFAULT_CRITERION;
   ignoreGrain = ignoreGrainEl ? !!ignoreGrainEl.checked : false;
   var allowRot = rotEl ? !!rotEl.checked : true;
+
+  var plan;
+  modeInfo = null;
+  if (fmtMode === 'auto') {
+    modeInfo = chooseCutMode(panels, { kerf: kerf, trim: trim, allowRot: allowRot, ignoreGrain: ignoreGrain, criterion: criterion });
+    boardW = modeInfo.boardW;
+    boardH = modeInfo.boardH;
+    if (bwEl) bwEl.value = boardW;
+    if (bhEl) bhEl.value = boardH;
+    plan = modeInfo.plan;
+  } else {
+    boardW = Number(bwEl.value) || DEFAULT_BOARD_W;
+    boardH = Number(bhEl.value) || DEFAULT_BOARD_H;
+    plan = planPanels(panels, boardW, boardH, kerf, trim, { allowRot: allowRot, criterion: criterion, ignoreGrain: ignoreGrain });
+  }
+  largeItems = plan.oversize || [];
+  groups = plan.map(function (g) {
+    return { mat: g.mat, matId: g.matId, t: g.t, boards: g.boards, count: g.count };
+  });
   syncFormat();
   saveOpts();
-
-  var gm = new Map();
-  largeItems = [];
-  panels.forEach(function (p) {
-    var canRot = allowRot && (ignoreGrain || p.rotatable !== false);
-    var fits = (p.w <= boardW && p.h <= boardH) || (canRot && p.h <= boardW && p.w <= boardH);
-    if (p.large || !fits) { largeItems.push(p); return; }
-    var k = (p.matId || p.mat) + '|' + p.t;
-    if (!gm.has(k)) gm.set(k, { mat: p.mat, t: p.t, items: [] });
-    gm.get(k).items.push(p);
-  });
-  groups = [];
-  gm.forEach(function (g) {
-    groups.push({
-      mat: g.mat, t: g.t,
-      boards: packItems(g.items, boardW, boardH, kerf, trim, allowRot, { criterion: criterion, ignoreGrain: ignoreGrain })
-    });
-  });
   render();
   renderCutList();
+  renderModeNote();
+}
+
+function fmtNum(n) {
+  var lang = getLang();
+  try { return Number(n).toLocaleString(lang === 'pl' ? 'pl-PL' : 'en-US', { maximumFractionDigits: 2 }); }
+  catch (e) { return String(n).replace('.', ','); }
+}
+
+// Czytelny wynik trybu auto: połówka / N połówek = X płyty / pełna płyta.
+function modeNoteText() {
+  if (!modeInfo || (!groups.length && !largeItems.length)) return '';
+  if (modeInfo.mode === 'half') {
+    var n = modeInfo.halves || 0;
+    if (n <= 1) return tf('cut.mode.half', { w: boardW, h: boardH });
+    var key = n >= 5 ? 'cut.mode.halvesMany' : (n === 2 ? 'cut.mode.halvesOne' : 'cut.mode.halves');
+    return tf(key, { n: n, eq: fmtNum(n / 2) });
+  }
+  var s = tf('cut.mode.full', { w: boardW, h: boardH });
+  if (modeInfo.halfValid && modeInfo.halfHalves > 0) {
+    s += ' · ' + tf('cut.mode.fullCompare', { n: modeInfo.halfHalves, eq: fmtNum(modeInfo.halfHalves / 2) });
+  }
+  return s;
+}
+function renderModeNote() {
+  if (!modeNoteEl) return;
+  var s = modeNoteText();
+  modeNoteEl.textContent = s;
+  modeNoteEl.style.display = s ? '' : 'none';
 }
 
 function summary() {
@@ -188,7 +225,8 @@ function printPlan() {
     if (!w) { alert(t('cut.popupBlocked')); return; }
     var listStyle = 'h3{font-size:13px;margin:14px 0 4px}table{border-collapse:collapse;width:100%;margin-bottom:8px;font-size:11px}td,th{border:1px solid #999;padding:2px 5px;text-align:left}th{background:#eee}';
     w.document.open();
-    w.document.write('<!doctype html><html lang="' + getLang() + '"><head><meta charset="utf-8"><title>' + esc(t('cut.title')) + '</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#222}h1{font-size:18px;margin:0 0 6px}h2{font-size:15px;margin:16px 0 6px}p{font-size:13px;color:#333;margin:0 0 14px}img{max-width:100%;border:1px solid #bbb}' + listStyle + '</style></head><body><h1>' + esc(t('cut.title')) + '</h1><p>' + esc(summaryEl.textContent) + '</p><img src="' + img + '"><h2>' + esc(t('cut.cutList')) + '</h2>' + cutListHtml() + '</body></html>');
+    var noteTxt = modeNoteEl && modeNoteEl.textContent ? '<p><b>' + esc(modeNoteEl.textContent) + '</b></p>' : '';
+    w.document.write('<!doctype html><html lang="' + getLang() + '"><head><meta charset="utf-8"><title>' + esc(t('cut.title')) + '</title><style>body{font-family:Arial,Helvetica,sans-serif;margin:24px;color:#222}h1{font-size:18px;margin:0 0 6px}h2{font-size:15px;margin:16px 0 6px}p{font-size:13px;color:#333;margin:0 0 14px}img{max-width:100%;border:1px solid #bbb}' + listStyle + '</style></head><body><h1>' + esc(t('cut.title')) + '</h1><p>' + esc(summaryEl.textContent) + '</p>' + noteTxt + '<img src="' + img + '"><h2>' + esc(t('cut.cutList')) + '</h2>' + cutListHtml() + '</body></html>');
     w.document.close();
     setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 400);
   } catch (e) {}
@@ -353,11 +391,12 @@ function download(name, text, mime) {
 initControls();
 applyTexts();
 if (fmtEl) fmtEl.onchange = function () {
-  var f = BOARD_FORMATS.find(function (x) { return x.id === fmtEl.value; });
-  if (f) { bwEl.value = f.w; bhEl.value = f.h; }
+  fmtMode = fmtEl.value;
+  var f = BOARD_FORMATS.find(function (x) { return x.id === fmtMode; });
+  if (f) { bwEl.value = f.w; bhEl.value = f.h; boardW = f.w; boardH = f.h; }
   compute();
 };
-[bwEl, bhEl].forEach(function (el) { el.onchange = compute; });
+[bwEl, bhEl].forEach(function (el) { el.onchange = function () { if (fmtMode === 'auto') fmtMode = 'custom'; compute(); }; });
 if (trimOnEl) trimOnEl.onchange = compute;
 if (trimEl) trimEl.onchange = compute;
 kerfEl.onchange = compute;
@@ -378,7 +417,7 @@ if (cl) cl.onclick = function () {
   if (!sec.classList.contains('hidden')) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
 
-window.__cutState = function () { return { groups: groups, layout: layout, scale: scale, boardW: boardW, boardH: boardH, pad: pad, criterion: criterion, trim: trim, ignoreGrain: ignoreGrain }; };
+window.__cutState = function () { return { groups: groups, layout: layout, scale: scale, boardW: boardW, boardH: boardH, pad: pad, criterion: criterion, trim: trim, ignoreGrain: ignoreGrain, fmtMode: fmtMode, mode: modeInfo ? modeInfo.mode : null, halves: modeInfo ? modeInfo.halves : 0, sheets: modeInfo ? modeInfo.sheets : null, modeNote: modeNoteEl ? modeNoteEl.textContent : '' }; };
 window.__cutDrag = function () { return drag ? { nr: drag.p.nr, x: drag.p.x, y: drag.p.y } : null; };
 window.__cutFind = function (x, y) { var L = findBoard(x, y); return L ? layout.indexOf(L) : -1; };
 compute();

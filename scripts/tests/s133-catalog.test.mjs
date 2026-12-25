@@ -149,18 +149,18 @@ test('S133: katalog elementów (JSON) - spójność id, nazw PL/EN, wymiarów i 
   for (const e of json) {
     assert.ok(!ids.has(e.id), 'duplikat id: ' + e.id);
     ids.add(e.id);
-    assert.ok(e.category === 'faucet' || e.category === 'tile', e.id + ': kategoria');
+    assert.ok(['faucet', 'tile', 'handles', 'knobs'].indexOf(e.category) >= 0, e.id + ': kategoria');
     assert.ok(e.name && e.name.pl && e.name.en, e.id + ': nazwa PL/EN');
     assert.equal(tIn(e.labelKey, 'pl'), e.name.pl, e.id + ': i18n PL zgodne z katalogiem');
     assert.equal(tIn(e.labelKey, 'en'), e.name.en, e.id + ': i18n EN zgodne z katalogiem');
     assert.ok(e.dimensions && e.dimensions.width > 0 && e.dimensions.height > 0 && e.dimensions.depth > 0, e.id + ': wymiary');
     assert.ok(Array.isArray(e.colors) && e.colors.length > 0 && e.colors.includes(e.defaultColor), e.id + ': kolory');
     assert.ok(!('price' in e) && !('cost' in e) && !('cena' in e), e.id + ': bez cen zakupu');
-    assert.ok(e.proc === null || e.proc === 'faucet', e.id + ': proc');
+    assert.ok(e.proc === null || e.proc === 'faucet' || e.proc === 'handle', e.id + ': proc');
     assert.ok(e.model === null && (e.proc || e.category === 'tile'), e.id + ': źródło geometrii (proc dla kranów, format dla kafelków)');
   }
   assert.equal(catalog.catalogByCategory('faucet').length, 5);
-  assert.equal(catalog.catalogByCategory('tile').length, 5);
+  assert.equal(catalog.catalogByCategory('tile').length, catalog.TILE_FORMATS.length);
   assert.ok(catalog.catalogEntryById('tile-30x60'));
   assert.equal(catalog.catalogEntryById('nie-ma'), null);
   assert.ok(catalog.ELEMENT_CATEGORIES.some((c) => c.id === 'faucet') && catalog.ELEMENT_CATEGORIES.some((c) => c.id === 'tile'));
@@ -175,8 +175,8 @@ test('S133: katalog elementów (JSON) - spójność id, nazw PL/EN, wymiarów i 
 });
 
 test('S133: kafelki - formaty, style, fuga, orientacja i okres powtórzenia tekstury', () => {
-  assert.deepEqual(catalog.TILE_FORMATS.map((f) => f.id), ['10x10', '20x20', '30x60', '60x30', 'mosaic25']);
-  assert.deepEqual(catalog.TILE_STYLES.map((s) => s.id), ['white', 'cream', 'bottleGreen', 'pompeian', 'marble', 'terrazzo']);
+  assert.deepEqual(catalog.TILE_FORMATS.map((f) => f.id), ['10x10', '20x20', '30x30', '30x60', '60x30', 'mosaic25', 'metro', '60x120', '120x120']);
+  assert.deepEqual(catalog.TILE_STYLES.map((s) => s.id), ['white', 'cream', 'bottleGreen', 'pompeian', 'marble', 'terrazzo', 'travertine', 'sandstone']);
   assert.equal(catalog.normalizeTileStyle('nie-ma'), 'white');
   assert.equal(catalog.normalizeTileFormat('nie-ma'), '30x60');
   assert.equal(catalog.normalizeTileOrient('nie-ma'), 'h');
@@ -217,7 +217,7 @@ test('S133: kafelki - formaty, style, fuga, orientacja i okres powtórzenia teks
   assert.equal(custom.color, '#123456');
   assert.equal(catalog.tileSpecFor({ style: 'bottleGreen' }).color, '#2f5d4a');
   const nb = catalog.normalizeTileBand({ style: 'zly', format: 'zly', orient: 'x', grout: 'x' });
-  assert.deepEqual(nb, { style: 'white', format: '30x60', orient: 'h', grout: 'light' });
+  assert.deepEqual(nb, { style: 'white', format: '30x60', orient: 'h', grout: 'light', bandType: 'tiles', bond: 'stack' });
 });
 
 test('S133: integracja - panel Pomieszczenie, i18n, wyszukiwanie dekoracji i ikony', () => {

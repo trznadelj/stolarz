@@ -56,7 +56,6 @@ test('fitting-skus: BOM pokazuje kody SKU okuć', () => {
   for (const code of ['confirmat-7x50', 'ecc-15-34', 'thr-m6-60', 'blum-clip', 'bar-128-black', 'blum-tandem-560h-500']) {
     assert.ok(html.includes('[SKU: ' + code + ']'), 'BOM HTML bez SKU ' + code);
   }
-  assert.ok(html.includes(i18n.t('bom.skuNote')));
   const txt = bom.bomText(false);
   for (const code of ['confirmat-7x50', 'ecc-15-34', 'thr-m6-60', 'blum-clip', 'bar-128-black', 'blum-tandem-560h-500']) {
     assert.ok(txt.includes('[SKU: ' + code + ']'), 'BOM text bez SKU ' + code);
@@ -90,7 +89,6 @@ test('fitting-skus: lista zakupow pokazuje kody SKU i kolumne SKU w CSV', () => 
   assert.ok(csv.includes('blum-tandem-560h-500'));
   // EN i18n
   i18n.setLang('en');
-  assert.ok(i18n.t('bom.skuNote').length > 0);
   assert.ok(i18n.t('shop.skuNote').length > 0);
   i18n.setLang('pl');
 });

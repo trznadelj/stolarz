@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
 const ICONS = path.join(PUBLIC, 'icons');
 const EDGE = process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const KINDS = ['mebel-generyczny', 'szafka', 'szafa', 'regal', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna', 'szafka-wiszaca', 'witryna', 'slupek', 'szafa-przesuwna', 'biurko', 'biurko-sz', 'lozko', 'lozeczko', 'stol', 'krzeslo', 'polka-wiszaca', 'kwiatek', 'donica', 'telewizor', 'telewizor-32', 'telewizor-65', 'telewizor-75', 'mikrofalowka', 'obraz', 'wazon', 'wazon-kwiaty', 'poduszki', 'dywan', 'laptop', 'ksiazka', 'ksiazki', 'lampka', 'krzeslo-model', 'fotel-biurowy', 'lampa-sufitowa', 'kuchenka-indukcyjna', 'zlew', 'lodowka', 'okap', 'lamele', 'blat', 'cokol', 'lozko-pojemnik', 'panel-tv', 'garderoba', 'szafka-pod-skos', 'szafka-cargo', 'szafka-cargo-wysoka', 'szafka-kuchenna', 'szuflady-kuchnia', 'szafka-przedpokoj', 'gniazdko', 'gniazdko-podwojne', 'przelacznik', 'przelacznik-podwojny', 'sofa-3', 'sofa-2', 'kot', 'fotel', 'drukarka', 'piekarnik', 'szafka-pod-piekarnik', 'wc', 'pralka', 'lustro', 'prysznic', 'wiertarka', 'skrzynka', 'dywanik', 'monitor', 'kontener', 'tablica-narzedzi', 'szafka-lustro', 'roleta', 'zaluzje', 'talerze', 'stojak-noze', 'klawiatura', 'myszka', 'monstera-duza', 'monstera-srednia', 'monstera-mala', 'szczotka-wc', 'okap-podszafkowy', 'blenda', 'szafka-narozna', 'blat-narozny', 'szafka-pod-okap', 'szafka-kosz', 'obudowa-lodowki', 'zmywarka', 'mikrofala', 'lodowka-do-zabudowy', 'krzeslo-jadalniane', 'stol-jadalniany', 'kosz-na-pranie', 'suszarka', 'suszarka-bebnowa', 'plafon', 'zyrandol', 'lampa-wiszaca', 'bieznik', 'wieszak-reczniki', 'kosz-na-smieci', 'bateria', 'bateria-scienna', 'czajnik', 'toster', 'fartuch', 'uchwyt-scienny', 'deska-do-prasowania', 'stojak-na-opony', 'obraz-botanika', 'obraz-geometryczny', 'obraz-pejzaz', 'zaslony', 'fotel-gamingowy', 'zabawki', 'tablica-dziecieca', 'przewijak', 'wanna', 'mozaika', 'kosmetyki', 'deska-do-krojenia', 'chleb', 'ekspres-do-kawy', 'ekspres-przelewowy', 'kwiaty-w-wazonie', 'miska-z-owocami', 'butelka-wina', 'czajnik-tradycyjny', 'stos-talerzy', 'mlynek-do-pieprzu', 'sloik', 'grzejnik-600x1000', 'grzejnik-500x800', 'grzejnik-300x600', 'grzejnik-600x1200', 'grzejnik-drabinkowy', 'rury-grzejnik', 'rury-pion', 'rury-poziom', 'kratka-wentylacyjna', 'kratka-sufitowa'];
+const KINDS = ['mebel-generyczny', 'szafka', 'szafa', 'regal', 'komoda', 'komoda-d', 'komoda-mix', 'rtv', 'nocna', 'szafka-wiszaca', 'witryna', 'slupek', 'szafa-przesuwna', 'biurko', 'biurko-sz', 'lozko', 'lozeczko', 'stol', 'krzeslo', 'polka-wiszaca', 'kwiatek', 'donica', 'telewizor', 'telewizor-32', 'telewizor-65', 'telewizor-75', 'mikrofalowka', 'obraz', 'wazon', 'wazon-kwiaty', 'storczyk', 'skrzydlokwiat', 'palma', 'fikus', 'suchiatki', 'poduszki', 'dywan', 'laptop', 'ksiazka', 'ksiazki', 'lampka', 'krzeslo-model', 'fotel-biurowy', 'lampa-sufitowa', 'kuchenka-indukcyjna', 'zlew', 'lodowka', 'okap', 'lamele', 'blat', 'cokol', 'lozko-pojemnik', 'panel-tv', 'garderoba', 'szafka-pod-skos', 'szafka-cargo', 'szafka-cargo-wysoka', 'szafka-kuchenna', 'szuflady-kuchnia', 'szafka-przedpokoj', 'gniazdko', 'gniazdko-podwojne', 'przelacznik', 'przelacznik-podwojny', 'sofa-3', 'sofa-2', 'kot', 'fotel', 'drukarka', 'piekarnik', 'szafka-pod-piekarnik', 'wc', 'pralka', 'lustro', 'prysznic', 'wiertarka', 'skrzynka', 'dywanik', 'monitor', 'kontener', 'tablica-narzedzi', 'szafka-lustro', 'roleta', 'zaluzje', 'talerze', 'stojak-noze', 'klawiatura', 'myszka', 'monstera-duza', 'monstera-srednia', 'monstera-mala', 'szczotka-wc', 'okap-podszafkowy', 'blenda', 'szafka-narozna', 'blat-narozny', 'szafka-pod-okap', 'szafka-kosz', 'obudowa-lodowki', 'zmywarka', 'mikrofala', 'lodowka-do-zabudowy', 'krzeslo-jadalniane', 'stol-jadalniany', 'kosz-na-pranie', 'suszarka', 'suszarka-bebnowa', 'plafon', 'zyrandol', 'zyrandol-papierowy', 'lampa-wiszaca', 'bieznik', 'wieszak-reczniki', 'kosz-na-smieci', 'bateria', 'bateria-scienna', 'czajnik', 'toster', 'fartuch', 'uchwyt-scienny', 'deska-do-prasowania', 'stojak-na-opony', 'obraz-botanika', 'obraz-geometryczny', 'obraz-pejzaz', 'zaslony', 'fotel-gamingowy', 'zabawki', 'tablica-dziecieca', 'przewijak', 'wanna', 'mozaika', 'kosmetyki', 'deska-do-krojenia', 'chleb', 'ekspres-do-kawy', 'ekspres-przelewowy', 'kwiaty-w-wazonie', 'miska-z-owocami', 'butelka-wina', 'czajnik-tradycyjny', 'stos-talerzy', 'mlynek-do-pieprzu', 'sloik', 'grzejnik-600x1000', 'grzejnik-500x800', 'grzejnik-300x600', 'grzejnik-600x1200', 'grzejnik-drabinkowy', 'rury-grzejnik', 'rury-pion', 'rury-poziom', 'kratka-wentylacyjna', 'kratka-sufitowa', 'miska-dla-kota', 'mikrofala-do-zabudowy', 'ociekacz', 'reling', 'kinkiet', 'lampa-podlogowa', 'lampka-salonowa', 'plafon-ring', 'wlacznik-swiatla', 'szafka-narozna-128', 'szafka-narozna-128-lemans', 'szafka-narozna-128-magic', 'szafka-slepy', 'slupek-piekarnik', 'slupek-cargo-agd', 'lodowka-podblatowa', 'robot-kuchenny', 'mikser', 'airfryer', 'blender', 'suszarka-do-wlosow', 'patelnia', 'garnek', 'ramka-gniazdo-wlacznik', 'krzeslo-tapicerowane', 'krzeslo-rattan', 'krzeslo-drewniane', 'krzeslo-biurowe-ergonomiczne', 'stolek-barkowy', 'fotel-nowoczesny', 'swiece', 'dyfuzor-zapachowy', 'kosz-wiklinowy', 'kubek', 'dzbanek', 'tacka'];
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.wasm': 'application/wasm' };
 
@@ -32,6 +32,7 @@ await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const port = srv.address().port;
 
 const browser = await launch({ executablePath: EDGE, headless: true, args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
+  let failed = false;
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 512, height: 512 });
@@ -43,11 +44,15 @@ try {
     await page.goto(`http://127.0.0.1:${port}/?icon=${kind}`, { waitUntil: 'load', timeout: 60000 });
     await new Promise((r) => setTimeout(r, 900));
     const canvas = await page.$('#canvas');
-    if (!canvas) { console.error('brak #canvas dla ' + kind); continue; }
+    if (!canvas) { console.error('brak #canvas dla ' + kind); failed = true; continue; }
     await canvas.screenshot({ path: path.join(ICONS, kind + '.png') });
     console.log('ok', kind);
   }
 } finally {
-  await browser.close();
-  srv.close();
+  // S298: twardy limit na zamykanie przeglądarki (headless Chromium potrafi wisieć)
+  const bp = (typeof browser.process === 'function') ? browser.process() : null;
+  await Promise.race([browser.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+  try { if (bp && !bp.killed) bp.kill('SIGKILL'); } catch (e) {}
+  try { srv.close(); if (typeof srv.closeAllConnections === 'function') srv.closeAllConnections(); } catch (e) {}
+  process.exit(failed ? 1 : 0);
 }

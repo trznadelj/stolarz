@@ -22,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 const check = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!cond) failed = true; };
 
-const ALL_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'btn-gltf', 'btn-cmd', 'btn-elevations', 'btn-bom', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-vr', 'btn-help', 'btn-install-pwa', 'btn-login', 'btn-register', 'btn-logout'];
+const ALL_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'btn-gltf', 'btn-cmd', 'btn-elevations', 'btn-bom', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-help', 'btn-install-pwa', 'btn-login', 'btn-register', 'btn-logout'];
 
 const browser = await launch({
   executablePath: BROWSER, headless: 'new',
@@ -260,7 +260,7 @@ try {
   await page.evaluate(() => document.querySelector('#file-menu [data-fm-view]:not(.hidden) [data-fm-back]').click());
   await sleep(100);
   await clickGroup(page, 'help');
-  check(!(await isVisible(page, '#btn-learn-menu')) && !(await isVisible(page, '#btn-vr')) && (await isVisible(page, '#btn-lang-menu')), 'desktop: profil dom ukrywa Tryb nauki/VR w Pomocy');
+  check(!(await isVisible(page, '#btn-learn-menu')) && !(await page.$('#btn-vr')) && (await isVisible(page, '#btn-lang-menu')), 'desktop: profil dom ukrywa Tryb nauki (VR/AR usuniete z Pomocy w S272)');
   await page.evaluate(() => document.getElementById('file-menu').classList.add('hidden'));
   // pusta grupa (wszystkie pozycje ukryte) znika z rootu
   await page.evaluate(() => {

@@ -4,11 +4,29 @@ import { elementGroups } from './scene.js';
 import { t } from './i18n.js';
 import { slidingSystemById } from './sliding-systems.js';
 import { drawerSystemFor, runnerLengthOf, isStandardRunnerLength, normalizeRunnerLength } from './drawer-systems.js';
-import { hingeCountForHeight } from './hinge.js';
+import { hingeCountForDoor } from './hinge.js';
 import { runStandardsCheck } from './standards.js';
 import { isConnType, connectorSpec } from './connectors.js';
+import { eccentricCamLayout } from './drilling.js';
 import { windowDims } from './window-types.js';
+import { SILL_THICK, SILL_PROTRUSION } from './window-sill.js';
 import { wallHangOpeningConflicts } from './decorations.js';
+import { doorSwingLimit, doorSwingObstacles } from './door-swing.js';
+export { doorSwingLimit };
+
+// S234b/S241: ten sam wyjątek co scene.collisionPairExempt — blat (monolit L/U i zwykłe płyty blatów)
+// nie koliduje z korpusami kuchni pod sobą (AABB monolitu obejmuje wnękę U/słupek, choć geometria ma wycięcie).
+function overlapExempt(a, b) {
+  if (!a || !b) return false;
+  const ga = a.groupId && store.getGroup ? store.getGroup(a.groupId) : null;
+  const gb = b.groupId && store.getGroup ? store.getGroup(b.groupId) : null;
+  const topA = !!(a.isCountertop || (ga && ga.kitchenPart === 'countertop'));
+  const topB = !!(b.isCountertop || (gb && gb.kitchenPart === 'countertop'));
+  if (topA && topB && ga && gb && ga.id === gb.id) return true; // pętle tego samego monolitu
+  const cabA = !!(ga && ga.kitchenRun && ga.kitchenItemId && ga.kitchenPart !== 'countertop');
+  const cabB = !!(gb && gb.kitchenRun && gb.kitchenItemId && gb.kitchenPart !== 'countertop');
+  return (topA && cabB) || (topB && cabA);
+}
 
 function box(id) {
   const g = elementGroups.get(id);
@@ -26,8 +44,8 @@ function box(id) {
 }
 
 const DECOR_TYPES = ['model', 'decor', 'decoration'];
-const WALL_ELECTRIC_APPLIANCES = ['socket', 'socket2', 'switch', 'switch2'];
-const INTERNAL_APPLIANCES = ['hanger', 'hanger-rail', 'cargo-basket', 'waste-bin'];
+const WALL_ELECTRIC_APPLIANCES = ['socket', 'socket2', 'switch', 'switch2', 'wall-switch', 'socket-switch'];
+const INTERNAL_APPLIANCES = ['hanger', 'hanger-rail', 'cargo-basket', 'waste-bin', 'dish-drainer', 'reling'];
 // Minimalne przenikanie w każdej osi (mm): pomija styk, tolerancje montażowe i cienkie płyty (18 mm).
 const DECOR_MIN_PEN = 20;
 
@@ -68,11 +86,30 @@ export function decorFurnitureClashes(decorBoxes, furniBoxes) {
         }
       });
     }
+    // Zlew stojący na szafce kuchennej (bezownicowej): misa wchodzi w korpus szafki — to nie kolizja.
+    let sinkBaseGroups = null;
+    if (el.appliance === 'sink') {
+      furniBoxes.forEach((f) => {
+        const se = f.el, sb = f.b;
+        if (!se || !sb || !se.groupId) return;
+        const g = store.getGroup ? store.getGroup(se.groupId) : null;
+        const k = g && g.assembly && g.assembly.kind;
+        if (k !== 'szafka-kuchenna' && k !== 'szafka-pod-zlew') return;
+        const ox = Math.min(b.max.x, sb.max.x) - Math.max(b.min.x, sb.min.x);
+        const oz = Math.min(b.max.z, sb.max.z) - Math.max(b.min.z, sb.min.z);
+        if (ox > DECOR_MIN_PEN && oz > DECOR_MIN_PEN) {
+          if (!sinkBaseGroups) sinkBaseGroups = new Set();
+          sinkBaseGroups.add(se.groupId);
+        }
+      });
+    }
     for (const f of furniBoxes) {
       const se = f.el, sb = f.b;
       if (!se || !sb || el.id === se.id) continue;
+      if (se.noCollide) continue; // S244: elementy ścienne z noCollide (deska parapetu, półki) nie liczą się jako meble
       if (el.groupId && se.groupId && el.groupId === se.groupId) continue; // ta sama grupa meblowa
       if (insetGroups && se.groupId && insetGroups.has(se.groupId)) continue; // zlew wbudowany w grupę z wycięciem
+      if (sinkBaseGroups && se.groupId && sinkBaseGroups.has(se.groupId)) continue; // zlew na szafce kuchennej
       if (se.type === 'door' && !se.groupId) continue; // skrzydło drzwi pomieszczenia (nie mebel)
       // Zlew i płyta indukcyjna są wbudowane w wycięcie blatu (misa / korpus wchodzą pod blat) — to nie kolizja.
       if (se.isCountertop && (el.appliance === 'sink' || el.appliance === 'cooktop')) continue;
@@ -88,6 +125,78 @@ export function decorFurnitureClashes(decorBoxes, furniBoxes) {
     }
   }
   return out;
+}
+
+// S248: kran/bateria (także bateria wbudowana w zlew) vs parapet/okno.
+// Grubość ściany pomieszczenia w scenie (scene.js: th = 20) — lico ściany jest 20 mm w głąb od krawędzi pokoju.
+const ROOM_WALL_T = 20;
+
+// Głębokość bryły od lica ściany (d > 0 w stronę wnętrza pokoju) dla danej ściany.
+function wallDepthRange(b, wall, room) {
+  const hw = room.width / 2 - ROOM_WALL_T, hd = room.depth / 2 - ROOM_WALL_T;
+  if (wall === 'front') return [hd - b.max.z, hd - b.min.z];
+  if (wall === 'back') return [b.min.z + hd, b.max.z + hd];
+  if (wall === 'left') return [b.min.x + hw, b.max.x + hw];
+  return [hw - b.max.x, hw - b.min.x]; // right
+}
+
+// Strefa okna: w świetle otworu (wzdłuż ściany), od spodu parapetu (sill - SILL_THICK; bez parapetu od 0)
+// do góry okna (sill + h), na głębokości od lica ściany do zewnętrznej krawędzi parapetu (SILL_PROTRUSION = 70 mm).
+export function faucetThroughWindow(b, o, room) {
+  if (!b || !o || o.type !== 'window' || !room) return false;
+  const rw = Number(room.width) || 0, rd = Number(room.depth) || 0;
+  if (!(rw > 0) || !(rd > 0)) return false;
+  const alongX = o.wall === 'front' || o.wall === 'back';
+  const len = alongX ? rw : rd;
+  const c = ((o.pos == null ? 0.5 : o.pos) - 0.5) * len;
+  const wd = windowDims(o);
+  const c0 = c - wd.w / 2, c1 = c + wd.w / 2;
+  const s0 = alongX ? b.min.x : b.min.z, s1 = alongX ? b.max.x : b.max.z;
+  if (Math.min(s1, c1) - Math.max(s0, c0) <= 0) return false;
+  const sill = Math.max(0, wd.sill);
+  const y0 = sill > 0 ? sill - SILL_THICK : 0;
+  const y1 = sill + wd.h;
+  if (Math.min(b.max.y, y1) - Math.max(b.min.y, y0) <= 0) return false;
+  const dr = wallDepthRange(b, o.wall, { width: rw, depth: rd });
+  return Math.min(dr[1], SILL_PROTRUSION) - Math.max(dr[0], 0) > 0;
+}
+
+// S248: deska parapetu (panel przy oknie, na wysokości parapetu, w świetle okna) — pełna bryła parapetu.
+// Np. szersza dębowa deska parapetu w demie szałwiowym (200 mm od ściany, ponad standardowe 70 mm).
+export function faucetHitsSillBoard(b, pb, o, room) {
+  if (!b || !pb || !o || o.type !== 'window' || !room) return false;
+  const rw = Number(room.width) || 0, rd = Number(room.depth) || 0;
+  if (!(rw > 0) || !(rd > 0)) return false;
+  const wd = windowDims(o);
+  const sill = Math.max(0, wd.sill);
+  if (!(sill > 0)) return false; // drzwi balkonowe bez parapetu — tylko strefa otworu (faucetThroughWindow)
+  const alongX = o.wall === 'front' || o.wall === 'back';
+  const len = alongX ? rw : rd;
+  const c = ((o.pos == null ? 0.5 : o.pos) - 0.5) * len;
+  const c0 = c - wd.w / 2, c1 = c + wd.w / 2;
+  const p0 = alongX ? pb.min.x : pb.min.z, p1 = alongX ? pb.max.x : pb.max.z;
+  if (Math.min(p1, c1) - Math.max(p0, c0) <= 0) return false;
+  if (pb.max.y < sill - 120 || pb.min.y > sill + 40) return false; // deska leży tuż pod dolną krawędzią okna
+  const ox = Math.min(b.max.x, pb.max.x) - Math.max(b.min.x, pb.min.x);
+  const oy = Math.min(b.max.y, pb.max.y) - Math.max(b.min.y, pb.min.y);
+  const oz = Math.min(b.max.z, pb.max.z) - Math.max(b.min.z, pb.min.z);
+  return ox > 0 && oy > 0 && oz > 0;
+}
+
+// Bryła samej baterii/kranu: meshe oznaczone faucetPart (bateria) lub sinkPart === 'faucet' (bateria wbudowana w zlew).
+function faucetPartBox(g) {
+  if (!g) return null;
+  g.updateMatrixWorld(true);
+  const b = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  g.traverse((o) => {
+    if (!o.isMesh || o.userData.isHardware || o.userData.noCollide) return;
+    if (!o.userData.faucetPart && o.userData.sinkPart !== 'faucet') return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+    b.union(tmp);
+  });
+  return b.isEmpty() ? null : b;
 }
 
 // ── Pomocnicze funkcje reguł DRC (czyste — testowane jednostkowo) ──
@@ -164,47 +273,6 @@ export function drawersWithoutTop(drawers, panels, opts) {
   return out;
 }
 
-// Kąt otwarcia skrzydła drzwi szafki, przy którym skrzydło dotyka przeszkody (w planie, AABB).
-// door: { x, z, width, thickness, ry, hingeSide }; obstacles: [{ minX, maxX, minZ, maxZ, label }].
-// Zwraca { blocked, angle, obstacle } — angle to pierwszy kąt (co 5°) z kolizją lub maxAngle.
-export function doorSwingLimit(door, obstacles, opts) {
-  const w = Number(door && door.width) || 0;
-  if (w <= 0) return { blocked: false, angle: 90, obstacle: null };
-  const thk = Number(door.thickness) || 18;
-  const eul = new THREE.Euler(Number(door.rx) || 0, Number(door.ry) || 0, Number(door.rz) || 0, 'XYZ');
-  const axV = new THREE.Vector3(1, 0, 0).applyEuler(eul);
-  const azV = new THREE.Vector3(0, 0, 1).applyEuler(eul);
-  const axx = axV.x, axz = axV.z, azx = azV.x, azz = azV.z;
-  const sign = door.hingeSide === 'right' ? 1 : -1;
-  const hx = sign * (w / 2);
-  const maxAngle = (opts && opts.maxAngle) || 90;
-  const step = (opts && opts.step) || 5;
-  const fxList = [-0.5, -0.35, -0.2, 0, 0.2, 0.35, 0.5];
-  const fzList = [-0.5, 0.5];
-  for (let deg = step; deg <= maxAngle; deg += step) {
-    const ang = sign * deg * Math.PI / 180;
-    const ca = Math.cos(ang), sa = Math.sin(ang);
-    for (let fi = 0; fi < fxList.length; fi++) {
-      for (let zi = 0; zi < fzList.length; zi++) {
-        const x = fxList[fi] * w, z = fzList[zi] * thk;
-        const dx = x - hx, dz = z;
-        const rx = dx * ca + dz * sa + hx;
-        const rz = -dx * sa + dz * ca;
-        const wx = (door.x || 0) + rx * axx + rz * azx;
-        const wz = (door.z || 0) + rx * axz + rz * azz;
-        for (let oi = 0; oi < (obstacles || []).length; oi++) {
-          const ob = obstacles[oi];
-          if (wx > ob.minX && wx < ob.maxX && wz > ob.minZ && wz < ob.maxZ) {
-            return { blocked: true, angle: deg, obstacle: ob };
-          }
-        }
-      }
-    }
-  }
-  return { blocked: false, angle: maxAngle, obstacle: null };
-}
-
-// Czy gniazdko/przełącznik (obwiednia 3D b) leży na otworze drzwiowym (skrzydło drzwi pokoju: os, pozycja, wymiary).
 export function electricalBoxOnDoor(b, door) {
   if (!b || !door) return false;
   const w = door.width || 0, h = door.height || 0;
@@ -468,6 +536,8 @@ export function runDRC() {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
       if (a.el.noCollide || b.el.noCollide) continue; // płyty ścięte/skośne (szafa pod skosem) — obwiednie AABB kłamią
+      // S241/S234b: blat (monolit L/U i płyty blatów) nie koliduje z korpusami kuchni pod sobą — jak w detectCollisions (scene.js).
+      if (overlapExempt(a.el, b.el)) continue;
       const ox = Math.min(a.b.max.x, b.b.max.x) - Math.max(a.b.min.x, b.b.min.x);
       const oy = Math.min(a.b.max.y, b.b.max.y) - Math.max(a.b.min.y, b.b.min.y);
       const oz = Math.min(a.b.max.z, b.b.max.z) - Math.max(a.b.min.z, b.b.min.z);
@@ -565,8 +635,6 @@ export function runDRC() {
     const drill = c.type === 'confirmat' ? screw.clone().negate() : screw;
     const spec = connectorSpec(c);
     const res = { bolt: false, cam: false, camOuter: false, camThin: false, glass: false, edge: 999, through: 0 };
-    const camWorld = new THREE.Vector3(0, 0, -6).applyQuaternion(Cq).add(Cpos);
-    const camAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(Cq);
     panelInfo.forEach(({ el: p, pos: Ppos, q: Pq, invQ }) => {
       const w = p.width || 0, h = p.height || 0, t = p.thickness || 18;
       if (!w || !h) return;
@@ -599,53 +667,33 @@ export function runDRC() {
         return;
       }
       if (c.type === 'eccentric') {
-        // Mimośród: płyta A ma w licu otwór Ø8 (łeb) + kieszeń tarczy przesuniętą o camOffset;
-        // płyta B ma otwór Ø boltDia × boltLen w krawędzi, wkręcany w głąb płyty B (kierunek −boltDir).
-        const boltW = new THREE.Vector3(0, 0, 1).applyQuaternion(Cq);
-        const offW = new THREE.Vector3(1, 0, 0).applyQuaternion(Cq);
-        const bLocal = boltW.clone().applyQuaternion(invQ).normalize();
+        // S173 (Minifix 15): płyta B (z krawędzią) ma tunel Ø8×34 w KRAWĘDZI i kieszeń Ø15×14 w LICU od wnętrza
+        // (środek 34 mm od krawędzi, na osi tunelu); płyta A ma w LICU śrubę Ø5×12 + 2× Ø8 na kołki.
         const glassPanel = p.materialId === 'm-glass4' || p.materialId === 'm-mirror' || t < 8;
-        if (Math.abs(bLocal.z) > 0.75) {
-          const faceSign = Math.sign(cLocal.z || 1);
-          const inward = bLocal.z * (-faceSign);
-          const nearFace = Math.abs(Math.abs(cLocal.z) - t / 2) <= 10;
-          if (inward > 0.75 && nearFace && Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.y) <= h / 2 - 1) {
+        const lay = eccentricCamLayout(p, c);
+        if (lay) {
+          res.bolt = true;
+          res.edge = Math.min(res.edge, w / 2 - Math.abs(lay.pocket[0]) - spec.camDia / 2, h / 2 - Math.abs(lay.pocket[1]) - spec.camDia / 2);
+          if (glassPanel) res.glass = true;
+          if (lay.validPocket) {
+            res.cam = true;
+            if (t < spec.camDepth + 1) res.camThin = true;
+            const faceN = new THREE.Vector3(0, 0, lay.faceSign).applyQuaternion(Pq);
+            const gid = p.groupId;
+            if (gid && groupCenters.has(gid)) {
+              const toCenter = groupCenters.get(gid).clone().sub(Ppos);
+              if (faceN.dot(toCenter) < 0) res.camOuter = true;
+            }
+          }
+        } else if (Math.abs(dLocal.z) > 0.75) {
+          // płyta A: śruba Ø5×12 w LICU (bez tunelu)
+          const faceS = Math.sign(cLocal.z || 1);
+          const inward = dLocal.z * (-faceS);
+          const nearFace = Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(Math.abs(cLocal.z) - t / 2) <= 10;
+          if (nearFace && inward > 0.75) {
             res.bolt = true;
             res.edge = Math.min(res.edge, w / 2 - Math.abs(cLocal.x), h / 2 - Math.abs(cLocal.y));
             if (glassPanel) res.glass = true;
-            const camLocal = Cpos.clone().add(offW.clone().multiplyScalar(spec.camOffset || 0)).sub(Ppos).applyQuaternion(invQ);
-            if (Math.abs(camLocal.x) <= w / 2 + 2 && Math.abs(camLocal.y) <= h / 2 + 2) {
-              res.cam = true;
-              if (t < spec.camDepth + 1) res.camThin = true;
-              if (glassPanel) res.glass = true;
-              const faceN = new THREE.Vector3(0, 0, faceSign).applyQuaternion(Pq);
-              const gid = p.groupId;
-              if (gid && groupCenters.has(gid)) {
-                const toCenter = groupCenters.get(gid).clone().sub(Ppos);
-                if (faceN.dot(toCenter) < 0) res.camOuter = true;
-              }
-            }
-          }
-        } else {
-          const eLocal = bLocal.clone().negate();
-          if (Math.abs(eLocal.x) > 0.75) {
-            const edgeSx = Math.sign(cLocal.x || 1);
-            const distEdge = Math.abs(cLocal.x) - w / 2;
-            const into = eLocal.x * (-edgeSx);
-            if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.y) <= h / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
-              res.bolt = true;
-              res.edge = Math.min(res.edge, h / 2 - Math.abs(cLocal.y), t / 2 - Math.abs(cLocal.z));
-              if (glassPanel) res.glass = true;
-            }
-          } else if (Math.abs(eLocal.y) > 0.75) {
-            const edgeSy = Math.sign(cLocal.y || 1);
-            const distEdge = Math.abs(cLocal.y) - h / 2;
-            const into = eLocal.y * (-edgeSy);
-            if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal.x) <= w / 2 - 1 && Math.abs(cLocal.z) <= t / 2 + 1) {
-              res.bolt = true;
-              res.edge = Math.min(res.edge, w / 2 - Math.abs(cLocal.x), t / 2 - Math.abs(cLocal.z));
-              if (glassPanel) res.glass = true;
-            }
           }
         }
         return;
@@ -676,22 +724,6 @@ export function runDRC() {
           res.bolt = true;
           res.edge = Math.min(res.edge, w / 2 - Math.abs(cLocal.x), t / 2 - Math.abs(cLocal.z));
           if (p.materialId === 'm-glass4' || p.materialId === 'm-mirror' || t < 8) res.glass = true;
-        }
-      }
-      if (c.type === 'eccentric') {
-        const camLocal = camWorld.clone().sub(Ppos).applyQuaternion(invQ);
-        const camDir = camAxis.clone().applyQuaternion(invQ).normalize();
-        if (Math.abs(camDir.z) > 0.75 && Math.abs(camLocal.z) <= t / 2 + spec.camDepth && Math.abs(camLocal.x) <= w / 2 + 2 && Math.abs(camLocal.y) <= h / 2 + 2) {
-          res.cam = true;
-          if (t < spec.camDepth + 1) res.camThin = true;
-          if (p.materialId === 'm-glass4' || p.materialId === 'm-mirror' || t < 8) res.glass = true;
-          const faceSign = Math.sign(camLocal.z) || 1;
-          const faceN = new THREE.Vector3(0, 0, faceSign).applyQuaternion(Pq);
-          const gid = p.groupId;
-          if (gid && groupCenters.has(gid)) {
-            const toCenter = groupCenters.get(gid).clone().sub(Ppos);
-            if (faceN.dot(toCenter) < 0) res.camOuter = true; // ścianka kieszeni skierowana na zewnątrz zestawu
-          }
         }
       }
     });
@@ -912,7 +944,7 @@ export function runDRC() {
     const hw = store.room.width / 2, hd = store.room.depth / 2;
     const margin = 80;
     store.state.elements.forEach((el) => {
-      if (el.type !== 'door' || el.doorType === 'sliding') return;
+      if (el.type !== 'door' || el.doorType === 'sliding' || el.doorType === 'flap') return;
       if ((el.hingeCount || 0) <= 0) return; // drzwi pomieszczenia (nie meblowe)
       const e = new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ');
       const front = new THREE.Vector3(0, 0, 1).applyEuler(e);
@@ -1014,7 +1046,7 @@ export function runDRC() {
     const rwE = store.room.width, rdE = store.room.depth;
     const elec = [];
     store.state.elements.forEach((el) => {
-      if (el.type === 'appliance' && ['socket', 'socket2', 'switch', 'switch2'].indexOf(el.appliance) >= 0) {
+      if (el.type === 'appliance' && ['socket', 'socket2', 'switch', 'switch2', 'socket-switch'].indexOf(el.appliance) >= 0) {
         const b = box(el.id);
         if (b) elec.push({ el, b });
       }
@@ -1050,7 +1082,7 @@ export function runDRC() {
   {
     const elec2 = [];
     store.state.elements.forEach((el) => {
-      if (el.type === 'appliance' && ['socket', 'socket2', 'switch', 'switch2'].indexOf(el.appliance) >= 0) {
+      if (el.type === 'appliance' && ['socket', 'socket2', 'switch', 'switch2', 'socket-switch'].indexOf(el.appliance) >= 0) {
         const b = box(el.id);
         if (b) elec2.push({ el, b });
       }
@@ -1067,9 +1099,38 @@ export function runDRC() {
     }
   }
 
+  // 5f) S248: kran/bateria (także bateria wbudowana w zlew) nie może przechodzić przez parapet ani otwór okna
+  if (store.room && store.room.width > 0 && store.room.depth > 0 && (store.openings || []).length) {
+    const wins = (store.openings || []).filter((o) => o && o.type === 'window');
+    if (wins.length) {
+      const sillBoards = [];
+      store.state.elements.forEach((el) => {
+        if (!el || el.type !== 'panel') return;
+        const pb = box(el.id);
+        if (pb) sillBoards.push(pb);
+      });
+      store.state.elements.forEach((el) => {
+        if (!el || el.type !== 'appliance' || (el.appliance !== 'faucet' && el.appliance !== 'sink')) return;
+        const g = elementGroups.get(el.id);
+        if (!g) return;
+        const fb = faucetPartBox(g);
+        if (!fb) return;
+        let hit = false;
+        for (const o of wins) {
+          if (faucetThroughWindow(fb, o, store.room)) { hit = true; break; }
+          for (const pb of sillBoards) {
+            if (faucetHitsSillBoard(fb, pb, o, store.room)) { hit = true; break; }
+          }
+          if (hit) break;
+        }
+        if (hit) issues.push({ kind: 'error', elId: el.id, text: t('drc.faucetSill') + ': „' + el.name + '” — ' + t('room.window') });
+      });
+    }
+  }
+
   // 6) Szerokie drzwi (długie ramię — ryzyko zwisania, zalecane 3 zawiasy)
   store.state.elements.forEach((el) => {
-    if (el.type !== 'door' || el.doorType === 'sliding') return;
+    if (el.type !== 'door' || el.doorType === 'sliding' || el.doorType === 'flap') return;
     const hc = el.hingeCount || 0;
     if (hc <= 0) return; // drzwi pomieszczenia (bez zawiasów meblowych)
     if ((el.width || 0) > 650 && hc < 3) issues.push({ kind: 'warning', elId: el.id, text: t('drc.doorWide') + ': „' + el.name + '" (' + Math.round(el.width) + ' mm)' });
@@ -1128,10 +1189,10 @@ export function runDRC() {
 
   // 10) Za mało zawiasów (wysokie skrzydła)
   store.state.elements.forEach((el) => {
-    if (el.type !== 'door' || el.doorType === 'sliding') return;
+    if (el.type !== 'door' || el.doorType === 'sliding' || el.doorType === 'flap') return;
     const hc = el.hingeCount || 0;
     if (hc <= 0) return; // drzwi pomieszczenia (bez zawiasów meblowych)
-    const need = hingeCountForHeight(el.height || 0);
+    const need = hingeCountForDoor(el); // S267: wg wysokości i szerokości skrzydła + 2 dla szafek wiszących
     if (hc < need) issues.push({ kind: 'warning', elId: el.id, text: t('drc.hingesNeeded') + ': „' + el.name + '” (' + hc + '/' + need + ')' });
   });
 
@@ -1147,7 +1208,9 @@ export function runDRC() {
     const depth = el.depth || 300;
     const travel = depth * 0.6; // wysuw ~0.55-0.7 głębokości korpusu (długość prowadnicy)
     const ft = el.frontThickness || 18;
-    const zFront = el.dimsV === 2 ? ft : (depth / 2 + ft);
+    // S276: szuflada wpuszczona (drawerMount 'inset') ma lico frontu cofniete o grubosc plyty (transform.z = D/2 - t),
+    // wiec zakres wysuwu liczymy od wewnetrznej strony frontu (0), a nie od lica nakladanego (ft).
+    const zFront = el.dimsV === 2 ? (el.drawerMount === 'inset' ? 0 : ft) : (depth / 2 + ft);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(el.transform.rx || 0, el.transform.ry || 0, el.transform.rz || 0, 'XYZ'));
     const pos = new THREE.Vector3(el.transform.x || 0, el.transform.y || 0, el.transform.z || 0);
     const wb = new THREE.Box3();
@@ -1226,26 +1289,12 @@ export function runDRC() {
     }
   }
 
-  // 11c) Otwieranie drzwi szafek: skrzydło nie może uderzać w ścianę / inny mebel (kąt otwarcia)
+  // 11c) S306: Otwieranie drzwi szafek — skrzydło musi dać się otworzyć co najmniej do 80°.
+  // Ta sama geometria i margines co w scene.maxOpenAngleFor (ruch skrzydła w planie, kolizja z meblem/ścianą/blatem).
   {
+    const DOOR_MIN_OPEN = 80;
     const swingDoors = store.state.elements.filter((el) => el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'pullout' && el.doorType !== 'flap' && (el.hingeCount || 0) > 0);
     if (swingDoors.length) {
-      const baseObstacles = [];
-      if (store.room && store.room.width > 0 && store.room.depth > 0) {
-        const hw = store.room.width / 2, hd = store.room.depth / 2, wt = 20;
-        // Ściany bryły: lico wewnętrzne + solidna strefa poza pomieszczeniem (bez tego skrzydło
-        // wbite w ścianę „uciekało” na zewnątrz i nie było wykrywane przez doorSwingLimit).
-        const OUT = 10000, WTOL = 8; // 8 mm tolerancji na montaż przy lica ściany
-        baseObstacles.push({ minX: -hw - OUT, maxX: -hw + wt - WTOL, minZ: -hd - OUT, maxZ: hd + OUT, label: t('room.wall.left') });
-        baseObstacles.push({ minX: hw - wt + WTOL, maxX: hw + OUT, minZ: -hd - OUT, maxZ: hd + OUT, label: t('room.wall.right') });
-        baseObstacles.push({ minX: -hw - OUT, maxX: hw + OUT, minZ: -hd - OUT, maxZ: -hd + wt - WTOL, label: t('room.wall.back') });
-        baseObstacles.push({ minX: -hw - OUT, maxX: hw + OUT, minZ: hd - wt + WTOL, maxZ: hd + OUT, label: t('room.wall.front') });
-      }
-      (store.planWalls || []).forEach((pw) => {
-        if (pw.lintel) return;
-        const wt = (pw.t || 120) / 2;
-        baseObstacles.push({ minX: Math.min(pw.x1, pw.x2) - wt, maxX: Math.max(pw.x1, pw.x2) + wt, minZ: Math.min(pw.z1, pw.z2) - wt, maxZ: Math.max(pw.z1, pw.z2) + wt, label: t('drc.partition') });
-      });
       // Przeszkody ruchome z dekoracji/AGD (np. lodówka, kanapa, fotel, duża roślina) — bryły z rzeczywistą wysokością.
       const swingDecor = [];
       store.state.elements.forEach((e) => {
@@ -1263,23 +1312,36 @@ export function runDRC() {
         if (!w || !h) return;
         const cy = el.transform.y || 0;
         const yLo = cy - h / 2, yHi = cy + h / 2;
-        const obs = baseObstacles.slice();
-        boxes.forEach((ob) => {
-          if (ob.el.id === el.id) return;
-          if (!ob.el.groupId) return;
-          if (el.groupId && ob.el.groupId === el.groupId) return;
-          if (Math.min(yHi, ob.b.max.y) - Math.max(yLo, ob.b.min.y) <= 20) return;
-          obs.push({ minX: ob.b.min.x, maxX: ob.b.max.x, minZ: ob.b.min.z, maxZ: ob.b.max.z, label: elemLabelFor(ob) });
+        // S244b/S306: blat (monolit U) nie jest przeszkodą dla skrzydeł szafek tego samego ciągu — jak w scene.maxOpenAngleFor.
+        // Blaty innych ciągów (np. blat przy ścianie) nadal liczą się jako przeszkoda.
+        const elGroup = el.groupId ? store.getGroup(el.groupId) : null;
+        const elRunId = elGroup && elGroup.kitchenRunId ? elGroup.kitchenRunId : null;
+        const swingBoxes = boxes.filter((bx) => {
+          if (!bx.el) return false;
+          if (bx.el.isCountertop) {
+            const xg = bx.el.groupId ? store.getGroup(bx.el.groupId) : null;
+            if (!elRunId || (xg && xg.kitchenRunId === elRunId)) return false;
+          }
+          return true;
+        }).map((bx) => {
+          const xg = bx.el.groupId ? store.getGroup(bx.el.groupId) : null;
+          return { el: bx.el, b: bx.b, tight: !!(xg && xg.kitchenRunId) };
         });
-        swingDecor.forEach((ob) => {
-          if (ob.el.id === el.id) return;
-          if (el.groupId && ob.el.groupId && ob.el.groupId === el.groupId) return;
-          if (Math.min(yHi, ob.b.max.y) - Math.max(yLo, ob.b.min.y) <= 20) return;
-          obs.push({ minX: ob.b.min.x, maxX: ob.b.max.x, minZ: ob.b.min.z, maxZ: ob.b.max.z, label: ob.el.name || 'dekoracja' });
+        const obs = doorSwingObstacles(el, {
+          room: store.room,
+          planWalls: store.planWalls,
+          boxes: swingBoxes,
+          decorBoxes: swingDecor,
+          wallLabels: { left: t('room.wall.left'), right: t('room.wall.right'), back: t('room.wall.back'), front: t('room.wall.front') },
+          partitionLabel: t('drc.partition'),
+          labelFor: (x) => elemLabelFor({ el: x })
         });
-        const res = doorSwingLimit({ x: el.transform.x || 0, z: el.transform.z || 0, width: w, thickness: el.thickness || 18, rx: el.transform.rx || 0, ry: el.transform.ry || 0, rz: el.transform.rz || 0, hingeSide: el.hingeSide }, obs, { maxAngle: 90, step: 5 });
-        if (res.blocked && res.angle < 85) {
-          issues.push({ kind: 'warning', elId: el.id, text: t('drc.doorSwingBlocked') + ': „' + el.name + '” (' + res.angle + '° — ' + (res.obstacle && res.obstacle.label ? res.obstacle.label : '') + ')' });
+        const swingDoor = { x: el.transform.x || 0, z: el.transform.z || 0, width: w, thickness: el.thickness || 18, rx: el.transform.rx || 0, ry: el.transform.ry || 0, rz: el.transform.rz || 0, hingeSide: el.hingeSide, pivotZ: -(el.thickness || 18) / 2 };
+        if (el.doorMount === 'internal') swingDoor.pivotZ = (el.thickness || 18) / 2; // S271: front wpuszczony - oś na licu
+        const res = doorSwingLimit(swingDoor, obs, { maxAngle: 110, step: 5, hingeOut: (el.thickness || 18), clearance: 60 });
+        const maxOpen = res.blocked ? Math.max(0, res.angle - 5) : 110;
+        if (res.blocked && maxOpen < DOOR_MIN_OPEN) {
+          issues.push({ kind: 'warning', elId: el.id, text: t('drc.doorSwingBlocked') + ': „' + el.name + '” (' + maxOpen + '° — ' + (res.obstacle && res.obstacle.label ? res.obstacle.label : '') + ')' });
         }
       });
     }
@@ -1390,8 +1452,8 @@ export function runDRC() {
 export function autoFix() {
   let fixed = 0;
   store.state.elements.forEach((el) => {
-    if (el.type === 'door' && el.doorType !== 'sliding' && (el.hingeCount || 0) > 0) {
-      const need = hingeCountForHeight(el.height || 0);
+    if (el.type === 'door' && el.doorType !== 'sliding' && el.doorType !== 'flap' && (el.hingeCount || 0) > 0) {
+      const need = hingeCountForDoor(el); // S267: ta sama reguła co przy tworzeniu frontów
       if ((el.hingeCount || 0) < need) { el.hingeCount = need; fixed++; }
     }
   });

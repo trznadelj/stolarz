@@ -42,7 +42,7 @@ test('pricing: pricingTotals z robocizna pozycyjna (edge/cut/drill/assembly)', (
   assert.equal(t.marginPct, 25);
   assert.equal(t.vatPct, 23);
   assert.equal(t.edgeM > 0, true);
-  assert.ok(t.sheets >= 1);
+  assert.ok(t.sheets > 0); // S166: tryb auto może wybrać połówkę (0,5 arkusza)
   assert.ok(t.holes >= 4, 'otwory: ' + t.holes); // 2 zawiasy x (miska + 2 wkretki) + ...
 });
 

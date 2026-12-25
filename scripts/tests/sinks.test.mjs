@@ -8,7 +8,7 @@ import * as kitchen from '../../public/js/kitchen.js';
 import { ROOM_KITCHEN_RUN } from '../../public/js/rooms-data.js';
 import { windowDims } from '../../public/js/window-types.js';
 import { applianceGroup } from '../../public/js/appliances.js';
-import { SINK_TYPES, SINK_COLORS, DEFAULT_SINK_TYPE, KITCHEN_SINK, normalizeSinkType, normalizeSinkColor, normalizeSinkDrainSide } from '../../public/js/sink-types.js';
+import { SINK_TYPES, SINK_COLORS, DEFAULT_SINK_TYPE, KITCHEN_SINK, normalizeSinkType, normalizeSinkColor, normalizeSinkDrainSide, sinkCutoutFor } from '../../public/js/sink-types.js';
 import { SILL_DEPTH, SILL_OFFSET, SILL_THICK, SILL_PROTRUSION, sillClearanceFor, sillIntersectsBox } from '../../public/js/window-sill.js';
 
 function buildSink(type, extra) {
@@ -149,14 +149,16 @@ test('S116: kuchnia z oknem nad zlewem — bateria i zlew przed parapetem (każd
     assert.equal(el.appliance, 'sink');
     assert.ok(Math.abs(el.width - KITCHEN_SINK.width) < 1, t.id + ': szerokość zlewu 560');
     assert.ok(Math.abs(el.depth - KITCHEN_SINK.depth) < 1, t.id + ': głębokość zlewu 460');
-    // blat ma wycięcie dokładnie pod zlew (560 × 460, 40 mm od frontu)
+    // blat ma wycięcie pod zlew mniejsze od zlewu (ramka zakrywa krawędź, S152) i wyśrodkowane pod zlewem
     const top = store.state.elements.find((e) => e.isCountertop && Array.isArray(e.cutouts));
     assert.ok(top, t.id + ': blat z wycięciami');
     const cut = top.cutouts.find((c) => c.type === 'sink');
     assert.ok(cut, t.id + ': wycięcie pod zlew');
-    assert.equal(cut.w, KITCHEN_SINK.width);
-    assert.equal(cut.d, KITCHEN_SINK.depth);
-    assert.equal(cut.front, KITCHEN_SINK.cutoutFront);
+    const expCut = sinkCutoutFor(t.id, KITCHEN_SINK.width, KITCHEN_SINK.depth);
+    assert.equal(cut.w, expCut.w);
+    assert.equal(cut.d, expCut.d);
+    assert.ok(cut.w < KITCHEN_SINK.width && cut.d < KITCHEN_SINK.depth, t.id + ': wycięcie mniejsze od zlewu');
+    assert.equal(cut.front, kitchen.TOP_DEPTH / 2 - KITCHEN_SINK.zOffset - expCut.d / 2);
     // zlew w blacie w całości przed parapetem okna
     const sinkCenterFromWall = el.transform.z - wallFaceZ;
     assert.ok(sinkCenterFromWall > SILL_PROTRUSION + KITCHEN_SINK.depth / 2, t.id + ': zlew przed parapetem (' + sinkCenterFromWall.toFixed(0) + ' mm od ściany)');

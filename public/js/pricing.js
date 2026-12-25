@@ -25,7 +25,49 @@ export const PRICES = {
   discountPct: 0,      // rabat na ofercie (%) — 0 = brak rabatu
   vatPct: 23,          // VAT (%)
   // Ceny okuć (netto, zł/szt. lub kpl.) — orientacyjne, PL 2026.
-  hardware: { confirmat: 0.4, eccentric: 1.2, through: 0.8, suspension: 7.0, cargo: 210, legs: 13.0, gasLift: 35, waste: 240 },
+  // S158: podnosniki Blum Aventos (kpl.) + silowniki i zawiasy klapowe (szt.) - orientacyjne, PL 2026.
+  hardware: {
+    confirmat: 0.4, eccentric: 1.2, through: 0.8, suspension: 7.0, cargo: 210, legs: 13.0, gasLift: 35, waste: 240,
+    // S162: wkręty do prowadnic szuflad 4×16 mm (płyta) — cena orientacyjna netto PL 2026, zł/szt.
+    runnerScrew: 0.08,
+    // S169: kołek meblowy Ø8×30 mm (2 szt. do każdego mimośrodu) — cena orientacyjna netto PL 2026, zł/szt.
+    dowel: 0.15,
+    // S178: bolec podpółkowy (podpórka półki w otworze Ø5, 4 szt. na półkę) — orientacyjna netto PL 2026, zł/szt.
+    shelfPin: 0.25,
+    aventosHk: 90,   // podnosnik Blum Aventos HK (kpl.) - mala klapa uchylna
+    aventosHl: 120,  // podnosnik Blum Aventos HL (kpl.) - szeroka klapa uchylna
+    aventosHf: 180,  // podnosnik Blum Aventos HF (kpl.) - uchylno-skladany
+    liftStrut: 40,   // silownik Aventos (szt.)
+    flapHinge: 15,   // zawias srodkowy/klapowy do frontu uchylnego (szt.)
+    // S157: kosze kuchenne Belmeb (cargo 150-500 wg szerokosci, Maxima 2 kosze), segregacja odpadów 2x15/3x15, ociekacz GTV i reling (orientacyjne, netto PL 2026).
+    cargo150: 160, cargo200: 172, cargo250: 186, cargo300: 200, cargo400: 232, cargo500: 262,
+    cargo600: 300, // S238: cargo pełnowysuwane 600 mm (kombi cargo+AGD pod piekarnikiem)
+    cargoMaxima: 430, // Maxima: 2 kosze, 2 poziomy
+    waste2x15: 230,   // segregacja 2x15 l (2 pojemniki + prowadnica)
+    waste3x15: 350,   // segregacja 3x15 l (3 pojemniki + prowadnica)
+    ociekacz: 190,    // GTV Basic ociekacz/suszarka do szafki pod zlew
+    reling: 65,       // reling kuchenny z haczykami
+    // S233: mechanizmy narożne — karuzela 3/4 (narożna 128×68), Blum LeMans (900×900), Blum Magic corner (900×900), orientacyjne netto PL 2026
+    karuzela34: 450,  // karuzela 3/4: słupek + 2 półki obrotowe z koszami
+    lemans: 1250,     // LeMans: 2 kosze łyżkowe na ramionach obracających się z drzwiami
+    magicCorner: 1450, // Magic corner: przedni kosz wysuwany + tylny obracający się
+    hoker: 180,       // S236: hoker barowy (akcesorium do wyspy/półwyspu)
+    // S161: drobne okucia Belmeb (kratki meblowe K-1/K-2/K-3, zamki Siso/GTV/Master, zatrzask, odbojniki) - orientacyjne, netto PL 2026.
+    grilleK1: 9.9, grilleK2: 12.9, grilleK3: 14.9,
+    lockSiso: 24.9, lockGtv: 19.9, lockMaster: 29.9,
+    latch: 4.5, bumper: 1.2,
+    // S160: oswietlenie meblowe Belmeb (ceny orientacyjne netto, PL 2026)
+    lightLedMb: 12,       // tasma LED 24V (mb)
+    lightAluMb: 24,       // profil LED OPAL alu + mleczny dyfuzor (mb)
+    lightCobMb: 30,       // tasma COB 24V (mb)
+    lightPsu30: 55,       // zasilacz LED 30 W (szt.)
+    lightPsu60: 85,       // zasilacz LED 60 W (szt.)
+    lightPsu100: 140,     // zasilacz LED 100 W (szt.)
+    lightSensorPir: 35,   // czujnik ruchu PIR (szt.)
+    lightSensorTouch: 45, // czujnik dotykowy (szt.)
+    lightSensorIr: 30,    // czujnik IR (szt.)
+    lightDimmer: 65       // sciemniacz dotykowy (szt.)
+  },
   // Orientacyjne ceny materiałów i akcesoriów do listy zakupów (DIY), netto w zł.
   shop: {
     edgeTapePerM: 3.0,   // okleina PVC 0.8 mm, zł/mb
@@ -36,15 +78,51 @@ export const PRICES = {
     tapeRoll: 14,        // taśma montażowa dwustronna, rolka
     // AGD do zabudowy / akcesoria kuchenne (orientacyjne ceny netto, zł/szt.)
     ovenBuilt: 1800,     // piekarnik do zabudowy
+    microwaveBuilt: 800, // mikrofala do zabudowy
     inductionHob: 900,   // płyta indukcyjna
     kitchenSink: 450,    // zlew nablatowy z baterią
     hoodBuilt: 600,      // okap podszafkowy
-    dishwasher: 1600     // zmywarka
+    hoodIsland: 1400,    // S236: okap wyspowy (sufitowy)
+    hoker: 450,          // S236: hoker barowy
+    dishwasher: 1600,    // zmywarka
+    fridgeUnder: 2200    // S238: lodówka podblatowa do zabudowy (600×820)
+  },
+  // S159: systemy szuflad (prowadnice/boxy) — ceny netto, zł za parę/kpl. (orientacyjne, PL 2026).
+  // Klucz = id systemu z drawer-systems.js. Ceny wyłącznie tutaj; nadpisania: PRICES.overrides.runners.
+  runners: {
+    'lm-rolkowa': 22,            // prowadnica rolkowa boczna (Leroy Merlin)
+    'lm-kulkowa': 45,            // prowadnica kulkowa pełny wysuw
+    'hafele-kulkowa': 65,        // Häfele prowadnica kulkowa
+    'blum-tandem-560h': 175,     // Blum TANDEM 560H (ukryta)
+    'blum-movento': 190,         // Blum MOVENTO 760H (ukryta 4D)
+    'hafele-drawer-6000': 145,   // Häfele Drawer 6000 (box)
+    'blum-tandembox': 245,       // Blum TANDEMBOX antaro (box)
+    'blum-legrabox': 315,        // Blum LEGRABOX pure (box)
+    'hettich-avantech': 255,     // Hettich AvanTech YOU (box)
+    'hettich-innotatira': 155,   // Hettich InnoTech Atira (box)
+    'grass-novapro': 235,        // Grass Nova Pro Scala (box)
+    'lm-rolkowa-full': 32,       // prowadnica rolkowa pełny wysuw
+    'hafele-matrixbox-p': 260,   // Häfele Matrix Box P (box)
+    'custom': 22,                // własna skrzynia, prowadnica standardowa
+    // Belmeb (S159):
+    'merivobox': 285,            // Blum MERIVOBOX — metalowy box, pełny wysuw
+    'merivobox-tipon': 345,      // Blum MERIVOBOX TIP-ON BLUMOTION — push-to-open + cichy domyk
+    'blumotion': 195,            // Blum TANDEM 560H BLUMOTION — cichy domyk
+    'servo-drive': 890,          // Blum SERVO-DRIVE — elektryczne otwieranie (zestaw z napędem)
+    'actro-you': 155,            // Hettich Actro YOU — ukryta prowadnica do skrzyni z płyty
+    'undermount': 165,           // prowadnice dolnego montażu (ukryte pod dnem)
+    'smove': 240                 // Shelf Futura SMOVE — system szuflad
   },
   // Zawiasy (netto, zł/szt.) — orientacyjne, PL 2026.
   hinges: [
     { id: 'blum-clip', sku: 'blum-clip', brand: 'Blum', name: 'Blum Clip top 110°', price: 11.0 },
     { id: 'hafele-110', sku: 'hafele-110', brand: 'Häfele', name: 'Häfele 110°', price: 7.0 },
+    // S178: modele innych producentów z regulacją 3D (góra/dół, przód/tył, lewo/prawo)
+    { id: 'gtv-3d-110', sku: 'gtv-3d-110', brand: 'GTV', name: 'GTV 110° z regulacją 3D (góra/dół, przód/tył, lewo/prawo)', price: 9.9, regulation: '3D' },
+    { id: 'lm-softclose-3d', sku: 'lm-softclose-3d', brand: 'Leroy Merlin', name: 'Zawias puszkowy z cichym domykiem i regulacją 3D (Leroy Merlin)', price: 13.9, regulation: '3D' },
+    { id: 'gtv-corner-165-3d', sku: 'gtv-corner-165-3d', brand: 'GTV', name: 'Zawias kątowy 165° z regulacją 3D (góra/dół, przód/tył, lewo/prawo)', price: 14.9, regulation: '3D' },
+    // S229: zawias zaciskowy do szklanych drzwi (witryna) — bez miseczki Ø35
+    { id: 'glass', sku: 'glass-clamp', brand: 'Blum', name: 'Zawias do drzwi szklanych (zacisk)', price: 16.0 },
     { id: 'generic', sku: 'hinge-standard', brand: '', name: 'Standardowy', price: 3.5 }
   ],
   // Arkusz płyty 18 mm 2800×2070 — cena orientacyjna (nadpisywana w cenniku warsztatu).
@@ -56,7 +134,11 @@ export const PRICES = {
 const DEFAULT_PRICES = JSON.parse(JSON.stringify(PRICES));
 export const SHEET_W = 2800;
 export const SHEET_H = 2070;
+// Połówka płyty: 1400×2070 mm (cięcie w poprzek szerokości arkusza).
+export const SHEET_HALF_W = 1400;
+export const SHEET_HALF_H = 2070;
 export const SHEET_AREA_M2 = (SHEET_W * SHEET_H) / 1000000;
+export const SHEET_HALF_AREA_M2 = (SHEET_HALF_W * SHEET_HALF_H) / 1000000;
 const BOARD_AREA_M2 = SHEET_AREA_M2;
 
 function num(v, fallback) { const n = Number(v); return isFinite(n) && n >= 0 ? n : fallback; }
@@ -69,6 +151,7 @@ function resetToDefaults() {
   Object.keys(DEFAULT_PRICES.labor).forEach((k) => { PRICES.labor[k] = DEFAULT_PRICES.labor[k]; });
   Object.keys(DEFAULT_PRICES.shop).forEach((k) => { PRICES.shop[k] = DEFAULT_PRICES.shop[k]; });
   Object.keys(DEFAULT_PRICES.hardware).forEach((k) => { PRICES.hardware[k] = DEFAULT_PRICES.hardware[k]; });
+  PRICES.runners = Object.assign({}, DEFAULT_PRICES.runners);
   PRICES.hinges.forEach((h, i) => {
     const d = DEFAULT_PRICES.hinges.find((x) => x.id === h.id) || DEFAULT_PRICES.hinges[i];
     h.price = d.price;
@@ -290,6 +373,14 @@ export function boardPriceM2(md) {
   return Number(md.price) || 0;
 }
 
+// Cena arkusza płyty (m² × powierzchnia arkusza); połówka 1400×2070 = 0,5 ceny arkusza.
+export function sheetPrice(md) {
+  return r2(SHEET_AREA_M2 * boardPriceM2(md));
+}
+export function halfSheetPrice(md) {
+  return r2(sheetPrice(md) / 2);
+}
+
 export function hingePrice(model) {
   if (!model) return 0;
   const ov = PRICES.overrides || {};
@@ -324,6 +415,7 @@ export function runnerBasePrice(sys) {
   const ov = PRICES.overrides || {};
   if (ov.runners && ov.runners[sys.id] != null) return Number(ov.runners[sys.id]) || 0;
   if (sys.id === 'lm-rolkowa' && ov.runner != null) return Number(ov.runner) || 0;
+  if (PRICES.runners && PRICES.runners[sys.id] != null) return Number(PRICES.runners[sys.id]) || 0;
   return Number(sys.price) || 0;
 }
 
@@ -370,7 +462,7 @@ export function defaultPriceFor(group, key) {
   if (group === 'through') { const v = THROUGH_VARIANTS.find((x) => x.id === key) || throughVariant(key); return Number(v.price) || 0; }
   if (group === 'hinges') { const h = DEFAULT_PRICES.hinges.find((x) => x.id === key) || DEFAULT_PRICES.hinges[0]; return Number(h.price) || 0; }
   if (group === 'handles') { const h = HANDLES.find((x) => x.id === key); return h ? Number(h.price) || 0 : 0; }
-  if (group === 'runners') { const s = DRAWER_SYSTEMS.find((x) => x.id === key); return s ? Number(s.price) || 0 : 0; }
+  if (group === 'runners') { if (DEFAULT_PRICES.runners && DEFAULT_PRICES.runners[key] != null) return Number(DEFAULT_PRICES.runners[key]) || 0; const s = DRAWER_SYSTEMS.find((x) => x.id === key); return s ? Number(s.price) || 0 : 0; }
   if (group === 'sliding') { const s = SLIDING_SYSTEMS.find((x) => x.id === key); return s ? Number(s.price) || 0 : 0; }
   return 0;
 }
@@ -409,7 +501,7 @@ export function priceListMeta() {
     hinges: PRICES.hinges.map((h) => ({ id: h.id, name: h.name, price: eff.hinges[h.id], defaultPrice: defaultPriceFor('hinges', h.id) })),
     handles: HANDLES.filter((h) => h.id !== 'none' && h.type !== 'none').map((h) => ({ id: h.id, name: h.name, price: eff.handles[h.id], defaultPrice: h.price })),
     runners: DRAWER_SYSTEMS.map((s) => ({
-      id: s.id, name: s.name, base: eff.runners[s.id].base, defaultBase: s.price,
+      id: s.id, name: s.name, base: eff.runners[s.id].base, defaultBase: defaultPriceFor('runners', s.id),
       lengths: (s.lengths || []).map((L) => ({ length: L, price: eff.runners[s.id].lengths[L] }))
     })),
     sliding: SLIDING_SYSTEMS.map((s) => ({ id: s.id, name: s.name, price: eff.sliding[s.id], defaultPrice: s.price })),

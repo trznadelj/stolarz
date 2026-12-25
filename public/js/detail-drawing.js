@@ -1,8 +1,9 @@
 // Rysunek techniczny 2D mebla w oknie szczegółów: trzy widoki ortho (przód, bok, góra)
 // + linie wymiarowe (szerokość, wysokość, głębokość, grubość blatu) i wycięcia w blacie.
 // Czysta funkcja generująca SVG (bez DOM/three) — testowalna w Node.
-import { elementBox } from './furniture-detail-model.js';
+import { elementBox, drillingMarkers, elementLocalToWorld } from './furniture-detail-model.js';
 import { isConnType } from './connectors.js';
+import { HOLE_TYPE_COLORS } from './drilling.js';
 import { t } from './i18n.js';
 import { escXml } from './format.js';
 
@@ -176,6 +177,37 @@ export function furnitureDrawingSVG(members, opts) {
     });
   });
 
+  // S209: otwory (miejsca wiercenia) w trzech widokach — pozycje liczone z danych wierceń,
+  // przez ten sam obrót i przesunięcie płyty co w 3D (elementLocalToWorld).
+  if (o.drillMap) {
+    const byId = new Map();
+    boxes.forEach(({ el }) => byId.set(el.id, el));
+    const holeEls = boxes.map(({ el }) => el);
+    const holeDots = [];
+    drillingMarkers(o.drillMap, holeEls).forEach((mk) => {
+      const el = byId.get(mk.elId);
+      if (!el) return;
+      const w = elementLocalToWorld(el, mk.pos);
+      if (!w) return;
+      holeDots.push({ type: mk.type, dia: mk.dia || 5, w });
+    });
+    const dot = (cx, cy, h) => {
+      if (!Number.isFinite(cx) || !Number.isFinite(cy)) return '';
+      const rr = Math.max(1.1, Math.min(6, (h.dia / 2) * s));
+      const col = HOLE_TYPE_COLORS[h.type] || '#2563eb';
+      return '<circle cx="' + f1(cx) + '" cy="' + f1(cy) + '" r="' + f1(rr) + '" fill="' + col + '" fill-opacity="0.55" stroke="#1c1d20" stroke-width="0.3"/>';
+    };
+    holeDots.forEach((h) => {
+      svg += dot(frontX + (h.w[0] - minX) * s, frontBottom - (h.w[1] - minY) * s, h);
+    });
+    holeDots.forEach((h) => {
+      svg += dot(sideX + (h.w[2] - minZ) * s, frontBottom - (h.w[1] - minY) * s, h);
+    });
+    holeDots.forEach((h) => {
+      svg += dot(frontX + (h.w[0] - minX) * s, topTop + (maxZ - h.w[2]) * s, h);
+    });
+  }
+
   // Opisy widoków
   svg += dimText(frontX, top - 14, t('fd.view.front'), { anchor: 'start', size: 12, fill: '#334155' });
   svg += dimText(sideX, top - 14, t('fd.view.side'), { anchor: 'start', size: 12, fill: '#334155' });
@@ -202,6 +234,13 @@ export function furnitureDrawingSVG(members, opts) {
     svg += dimText(tx + 8, (pyTop + pyBot) / 2 + 4, t('fd.dim.thickness') + ': ' + Math.round(tmm) + ' mm', { anchor: 'start', size: 11 });
   }
 
+  // S209: podziałka (100 mm) — czytelna skala rysunku niezależnie od rozmiaru okna.
+  const barLen = 100 * s;
+  const barX = 12, barY = svgH - 26;
+  svg += '<line x1="' + f1(barX) + '" y1="' + f1(barY) + '" x2="' + f1(barX + barLen) + '" y2="' + f1(barY) + '" stroke="' + INK + '" stroke-width="1.2"/>';
+  svg += '<line x1="' + f1(barX) + '" y1="' + f1(barY - 4) + '" x2="' + f1(barX) + '" y2="' + f1(barY + 4) + '" stroke="' + INK + '" stroke-width="1.2"/>';
+  svg += '<line x1="' + f1(barX + barLen) + '" y1="' + f1(barY - 4) + '" x2="' + f1(barX + barLen) + '" y2="' + f1(barY + 4) + '" stroke="' + INK + '" stroke-width="1.2"/>';
+  svg += dimText(barX + barLen + 8, barY + 3, t('fd.scale') + ': 100 mm', { anchor: 'start', size: 10, fill: '#334155' });
   svg += dimText(12, svgH - 10, t('fd.drawingNote'), { anchor: 'start', size: 10, fill: '#64748b' });
   svg += '</svg>';
   return svg;

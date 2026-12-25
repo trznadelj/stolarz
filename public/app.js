@@ -3,6 +3,7 @@ import * as scene from './js/scene.js';
 import * as interaction from './js/interaction.js';
 import * as props from './js/props.js';
 import * as templates from './js/templates.js';
+import * as templatePicker from './js/template-picker.js';
 import * as moduleLibrary from './js/module-library.js';
 import * as decorations from './js/decorations.js';
 import * as windowTypes from './js/window-types.js';
@@ -12,32 +13,44 @@ import * as bom from './js/bom.js';
 import * as pricing from './js/pricing.js';
 import * as cut from './js/cut.js';
 import * as shopping from './js/shopping.js';
+import * as marketCard from './js/market-card.js';
 import * as quote from './js/quote.js';
 import * as production from './js/production.js';
+import * as productionPackage from './js/production-package.js';
+import * as measurement from './js/measurement.js';
+import * as versioning from './js/versioning.js';
 import * as api from './js/api.js';
 import * as ui from './js/ui.js';
+import * as floatMenu from './js/float-menu.js';
 import * as materialPicker from './js/material-picker.js';
+import * as modePanels from './js/mode-panels.js';
 import * as drc from './js/drc.js';
 import * as i18n from './js/i18n.js';
+import * as floorLib from './js/floor-library.js';
 import * as analytics from './js/analytics.js';
+import * as xrModeBar from './js/xr-mode-bar.js';
+import * as tvMode from './js/tv-mode.js';
+import { walkEventCode } from './js/walk-mode.js';
+import * as navBack from './js/nav-back.js';
+import * as orderForm from './js/order-form.js';
+import * as feedback from './js/feedback.js';
+import * as perfAuto from './js/perf-auto.js';
 import { parseDemoParams, demoSlugForName, buildDemoUrl } from './js/demo-link.js';
 import { parseShareId, parseShareManifest, shareManifestUrl, shareAssetUrl } from './js/share-manifest.js';
 import { showBusy, hideBusy } from './js/busy.js';
+import { withLightBusy, LIGHT_BUSY_DEBOUNCE } from './js/light-busy.js';
 import { preloadHingeModels } from './js/hinge.js';
-import { normalizeTileBand, tileStyleById } from './js/element-catalog.js';
+import { applyRoomIconCamera } from './js/room-icon-camera.js'; // S311: wspólny kadr miniaturek pokoi
+import { normalizeTileBand, tileStyleById, BAND_WALL_KEYS, bandWallSelection, bandBottomMm, applyBandForm, normalizeBandType, DEFAULT_LAMEL_COLOR } from './js/element-catalog.js';
 import * as THREE from 'three';
 import * as hints from './js/hints.js';
 import { SLIDING_SYSTEMS } from './js/sliding-systems.js';
 import * as nlp from './js/nlp.js';
 import * as nlpGeometry from './js/nlp-geometry.js';
 import * as llmBrowser from './js/llm-browser.js';
-// photo-quote (wycena ze zdjecia) ladowane leniwie przy pierwszym uzyciu.
-let photoQuote = null, photoQuoteUI = null, photoQuotePromise = null;
-// ai-designer (Zaprojektuj wnętrze AI) ladowane leniwie przy pierwszym uzyciu.
-let aiDesigner = null, aiDesignerUI = null, aiDesignerPromise = null;
+// photo-quote i ai-designer ladowane leniwie w ./js/ai-designer-glue.js.
 let designerPresetLoader = null;
 let designerRestoreUi = null;
-let aiDesignUndoSnapshot = null;
 // user-library, quote-variants i vr ladowane leniwie przy pierwszym uzyciu.
 let userLibrary = null, userLibraryPromise = null;
 function ensureUserLibrary() {
@@ -69,14 +82,10 @@ function ensureVR() {
   }
   return vrPromise;
 }
-function bindVRButton() {
-  const btn = $('btn-vr');
-  if (!btn) return;
-  btn.onclick = async () => {
-    try { await ensureVR(); } catch (err) { alert(i18n.t('vr.loadError')); return; }
-    vr.initVR({});
-    if (typeof btn.onclick === 'function') btn.onclick();
-  };
+// S272: VR/AR sa trybami w pasku trybow (segmenty .mode-xr-btn), bez pozycji w menu Pomoc.
+async function enterVrMode() {
+  try { await ensureVR(); } catch (err) { alert(i18n.t('vr.loadError')); return false; }
+  try { return await vr.enterVR(); } catch (err) { console.warn('VR:', err); alert(i18n.t('vr.unsupported')); return false; }
 }
 let ar = null, arPromise = null;
 function ensureAR() {
@@ -88,30 +97,97 @@ function ensureAR() {
   }
   return arPromise;
 }
-function bindARButton() {
-  ['btn-ar', 'btn-ar-assembly'].forEach((id) => {
-    const btn = $(id);
-    if (!btn) return;
-    btn.onclick = async () => {
-      try { await ensureAR(); } catch (err) { alert(i18n.t('ar.loadError')); return; }
-      ar.initAR({});
-      if (typeof btn.onclick === 'function') btn.onclick();
-    };
+// S272: "Montuj w AR" = tryb Pokoj w AR. Z zaznaczonym meblem AR startuje montaz krok po kroku
+// (dawniej #btn-ar-assembly w menu Pomoc); bez zaznaczenia - widok pokoju w AR 1:1.
+function arWantsAssembly() { return xrModeBar.arEntryMode({ workMode: store.workMode, selectedId: store.selectedId }) === 'assembly'; }
+async function enterArMode() {
+  try { await ensureAR(); } catch (err) { alert(i18n.t('ar.loadError')); return false; }
+  try { return arWantsAssembly() ? await ar.enterAssemblyAR() : await ar.enterAR(); }
+  catch (err) { console.warn('AR:', err); alert(i18n.t('ar.unsupported')); return false; }
+}
+// S272: podpowiedz segmentu AR zalezy od trybu - w Pokoju z zaznaczonym meblem to montaz (Montuj w AR).
+function syncXrBarLabels() {
+  const arKeys = xrModeBar.arLabelKeys(arWantsAssembly());
+  document.querySelectorAll('.mode-xr-btn').forEach((b) => {
+    const kind = b.dataset ? b.dataset.xr : '';
+    if (kind !== 'vr' && kind !== 'ar') return;
+    const labelKey = kind === 'vr' ? 'vr.enter' : arKeys.label;
+    const titleKey = kind === 'vr' ? 'vr.enter' : arKeys.title;
+    b.setAttribute('data-i18n-aria-label', labelKey);
+    b.setAttribute('data-i18n-title', titleKey);
+    b.setAttribute('aria-label', i18n.t(labelKey));
+    b.title = i18n.t(titleKey);
+  });
+}
+// S246/S272: segmenty VR/AR w pasku trybow — pokazujemy tylko, gdy urzadzenie wspiera WebXR.
+// S246b: VR tylko na goglach, AR na telefonach. Klikniecie wola enterVrMode / enterArMode (lazy import vr.js/ar.js + sesja XR).
+function initXrModeButtons() {
+  const secure = typeof window !== 'undefined' && typeof window.isSecureContext !== 'undefined' ? !!window.isSecureContext : true;
+  syncXrBarLabels();
+  return xrModeBar.initXrModeBar({
+    document,
+    navigator: secure && typeof navigator !== 'undefined' ? navigator : null,
+    secure,
+    onEnter: (kind) => { if (kind === 'vr') enterVrMode(); else if (kind === 'ar') enterArMode(); },
   });
 }
 import { initWardrobeWizard } from './js/wardrobe-wizard.js';
 import * as profiles from './js/profiles.js';
 import * as kitchen from './js/kitchen.js';
+import { bindLongPressCtxMenu } from './js/mobile-long-press.js';
+import { buildKuchniaU } from './js/demo-kuchnia-u.js';
+import { buildKuchniaSzawlowa, KUCHNIA_SZAWLOWA_ROOM, kuchniaSzawlowaStyle } from './js/demo-kuchnia-szawlowa.js'; // S244 // S241 TYMCZASOWY PRZYKŁAD (kuchnia w U — do usunięcia)
 import * as wardrobe from './js/wardrobe.js';
 import * as cabinet from './js/cabinet.js';
 import * as ctxMenu from './js/ctx-menu.js';
 import * as elevations from './js/plan-elevations.js';
 import * as selectionDelete from './js/selection-delete.js';
 import * as furnitureDetail from './js/furniture-detail.js';
+import { createAiPanel } from './js/ai-panel.js';
+import { createAiDesignerGlue } from './js/ai-designer-glue.js';
+import { bytesToBase64, downloadPngBase64, openTechDraw, saveShotPNG, toggleStats, statsTick } from './js/capture-tools.js';
+import { collectRenderPost, initRenderPost } from './js/render-post.js';
+import { dayOfYear, fillSunDays, populateSunDate } from './js/sun-date.js';
+import { showHelp, parseKV, AXIS_MODES, applyAxisLockUI, applyViewUI, applyGridUI, applyLayerUI, tf, stripQuotesLocal } from './js/ui-controls.js';
+import { createClipboard } from './js/clipboard.js';
+import { createConnections } from './js/connections.js';
+import { createElementActions } from './js/element-actions.js';
+import { createDraft } from './js/draft.js';
+import { syncLampBrightnessUI, syncCeilingLightUI, updateSideBadges } from './js/status-ui.js';
+import { updateSelToolbar } from './js/sel-toolbar.js';
+import { selectionMoveIds, translateSelection, rotateSelectionBy, elementBoxFor, boxForIds, collectSceneBoxes, currentVisualFacingDeg, selectTargetByQuery } from './js/ai-selection.js';
 
 const $ = store.$;
 const aiChat = { messages: [], lastTarget: null, lastMoveDir: null };
 const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
+// S249: tryb telewizora (Samsung Tizen) — UA SmartTV/Tizen/SamsungBrowser + brak hover albo ?tv=1 / ?telewizor=1.
+const TV_MODE = tvMode.detectTvMode({
+  search: (typeof location !== 'undefined' ? location.search : ''),
+  userAgent: (typeof navigator !== 'undefined' ? navigator.userAgent : ''),
+  hoverNone: (typeof window !== 'undefined' && typeof window.matchMedia === 'function') ? window.matchMedia('(hover: none)').matches : true
+});
+if (TV_MODE && document.body) document.body.classList.add('tv-mode');
+
+// S145: tryb Mebel — izolacja zaznaczonego mebla (ten sam mechanizm scene.isolateElements co w AR).
+let mebelHintTimer = null;
+function showMebelHint() {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = i18n.t('mebel.isolateHint');
+  el.classList.remove('hidden');
+  clearTimeout(mebelHintTimer);
+  mebelHintTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+}
+const mebelIsolation = modePanels.createMebelIsolation({
+  scene,
+  getSelection: () => ({ selectedId: store.selectedId, multiSelect: store.multiSelect, pickedGroup: store.pickedGroup }),
+  getElements: () => (store.state && store.state.elements) || [],
+  getMode: () => store.workMode,
+  onNoSelection: showMebelHint
+});
+window.addEventListener('stolarz-xr-restored', () => {
+  if (store.workMode === 'construction') mebelIsolation.reapply();
+});
 
 // Menu hamburgera — drill-down (root -> podmenu), max 8 pozycji widocznych naraz.
 function fmShowView(name) {
@@ -146,7 +222,8 @@ function applyUiScale() {
   const dpr = Number(window.devicePixelRatio) || 1;
   const ua = navigator.userAgent || '';
   const touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
-  const mobile = w <= 820 || (touch && /Android|iPhone|iPad|iPod|Mobile/i.test(ua));
+  const h = window.innerHeight || 800;
+  const mobile = w <= 820 || (touch && /Android|iPhone|iPad|iPod|Mobile/i.test(ua)) || (touch && w <= 960 && h <= 500);
   root.classList.toggle('is-mobile', mobile);
   root.classList.toggle('is-touch', touch);
   root.dataset.dpr = dpr >= 3 ? '3' : (dpr >= 2 ? '2' : '1');
@@ -164,37 +241,23 @@ applyUiScale();
 let uiScaleTimer = null;
 window.addEventListener('resize', () => { clearTimeout(uiScaleTimer); uiScaleTimer = setTimeout(applyUiScale, 120); });
 
+// S168: pola liczbowe na telefonie dostają klawiaturę numeryczną (decimal) także w treści generowanej dynamicznie.
+function ensureNumericInputs(root) {
+  const list = [];
+  if (root && root.nodeType === 1 && root.matches && root.matches('input[type="number"]')) list.push(root);
+  if (root && root.querySelectorAll) list.push(...root.querySelectorAll('input[type="number"]'));
+  for (const el of list) {
+    if (!el.hasAttribute('inputmode')) el.setAttribute('inputmode', 'decimal');
+    if (!el.hasAttribute('enterkeyhint')) el.setAttribute('enterkeyhint', 'done');
+  }
+}
+ensureNumericInputs(document);
+if (typeof MutationObserver !== 'undefined' && document.body) {
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) ensureNumericInputs(n);
+  }).observe(document.body, { childList: true, subtree: true });
+}
 
-// Data (miesiąc + dzień) <-> dzień roku (1..365) dla panelu Słońce.
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-function dayOfYear(m, d) { let s = 0; for (let i = 0; i < m - 1; i++) s += DAYS_IN_MONTH[i]; return s + d; }
-function monthDayFromDoY(doy) {
-  doy = Math.max(1, Math.min(365, doy));
-  let rem = doy, m = 1;
-  for (let i = 0; i < 12; i++) { if (rem <= DAYS_IN_MONTH[i]) { m = i + 1; break; } rem -= DAYS_IN_MONTH[i]; }
-  return { month: m, day: rem };
-}
-function fillSunDays(month, selDay) {
-  const dSel = $('sun-day');
-  const ndays = DAYS_IN_MONTH[month - 1];
-  dSel.innerHTML = '';
-  for (let i = 1; i <= ndays; i++) {
-    const o = document.createElement('option'); o.value = i; o.textContent = i;
-    if (i === selDay) o.selected = true;
-    dSel.appendChild(o);
-  }
-}
-function populateSunDate(doy) {
-  const md = monthDayFromDoY(doy);
-  const mSel = $('sun-month');
-  mSel.innerHTML = '';
-  for (let i = 1; i <= 12; i++) {
-    const o = document.createElement('option'); o.value = i; o.textContent = i18n.t('mon.' + i);
-    if (i === md.month) o.selected = true;
-    mSel.appendChild(o);
-  }
-  fillSunDays(md.month, md.day);
-}
 
 // Wysokość sufitu (Y) w punkcie x — uwzględnia skos zwykły lub łamany (płaski sufit + skos pod kątem).
 function ceilingYAt(x) {
@@ -211,6 +274,7 @@ function ceilingYAt(x) {
 }
 
 import { ROOM_PRESETS, ROOM_FURNISH, ROOM_KITCHEN_RUN, PARTER_WALL_DEFS, PARTER_DOORS, PARTER_STAIRS, PARTER_OPENINGS, PARTER_LABELS, ROOM_OPENINGS, parterWallSegments, MIESZKANIE, MIESZKANIE_WALL_DEFS, MIESZKANIE_OPENINGS, MIESZKANIE_DOORS, MIESZKANIE_LABELS, MIESZKANIE_FURNISH, mieszkanieWallSegments, SAMPLE_STYLE, MIESZKANIE_STYLE } from './js/rooms-data.js';
+import { groupRoomPresets, groupForExtra } from './js/room-groups.js'; // S260: pogrupowane przyklady
 
 // SAMPLE_STYLE (styl pomieszczeń przykładowych) jest w rooms-data.js (wspólny z testami).
 const ROOM_IMAGES = { 'Nowe pomieszczenie': 'nowe', 'Salon': 'salon', 'Sypialnia': 'sypialnia', 'Biuro': 'biuro', 'Przedpokój': 'przedpokoj', 'Łazienka': 'lazienka', 'Garaż': 'garaz', 'Poddasze': 'poddasze', 'Poddasze — szafa pod skos': 'poddasze-szafa', 'Kuchnia': 'kuchnia', 'Pralnia': 'pralnia', 'Pokój nastolatka': 'nastolatek', 'Salon — wariant 2': 'salon2', 'Salon boho': 'salon-boho', 'Sypialnia hotelowa': 'sypialnia-hotelowa', 'Kuchnia z wyspą': 'kuchnia-z-wyspa', 'Pokój niemowlaka': 'niemowlak', 'Pokój 5-latka': 'pieciolatek', 'Łazienka z wanną': 'lazienka-z-wanna' };
@@ -246,7 +310,7 @@ function placeDecoration(decId, x, z, ry, y, over) {
   const el = decorationElement(dec, x, z, ry, y);
   if (over) {
     if (over.w) el.width = over.w; if (over.h) el.height = over.h; if (over.d) el.depth = over.d;
-    ['art', 'frame', 'matte', 'color', 'image', 'imageAspect', 'lightOn', 'open', 'curtainOpen', 'sinkType', 'sinkColor', 'sinkDrainSide', 'faucetType', 'faucetColor', 'faucetMount'].forEach((k) => { if (over[k] !== undefined) el[k] = over[k]; });
+    ['art', 'frame', 'matte', 'color', 'image', 'imageAspect', 'lightOn', 'open', 'curtainOpen', 'sinkType', 'sinkColor', 'sinkDrainSide', 'faucetType', 'faucetColor', 'faucetMount', 'catWalk', 'catWalkArea', 'tvNews'].forEach((k) => { if (over[k] !== undefined) el[k] = over[k]; });
   }
   store.state.elements.push(el);
 }
@@ -262,6 +326,7 @@ function decorationElement(dec, x, z, ry, y) {
     if (dec.art) pel.art = dec.art;
     if (dec.color) pel.color = dec.color;
     if (dec.faucetType) { pel.faucetType = dec.faucetType; pel.faucetMount = dec.faucetMount || 'deck'; if (dec.faucetColor) pel.faucetColor = dec.faucetColor; }
+    if (dec.grilleType) pel.grilleType = dec.grilleType;
     if (dec.frame) pel.frame = dec.frame;
     if (dec.matte !== undefined) pel.matte = dec.matte;
     if (dec.wallGap != null) pel.wallGap = dec.wallGap;
@@ -287,7 +352,7 @@ function furnishRoom(name) {
   store.setPlanStairs([]);
   store.setPlanLabels([{ x: 0, z: 0, name: name }]);
   kitchen.setKitchenRun(ROOM_KITCHEN_RUN[name] || null);
-  (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
+  (ROOM_OPENINGS[name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w, o)); // S198: przekaż winType itd.
   furn.forEach((f) => {
     if (f.kitchenRun) kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
     else if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0, f);
@@ -304,101 +369,8 @@ function furnishRoom(name) {
 }
 
 let activeDemoSlug = null;
-let draftTimer = null;
-function refreshDraftButton() {
-  try {
-    const rb = $('btn-restore-draft');
-    if (rb) rb.classList.toggle('hidden', !localStorage.getItem('stolarz_draft'));
-    const hb = $('btn-draft-history');
-    if (hb) { let hist = []; try { hist = JSON.parse(localStorage.getItem('stolarz_draft_hist') || '[]') || []; } catch (e) {} hb.classList.toggle('hidden', !(Array.isArray(hist) && hist.length)); }
-  } catch (e) {}
-}
-function saveDraftSoon() {
-  clearTimeout(draftTimer);
-  draftTimer = setTimeout(() => {
-    try {
-      const s = store.state || {};
-      const hasContent = !!((s.elements && s.elements.length) || (store.planWalls && store.planWalls.length) || (store.openings && store.openings.length));
-      if (hasContent) {
-        const data = JSON.stringify(store.serializeProject());
-        localStorage.setItem('stolarz_draft', data);
-        // Historia szkiców: do 5 wersji, nowa wersja najwyżej co 15 s (żeby nie zapychać localStorage)
-        try {
-          let hist = [];
-          try { hist = JSON.parse(localStorage.getItem('stolarz_draft_hist') || '[]') || []; } catch (e3) { hist = []; }
-          if (!Array.isArray(hist)) hist = [];
-          const last = hist[hist.length - 1];
-          if ((!last || last.data !== data) && (!last || (Date.now() - (last.t || 0)) > 15000)) {
-            hist.push({ t: Date.now(), name: s.name || '', data });
-            while (hist.length > 5) hist.shift();
-            try { localStorage.setItem('stolarz_draft_hist', JSON.stringify(hist)); }
-            catch (e4) { hist = hist.slice(-2); try { localStorage.setItem('stolarz_draft_hist', JSON.stringify(hist)); } catch (e5) {} }
-          }
-        } catch (e2) {}
-      }
-      // pusty projekt nie kasuje zapisanego szkicu — można go przywrócić z menu Plik
-    } catch (e) {}
-    refreshDraftButton();
-  }, 500);
-}
-function renderDraftHistory() {
-  const list = $('draft-history-list');
-  if (!list) return;
-  let hist = [];
-  try { hist = JSON.parse(localStorage.getItem('stolarz_draft_hist') || '[]') || []; } catch (e) { hist = []; }
-  if (!Array.isArray(hist) || !hist.length) { list.innerHTML = '<div class="hint">' + i18n.t('draftHist.empty') + '</div>'; return; }
-  list.innerHTML = '';
-  hist.slice().reverse().forEach((h) => {
-    const row = document.createElement('div');
-    row.className = 'draft-hist-row';
-    const when = new Date(h.t || Date.now());
-    const ds = when.toLocaleDateString('pl-PL') + ' ' + when.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-    let info = '';
-    try { const d = JSON.parse(h.data); if (d && d.elements) info = ' · ' + d.elements.length + ' elem.'; } catch (e) {}
-    const lab = document.createElement('span');
-    lab.textContent = ds + info + (h.name ? ' — ' + h.name : '');
-    const btn = document.createElement('button');
-    btn.textContent = i18n.t('draftHist.restore');
-    btn.onclick = () => {
-      try {
-        const d = JSON.parse(h.data);
-        store.applyProjectData(d);
-        store.setSelectedId(null);
-        store.clearHistory();
-        store.hooks.afterStateChange();
-        if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
-        $('overlay-draft-history').classList.add('hidden');
-        closeFileMenu();
-      } catch (e) { alert('Nie udało się przywrócić wersji: ' + e.message); }
-    };
-    row.appendChild(lab); row.appendChild(btn);
-    list.appendChild(row);
-  });
-}
-function syncLampBrightnessUI() {
-  const el = $('lamp-brightness');
-  if (!el) return;
-  const v = (typeof store.lampBrightness === 'number') ? store.lampBrightness : 1;
-  const maxPct = store.LAMP_BRIGHTNESS_MAX * 100;
-  const pct = Math.round(Math.max(0, Math.min(maxPct, v * 100)));
-  if (String(el.value) !== String(pct)) el.value = String(pct);
-  const lv = $('lamp-brightness-val');
-  if (lv) lv.textContent = pct > 0 ? pct + '%' : '0% (' + i18n.t('lamp.off') + ')';
-}
-function syncCeilingLightUI() {
-  const cl = store.ceilingLight || {};
-  const en = $('ceiling-light-enabled');
-  if (en) en.checked = !!cl.enabled;
-  const va = $('ceiling-light-variant');
-  if (va) va.value = cl.variant === 'line' ? 'line' : 'perimeter';
-  const co = $('ceiling-light-color');
-  if (co) co.value = cl.color === 'white' ? 'white' : 'warm';
-  const b = (typeof cl.brightness === 'number' && isFinite(cl.brightness)) ? Math.max(0, Math.min(100, cl.brightness)) : 75;
-  const br = $('ceiling-light-brightness');
-  if (br) br.value = String(b);
-  const lv = $('ceiling-light-brightness-val');
-  if (lv) lv.textContent = Math.round(b) + '%';
-}
+const draftOps = createDraft({ afterStateChange: () => afterStateChange(), closeFileMenu: () => closeFileMenu() });
+const { refreshDraftButton, saveDraftSoon, renderDraftHistory } = draftOps;
 
 function afterStateChange() {
   if (furnitureDetail.isOpen()) furnitureDetail.close();
@@ -412,10 +384,13 @@ function afterStateChange() {
   scene.updateHandles();
   ui.refreshMaterialsList();
   ui.refreshHardwareList();
+  updateSideBadges();
   props.refreshProps();
+  if ($('floor-lib')) syncFloorUI();
   const kbr = $('btn-kitchen-resume');
   if (kbr) kbr.classList.toggle('hidden', !(store.state && store.state.kitchenRun && Array.isArray(store.state.kitchenRun.items) && store.state.kitchenRun.items.length));
   store.updateUndoButtons();
+  if (store.state && store.state.versioning && store.state.versioning.status === 'approved' && typeof store.hooks.checkVersionEdit === 'function') store.hooks.checkVersionEdit();
 }
 
 function applyDecoration(id) {
@@ -436,6 +411,18 @@ function applyDecoration(id) {
     el.transform.x = pose.x; el.transform.y = pose.y; el.transform.z = pose.z; el.transform.ry = pose.ry;
     el.wallHung = pose.wall;
     el.hangCenterY = pose.centerY;
+  }
+  // Rolety/żaluzje (S148): od razu dopasuj do okna na ścianie z widoku kamery (zamiast stawiać na podłodze).
+  if (decorations.isCoverElement(el) && store.room && store.room.width > 0) {
+    const spot = (scene.pickWallHangSpot ? scene.pickWallHangSpot() : null) || { wall: 'back', along: 0 };
+    const room = store.room;
+    const px = (spot.wall === 'left' || spot.wall === 'right') ? (spot.wall === 'left' ? -room.width / 2 : room.width / 2) : spot.along;
+    const pz = (spot.wall === 'front' || spot.wall === 'back') ? (spot.wall === 'back' ? -room.depth / 2 : room.depth / 2) : spot.along;
+    const cand = decorations.coverWindowForPoint(room, store.openings, px, pz, { wall: spot.wall }) || decorations.coverWindowForPoint(room, store.openings, px, pz, {});
+    if (cand) {
+      const fit = decorations.fitCoverToOpening(room, cand.opening, { depth: el.depth });
+      if (fit) decorations.applyCoverFit(el, fit);
+    }
   }
   store.state.elements.push(el);
   store.setPickedGroup(false);
@@ -485,257 +472,11 @@ function addElement(type) {
   scene.setSelected(el.id);
 }
 
-function groupSelected() {
-  const ids = (store.multiSelect || []).filter((id) => store.getEl(id));
-  if (ids.length < 2) { alert('Zaznacz co najmniej 2 elementy (Ctrl+klik), aby je zgrupować.'); return; }
-  store.pushUndo();
-  const gid = store.newId('g');
-  ids.forEach((id) => {
-    const el = store.getEl(id);
-    const oldGid = el.groupId;
-    el.groupId = gid;
-    if (oldGid) {
-      const og = store.state.groups.find((g) => g.id === oldGid);
-      if (og) {
-        og.memberIds = og.memberIds.filter((mid) => mid !== id);
-        if (og.memberIds.length < 2) store.state.groups = store.state.groups.filter((g) => g.id !== oldGid);
-      }
-    }
-  });
-  store.state.groups.push({ id: gid, name: 'Grupa ' + (store.state.groups.length + 1), memberIds: ids.slice() });
-  store.setMultiSelect(ids.slice());
-  store.setSelectedId(ids[ids.length - 1]);
-  afterStateChange();
-}
+const connectionOps = createConnections({ afterStateChange: () => afterStateChange() });
+const { groupSelected, connectSelected, doConnect, touching, connectionsBetween } = connectionOps;
 
-// Połączenie sąsiadujących płyt: otwiera okno wyboru typu i liczby łączników.
-function connectSelected() {
-  const ids = (store.multiSelect || []).filter((id) => {
-    const el = store.getEl(id);
-    return el && el.type === 'panel';
-  });
-  if (ids.length < 2) { alert('Zaznacz co najmniej 2 płyty (Ctrl+klik), aby je połączyć.'); return; }
-  let pairs = 0;
-  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (touching(ids[i], ids[j])) pairs++;
-  const info = $('connect-info');
-  if (info) info.textContent = pairs
-    ? ('Zaznaczono ' + ids.length + ' płyt, wykryto ' + pairs + ' styków.')
-    : ('Zaznaczono ' + ids.length + ' płyt, ale NIE wykryto stykających się płyt — płyty zostaną tylko zgrupowane (bez łączników).');
-  $('overlay-connect').classList.remove('hidden');
-}
-
-function doConnect() {
-  $('overlay-connect').classList.add('hidden');
-  const ids = (store.multiSelect || []).filter((id) => {
-    const el = store.getEl(id);
-    return el && el.type === 'panel';
-  });
-  if (ids.length < 2) return;
-  const type = ($('connect-type') && $('connect-type').value) || 'confirmat';
-  const n = Math.max(1, Math.round(Number(($('connect-points') && $('connect-points').value) || 1)));
-  const conns = [];
-  for (let i = 0; i < ids.length; i++) {
-    for (let j = i + 1; j < ids.length; j++) {
-      const cv = (type === 'eccentric' && $('add-ecc-variant')) ? $('add-ecc-variant').value : null;
-      conns.push.apply(conns, connectionsBetween(ids[i], ids[j], type, n, cv));
-    }
-  }
-  store.pushUndo();
-  const gid = store.newId('g');
-  ids.forEach((id) => {
-    const el = store.getEl(id);
-    const oldGid = el.groupId;
-    el.groupId = gid;
-    if (oldGid) {
-      const og = store.state.groups.find((g) => g.id === oldGid);
-      if (og) {
-        og.memberIds = og.memberIds.filter((mid) => mid !== id);
-        if (og.memberIds.length < 2) store.state.groups = store.state.groups.filter((g) => g.id !== oldGid);
-      }
-    }
-  });
-  const members = ids.slice();
-  conns.forEach((c) => { c.groupId = gid; members.push(c.id); store.state.elements.push(c); });
-  store.state.groups.push({ id: gid, name: 'Zestaw ' + (store.state.groups.length + 1), memberIds: members });
-  store.setMultiSelect(ids.slice());
-  store.setSelectedId(ids[ids.length - 1]);
-  afterStateChange();
-}
-
-// Czy obwiednie dwóch płyt stykają się (odległość <= tol na każdej osi).
-function touching(aId, bId) {
-  const ga = scene.elementGroups.get(aId), gb = scene.elementGroups.get(bId);
-  if (!ga || !gb) return false;
-  const ba = new THREE.Box3().setFromObject(ga);
-  const bb = new THREE.Box3().setFromObject(gb);
-  const tol = 5;
-  const gaps = [
-    Math.max(ba.min.x, bb.min.x) - Math.min(ba.max.x, bb.max.x),
-    Math.max(ba.min.y, bb.min.y) - Math.min(ba.max.y, bb.max.y),
-    Math.max(ba.min.z, bb.min.z) - Math.min(ba.max.z, bb.max.z)
-  ];
-  return gaps.every((g) => g <= tol);
-}
-
-// Zwraca n łączników między dwiema stykającymi się płytami (rozłożonych wzdłuż linii styku).
-function connectionsBetween(aId, bId, type, n, variant) {
-  const a = store.getEl(aId), b = store.getEl(bId);
-  if (!a || !b) return [];
-  const ga = scene.elementGroups.get(aId), gb = scene.elementGroups.get(bId);
-  if (!ga || !gb) return [];
-  const ba = new THREE.Box3().setFromObject(ga);
-  const bb = new THREE.Box3().setFromObject(gb);
-  const tol = 5;
-  const gaps = ['x', 'y', 'z'].map((ax) => ({
-    axis: ax,
-    v: Math.max(ba.min[ax], bb.min[ax]) - Math.min(ba.max[ax], bb.max[ax]),
-    min: Math.max(ba.min[ax], bb.min[ax]),
-    max: Math.min(ba.max[ax], bb.max[ax])
-  }));
-  if (gaps.some((g) => g.v > tol)) return [];
-  const joint = gaps.reduce((best, g) => (g.max - g.min) > (best.max - best.min) ? g : best, gaps[0]);
-  const face = gaps.reduce((best, g) => (g.v > best.v ? g : best), gaps[0]);
-  // Łeb konfirmatu / trzpień mimośrodu w stronę płyty cieńszej wzdłuż osi śruby (przewiercanej),
-  // niezależnie od kolejności zaznaczania płyt.
-  const ca = new THREE.Vector3(); ba.getCenter(ca);
-  const cb = new THREE.Vector3(); bb.getCenter(cb);
-  const axisVec = new THREE.Vector3(face.axis === 'x' ? 1 : 0, face.axis === 'y' ? 1 : 0, face.axis === 'z' ? 1 : 0);
-  const aExt = ba.max[face.axis] - ba.min[face.axis];
-  const bExt = bb.max[face.axis] - bb.min[face.axis];
-  const towardA = aExt <= bExt;
-  const delta = new THREE.Vector3().subVectors(towardA ? ca : cb, towardA ? cb : ca);
-  const dir = axisVec.multiplyScalar(delta.dot(axisVec) >= 0 ? 1 : -1);
-  const nPts = Math.max(1, Math.round(n || 1));
-  const extent = joint.max - joint.min;
-  // Łączniki bliżej końców (stały odsad), nie równo rozłożone — jak w prawdziwych meblach.
-  const inset = Math.max(0, Math.min(60, extent / (nPts + 1)));
-  const out = [];
-  for (let k = 0; k < nPts; k++) {
-    let t;
-    if (nPts === 1 || extent < 1) t = 0.5;
-    else t = (inset + k * (extent - 2 * inset) / (nPts - 1)) / extent;
-    const p = {};
-    gaps.forEach((g) => { p[g.axis] = (g.axis === joint.axis) ? (g.min + (g.max - g.min) * t) : ((g.min + g.max) / 2); });
-    const c = store.newConnection(type, { x: p.x, y: p.y, z: p.z }, variant ? { variant } : undefined);
-    c.panelIds = [aId, bId];
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-    const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
-    c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
-    out.push(c);
-  }
-  return out;
-}
-
-let clipboard = null;
-
-function captureSelection() {
-  if (!store.selectedId) return null;
-  const el = store.getEl(store.selectedId);
-  if (!el) return null;
-  const isGroup = !!(store.pickedGroup && el.groupId);
-  const ids = isGroup
-    ? store.state.elements.filter((e) => e.groupId === el.groupId).map((e) => e.id)
-    : [el.id];
-  const els = ids.map((id) => store.clone(store.getEl(id))).filter(Boolean);
-  let group = null;
-  if (isGroup) {
-    const g = store.getGroup(el.groupId);
-    if (g) group = store.clone(g);
-  }
-  return { els, group, isGroup };
-}
-
-function pasteSelection(off) {
-  if (!clipboard) return null;
-  // Inteligentne przesunięcie: obok obrysu oryginału (po jego szerokości), żeby kopia nie nachodziła na niego
-  // i nie zmieniała pozycji płyt względem siebie.
-  let ox = off || 250, oz = 0;
-  const box = new THREE.Box3();
-  clipboard.els.forEach((e) => {
-    const g = scene.elementGroups.get(e.id);
-    if (g) { g.updateMatrixWorld(true); box.expandByObject(g); }
-  });
-  if (!box.isEmpty()) ox = (box.max.x - box.min.x) + 100;
-  const newEls = clipboard.els.map((e) => {
-    const c = store.clone(e);
-    c.id = store.newId();
-    c.transform = Object.assign({}, c.transform, { x: (c.transform.x || 0) + ox, z: (c.transform.z || 0) + oz });
-    return c;
-  });
-  if (clipboard.isGroup && clipboard.group) {
-    const gid = store.newId('g');
-    newEls.forEach((e) => { e.groupId = gid; });
-    const ng = store.clone(clipboard.group);
-    ng.id = gid;
-    ng.memberIds = newEls.map((e) => e.id);
-    if (ng.assembly && ng.assembly.origin) {
-      ng.assembly.origin = { x: (ng.assembly.origin.x || 0) + ox, y: ng.assembly.origin.y || 0, z: (ng.assembly.origin.z || 0) + oz };
-    }
-    store.state.groups.push(ng);
-  }
-  store.state.elements = store.state.elements.concat(newEls);
-  return newEls;
-}
-
-function copySelection() { clipboard = captureSelection(); }
-
-function pasteSelectionAction() {
-  if (!clipboard) return;
-  store.pushUndo('Wklejenie');
-  const newEls = pasteSelection(250);
-  if (newEls && newEls.length) {
-    store.setPickedGroup(!!clipboard.isGroup);
-    store.setMultiSelect(newEls.map((e) => e.id));
-    store.setSelectedId(newEls[newEls.length - 1].id);
-  }
-  afterStateChange();
-}
-
-function duplicateSelected() {
-  if (!store.selectedId) return;
-  clipboard = captureSelection();
-  store.pushUndo('Duplikowanie');
-  const newEls = pasteSelection(250);
-  if (newEls && newEls.length) {
-    store.setPickedGroup(!!(clipboard && clipboard.isGroup));
-    store.setMultiSelect(newEls.map((e) => e.id));
-    store.setSelectedId(newEls[newEls.length - 1].id);
-  }
-  afterStateChange();
-}
-
-// Duplikuje zaznaczenie dokładnie w tym samym miejscu (bez przesunięcia) — komenda `clone`.
-function cloneInPlace() {
-  if (!store.selectedId) return 0;
-  const snap = captureSelection();
-  if (!snap || !snap.els.length) return 0;
-  store.pushUndo();
-  const newEls = snap.els.map((e) => {
-    const c = store.clone(e);
-    c.id = store.newId();
-    return c;
-  });
-  if (snap.isGroup && snap.group) {
-    const gid = store.newId('g');
-    newEls.forEach((e) => { e.groupId = gid; });
-    const ng = store.clone(snap.group);
-    ng.id = gid;
-    ng.memberIds = newEls.map((e) => e.id);
-    store.state.groups.push(ng);
-  }
-  store.state.elements = store.state.elements.concat(newEls);
-  store.setPickedGroup(!!(snap && snap.isGroup));
-  store.setMultiSelect(newEls.map((e) => e.id));
-  store.setSelectedId(newEls[newEls.length - 1].id);
-  afterStateChange();
-  return newEls.length;
-}
-
-function collectSceneClone() {
-  const group = new THREE.Group();
-  scene.elementGroups.forEach((g) => { if (g) group.add(g.clone(true)); });
-  return group;
-}
+const clipboardOps = createClipboard({ afterStateChange: () => afterStateChange() });
+const { captureSelection, pasteSelection, copySelection, pasteSelectionAction, duplicateSelected, cloneInPlace, collectSceneClone } = clipboardOps;
 
 // Eksport (GLB/FBX/OBJ/render Blender): tymczasowo przełącza dekoracje na warianty render
 // (ładniejsze modele do zdjęć/Blendera), a po eksporcie wraca do wariantów live.
@@ -777,102 +518,6 @@ async function exportOBJ() {
   }
 }
 
-
-// Zamienia Uint8Array na base64 (chunkami — bez przepełnienia stosu przy dużych scenach).
-function bytesToBase64(bytes) {
-  let binary = '';
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(binary);
-}
-
-// Zapisuje PNG (z base64) jako plik.
-function downloadPngBase64(b64, filename) {
-  const bin = atob(b64);
-  const u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  const blob = new Blob([u8], { type: 'image/png' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 200);
-}
-
-// --- Render Blender: opcje post-processingu (DOF, tonemapping, kolor, winieta) ---
-const RENDER_POST_KEY = 'stolarz_render_post';
-const RENDER_POST_DEFAULTS = { dof: true, aperture: 4, tonemap: 'AgX', exposure: 0, contrast: 0, saturation: 1, vignette: 0.2 };
-function clampRenderNum(v, min, max, fallback) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, n));
-}
-function renderPostFields() {
-  return {
-    dof: $('render-dof'), aperture: $('render-aperture'), tonemap: $('render-tonemap'),
-    exposure: $('render-exposure'), contrast: $('render-contrast'), saturation: $('render-saturation'), vignette: $('render-vignette')
-  };
-}
-function updateRenderPostOutputs() {
-  const f = renderPostFields();
-  const exp = clampRenderNum(f.exposure && f.exposure.value, -2, 2, 0);
-  const con = clampRenderNum(f.contrast && f.contrast.value, -1, 1, 0);
-  const sat = clampRenderNum(f.saturation && f.saturation.value, 0, 2, 1);
-  const vig = clampRenderNum(f.vignette && f.vignette.value, 0, 1, 0.2);
-  const setTxt = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
-  setTxt('render-exposure-val', (exp > 0 ? '+' : '') + exp.toFixed(1) + ' EV');
-  setTxt('render-contrast-val', (con > 0 ? '+' : '') + Math.round(con * 100) + '%');
-  setTxt('render-saturation-val', Math.round(sat * 100) + '%');
-  setTxt('render-vignette-val', Math.round(vig * 100) + '%');
-  if (f.aperture) f.aperture.disabled = !(f.dof && f.dof.checked);
-}
-function collectRenderPost() {
-  const f = renderPostFields();
-  const d = RENDER_POST_DEFAULTS;
-  return {
-    dof: { enabled: !!(f.dof && f.dof.checked), aperture: clampRenderNum(f.aperture && f.aperture.value, 0.7, 64, d.aperture) },
-    tonemap: (f.tonemap && f.tonemap.value) || d.tonemap,
-    exposure: clampRenderNum(f.exposure && f.exposure.value, -2, 2, d.exposure),
-    contrast: clampRenderNum(f.contrast && f.contrast.value, -1, 1, d.contrast),
-    saturation: clampRenderNum(f.saturation && f.saturation.value, 0, 2, d.saturation),
-    vignette: clampRenderNum(f.vignette && f.vignette.value, 0, 1, d.vignette)
-  };
-}
-function saveRenderPost() {
-  try { localStorage.setItem(RENDER_POST_KEY, JSON.stringify(collectRenderPost())); } catch (e) {}
-}
-function applyRenderPost(p) {
-  const f = renderPostFields();
-  const d = RENDER_POST_DEFAULTS;
-  const v = (p && typeof p === 'object') ? p : {};
-  const dofObj = (v.dof && typeof v.dof === 'object') ? v.dof : {};
-  if (f.dof) f.dof.checked = typeof v.dof === 'boolean' ? v.dof : (typeof dofObj.enabled === 'boolean' ? dofObj.enabled : d.dof);
-  if (f.aperture) f.aperture.value = String(clampRenderNum(dofObj.aperture, 0.7, 64, d.aperture));
-  if (f.tonemap) f.tonemap.value = ['AgX', 'Filmic', 'ACES'].includes(v.tonemap) ? v.tonemap : d.tonemap;
-  if (f.exposure) f.exposure.value = String(clampRenderNum(v.exposure, -2, 2, d.exposure));
-  if (f.contrast) f.contrast.value = String(clampRenderNum(v.contrast, -1, 1, d.contrast));
-  if (f.saturation) f.saturation.value = String(clampRenderNum(v.saturation, 0, 2, d.saturation));
-  if (f.vignette) f.vignette.value = String(clampRenderNum(v.vignette, 0, 1, d.vignette));
-  updateRenderPostOutputs();
-}
-function initRenderPost() {
-  if (!$('render-post')) return;
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(RENDER_POST_KEY) || 'null'); } catch (e) {}
-  applyRenderPost(saved || RENDER_POST_DEFAULTS);
-  const f = renderPostFields();
-  const onChange = () => { updateRenderPostOutputs(); saveRenderPost(); };
-  Object.keys(f).forEach((k) => {
-    if (!f[k]) return;
-    f[k].addEventListener('input', onChange);
-    f[k].addEventListener('change', onChange);
-  });
-  const reset = $('render-post-reset');
-  if (reset) reset.addEventListener('click', () => { applyRenderPost(RENDER_POST_DEFAULTS); saveRenderPost(); });
-}
 
 let lastRenderPng = null;
 
@@ -942,419 +587,46 @@ async function renderBlender() {
   }
 }
 
-function deleteSelected() {
-  const el = store.selectedId ? store.getEl(store.selectedId) : null;
-  if (!el) return;
-  const ids = selectionDelete.deleteTargetIds(store.state, store.selectedId, store.multiSelect, store.pickedGroup);
-  if (!ids.length) return;
-  store.pushUndo('Usunięcie');
-  const idSet = new Set(ids);
-  const before = store.state.elements;
-  store.state.elements = before.filter((e) => !idSet.has(e.id));
-  removeConnectionsFor(ids);
-  // elementy usunięte także pośrednio (łączniki zależne od usuniętych płyt)
-  const remainingIds = new Set(store.state.elements.map((e) => e.id));
-  const removedIds = new Set(before.filter((e) => !remainingIds.has(e.id)).map((e) => e.id));
-  store.state.groups.forEach((g) => {
-    if (Array.isArray(g.memberIds)) g.memberIds = g.memberIds.filter((id) => !removedIds.has(id));
-  });
-  const droppedGids = new Set();
-  store.state.groups = store.state.groups.filter((g) => {
-    if (!Array.isArray(g.memberIds)) return store.state.elements.some((e) => e.groupId === g.id);
-    if (g.memberIds.length < 2) { droppedGids.add(g.id); return false; }
-    return true;
-  });
-  if (droppedGids.size) {
-    store.state.elements.forEach((e) => { if (e.groupId && droppedGids.has(e.groupId)) delete e.groupId; });
-  }
-  store.setSelectedId(null);
-  store.setMultiSelect([]);
-  afterStateChange();
-}
+const elementActions = createElementActions({ afterStateChange: () => afterStateChange() });
+const { deleteSelected, removeConnectionsFor, ungroup, deleteAssembly, deleteGroupAll, detachAssembly, addHardware } = elementActions;
 
-// Usuwa łączniki (konfirmaty/mimośrody) powiązane z usuniętymi płytami.
-function removeConnectionsFor(panelIds) {
-  const idSet = new Set(panelIds);
-  store.state.elements = store.state.elements.filter((e) => {
-    if (e.type !== 'confirmat' && e.type !== 'eccentric' && e.type !== 'through') return true;
-    if (!e.panelIds || !e.panelIds.length) return true;
-    return !e.panelIds.some((p) => idSet.has(p));
-  });
-}
 
-function ungroup(groupId) {
-  store.pushUndo();
-  store.state.elements.forEach((e) => { if (e.groupId === groupId) delete e.groupId; });
-  store.state.groups = store.state.groups.filter((g) => g.id !== groupId);
-  afterStateChange();
-}
 
-function deleteAssembly(groupId) {
-  const grp = store.getGroup(groupId);
-  if (!grp) return;
-  if (!confirm('Usunąć cały zestaw "' + grp.name + '"?')) return;
-  store.pushUndo();
-  const removedIds = store.state.elements.filter((e) => e.groupId === groupId).map((e) => e.id);
-  store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
-  removeConnectionsFor(removedIds);
-  store.state.groups = store.state.groups.filter((g) => g.id !== groupId);
-  store.setSelectedId(null);
-  store.setMultiSelect([]);
-  afterStateChange();
-}
 
-// Usuwa cały mebel (wszystkie elementy zestawu) — z potwierdzeniem.
-function deleteGroupAll(groupId) {
-  const grp = store.getGroup(groupId);
-  if (!grp) return;
-  if (!confirm('Usunąć cały mebel "' + grp.name + '"?')) return;
-  store.pushUndo();
-  const removedIds = store.state.elements.filter((e) => e.groupId === groupId).map((e) => e.id);
-  store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
-  removeConnectionsFor(removedIds);
-  store.state.groups = store.state.groups.filter((g) => g.id !== groupId);
-  store.setSelectedId(null);
-  store.setMultiSelect([]);
-  afterStateChange();
-}
-
-// Rozgrupowuje wygenerowany zestaw: przestaje być generowany, elementy stają się ręczne (niezależne).
-function detachAssembly(groupId) {
-  const grp = store.getGroup(groupId);
-  if (!grp || !grp.assembly) return;
-  store.pushUndo();
-  delete grp.assembly;
-  store.state.elements.forEach((e) => { if (e.groupId === groupId) delete e.groupId; });
-  store.state.groups = store.state.groups.filter((g) => g.id !== groupId);
-  store.setSelectedId(null);
-  store.setMultiSelect([]);
-  afterStateChange();
-}
-
-function addHardware(type) {
-  store.pushUndo();
-  const existing = store.state.hardware.find((h) => h.type === type);
-  if (existing) existing.count += 1;
-  else store.state.hardware.push({ id: store.newId('h'), type, count: 1 });
-  afterStateChange();
-}
-
-function showHelp() {
-  $('help-content').innerHTML =
-    hints.animationsHTML() +
-    '<p><b>Tryby pracy (zakładki u góry):</b> Konstrukcja / Ustawianie / Prezentacja / Rzut — Rzut to pełnoekranowy plan 2D (ściany, drzwi, schody, nazwy pomieszczeń; kółko = zoom, środkowy przycisk = przesuń).</p>' +
-    '<p><b>Skróty klawiszowe:</b> <code>1</code> Rzut · <code>2</code> Konstrukcja · <code>3</code> Ustawianie · <code>4</code> Prezentacja · <code>K</code> krawędzie · <code>C</code> kolizje · <code>G</code> siatka (cykl) · <code>F</code> kadruj · <code>H</code> tryb kinowy (prezentacja) · <code>R</code> obrót · <code>Ctrl+K</code> linia komend · <code>Ctrl+Z/Y</code> cofnij/ponów · <code>Ctrl+S</code> zapisz · <code>Esc</code> zamknij okno / wyjdź z trybu kinowego · <code>Del</code> usuń · spacja podskok kamery, W/A/S/D/Q/E sterowanie kamerą.</p>' +
-    '<p><b>Pasek kontekstowy:</b> po zaznaczeniu elementu nad nim pojawia się mały pasek: duplikuj, obróć 90°, na podłogę, usuń. W DRC kliknięcie błędu wybiera i pokazuje element; w Ustawianiu najechanie na mebel delikatnie podświetla całą grupę.</p>' +
-    '<p><b>Plik → Lista elementów (BOM):</b> marża % i VAT %, przycisk Oferta (gotowa do druku wycena), Rozkrój płyt, CSV; w menu Plik „Przywróć szkic” odzyskuje ostatnią autozapisaną wersję.</p>' +
-    '<p><b>Commands (English):</b></p>' +
-    '<div class="help-row"><code>panel</code> <code>door</code> <code>drawer</code> <code>frame</code> — add element</div>' +
-    '<div class="help-row"><code>confirmat</code> <code>eccentric</code> — add connector</div>' +
-    '<div class="help-row"><code>cabinet</code> <code>wardrobe</code> <code>shelf</code> <code>chest</code> — add template</div>' +
-    '<div class="help-row"><code>move [x] [y] [z]</code> — move selected (mm, relative)</div>' +
-    '<div class="help-row"><code>pos [x] [y] [z]</code> — set absolute position (mm)</div>' +
-    '<div class="help-row"><code>floor</code> — move selected (or group) down to the floor</div>' +
-    '<div class="help-row"><code>size|dim [w] [h] [t]</code> — resize selected</div>' +
-    '<div class="help-row"><code>rotate [x|y|z] [deg]</code> — rotate 90° or set absolute angle</div>' +
-    '<div class="help-row"><code>material &lt;id&gt;</code> / <code>mats</code> — set / list materials</div>' +
-    '<div class="help-row"><code>edge [top|bottom|left|right|all] [on|off]</code> — edge banding</div>' +
-    '<div class="help-row"><code>name &lt;text&gt;</code> — rename selected</div>' +
-    '<div class="help-row"><code>select [next|prev|&lt;typ&gt; [n]|&lt;nazwa&gt;]</code>, <code>none</code> — select element</div>' +
-    '<div class="help-row"><code>info</code> — selected properties; <code>ls [typ]</code> — element list</div>' +
-    '<div class="help-row"><code>find &lt;tekst&gt;</code> / <code>find type &lt;typ&gt;</code> — select all matching elements/groups (multi-select)</div>' +
-    '<div class="help-row"><code>array &lt;n&gt; &lt;x|y|z&gt; &lt;step&gt;</code> — repeat selection, e.g. <code>array 4 y 180</code></div>' +
-    '<div class="help-row"><code>mirror [x|z]</code> — mirror selected/group</div>' +
-    '<div class="help-row"><code>copy</code> / <code>paste</code> — clipboard; <code>undo</code> / <code>redo</code></div>' +
-    '<div class="help-row"><code>tpl &lt;kind&gt; [key=value ...]</code> — add template with params, e.g. <code>tpl szafka width=900</code></div>' +
-    '<div class="help-row"><code>set [key=value ...]</code> — change params of selected assembly live</div>' +
-    '<div class="help-row"><code>ungroup</code> / <code>explode</code> — ungroup / detach assembly</div>' +
-    '<div class="help-row"><code>add [shelf|drawer|door|divider]</code> — add part to selected assembly</div>' +
-    '<div class="help-row"><code>view [persp|iso|top|left|front|side|quad]</code>, <code>render</code> — view / render mode</div>' +
-    '<div class="help-row"><code>frame</code> — fit camera to room / scene</div>' +
-    '<div class="help-row"><code>bom</code> <code>offer</code> <code>cut</code> <code>drc</code> — BOM / quotation / cut plan / DRC check</div>' +
-    '<div class="help-row"><code>detail</code> — szczegóły mebla (podgląd 3D, rozkład, łączniki, x-ray, wymiary, wiercenia)</div>' +
-    '<div class="help-row"><code>tool [move|resize|pencil|measure]</code> — active tool (pencil = draw panel on a face, measure = Metr)</div>' +
-    '<div class="help-row"><code>nl &quot;przestaw szafkę pod okno&quot;</code>, <code>nl &quot;dodaj szafkę 80x220x60&quot;</code> — natural language (rules + AI assistant from menu)</div>' +
-    '<div class="help-row"><code>turn [x|y|z] [deg]</code> — rotate selection/group by deg; <code>focus</code> — zoom to selected; <code>select &lt;mebel&gt;</code> — select furniture/group</div>' +
-    '<div class="help-row"><code>llm</code> — status modelu językowego / asystenta AI</div>' +
-    '<div class="help-row"><code>axis [free|x|y|z|auto]</code> — move direction lock</div>' +
-    '<div class="help-row">Resize: type a number + <code>Enter</code> while dragging to set exact size (Esc cancels)</div>' +
-    '<div class="help-row"><code>room [w] [h] [d]</code> — room size; <code>sun [hour] [day]</code>, <code>north &lt;deg&gt;</code></div>' +
-    '<div class="help-row"><code>ceiling [on|off] [perimeter|line] [warm|white] [0-100]</code> — ceiling LED cove lighting</div>' +
-    '<div class="help-row"><code>up [h]</code> <code>down [h]</code> <code>left [d]</code> <code>right [d]</code> <code>far [d]</code> <code>near [d]</code> — move selected / camera (left/right/far/near względem kierunku patrzenia)</div>' +
-    '<div class="help-row"><code>delete</code> / <code>del</code> — delete selected</div>' +
-    '<div class="help-row"><code>clone</code> — duplicate selected in place</div>' +
-    '<div class="help-row"><code>group</code> — group multi-selected (Ctrl+click)</div>' +
-    '<div class="help-row"><code>help</code> — show this help</div>' +
-    '<p style="margin-top:10px">Any other input runs as JavaScript. Available: <code>store</code>, <code>scene</code>, <code>templates</code>, <code>bom</code>, <code>api</code>, <code>ui</code>, <code>addElement</code>.</p>';
-  $('overlay-help').classList.remove('hidden');
-}
-
-function parseKV(arr) {
-  const out = {};
-  arr.forEach((a) => {
-    const i = a.indexOf('=');
-    if (i <= 0) return;
-    const k = a.slice(0, i), raw = a.slice(i + 1);
-    let v = raw;
-    if (/^-?\d+(\.\d+)?$/.test(raw)) v = Number(raw);
-    else if (raw === 'true') v = true;
-    else if (raw === 'false') v = false;
-    out[k] = v;
-  });
-  return out;
-}
-
-const AXIS_MODES = ['free', 'x', 'y', 'z', 'dominant'];
-const AXIS_ICONS = { free: '✥', dominant: '⇢', x: '↔', y: '↕', z: '⤢' };
-
-// Ustawia kierunek przesuwania (przycisk „Ruch po” jak narzędzia) i podświetla ikonę kierunku.
-function applyAxisLockUI(mode) {
-  const m = AXIS_MODES.indexOf(mode) >= 0 ? mode : 'free';
-  interaction.setAxisLock(m);
-  const b = $('axis-lock');
-  if (!b) return m;
-  b.dataset.axis = m;
-  b.classList.toggle('axis-locked', m !== 'free');
-  const ic = $('axis-icon'), lb = $('axis-label');
-  if (ic) ic.textContent = AXIS_ICONS[m] || '✥';
-  if (lb) lb.textContent = (m === 'x' || m === 'y' || m === 'z') ? m.toUpperCase() : i18n.t('axis.' + m);
-  b.title = i18n.t('axis') + ': ' + ((m === 'x' || m === 'y' || m === 'z') ? m.toUpperCase() : i18n.t('axis.' + m)) + ' (kliknij, aby zmienić)';
-  const menu = $('axis-menu');
-  if (menu) menu.querySelectorAll('button[data-axis]').forEach((x) => x.classList.toggle('active', x.dataset.axis === m));
-  return m;
-}
-
-// Widok: przycisk z rozwijanym menu w dół (stała, kwadratowa szerokość przycisku).
-const VIEW_ICONS = { persp: '👁', iso: '◩', quad: '⊞', top: '▣', front: '▤', side: '▥' };
-function applyViewUI(mode) {
-  const map = { left: 'side' };
-  const valid = ['persp', 'iso', 'quad', 'top', 'front', 'side'];
-  let m = map[mode] || mode;
-  if (valid.indexOf(m) < 0) m = 'persp';
-  scene.setView(m);
-  const lb = $('view-label');
-  if (lb) { lb.textContent = i18n.t('view.' + m); lb.setAttribute('data-i18n', 'view.' + m); }
-  const ic = $('view-icon');
-  if (ic) ic.textContent = VIEW_ICONS[m] || '👁';
-  const vb = $('view-btn');
-  if (vb) vb.title = i18n.t('view') + ': ' + i18n.t('view.' + m) + ' (kliknij, aby zmienić)';
-  const menu = $('view-select-menu');
-  if (menu) menu.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === m));
-  if (scene.updateDimensions) scene.updateDimensions(); // wymiary mebli per widok (izo/góra/przód/bok)
-  return m;
-}
 
 let renderModeApply = null;
+let renderAutoChoice = false; // S261: true gdy tryb wybrany automatycznie (Auto)
 const RENDER_LABEL_KEY = {
-  'normal': 'render.normal', 'photo': 'render.photo',
+  'normal': 'render.normal', 'fast': 'render.fast', 'hdri': 'render.hdri', 'photo': 'render.photo',
   'ray-fast': 'render.rayFast', 'ray-fast-denoise': 'render.rayFastDenoise',
   'ray-smooth': 'render.raySmooth', 'ray-smooth-denoise': 'render.raySmoothDenoise',
   'ray-best': 'render.rayBest', 'ray-best-denoise': 'render.rayBestDenoise'
 };
-const RENDER_MODES = ['normal', 'photo', 'ray-fast', 'ray-fast-denoise', 'ray-smooth', 'ray-smooth-denoise', 'ray-best', 'ray-best-denoise'];
+const RENDER_MODES = ['normal', 'fast', 'photo', 'hdri', 'ray-fast', 'ray-fast-denoise', 'ray-smooth', 'ray-smooth-denoise', 'ray-best', 'ray-best-denoise'];
 
-function applyRenderUI(mode) {
+function applyRenderUI(mode, opts) {
   const m = RENDER_MODES.indexOf(mode) >= 0 ? mode : 'normal';
   const lb = $('render-label');
   if (lb) lb.textContent = i18n.t(RENDER_LABEL_KEY[m] || 'render.normal');
   const ic = $('render-icon');
-  if (ic) ic.textContent = m.indexOf('ray') === 0 ? '✦' : (m === 'photo' ? '◉' : '◐');
+  if (ic) ic.textContent = m === 'fast' ? '⚡' : (m.indexOf('ray') === 0 ? '✦' : (m === 'photo' ? '◉' : (m === 'hdri' ? '🌅' : '◐')));
   const rb = $('render-btn');
   if (rb) rb.title = i18n.t('render.title') + ': ' + i18n.t(RENDER_LABEL_KEY[m] || 'render.normal');
   const menu = $('render-menu');
-  if (menu) menu.querySelectorAll('button[data-render]').forEach((b) => b.classList.toggle('active', b.dataset.render === m));
-  if (renderModeApply) renderModeApply(m);
+  if (menu) menu.querySelectorAll('button[data-render]').forEach((b) => {
+    if (b.dataset.render === 'auto') { b.classList.toggle('active', !!renderAutoChoice); return; }
+    b.classList.toggle('active', !renderAutoChoice && b.dataset.render === m);
+  });
+  const rayItem = $('render-ray-item');
+  if (rayItem) rayItem.classList.toggle('active', m.indexOf('ray') === 0);
+  if (renderModeApply && !(opts && opts.skipApply)) renderModeApply(m);
   return m;
 }
 
-function applyGridUI(val) {
-  const v = String(val);
-  const ok = ['0', '0.1', '1', '10', '100'].indexOf(v) >= 0 ? v : '1';
-  store.setGridSize(Number(ok) || 0);
-  const lb = $('grid-label');
-  if (lb) lb.textContent = ok === '0' ? i18n.t('grid.off') : (ok === '10' ? '1 cm' : (ok === '100' ? '10 cm' : ok + ' mm'));
-  const menu = $('grid-menu');
-  if (menu) menu.querySelectorAll('button[data-grid]').forEach((b) => b.classList.toggle('active', b.dataset.grid === ok));
-  return ok;
-}
 
-function applyLayerUI(val) {
-  const m = ['all', 'panels', 'joints'].indexOf(val) >= 0 ? val : 'all';
-  store.setLayer(m);
-  scene.updateConnectionVisibility();
-  const lb = $('layer-label');
-  if (lb) lb.textContent = i18n.t('layer.' + m);
-  const menu = $('layer-menu');
-  if (menu) menu.querySelectorAll('button[data-layer]').forEach((b) => b.classList.toggle('active', b.dataset.layer === m));
-  return m;
-}
 
-function tf(key, vars) {
-  let s = i18n.t(key);
-  Object.keys(vars || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
-  return s;
-}
 
-function stripQuotesLocal(s) {
-  return String(s || '').trim().replace(/^["'„“”\s]+|["'„“”\s]+$/g, '');
-}
 
-// --- pomocnicze dla komend / asystenta AI ---
-function selectionMoveIds() {
-  const el = store.getEl(store.selectedId);
-  if (!el) return [];
-  if (el.groupId && store.pickedGroup) return store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id);
-  return [el.id];
-}
-
-function translateSelection(dx, dy, dz) {
-  const el = store.getEl(store.selectedId);
-  if (!el) return 0;
-  const ids = selectionMoveIds();
-  ids.forEach((id) => {
-    const e = store.getEl(id);
-    if (!e) return;
-    e.transform.x = store.round((e.transform.x || 0) + dx, 1);
-    e.transform.y = store.round((e.transform.y || 0) + dy, 1);
-    e.transform.z = store.round((e.transform.z || 0) + dz, 1);
-  });
-  if (el.groupId && store.pickedGroup) {
-    const g = store.getGroup(el.groupId);
-    if (g && g.assembly && g.assembly.origin) {
-      g.assembly.origin.x = store.round((g.assembly.origin.x || 0) + dx, 1);
-      g.assembly.origin.y = store.round((g.assembly.origin.y || 0) + dy, 1);
-      g.assembly.origin.z = store.round((g.assembly.origin.z || 0) + dz, 1);
-    }
-  }
-  store.hooks.afterStateChange();
-  return ids.length;
-}
-
-function rotateSelectionBy(axis, deg) {
-  const el = store.getEl(store.selectedId);
-  if (!el || !isFinite(deg) || !deg) return false;
-  const gid = (el.groupId && store.pickedGroup) ? el.groupId : null;
-  const grp = gid ? store.getGroup(gid) : null;
-  const ax = ['x', 'y', 'z'].indexOf(String(axis || 'y').toLowerCase()) >= 0 ? String(axis || 'y').toLowerCase() : 'y';
-  // Parametryczny zestaw: obrót wokół Y przez assembly.rotation (konwencja rotateElements jest odwrotna do transform.ry).
-  if (grp && grp.assembly && ax === 'y') {
-    grp.assembly.rotation = nlpGeometry.normalizeDeg((Number(grp.assembly.rotation) || 0) - deg);
-    templates.updateAssemblyParams(gid, {});
-    return true;
-  }
-  const ids = gid ? store.state.elements.filter((x) => x.groupId === gid).map((x) => x.id) : [el.id];
-  const members = ids.map((id) => store.getEl(id)).filter(Boolean);
-  if (!members.length) return false;
-  store.pushUndo('Obrót');
-  const rad = (deg * Math.PI) / 180;
-  const cos = Math.cos(rad), sin = Math.sin(rad);
-  if (members.length === 1) {
-    const t = members[0].transform;
-    if (ax === 'x') t.rx = (t.rx || 0) + rad;
-    else if (ax === 'z') t.rz = (t.rz || 0) + rad;
-    else t.ry = (t.ry || 0) + rad;
-  } else {
-    let cx = 0, cy = 0, cz = 0;
-    members.forEach((m) => { cx += m.transform.x || 0; cy += m.transform.y || 0; cz += m.transform.z || 0; });
-    cx /= members.length; cy /= members.length; cz /= members.length;
-    members.forEach((m) => {
-      const t = m.transform;
-      if (ax === 'x') {
-        const dy = (t.y || 0) - cy, dz = (t.z || 0) - cz;
-        t.y = cy + dy * cos - dz * sin;
-        t.z = cz + dy * sin + dz * cos;
-        t.rx = (t.rx || 0) + rad;
-      } else if (ax === 'z') {
-        const dx = (t.x || 0) - cx, dy = (t.y || 0) - cy;
-        t.x = cx + dx * cos - dy * sin;
-        t.y = cy + dx * sin + dy * cos;
-        t.rz = (t.rz || 0) + rad;
-      } else {
-        const dx = (t.x || 0) - cx, dz = (t.z || 0) - cz;
-        t.x = cx + dx * cos + dz * sin;
-        t.z = cz - dx * sin + dz * cos;
-        t.ry = (t.ry || 0) + rad;
-      }
-    });
-  }
-  store.hooks.afterStateChange();
-  return true;
-}
-
-function elementBoxFor(el) {
-  if (!el || !scene.elementGroups) return null;
-  const g = scene.elementGroups.get(el.id);
-  if (!g) return null;
-  g.updateMatrixWorld(true);
-  const b = new THREE.Box3().setFromObject(g);
-  if (b.isEmpty()) return null;
-  return { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } };
-}
-
-function boxForIds(ids) {
-  let out = null;
-  (ids || []).forEach((id) => {
-    const el = store.getEl(id);
-    if (!el) return;
-    if (['confirmat', 'eccentric', 'through'].indexOf(el.type) >= 0) return;
-    const b = elementBoxFor(el);
-    if (!b) return;
-    if (!out) out = { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } };
-    else {
-      out.min.x = Math.min(out.min.x, b.min.x); out.min.y = Math.min(out.min.y, b.min.y); out.min.z = Math.min(out.min.z, b.min.z);
-      out.max.x = Math.max(out.max.x, b.max.x); out.max.y = Math.max(out.max.y, b.max.y); out.max.z = Math.max(out.max.z, b.max.z);
-    }
-  });
-  return out;
-}
-
-function collectSceneBoxes(excludeIds) {
-  const exclude = new Set(excludeIds || []);
-  const out = [];
-  const seenGroup = new Set();
-  (store.state.groups || []).forEach((g) => {
-    const members = store.state.elements.filter((e) => e.groupId === g.id && ['confirmat', 'eccentric', 'through'].indexOf(e.type) < 0);
-    if (!members.length) return;
-    seenGroup.add(g.id);
-    if (members.some((e) => exclude.has(e.id))) return;
-    const box = boxForIds(members.map((e) => e.id));
-    if (box) out.push({ id: g.id, groupId: g.id, min: box.min, max: box.max });
-  });
-  store.state.elements.forEach((e) => {
-    if (e.groupId) return;
-    if (exclude.has(e.id)) return;
-    if (['confirmat', 'eccentric', 'through'].indexOf(e.type) >= 0) return;
-    const box = elementBoxFor(e);
-    if (box) out.push({ id: e.id, groupId: null, min: box.min, max: box.max });
-  });
-  return out;
-}
-
-function currentVisualFacingDeg(el) {
-  if (!el) return 0;
-  if (el.groupId && store.pickedGroup) {
-    const g = store.getGroup(el.groupId);
-    if (g && g.assembly && g.assembly.rotation != null) return nlpGeometry.normalizeDeg(-(Number(g.assembly.rotation) || 0));
-    const members = store.state.elements.filter((x) => x.groupId === el.groupId && ['confirmat', 'eccentric', 'through'].indexOf(x.type) < 0);
-    const m = members[0] || el;
-    return nlpGeometry.normalizeDeg((((m.transform && m.transform.ry) || 0) * 180) / Math.PI);
-  }
-  return nlpGeometry.normalizeDeg((((el.transform && el.transform.ry) || 0) * 180) / Math.PI);
-}
-
-function selectTargetByQuery(query) {
-  const res = nlpGeometry.resolveTarget({
-    elements: store.state.elements,
-    groups: store.state.groups,
-    query,
-    selectedId: store.selectedId
-  });
-  if (!res || !res.ok) return res || { ok: false, error: 'not_found' };
-  store.setMultiSelect([]);
-  store.setPickedGroup(!!res.groupId);
-  scene.setSelected(res.elementId);
-  return res;
-}
 
 function selectTargetByCommand(query) {
   const out = String(runCommand('select ' + String(query || '').trim()) || '');
@@ -2401,26 +1673,25 @@ function runCommand(text) {
     if (ee) ee.checked = !!s.enabled;
     const hv = $('sun-hour-val');
     if (hv) { const hh = Math.floor(s.hour), mm = Math.round((s.hour - hh) * 60); hv.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); }
-    scene.updateSun();
+    withLightBusy(() => scene.updateSunSteps(), { key: 'sun', heavy: true });
     return 'słońce: ' + s.hour + ':00, północ ' + s.north + '°' + (s.enabled ? '' : ' (wył.)');
   }
 
   if (cmd === 'ceiling') {
     const cl = Object.assign({ enabled: false, variant: 'perimeter', color: 'warm', brightness: 75 }, store.ceilingLight || {});
-    if (!args.length) return 'oświetlenie sufitowe: ' + (cl.enabled ? 'wł.' : 'wył.') + ', ' + cl.variant + ', ' + cl.color + ', ' + cl.brightness + '% (ceiling on|off [perimeter|line] [warm|white] [0-100])';
+    if (!args.length) return 'oświetlenie sufitowe: ' + (cl.enabled ? 'wł.' : 'wył.') + ', ' + cl.variant + ', ' + cl.color + ', ' + cl.brightness + '% (ceiling on|off [cove] [warm|white] [0-100])';
     args.forEach((a) => {
       const v = String(a).toLowerCase();
       if (v === 'on' || v === 'włącz' || v === 'wlacz') cl.enabled = true;
       else if (v === 'off' || v === 'wyłącz' || v === 'wylacz') cl.enabled = false;
-      else if (v === 'perimeter' || v === 'obwodowe' || v === 'obwod' || v === 'cove') cl.variant = 'perimeter';
-      else if (v === 'line' || v === 'linia') cl.variant = 'line';
+      else if (v === 'perimeter' || v === 'obwodowe' || v === 'obwod' || v === 'cove' || v === 'karnisz' || v === 'line' || v === 'linia') cl.variant = 'perimeter';
       else if (v === 'warm' || v === 'ciepłe' || v === 'cieple') cl.color = 'warm';
       else if (v === 'white' || v === 'białe' || v === 'biale') cl.color = 'white';
       else if (isFinite(Number(v))) cl.brightness = Math.max(0, Math.min(100, Number(v)));
     });
     store.setCeilingLight(cl);
     syncCeilingLightUI();
-    scene.updateRoom();
+    withLightBusy(() => scene.updateRoomSteps(), { key: 'ceiling', heavy: true });
     saveDraftSoon();
     return 'oświetlenie sufitowe: ' + (cl.enabled ? 'wł.' : 'wył.') + ', ' + cl.variant + ', ' + cl.color + ', ' + cl.brightness + '%';
   }
@@ -2477,7 +1748,10 @@ async function renderTemplates() {
     if ($('userlib-status')) $('userlib-status').textContent = i18n.t('userlib.loadError');
   }
   const makeCard = (t) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'tpl-card-wrap';
     const b = document.createElement('button');
+    b.type = 'button';
     b.className = 'tpl-card';
     const icon = document.createElement('span');
     icon.className = 'tpl-icon';
@@ -2491,7 +1765,32 @@ async function renderTemplates() {
     b.appendChild(icon);
     b.appendChild(label);
     b.onclick = () => { templates.applyTemplate(t.kind); $('overlay-templates').classList.add('hidden'); };
-    return b;
+    // S227: gwiazda ☆/★ — tylko ulubione, bez dodawania mebla.
+    const fav = document.createElement('button');
+    fav.type = 'button';
+    fav.className = 'tpl-fav';
+    const paintFav = () => {
+      const on = templatePicker.isFavorite(t.kind);
+      fav.innerHTML = on
+        ? '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.4l2.95 6.05 6.65.93-4.82 4.67 1.15 6.6L12 17.5l-5.93 3.15 1.15-6.6L2.4 9.38l6.65-.93L12 2.4z" fill="currentColor"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.4l2.95 6.05 6.65.93-4.82 4.67 1.15 6.6L12 17.5l-5.93 3.15 1.15-6.6L2.4 9.38l6.65-.93L12 2.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+      fav.classList.toggle('active', on);
+      fav.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const tip = i18n.t(on ? 'tpl.fav.remove' : 'tpl.fav.add');
+      fav.title = tip;
+      fav.setAttribute('aria-label', tip);
+    };
+    paintFav();
+    fav.onclick = (ev) => {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      templatePicker.toggleFavorite(t.kind);
+      const body = grid.closest ? grid.closest('.dialog-body') : null;
+      const top = body ? body.scrollTop : 0;
+      renderTemplates().then(() => { if (body) body.scrollTop = top; });
+    };
+    wrap.appendChild(b);
+    wrap.appendChild(fav);
+    return wrap;
   };
   const searchEl = $('templates-search');
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
@@ -2511,6 +1810,25 @@ async function renderTemplates() {
     const rank = (k) => { const i = tplOrder.indexOf(k); return i < 0 ? 999 : i; };
     groups.sort((a, b) => rank(a.key) - rank(b.key));
   }
+  // S227: sekcje „Ulubione” i „Ostatnio używane” na górze listy (z localStorage).
+  const top = templatePicker.topSections({ allowed: (k) => { const t = templates.getTemplate(k); return !!t && matches(t); } });
+  top.forEach((sec0) => {
+    const sec = document.createElement('div');
+    sec.className = 'tpl-cat tpl-cat-fav';
+    sec.dataset.cat = sec0.key;
+    const h = document.createElement('div');
+    h.className = 'tpl-cat-title';
+    h.textContent = i18n.t(sec0.key === 'favorites' ? 'tpl.favorites' : 'tpl.recents');
+    const inner = document.createElement('div');
+    inner.className = 'templates-grid';
+    sec0.kinds.forEach((kind) => {
+      const t = templates.getTemplate(kind);
+      if (t) inner.appendChild(makeCard(t));
+    });
+    sec.appendChild(h);
+    sec.appendChild(inner);
+    grid.appendChild(sec);
+  });
   const userItems = libReady ? userLibrary.listUserTemplates().filter((it) => !q || norm(it.name).indexOf(q) >= 0 || norm(i18n.t('tpl.cat.user')).indexOf(q) >= 0) : [];
   if (userItems.length) {
     const sec = document.createElement('div');
@@ -2650,6 +1968,7 @@ function selectAll() {
 
 let ctxTargetId = null;
 let ctxPending = null;
+let ctxSwallowClick = false;
 let savedMouseButtons = null;
 
 function pauseRightOrbit() {
@@ -2686,9 +2005,13 @@ function showCtxMenu(e, elId) {
   }
   html += '<div class="ctx-sep"></div>' + item('Usuń', 'delete', true);
   menu.innerHTML = html;
-  menu.style.left = Math.min(e.clientX, window.innerWidth - 200) + 'px';
-  menu.style.top = e.clientY + 'px';
   menu.classList.remove('hidden');
+  // S302: menu zawsze w calosci na ekranie (takze przy dlugim przytrzymaniu na dotyku przy krawedzi)
+  const mw = menu.offsetWidth || 200, mh = menu.offsetHeight || 0;
+  const mx = Math.max(8, Math.min(e.clientX, window.innerWidth - mw - 8));
+  const my = Math.max(8, Math.min(e.clientY, window.innerHeight - mh - 8));
+  menu.style.left = mx + 'px';
+  menu.style.top = my + 'px';
   resumeRightOrbit();
 }
 function ctxRotate(elId, axis) {
@@ -2720,6 +2043,25 @@ function initContextMenu() {
       ctxPending = null;
     }
   }, true);
+  // S302/S304: telefon - dlugie przytrzymanie (0,5 s) mebla otwiera to samo menu kontekstowe co PPM.
+  // S302: pierwszy klik po otwarciu (z puszczenia palca) jest zjadany w fazie przechwytywania,
+  // zeby nie trafil w pozycje menu, ktora pojawila sie pod palcem.
+  const swallowNextClick = () => {
+    ctxSwallowClick = true;
+    const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); document.removeEventListener('click', stop, true); ctxSwallowClick = false; };
+    document.addEventListener('click', stop, true);
+    setTimeout(() => { document.removeEventListener('click', stop, true); ctxSwallowClick = false; }, 1200);
+  };
+  bindLongPressCtxMenu(canvas, {
+    isIgnored: () => scene.getView() === 'iso',
+    pick: (e) => interaction.pick(e),
+    hasEl: (id) => !!(store.getEl(id)),
+    onLongPress: (x, y, elId) => {
+      swallowNextClick();
+      showCtxMenu({ clientX: x, clientY: y }, elId);
+      try { if (navigator.vibrate) navigator.vibrate(15); } catch (er) {}
+    }
+  });
   canvas.addEventListener('contextmenu', (e) => {
     // długie przytrzymanie na dotyku (oraz menu przeglądarki) nie może przykrywać własnego menu
     if (e.button !== 2) { e.preventDefault(); ctxPending = null; return; }
@@ -2750,7 +2092,10 @@ function initContextMenu() {
     else if (act.indexOf('edit:') === 0) { const cgrp = (el && el.groupId) ? store.getGroup(el.groupId) : null; ctxMenu.runCtxCreatorAction(el, cgrp, act, store.hooks); }
     else if (act.indexOf('rot:') === 0) ctxRotate(elId, act.slice(4));
   });
-  document.addEventListener('click', (e) => { if (!menu.classList.contains('hidden') && !menu.contains(e.target)) hideCtxMenu(); });
+  document.addEventListener('click', (e) => {
+    if (ctxSwallowClick && !menu.contains(e.target)) { ctxSwallowClick = false; return; } // S302: klik po dlugim przytrzymaniu
+    if (!menu.classList.contains('hidden') && !menu.contains(e.target)) hideCtxMenu();
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCtxMenu(); });
 }
 
@@ -2760,11 +2105,94 @@ function syncBandControls() {
   const nb = normalizeTileBand(wb);
   if ($('band-enabled')) $('band-enabled').checked = !!wb.enabled;
   if ($('band-height')) $('band-height').value = wb.height || 1200;
+  if ($('band-bottom')) $('band-bottom').value = bandBottomMm(wb);
+  const wallsSel = bandWallSelection(wb);
+  BAND_WALL_KEYS.forEach((k) => { const cb = $('band-wall-' + k); if (cb) cb.checked = wallsSel.indexOf(k) >= 0; });
+  const bandOpts = $('band-options'); if (bandOpts) bandOpts.style.display = wb.enabled ? '' : 'none';
   if ($('band-color')) $('band-color').value = wb.color || tileStyleById(nb.style).color;
+  if ($('band-type')) $('band-type').value = nb.bandType || 'tiles';
   if ($('tile-style')) $('tile-style').value = nb.style;
   if ($('tile-format')) $('tile-format').value = nb.format;
   if ($('tile-orient')) $('tile-orient').value = nb.orient;
+  if ($('tile-bond')) $('tile-bond').value = nb.bond || 'stack';
   if ($('tile-grout')) $('tile-grout').value = nb.grout;
+  // S239: przy lamelach ukryj/nadpisz ustawienia płytek (nie mają zastosowania).
+  const isLamel = (nb.bandType || 'tiles') === 'lamel';
+  ['tile-style', 'tile-format', 'tile-orient', 'tile-bond', 'tile-grout'].forEach((id) => { const el = $(id); if (el) el.disabled = isLamel; });
+}
+
+// --- S197: biblioteka podłóg (swatche w Pomieszczenie -> Wygląd) ---
+let floorSwatchesBuilt = false;
+function buildFloorSwatches() {
+  const box = $('floor-lib');
+  if (!box || floorSwatchesBuilt) return;
+  const lang = i18n.getLang();
+  let html = '';
+  for (const grp of floorLib.GROUPS) {
+    const list = floorLib.presetsInGroup(grp.id);
+    if (!list.length) continue;
+    html += '<div class="floor-group"><div class="floor-group-title">' + store.escapeHtml(i18n.t(grp.labelKey)) + '</div><div class="floor-grid">';
+    for (const p of list) {
+      const name = floorLib.presetName(p, lang);
+      html += '<button type="button" class="floor-swatch" data-floor-preset="' + store.escapeHtml(p.id) + '" role="radio" aria-checked="false" title="' + store.escapeHtml(name) + '">' +
+        '<span class="floor-swatch-thumb" data-floor-thumb="' + store.escapeHtml(p.id) + '"></span>' +
+        '<span class="floor-swatch-name">' + store.escapeHtml(name) + '</span></button>';
+    }
+    html += '</div></div>';
+  }
+  html += '<div class="floor-group"><div class="floor-group-title">' + store.escapeHtml(i18n.t('floor.group.custom')) + '</div><div class="floor-grid">' +
+    '<button type="button" class="floor-swatch floor-swatch-custom" data-floor-preset="custom" role="radio" aria-checked="false" title="' + store.escapeHtml(i18n.t('floor.custom')) + '">' +
+    '<span class="floor-swatch-thumb" aria-hidden="true">🎨</span><span class="floor-swatch-name">' + store.escapeHtml(i18n.t('floor.custom')) + '</span></button></div></div>';
+  box.innerHTML = html;
+  box.querySelectorAll('[data-floor-thumb]').forEach((el) => {
+    const p = floorLib.getPreset(el.getAttribute('data-floor-thumb'));
+    if (!p) return;
+    const cv = floorLib.swatchCanvas(p, 168);
+    if (cv) { cv.style.width = '100%'; cv.style.height = '100%'; cv.style.display = 'block'; el.appendChild(cv); }
+  });
+  box.querySelectorAll('[data-floor-preset]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.getAttribute('data-floor-preset');
+      if (id === 'custom') {
+        const wasCustom = store.floorPreset === 'custom';
+        const cur = floorLib.resolvePreset({ preset: store.floorPreset, type: store.floorType, color: store.floorColor });
+        store.setFloorCustomColor(wasCustom ? (store.floorColor || '#b07a45') : (cur.base || '#b07a45'));
+        store.setFloorCustomType(wasCustom ? (store.floorType || 'planks') : floorLib.presetToFloorType(cur));
+      } else {
+        store.setFloorPreset(id);
+      }
+      scene.updateRoom();
+      syncFloorUI();
+      saveDraftSoon();
+    });
+  });
+  floorSwatchesBuilt = true;
+}
+function refreshFloorLibraryLabels() {
+  floorSwatchesBuilt = false;
+  const box = $('floor-lib');
+  if (box) box.innerHTML = '';
+  buildFloorSwatches();
+  syncFloorUI();
+}
+function syncFloorUI() {
+  const box = $('floor-lib');
+  if (!box) return;
+  if (!floorSwatchesBuilt) buildFloorSwatches();
+  const curPreset = floorLib.resolvePreset({ preset: store.floorPreset, type: store.floorType, color: store.floorColor });
+  const isCustom = store.floorPreset === 'custom';
+  const activeId = isCustom ? 'custom' : curPreset.id;
+  box.querySelectorAll('[data-floor-preset]').forEach((b) => {
+    const on = b.getAttribute('data-floor-preset') === activeId;
+    b.classList.toggle('selected', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const nameEl = $('floor-current-name');
+  if (nameEl) nameEl.textContent = floorLib.presetName(curPreset, i18n.getLang());
+  const custom = $('floor-custom');
+  if (custom) custom.classList.toggle('hidden', !isCustom);
+  const fc = $('floor-color'); if (fc) fc.value = store.floorColor || '#b07a45';
+  const ft = $('floor-type'); if (ft) ft.value = store.floorType || 'planks';
 }
 
 function bindEvents() {
@@ -2819,6 +2247,7 @@ function bindEvents() {
     else { const fr = new FileReader(); fr.onload = () => finish(String(fr.result || '')); fr.onerror = fail; fr.readAsText(file); }
   };
   initWardrobeWizard();
+  // S185: jedna sekcja "Dodaj element" — szablony, biblioteka i dekoracje widoczne od razu (bez zakładek).
   $('btn-decorations').onclick = () => {
     const dse = $('decorations-search');
     if (dse) dse.value = '';
@@ -2868,7 +2297,8 @@ function bindEvents() {
   // Telefon: pasek w 2 liniach, mniej ważne narzędzia w arkuszu "Więcej narzędzi" (⋯).
   const mobileMore = $('mobile-more');
   const mobileMoreBody = $('mobile-more-body');
-  const moreNodes = ['tool-group', 'assist-wrap', 'grid-wrap', 'layer-wrap', 'render-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png']
+  // S254: tryb renderowania zostaje w pasku (obok Widoku) — nie przenosimy go do arkusza Wiecej.
+  const moreNodes = ['tool-group', 'assist-wrap', 'grid-wrap', 'layer-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'plan-file-wrap', 'plan-opts-wrap']
     .map((id) => $(id)).filter(Boolean);
   const moreSlots = new Map();
   const isPhoneLayout = () => window.matchMedia('(max-width: 820px)').matches;
@@ -2906,6 +2336,11 @@ function bindEvents() {
   if ($('btn-more')) $('btn-more').onclick = () => { if (mobileMore && !mobileMore.classList.contains('hidden')) closeMobileMore(); else openMobileMore(); };
   if ($('mobile-more-backdrop')) $('mobile-more-backdrop').onclick = closeMobileMore;
   if ($('mobile-more-close')) $('mobile-more-close').onclick = closeMobileMore;
+  // S245: FAB "+ Dodaj" (mobile) i skroty w arkuszu "Wiecej narzedzi" (Elementy / Wlasciwosci / Zapisz).
+  if ($('fab-add')) $('fab-add').onclick = () => { const lp = $('left'); if (lp) lp.scrollTop = 0; togglePanel('left'); };
+  if ($('mm-panel-left')) $('mm-panel-left').onclick = () => { closeMobileMore(); const lp = $('left'); if (lp) lp.scrollTop = 0; togglePanel('left'); };
+  if ($('mm-panel-right')) $('mm-panel-right').onclick = () => { closeMobileMore(); togglePanel('right'); };
+  if ($('mm-save')) $('mm-save').onclick = () => { closeMobileMore(); if ($('btn-save')) $('btn-save').click(); };
   if (mobileMoreBody) mobileMoreBody.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('button');
     if (!b) return;
@@ -3034,7 +2469,7 @@ function bindEvents() {
       const back = e.target.closest && e.target.closest('[data-fm-back]');
       if (back) { e.preventDefault(); fmShowView('root'); return; }
       const gb = e.target.closest && e.target.closest('.fm-group-btn');
-      if (gb) { e.preventDefault(); if (gb.classList.contains('profile-hidden')) return; fmShowView(gb.dataset.fmGroup); return; }
+      if (gb) { e.preventDefault(); if (gb.classList.contains('profile-hidden')) return; if (gb.dataset.fmGroup === 'workshop') { const wb = $('btn-workshop'); if (wb) { wb.click(); return; } } fmShowView(gb.dataset.fmGroup); return; }
       const item = e.target.closest && e.target.closest('.file-menu-group button, .file-menu-group .file-item');
       if (item) { closeFileMenu(); return; }
     });
@@ -3065,13 +2500,55 @@ function bindEvents() {
   } catch (e) {}
   // Zakres eksportu: wszystko albo tylko zaznaczenie (z całymi meblami — groupId)
   const bomScope = () => ($('bom-selection') && $('bom-selection').checked) ? 'selection' : null;
-  const updateBomScrollHint = () => {
-    const el = $('bom-content');
-    const hint = $('bom-scroll-hint');
-    if (!el || !hint) return;
-    const canScroll = el.scrollWidth > el.clientWidth + 4;
-    const atEnd = canScroll && el.scrollLeft + el.clientWidth >= el.scrollWidth - 4;
-    hint.classList.toggle('show', canScroll && !atEnd);
+  // S189: Lista części — KPI + zakładki Płyty / Okucia / Łączenia / Wycena.
+  const BOM_TABS = ['plyty', 'okucia', 'laczenia', 'wycena'];
+  let bomActiveTab = 'plyty';
+  let bomJointFilter = 'all';
+  try { const bt = localStorage.getItem('stolarz_bom_tab'); if (bt && BOM_TABS.indexOf(bt) >= 0) bomActiveTab = bt; } catch (e) {}
+  const setBomTab = (tab) => {
+    bomActiveTab = BOM_TABS.indexOf(tab) >= 0 ? tab : 'plyty';
+    document.querySelectorAll('#bom-tabs [data-bom-tab]').forEach((b) => {
+      const on = b.dataset.bomTab === bomActiveTab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('#overlay-bom [data-bom-panel]').forEach((p) => {
+      p.classList.toggle('hidden', p.dataset.bomPanel !== bomActiveTab);
+    });
+    try { localStorage.setItem('stolarz_bom_tab', bomActiveTab); } catch (e) {}
+  };
+  const openBomRowEditor = (tr) => {
+    if (!tr || tr.classList.contains('bom-row-edit')) return;
+    const el = store.getEl ? store.getEl(tr.dataset.elId) : null;
+    if (!el) return;
+    const eb = el.edgeBanding || {};
+    const mats = (store.state && store.state.materials) || [];
+    const esc = store.escapeHtml;
+    const mOpts = mats.map((m) => '<option value="' + esc(m.id) + '"' + (m.id === el.materialId ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
+    const edgeBox = [['top', 'p.edge.top'], ['bottom', 'p.edge.bottom'], ['left', 'p.edge.left'], ['right', 'p.edge.right']].map(([k, lk]) => '<label class="bom-edit-edge"><input type="checkbox" data-edit-edge="' + k + '"' + (eb[k] ? ' checked' : '') + '> ' + i18n.t(lk) + '</label>').join('');
+    tr.classList.add('bom-row-edit');
+    tr.innerHTML = '<td colspan="6"><div class="bom-edit-card"><b>' + i18n.t('bom.editTitle') + ' — ' + esc(el.name || '') + '</b>' +
+      '<div class="bom-edit-fields">' +
+      '<label>' + i18n.t('p.width') + '<input type="number" id="bom-edit-w" value="' + (el.width || 0) + '" min="1" inputmode="decimal" enterkeyhint="done"></label>' +
+      '<label>' + i18n.t('p.height') + '<input type="number" id="bom-edit-h" value="' + (el.height || 0) + '" min="1" inputmode="decimal" enterkeyhint="done"></label>' +
+      '<label>' + i18n.t('p.thickness') + '<input type="number" id="bom-edit-t" value="' + (el.thickness || 0) + '" min="1" inputmode="decimal" enterkeyhint="done"></label>' +
+      '<label>' + i18n.t('p.material') + '<select id="bom-edit-mat">' + mOpts + '</select></label>' +
+      '</div><div class="bom-edit-edges">' + edgeBox + '</div>' +
+      '<div class="bom-edit-actions"><button type="button" class="bom-edit-save">' + i18n.t('bom.save') + '</button><button type="button" class="bom-edit-cancel">' + i18n.t('bom.cancel') + '</button></div></div></td>';
+  };
+  const renderBomJoints = () => {
+    const scope = bomScope();
+    const stats = bom.bomConnectionFilters(scope);
+    const wrap = $('bom-joint-filters');
+    if (wrap) {
+      let h = '<button type="button" class="bom-chip-btn' + (bomJointFilter === 'all' ? ' active' : '') + '" data-joint-filter="all">' + i18n.t('bom.joint.all') + '</button>';
+      stats.keys.forEach((k) => {
+        h += '<button type="button" class="bom-chip-btn' + (bomJointFilter === k ? ' active' : '') + '" data-joint-filter="' + store.escapeHtml(k) + '">' + i18n.t(stats.labels[k] || ('hw.' + k)) + '</button>';
+      });
+      wrap.innerHTML = h;
+    }
+    if ($('bom-joints-content')) $('bom-joints-content').innerHTML = bom.bomConnectionsHTML(scope, bomJointFilter);
+    if ($('bom-joint-count')) $('bom-joint-count').textContent = bom.bomJointCountHTML(scope, bomJointFilter);
   };
   const renderBOM = () => {
     const ps = bom.getPricingSettings();
@@ -3081,14 +2558,87 @@ function bindEvents() {
     const scope = bomScope();
     if (scope) {
       const ids = store.scopeIds(scope);
-      if (!ids || !ids.size) { $('bom-content').innerHTML = '<p class="hint">' + i18n.t('bom.noSel') + '</p>'; updateBomScrollHint(); return; }
+      if (!ids || !ids.size) {
+        ['bom-kpis', 'bom-content', 'bom-fittings-content', 'bom-joints-content', 'bom-price-content'].forEach((id) => { if ($(id)) $(id).innerHTML = ''; });
+        if ($('bom-content')) $('bom-content').innerHTML = '<p class="bom-empty">' + i18n.t('bom.noSel') + '</p>';
+        return;
+      }
     }
-    $('bom-content').innerHTML = bom.bomHTML($('bom-group').checked, scope) + bom.pricingHTML(scope);
-    updateBomScrollHint();
+    if ($('bom-kpis')) $('bom-kpis').innerHTML = bom.bomKpisHTML(scope);
+    if ($('bom-content')) $('bom-content').innerHTML = bom.bomPartsTableHTML($('bom-group') && $('bom-group').checked, scope);
+    if ($('bom-fittings-content')) $('bom-fittings-content').innerHTML = bom.bomFittingsHTML(scope);
+    renderBomJoints();
+    if ($('bom-price-content')) $('bom-price-content').innerHTML = bom.bomPricingCardHTML(scope);
+    const s = bom.bomSummary(scope);
+    if ($('bom-cnt-parts')) $('bom-cnt-parts').textContent = String(s.parts);
+    if ($('bom-cnt-fittings')) $('bom-cnt-fittings').textContent = String(Math.round(s.fitQty));
+    if ($('bom-cnt-joints')) $('bom-cnt-joints').textContent = String(s.pairs);
+    if ($('bom-cnt-price')) $('bom-cnt-price').textContent = (Math.round(s.gross) || 0).toLocaleString('pl-PL') + ' zł';
+    if ($('bom-scope-pill')) $('bom-scope-pill').textContent = (scope === 'selection' ? i18n.t('bom.scopeSelection') : i18n.t('bom.scopeAll')) + ((store.state && store.state.name) ? ' · ' + store.state.name : '');
   };
-  if ($('bom-content')) $('bom-content').onscroll = updateBomScrollHint;
-  window.addEventListener('resize', updateBomScrollHint);
-  $('btn-bom').onclick = () => { renderBOM(); $('overlay-bom').classList.remove('hidden'); updateBomScrollHint(); };
+  const bomBodyEl = document.querySelector('#overlay-bom .dialog-body');
+  if (bomBodyEl) bomBodyEl.addEventListener('click', (e) => {
+    const tabBtn = e.target.closest('[data-bom-tab]');
+    if (tabBtn) { setBomTab(tabBtn.dataset.bomTab); return; }
+    const filterBtn = e.target.closest('[data-joint-filter]');
+    if (filterBtn) { bomJointFilter = filterBtn.dataset.jointFilter || 'all'; renderBomJoints(); return; }
+    const j3d = e.target.closest('[data-joint-el]');
+    if (j3d) {
+      const id = j3d.dataset.jointEl;
+      if (id && store.getEl(id)) {
+        $('overlay-bom').classList.add('hidden');
+        store.setMultiSelect([]);
+        store.setSelectedId(id);
+        scene.setSelected(id);
+        if (scene.focusElement) scene.focusElement(id);
+      }
+      return;
+    }
+    const cancel = e.target.closest('.bom-edit-cancel');
+    if (cancel) { renderBOM(); return; }
+    const save = e.target.closest('.bom-edit-save');
+    if (save) {
+      if (store.isReadOnly && store.isReadOnly()) return;
+      const tr = save.closest('tr');
+      const el = tr ? store.getEl(tr.dataset.elId) : null;
+      if (el) {
+        const w = Number(($('bom-edit-w') || {}).value), h = Number(($('bom-edit-h') || {}).value), t = Number(($('bom-edit-t') || {}).value);
+        const matId = ($('bom-edit-mat') || {}).value;
+        if (w > 0 && h > 0 && t > 0) {
+          store.pushUndo('Edycja płyty');
+          el.width = w; el.height = h; el.thickness = t;
+          if (matId) el.materialId = matId;
+          if (el.type === 'panel' || el.type === 'door') {
+            const nb = {};
+            tr.querySelectorAll('[data-edit-edge]').forEach((cb) => { if (cb.checked) nb[cb.dataset.editEdge] = true; });
+            el.edgeBanding = nb;
+          }
+          afterStateChange();
+        }
+      }
+      renderBOM();
+      return;
+    }
+    const moreBtn = e.target.closest('#bom-more-btn');
+    if (moreBtn) { const mm = $('bom-more-menu'); if (mm) mm.classList.toggle('hidden'); return; }
+    const tr = e.target.closest('tr.bom-row[data-el-id]');
+    if (tr && !e.target.closest('button, input, select')) {
+      if (store.isReadOnly && store.isReadOnly()) return;
+      if ($('bom-group') && $('bom-group').checked) return;
+      openBomRowEditor(tr);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    const mm = $('bom-more-menu');
+    if (!mm || mm.classList.contains('hidden')) return;
+    if (!e.target.closest('.bom-more')) mm.classList.add('hidden');
+  });
+  $('btn-bom').onclick = () => {
+    if ($('bom-more-menu')) $('bom-more-menu').classList.add('hidden');
+    renderBOM();
+    setBomTab(bomActiveTab);
+    $('overlay-bom').classList.remove('hidden');
+  };
   $('cmd-input').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -3140,6 +2690,7 @@ function bindEvents() {
   $('lang-select').onchange = (e) => {
     i18n.setLang(e.target.value);
     i18n.applyI18n();
+    refreshFloorLibraryLabels();
     renderDecorations();
     if ($('overlay-library') && !$('overlay-library').classList.contains('hidden')) renderLibrary();
     if ($('overlay-prices') && !$('overlay-prices').classList.contains('hidden')) { renderPriceSections(); fillPriceList(); }
@@ -3220,6 +2771,240 @@ function bindEvents() {
       sheetMap: bomSheetMap(scope)
     }), 'text/csv;charset=utf-8');
   };
+  // ---------- S195: paczka produkcyjna, karta pomiaru, wersjonowanie, read-only ----------
+  const copyTextS195 = async (text) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch (e) { return false; }
+  };
+  const toastS195 = (msg) => { const tEl = $('toast'); if (!tEl) return; tEl.textContent = msg; tEl.classList.remove('hidden'); clearTimeout(toastS195._t); toastS195._t = setTimeout(() => tEl.classList.add('hidden'), 2400); };
+  const ensureVersioning = () => {
+    if (!store.state) return null;
+    return versioning.ensureMeta(store.state);
+  };
+  function updateVersionUI() {
+    if (!store.state) return;
+    const meta = versioning.ensureMeta(store.state);
+    const esc = store.escapeHtml;
+    // S257: badge usuniety z paska (wersja/status tylko w panelu „Wersja projektu” #overlay-version).
+    const badge = $('version-badge');
+    if (badge) {
+      badge.textContent = versioning.versionLabel(meta);
+      badge.className = 'version-badge ' + (meta.status === 'approved' ? 'approved' : 'draft');
+      badge.title = i18n.t('ver.badgeTitle') + (meta.author ? ' · ' + meta.author : '') + (meta.hash ? ' · ' + meta.hash : '');
+    }
+    const metaEl = $('ver-meta');
+    if (metaEl) {
+      const row = (k, v, cls) => '<div class="ver-row"><span class="ver-k">' + esc(i18n.t(k)) + '</span><span class="ver-v ' + (cls || '') + '">' + esc(v == null || v === '' ? '—' : String(v)) + '</span></div>';
+      let html = '';
+      html += row('ver.version', 'v' + meta.version);
+      html += row('ver.status', versioning.versionStatusLabel(meta), 'status-' + meta.status);
+      html += row('ver.author', meta.author);
+      html += row('ver.date', meta.updatedAt);
+      html += row('ver.approvedAt', meta.approvedAt || '');
+      html += row('ver.approvedBy', meta.approvedBy || '');
+      html += row('ver.hash', meta.hash || '');
+      metaEl.innerHTML = html;
+    }
+    const authorEl = $('ver-author');
+    if (authorEl && document.activeElement !== authorEl) authorEl.value = meta.author || '';
+    if (authorEl) authorEl.disabled = !!store.isReadOnly();
+    if ($('ver-approve')) $('ver-approve').disabled = !!store.isReadOnly();
+    const hist = $('ver-history');
+    if (hist) {
+      const hs = (meta.history || []).slice().reverse();
+      if (!hs.length) hist.innerHTML = '<div class="ver-hist-empty">' + esc(i18n.t('ver.noHistory')) + '</div>';
+      else hist.innerHTML = hs.map((h) => '<div class="ver-hist-row"><b>v' + esc(String(h.version)) + '</b><span>' + esc(h.author || '—') + ' · ' + esc(h.at || '') + (h.note ? ' · ' + esc(h.note) : '') + '</span><span class="vh-hash">' + esc(h.hash || '') + '</span></div>').join('');
+    }
+  }
+  store.hooks.onEdit = (label) => {
+    if (store.isReadOnly && store.isReadOnly()) return;
+    if (!store.state) return;
+    const res = versioning.noteEdit(store.state);
+    if (res.changed) {
+      if (typeof updateVersionUI === 'function') updateVersionUI();
+      toastS195('v' + res.to + ' · ' + i18n.t('ver.statusDraft'));
+    }
+  };
+  let versionCheckTimer = null;
+  store.hooks.checkVersionEdit = () => {
+    if (versionCheckTimer) clearTimeout(versionCheckTimer);
+    versionCheckTimer = setTimeout(() => {
+      versionCheckTimer = null;
+      if (!store.state || (store.isReadOnly && store.isReadOnly())) return;
+      const meta = store.state.versioning;
+      if (!meta || meta.status !== 'approved') return;
+      if (versioning.verifyVersion(store.state) === false) {
+        const res = versioning.noteEdit(store.state);
+        if (res.changed) {
+          updateVersionUI();
+          toastS195('v' + res.to + ' · ' + i18n.t('ver.statusDraft'));
+        }
+      }
+    }, 250);
+  };
+  const openVersion = () => {
+    if (!store.state) return;
+    ensureVersioning();
+    if ($('file-menu')) closeFileMenu();
+    if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
+    updateVersionUI();
+    $('overlay-version').classList.remove('hidden');
+  };
+  const makeReadOnlyLink = async () => {
+    if (!store.state) return;
+    ensureVersioning();
+    const data = store.serializeProject();
+    const base = location.origin + location.pathname;
+    const res = await versioning.buildReadOnlyUrl(base, data, { slug: versioning.projectSlug(store.state.name || 'projekt') });
+    const out = $('ver-link-out');
+    if (!res.ok) {
+      const msg = i18n.t('ver.linkTooLong').replace('{len}', String(res.length)).replace('{max}', String(res.max));
+      if (out) out.innerHTML = '<p class="hint">' + store.escapeHtml(msg) + '</p>';
+      toastS195(msg);
+      try { api.downloadProject(); } catch (e) {}
+      return;
+    }
+    const copied = await copyTextS195(res.url);
+    if (out) out.innerHTML = '<p class="hint">' + store.escapeHtml(copied ? i18n.t('ver.linkCopied') : i18n.t('demo.copyFailed')) + ' · ' + res.length + ' / ' + res.max + '</p><textarea readonly>' + store.escapeHtml(res.url) + '</textarea>';
+    toastS195(i18n.t(copied ? 'ver.linkCopied' : 'demo.copyFailed'));
+  };
+  if ($('btn-version')) $('btn-version').onclick = openVersion;
+  if ($('btn-readonly-link')) $('btn-readonly-link').onclick = async () => { openVersion(); await makeReadOnlyLink(); };
+  if ($('ver-link')) $('ver-link').onclick = makeReadOnlyLink;
+  if ($('ver-download')) $('ver-download').onclick = () => { if (store.isReadOnly && store.isReadOnly()) return; api.downloadProject(); };
+  if ($('ver-author')) $('ver-author').onchange = () => {
+    if (!store.state || (store.isReadOnly && store.isReadOnly())) return;
+    const meta = ensureVersioning();
+    meta.author = $('ver-author').value.trim();
+    meta.updatedAt = new Date().toISOString();
+    updateVersionUI();
+    saveDraftSoon();
+  };
+  if ($('ver-approve')) $('ver-approve').onclick = () => {
+    if (!store.state || (store.isReadOnly && store.isReadOnly())) return;
+    const meta = ensureVersioning();
+    const author = $('ver-author') ? $('ver-author').value.trim() : meta.author;
+    meta.author = author;
+    const res = versioning.approveVersion(store.state, { author });
+    updateVersionUI();
+    saveDraftSoon();
+    toastS195(i18n.t(res.changed ? 'ver.approvedNow' : 'ver.statusApproved') + ' · v' + res.version);
+  };
+
+  // Paczka produkcyjna (ZIP)
+  let packageBusy = false;
+  const buildPackageAction = async () => {
+    if (packageBusy) return;
+    if (!store.state) return;
+    const scope = bomScope();
+    const b = bom.computeBOM(scope);
+    if (!b.rows || !b.rows.length) { alert(i18n.t('pkg.empty')); return; }
+    packageBusy = true;
+    showBusy(i18n.t('pkg.building'), { delay: 0 });
+    await new Promise((r) => setTimeout(r, 30));
+    try {
+      const res = await productionPackage.buildProductionPackage(scope, {
+        project: store.state.name || '',
+        date: new Date().toISOString().slice(0, 10),
+        sheetMap: bomSheetMap(scope),
+        bom: b,
+        projectData: store.serializeProject(),
+        measurement: store.state.measurement || null
+      });
+      store.download(res.fileName, res.bytes, 'application/zip');
+      toastS195(i18n.t('pkg.done').replace('{n}', String(res.files.length)));
+    } catch (err) {
+      alert(i18n.t('pkg.error').replace('{msg}', (err && err.message) || String(err)));
+    } finally {
+      hideBusy();
+      packageBusy = false;
+    }
+  };
+  ['btn-package', 'btn-bom-package', 'btn-package-menu', 'prod-package'].forEach((id) => { const el = $(id); if (el) el.onclick = buildPackageAction; });
+
+  // Karta pomiaru
+  const getMeasurement = () => {
+    if (!store.state) return measurement.emptyMeasurement();
+    store.state.measurement = measurement.normalizeMeasurement(store.state.measurement);
+    return store.state.measurement;
+  };
+  const renderMeasureForm = () => {
+    const el = $('meas-content');
+    if (!el) return;
+    el.innerHTML = measurement.measurementFormHTML(getMeasurement(), { readonly: !!(store.isReadOnly && store.isReadOnly()) });
+  };
+  const openMeasure = () => {
+    if (!store.state) return;
+    if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
+    if ($('file-menu')) closeFileMenu();
+    renderMeasureForm();
+    $('overlay-measure').classList.remove('hidden');
+  };
+  ['btn-measure', 'btn-bom-measure', 'btn-measure-menu'].forEach((id) => { const el = $(id); if (el) el.onclick = openMeasure; });
+  if ($('meas-content')) {
+    const applyMeas = (e) => {
+      if (store.isReadOnly && store.isReadOnly()) return;
+      const f = e.target && e.target.closest ? e.target.closest('[data-mfield]') : null;
+      if (!f) return;
+      store.state.measurement = measurement.setField(getMeasurement(), f.dataset.mfield, f.value);
+      saveDraftSoon();
+    };
+    $('meas-content').addEventListener('input', applyMeas);
+    $('meas-content').addEventListener('change', applyMeas);
+    $('meas-content').addEventListener('click', (e) => {
+      if (store.isReadOnly && store.isReadOnly()) return;
+      const add = e.target.closest ? e.target.closest('[data-meas-add]') : null;
+      if (add) {
+        store.state.measurement = measurement.addOpening(getMeasurement());
+        renderMeasureForm();
+        saveDraftSoon();
+        return;
+      }
+      const del = e.target.closest ? e.target.closest('[data-meas-del]') : null;
+      if (del) {
+        store.state.measurement = measurement.removeOpening(getMeasurement(), del.dataset.measDel);
+        renderMeasureForm();
+        saveDraftSoon();
+      }
+    });
+  }
+  if ($('meas-print')) $('meas-print').onclick = () => {
+    const html = measurement.measurementPrintHTML(getMeasurement(), { project: (store.state && store.state.name) || '', date: new Date().toISOString().slice(0, 10) });
+    const w = window.open('', '_blank');
+    if (!w) { store.download('karta-pomiaru.html', html, 'text/html;charset=utf-8'); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+  };
+  if ($('meas-csv')) $('meas-csv').onclick = () => {
+    store.download('karta-pomiaru.csv', measurement.measurementCSV(getMeasurement(), { project: (store.state && store.state.name) || '', date: new Date().toISOString().slice(0, 10) }), 'text/csv;charset=utf-8');
+  };
+  if ($('meas-clear')) $('meas-clear').onclick = () => {
+    if (store.isReadOnly && store.isReadOnly()) return;
+    if (!confirm(i18n.t('meas.clearConfirm'))) return;
+    store.state.measurement = measurement.emptyMeasurement();
+    renderMeasureForm();
+    saveDraftSoon();
+  };
+
+  function enterReadOnlyMode() {
+    document.body.classList.add('readonly-mode');
+    const banner = $('readonly-banner');
+    if (banner) banner.classList.remove('hidden');
+    if ($('project-name')) { $('project-name').disabled = true; }
+    ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'file-import-label'].forEach((id) => {
+      const el = $(id); if (el) { el.classList.add('profile-hidden'); el.setAttribute('aria-disabled', 'true'); }
+    });
+    if (typeof applyWorkMode === 'function') applyWorkMode('presentation');
+    document.querySelectorAll('.overlay').forEach((o) => o.classList.add('hidden'));
+    try { scene.frameRoom(); } catch (e) {}
+    updateVersionUI();
+  }
   const savePricing = () => { try { localStorage.setItem('stolarz_pricing', JSON.stringify(bom.getPricingSettings())); } catch (e) {} };
   const applyBomPricing = () => {
     bom.setPricingSettings($('price-margin') ? $('price-margin').value : undefined, $('price-vat') ? $('price-vat').value : undefined, $('price-discount') ? $('price-discount').value : undefined);
@@ -3265,11 +3050,46 @@ function bindEvents() {
     store.download('lista_zakupow.csv', shopping.shopCSV(bomScope(), { boardMode: mode }), 'text/csv;charset=utf-8');
   };
   if ($('shop-print')) $('shop-print').onclick = () => window.print();
+  // S216: Karta do marketu — podgląd A4 w oknie listy zakupów + wydruk/PDF w osobnym dokumencie.
+  const renderMarketCard = () => {
+    const host = $('market-content');
+    if (!host) return;
+    marketCard.ensureMarketCardStyle(document);
+    host.innerHTML = marketCard.marketCardBodyHTML(bomScope(), { date: new Date().toISOString().slice(0, 10) });
+  };
+  const openMarketCard = () => {
+    if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
+    if ($('file-menu')) closeFileMenu();
+    renderMarketCard();
+    $('overlay-market').classList.remove('hidden');
+  };
+  if ($('shop-market')) $('shop-market').onclick = openMarketCard;
+  if ($('market-print')) $('market-print').onclick = () => {
+    const html = marketCard.marketCardHTML(bomScope(), { date: new Date().toISOString().slice(0, 10) });
+    const w = window.open('', '_blank');
+    if (w) {
+      w.document.open(); w.document.write(html); w.document.close();
+      setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350);
+      return;
+    }
+    // Telefon / blokada popupów: druk z ukrytej ramki, w ostateczności plik do zapisania.
+    try {
+      const fr = document.createElement('iframe');
+      fr.style.position = 'fixed'; fr.style.right = '0'; fr.style.bottom = '0'; fr.style.width = '0'; fr.style.height = '0'; fr.style.border = '0';
+      fr.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(fr);
+      const fdoc = fr.contentWindow.document;
+      fdoc.open(); fdoc.write(html); fdoc.close();
+      setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) {} setTimeout(() => { try { fr.remove(); } catch (e) {} }, 60000); }, 400);
+    } catch (e) {
+      store.download('karta-do-marketu.html', html, 'text/html;charset=utf-8');
+    }
+  };
   // Cennik warsztatu (localStorage: stolarz_prices) — robocizna, materiały, okucia, lista zakupów
   const priceFieldIds = ['edgePerM', 'cutPerSheet', 'drillPerHole', 'assemblyPerItem', 'laborRate', 'sheet18'];
   const priceEsc = (s) => store.escapeHtml(String(s == null ? '' : s));
   const priceRound = (n) => Math.round((Number(n) || 0) * 100) / 100;
-  const priceInputHtml = (pg, pk, value, attrs) => '<input type="number" class="price-input" min="0" step="0.01" data-pg="' + priceEsc(pg) + '" data-pk="' + priceEsc(pk) + '" value="' + priceRound(value) + '"' + (attrs || '') + '>';
+  const priceInputHtml = (pg, pk, value, attrs) => '<input type="number" class="price-input" min="0" step="0.01" data-pg="' + priceEsc(pg) + '" data-pk="' + priceEsc(pk) + '" value="' + priceRound(value) + '"' + (attrs || '') + ' inputmode="decimal" enterkeyhint="done">';
   const priceFieldHtml = (label, pg, pk, value, attrs) => '<div class="price-item"><label>' + priceEsc(label) + '</label>' + priceInputHtml(pg, pk, value, attrs) + '</div>';
   const rerenderPrices = () => {
     if ($('overlay-bom') && !$('overlay-bom').classList.contains('hidden')) renderBOM();
@@ -3572,7 +3392,7 @@ function bindEvents() {
     if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
     if ($('file-menu')) closeFileMenu();
     const b = bom.computeBOM(bomScope());
-    localStorage.setItem('stolarz_assembly_data', JSON.stringify({ name: store.state.name || '', rows: b.rows, hardware: b.hardware, materials: b.materials || [] }));
+    localStorage.setItem('stolarz_assembly_data', JSON.stringify({ name: store.state.name || '', rows: b.rows, hardware: b.hardware, eccentricVariants: b.eccentricVariants, throughVariants: b.throughVariants, hinges: b.hinges, runners: b.runners, handles: b.handles, sliding: b.sliding, materials: b.materials || [] }));
     window.open('assembly.html', '_blank');
   };
   if ($('btn-assembly')) $('btn-assembly').onclick = openAssemblyPage;
@@ -3615,7 +3435,21 @@ function bindEvents() {
   };
   wireTbMenu('grid-btn', 'grid-menu', 'data-grid', (v) => applyGridUI(v));
   wireTbMenu('layer-btn', 'layer-menu', 'data-layer', (v) => applyLayerUI(v));
-  wireTbMenu('render-btn', 'render-menu', 'data-render', (v) => applyRenderUI(v));
+  wireTbMenu('render-btn', 'render-menu', 'data-render', (v) => chooseRenderMode(v));
+  // S185: Raytracing jako osobne podmenu w menu trybu renderowania.
+  const renderRayItem = $('render-ray-item'), renderRaySub = $('render-ray-sub');
+  if (renderRayItem && renderRaySub) {
+    renderRayItem.onclick = (e) => {
+      e.stopPropagation();
+      const open = renderRaySub.classList.toggle('hidden') === false;
+      renderRayItem.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    const renderBtnEl = $('render-btn');
+    if (renderBtnEl) renderBtnEl.addEventListener('click', () => {
+      renderRaySub.classList.add('hidden');
+      renderRayItem.setAttribute('aria-expanded', 'false');
+    });
+  }
   const syncDenoiseUI = () => {
     const v = scene.getDenoiseStrength();
     const lb = $('denoise-strength-label');
@@ -3650,11 +3484,23 @@ function bindEvents() {
   document.querySelectorAll('#render-menu button[data-quality]').forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
-      scene.setQualityProfile(b.dataset.quality);
-      syncQualityUI();
+      withLightBusy(() => { scene.setQualityProfile(b.dataset.quality); syncQualityUI(); }, { key: 'quality', heavy: false });
       const rm = $('render-menu');
       if (rm) rm.classList.add('hidden');
     };
+  });
+  // S192 (G): rozwijane menu jako pływające dialogi (odczepienie, przesuwanie, X/Esc).
+  [
+    ['tool-menu', i18n.t('tool.menu'), 'tool-btn'],
+    ['assist-menu', i18n.t('assist.label'), 'assist-btn'],
+    ['view-select-menu', i18n.t('view'), 'view-btn'],
+    ['plan-opts-menu', i18n.t('plan.view'), 'plan-opts-btn'],
+    ['plan-file-menu', i18n.t('plan.file'), 'plan-file-btn'],
+    ['render-menu', i18n.t('render.title'), 'render-btn'],
+    ['render-ray-sub', i18n.t('render.raytracing'), 'render-ray-item']
+  ].forEach(([id, title, trigger]) => {
+    const m = $(id);
+    if (m) floatMenu.enhanceFloatMenu(m, { title: title || '', trigger: trigger });
   });
   syncQualityUI();
   window.addEventListener('stolarz-quality', syncQualityUI);
@@ -3691,11 +3537,11 @@ function bindEvents() {
     });
   }
   document.addEventListener('click', (e) => {
-    if (assistMenuEl && !e.target.closest('#assist-menu') && !e.target.closest('#assist-btn')) assistMenuEl.classList.add('hidden');
+    if (assistMenuEl && !assistMenuEl.classList.contains('detached') && !e.target.closest('#assist-menu') && !e.target.closest('#assist-btn')) assistMenuEl.classList.add('hidden');
   });
   document.addEventListener('click', (e) => {
     [['grid-menu', 'grid-btn'], ['layer-menu', 'layer-btn'], ['render-menu', 'render-btn']].forEach(([mid, bid]) => {
-      if (!e.target.closest('#' + mid) && !e.target.closest('#' + bid)) { const m = $(mid); if (m) m.classList.add('hidden'); }
+      if (!e.target.closest('#' + mid) && !e.target.closest('#' + bid)) { const m = $(mid); if (m && !m.classList.contains('detached')) m.classList.add('hidden'); }
     });
   });
   // Duże przyciski ↺ / ↻: tapnięcie = obrót o 15°, przytrzymanie = dalszy płynny obrót.
@@ -3742,6 +3588,21 @@ function bindEvents() {
   };
   bindViewRotateButton($('view-rot-left'), -1);
   bindViewRotateButton($('view-rot-right'), 1);
+  // S264: paleta "Nawigacja" na belce - obrot widoku (tap = 15°; przytrzymanie = dalej) + tryb Orbita/Chodzenie (tylko Prezentacja).
+  bindViewRotateButton($('nav-rot-left'), -1);
+  bindViewRotateButton($('nav-rot-right'), 1);
+  const navBtnEl = $('nav-btn'), navMenuEl = $('nav-menu');
+  const closeNavMenu = () => { if (navMenuEl) navMenuEl.classList.add('hidden'); if (navBtnEl) navBtnEl.setAttribute('aria-expanded', 'false'); };
+  if (navBtnEl && navMenuEl) {
+    navBtnEl.onclick = (e) => {
+      e.stopPropagation();
+      const open = navMenuEl.classList.toggle('hidden') === false;
+      navBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#nav-menu') && !e.target.closest('#nav-btn')) closeNavMenu();
+    });
+  }
   const viewBtnEl = $('view-btn');
   if (viewBtnEl) viewBtnEl.onclick = (e) => {
     e.stopPropagation();
@@ -3751,8 +3612,8 @@ function bindEvents() {
   const viewMenuEl = $('view-select-menu');
   if (viewMenuEl) {
     viewMenuEl.addEventListener('click', (e) => {
-      // Przełącznik X-ray: tylko zamyka menu, nie zmienia widoku.
-      if (e.target.closest('#btn-xray')) { viewMenuEl.classList.add('hidden'); return; }
+      // Przełączniki X-ray / Krawędzie: tylko zamykają menu, nie zmieniają widoku.
+      if (e.target.closest('#btn-xray') || e.target.closest('#btn-edges')) { viewMenuEl.classList.add('hidden'); return; }
       const b = e.target.closest('button[data-view]');
       if (!b) return;
       applyViewUI(b.dataset.view);
@@ -3762,7 +3623,7 @@ function bindEvents() {
   applyViewUI('persp');
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#axis-menu') && !e.target.closest('#axis-lock')) { const m = $('axis-menu'); if (m) m.classList.add('hidden'); }
-    if (!e.target.closest('#view-select-menu') && !e.target.closest('#view-btn')) { const vm = $('view-select-menu'); if (vm) vm.classList.add('hidden'); }
+    if (!e.target.closest('#view-select-menu') && !e.target.closest('#view-btn')) { const vm = $('view-select-menu'); if (vm && !vm.classList.contains('detached')) vm.classList.add('hidden'); }
   });
   const syncToggleBtn = (btn, on) => {
     if (!btn) return;
@@ -3792,54 +3653,279 @@ function bindEvents() {
     scene.updateDimensions();
   };
   syncToggleBtn(dimsBtn, store.showFurnitureDims);
+  // S192: Narzędzie jako jedno rozwijane menu (aktywna ikona + nazwa na przycisku).
+  const TOOL_META = {
+    move: { icon: '✥', key: 'tool.move' },
+    resize: { icon: '⇔', key: 'tool.resize' },
+    pencil: { icon: '✏️', key: 'tool.pencil' },
+    measure: { icon: '📏', key: 'tool.measure' }
+  };
+  const syncToolChooser = (t) => {
+    const meta = TOOL_META[t] || TOOL_META.move;
+    const ic = $('tool-icon'); if (ic) ic.textContent = meta.icon;
+    const lb = $('tool-label'); if (lb) { lb.textContent = i18n.t(meta.key); lb.setAttribute('data-i18n', meta.key); }
+    const tb = $('tool-btn'); if (tb) tb.title = i18n.t('tool.menu') + ': ' + i18n.t(meta.key);
+  };
   const setToolUI = (t) => {
     store.setTool(t);
     if (t !== 'measure' && interaction.clearMeasure) interaction.clearMeasure();
+    const cv = $('canvas');
+    if (cv && cv.style) cv.style.cursor = t === 'measure' ? 'crosshair' : '';
     ['tool-move', 'tool-resize', 'tool-pencil', 'tool-measure'].forEach((id) => {
       const b = $(id);
       if (b) b.classList.toggle('active', id === 'tool-' + t);
     });
+    syncToolChooser(t);
+    const tm = $('tool-menu'); if (tm) tm.classList.add('hidden');
+    const tb = $('tool-btn'); if (tb) tb.setAttribute('aria-expanded', 'false');
     if (t !== 'resize') scene.hideFaceHighlight();
     const hint = $('cmd-output');
     if (hint && t === 'pencil') hint.textContent = i18n.t('tool.pencilHint');
   };
-  $('tool-move').onclick = () => setToolUI('move');
-  $('tool-resize').onclick = () => setToolUI('resize');
+  const toolBtnEl = $('tool-btn'), toolMenuEl = $('tool-menu');
+  if (toolBtnEl && toolMenuEl) {
+    toolBtnEl.onclick = (e) => {
+      e.stopPropagation();
+      const open = toolMenuEl.classList.toggle('hidden') === false;
+      toolBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    toolMenuEl.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button[id^="tool-"]');
+      if (!b) return;
+      setToolUI(b.id.slice(5));
+    });
+    document.addEventListener('click', (e) => {
+      if (toolMenuEl.classList.contains('detached')) return;
+      if (!e.target.closest('#tool-menu') && !e.target.closest('#tool-btn')) {
+        toolMenuEl.classList.add('hidden');
+        toolBtnEl.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  if ($('tool-move')) $('tool-move').onclick = () => setToolUI('move');
+  if ($('tool-resize')) $('tool-resize').onclick = () => setToolUI('resize');
   if ($('tool-pencil')) $('tool-pencil').onclick = () => setToolUI('pencil');
   if ($('tool-measure')) $('tool-measure').onclick = () => setToolUI('measure');
 
-  // Tryby pracy: prezentacja / ustawianie mebli / konstrukcja mebli.
-  const MODE_SECTIONS = {
-    presentation: ['sec-decorations', 'sec-sun', 'sec-shots'],
-    furniture: ['sec-room', 'sec-templates', 'sec-decorations', 'sec-materials', 'sec-controls'],
-    construction: ['sec-elements', 'sec-hardware', 'sec-templates', 'sec-materials', 'sec-controls'],
-    plan: ['sec-room', 'sec-controls']
+  // S250: Prezentacja — tryb nawigacji Orbita | Chodzenie (pierwsza osoba) + joystick (lewy palec).
+  // Przelacznik to maly floating pill (widoczny tylko w Prezentacji); wybor pamietany w localStorage.
+  const presNav = $('pres-nav');
+  const walkUi = $('walk-ui');
+  const walkJoy = $('walk-joy');
+  const walkKnob = $('walk-joy-knob');
+  const walkCrouchBtn = $('walk-crouch');
+  let syncWalkCrouchUi = () => {};
+  const WALK_NAV_KEY = 'stolarz_pres_nav';
+  const readPresNavPref = () => { try { return localStorage.getItem(WALK_NAV_KEY) === 'walk' ? 'walk' : 'orbit'; } catch (e) { return 'orbit'; } };
+  const writePresNavPref = (m) => { try { localStorage.setItem(WALK_NAV_KEY, m === 'walk' ? 'walk' : 'orbit'); } catch (e) {} };
+  let joyPointer = null;
+  const positionPresNav = () => {
+    if (!presNav) return;
+    const tb = $('topbar');
+    const cinema = document.body.classList.contains('cinema');
+    let top = 12;
+    if (!cinema && tb && getComputedStyle(tb).display !== 'none') top = Math.max(12, Math.round(tb.getBoundingClientRect().bottom) + 8);
+    presNav.style.top = top + 'px';
   };
+  const resetWalkJoy = () => {
+    const pid = joyPointer;
+    joyPointer = null;
+    if (pid != null && walkJoy) { try { walkJoy.releasePointerCapture(pid); } catch (e) {} }
+    if (walkJoy) walkJoy.classList.remove('active');
+    if (walkKnob) walkKnob.style.transform = '';
+    if (scene.walkSetJoy) scene.walkSetJoy(0, 0);
+  };
+  const applyPresNavUi = (walking) => {
+    const inPres = store.workMode === 'presentation';
+    const walk = !!walking && inPres;
+    // S250b: start chodzenia zabiera fokus pol/panelowi (suwak slonca, select, przycisk) — inaczej WASD nie dociera.
+    if (walk) { const ae = document.activeElement; const tn = ae && ae.tagName; if (ae && ae !== document.body && (tn === 'INPUT' || tn === 'SELECT' || tn === 'TEXTAREA' || tn === 'BUTTON') && typeof ae.blur === 'function') { try { ae.blur(); } catch (err) {} } }
+    document.body.classList.toggle('walk-mode', walk);
+    if (walkUi) { walkUi.classList.toggle('hidden', !walk); walkUi.setAttribute('aria-hidden', walk ? 'false' : 'true'); }
+    if (presNav) {
+      presNav.classList.toggle('hidden', !inPres || !!document.body.classList.contains('tv-mode'));
+      presNav.querySelectorAll('[data-pres-nav]').forEach((b) => {
+        const on = b.dataset.presNav === (walk ? 'walk' : 'orbit');
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      positionPresNav();
+    }
+    // S264: te same pozycje w palecie "Nawigacja" (widoczne tylko w Prezentacji).
+    const nm = $('nav-menu');
+    if (nm) {
+      nm.querySelectorAll('.nav-pres-only').forEach((el) => el.classList.toggle('hidden', !inPres));
+      nm.querySelectorAll('[data-nav-mode]').forEach((b) => {
+        const on = b.dataset.navMode === (walk ? 'walk' : 'orbit');
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+    if (!walk) resetWalkJoy();
+    syncWalkCrouchUi(); // S250: kucanie — etykieta Kucnij/Wstanc zgodna ze stanem walkera
+    // S301: przycisk "Chodz/Stop" w doku TV i HUD podpowiedzi zgodne z trybem chodzenia.
+    if (window.__tvMode && typeof window.__tvMode.setWalking === 'function') { try { window.__tvMode.setWalking(walk); } catch (err) {} }
+  };
+  const setPresNavMode = (mode, opts) => {
+    const m = mode === 'walk' ? 'walk' : 'orbit';
+    if (!opts || opts.persist !== false) writePresNavPref(m);
+    const inPres = store.workMode === 'presentation';
+    if (m === 'walk' && inPres) scene.setWalkMode(true);
+    else scene.setWalkMode(false);
+    applyPresNavUi(scene.isWalking());
+    return scene.isWalking();
+  };
+  // Po zmianie trybu pracy: wyjscie z chodzenia poza Prezentacja; w Prezentacji — wybor zapamietany.
+  const syncPresNav = (mode) => {
+    const inPres = mode === 'presentation';
+    const tv = !!document.body.classList.contains('tv-mode');
+    let walking = scene.isWalking();
+    if (!inPres && walking) { scene.setWalkMode(false); walking = false; }
+    if (inPres && !walking && !tv && readPresNavPref() === 'walk') {
+      scene.setWalkMode(true);
+      walking = scene.isWalking();
+    }
+    applyPresNavUi(walking);
+  };
+  window.__presNavSet = (m) => setPresNavMode(m);
+  window.__presNavMode = () => (scene.isWalking() ? 'walk' : 'orbit');
+  window.__walkState = () => (scene.getWalkInfo ? scene.getWalkInfo() : null);
+  if (presNav) {
+    presNav.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-pres-nav]');
+      if (!b) return;
+      setPresNavMode(b.dataset.presNav);
+    });
+  }
+  // S264: wybor trybu nawigacji z palety "Nawigacja" (to samo co pill #pres-nav).
+  const navMenuModeEl = $('nav-menu');
+  if (navMenuModeEl) {
+    navMenuModeEl.addEventListener('click', (e) => {
+      const m = e.target.closest && e.target.closest('[data-nav-mode]');
+      if (!m) return;
+      setPresNavMode(m.dataset.navMode);
+      navMenuModeEl.classList.add('hidden');
+      const nb = $('nav-btn'); if (nb) nb.setAttribute('aria-expanded', 'false');
+    });
+  }
+  // Joystick: lewy palec — przod/tyl/boki (pochylenie krazka = kierunek i tempo).
+  const JOY_RADIUS = 46;
+  const updateWalkJoy = (e) => {
+    if (joyPointer == null || !walkJoy) return;
+    const r = walkJoy.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    if (len > JOY_RADIUS) { dx = dx / len * JOY_RADIUS; dy = dy / len * JOY_RADIUS; }
+    if (walkKnob) walkKnob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+    if (scene.walkSetJoy) scene.walkSetJoy(dx / JOY_RADIUS, -dy / JOY_RADIUS);
+  };
+  if (walkJoy) {
+    walkJoy.addEventListener('pointerdown', (e) => {
+      if (!scene.isWalking || !scene.isWalking()) return;
+      e.preventDefault(); e.stopPropagation();
+      joyPointer = e.pointerId;
+      walkJoy.classList.add('active');
+      try { walkJoy.setPointerCapture(e.pointerId); } catch (err) {}
+      updateWalkJoy(e);
+    });
+    walkJoy.addEventListener('pointermove', (e) => { if (joyPointer === e.pointerId) { e.preventDefault(); updateWalkJoy(e); } });
+    const endJoy = (e) => { if (joyPointer === e.pointerId) resetWalkJoy(); };
+    walkJoy.addEventListener('pointerup', endJoy);
+    walkJoy.addEventListener('pointercancel', endJoy);
+    walkJoy.addEventListener('lostpointercapture', () => { if (joyPointer != null) resetWalkJoy(); });
+  }
+  // S250: kucanie na telefonie — przycisk obok joysticka ("⌄ Kucnij" / "⌃ Wstań").
+  syncWalkCrouchUi = () => {
+    const st = scene.getWalkInfo ? scene.getWalkInfo() : null;
+    const crouch = !!(st && st.crouching);
+    if (walkCrouchBtn) {
+      walkCrouchBtn.classList.toggle('crouching', crouch);
+      walkCrouchBtn.setAttribute('aria-pressed', crouch ? 'true' : 'false');
+      const ico = $('walk-crouch-ico'), lbl = $('walk-crouch-lbl');
+      if (ico) ico.textContent = crouch ? '⌃' : '⌄';
+      if (lbl) lbl.textContent = i18n.t(crouch ? 'walk.stand' : 'walk.crouch');
+    }
+  };
+  window.__syncWalkCrouch = () => syncWalkCrouchUi();
+  if (walkCrouchBtn) {
+    walkCrouchBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (!scene.isWalking || !scene.isWalking()) return;
+      if (scene.walkToggleCrouch) scene.walkToggleCrouch();
+      syncWalkCrouchUi();
+    });
+  }
+  window.addEventListener('resize', () => { positionPresNav(); });
+  window.__presNavReposition = positionPresNav;
+
+  // Tryby pracy: prezentacja / ustawianie mebli / konstrukcja mebli.
+  // S145: widoczność sekcji lewego panelu wg trybu i izolacja mebla w Meblu — patrz js/mode-panels.js.
+  let prevWorkMode = null;
   const MODE_TOOLBAR_HIDE = {
-    presentation: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'undo-group', 'btn-cmd'], // krawędzie (btn-edges) i widok dostępne też w prezentacji
-    furniture: ['layer-wrap', 'tool-resize', 'tool-pencil', 'btn-daynight', 'btn-cinema', 'btn-shot-png'], // w Pokoju: szablony/dekoracje/pokój/kolizje + widok/siatka + tryb renderowania; X-ray i krawędzie widoczne
-    construction: ['dims-label', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'layer-wrap', 'render-wrap'], // w Meblu: narzędzia, cofnij, widok, siatka
-    plan: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-edges', 'btn-bw', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'render-wrap']
+    // S184: w Prezentacji bez przycisków obracania kamery (zostaje widok + tryb renderowania).
+    presentation: ['tool-group', 'assist-wrap', 'grid-wrap', 'layer-wrap', 'btn-xray', 'undo-group', 'btn-cmd', 'view-rot-left', 'view-rot-right', 'plan-file-wrap', 'plan-opts-wrap'], // S192: Opcje ukryte w Prezentacji; krawędzie i widok dostępne
+    furniture: ['layer-wrap', 'tool-group', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'plan-file-wrap', 'plan-opts-wrap'], // S192: w Pokoju bez narzędzi budowy (jest Dodaj + Widok + Siatka + lokalizacja)
+    // S184: tryb renderowania jest zawsze obok widoku (Persp), także w Meblu.
+    construction: ['dims-label', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'layer-wrap', 'plan-file-wrap', 'plan-opts-wrap'], // w Meblu: narzędzia, cofnij, widok, siatka, render
+    // S184: w Rzucie bez obracania kamery, wyboru widoku i renderu (rzut 2D).
+    // S185: w Rzucie u góry paska: menu Plik i Widok (siatka/wymiary/tło); bez obracania kamery i renderu.
+    plan: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-bw', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'render-wrap', 'nav-wrap', 'view-wrap', 'view-rot-left', 'view-rot-right']
   };
   const drawPlanFull = planUI.drawPlanFull;
   const planSetToolUI = planUI.planSetToolUI;
   const applyWorkMode = (mode) => {
+    if (store.isReadOnly && store.isReadOnly()) mode = 'presentation';
     const prof = profiles.currentProfile();
-    if (prof.modes && prof.modes.indexOf(mode) < 0) mode = prof.startMode || prof.modes[0] || 'construction';
+    if (prof.modes && prof.modes.indexOf(mode) < 0) mode = prof.startMode || prof.modes[0] || 'furniture';
+    if (store.isReadOnly && store.isReadOnly()) mode = 'presentation';
     store.setWorkMode(mode);
+    // S185: ustawienia wyświetlania (krawędzie, X-ray, czarno-biały, wymiary, siatka) są per tryb.
+    const prevDisplay = { edgeHighlight: store.edgeHighlight, xray: store.xray, bwMode: store.bwMode, showFurnitureDims: store.showFurnitureDims, gridSize: store.gridSize };
+    if (prevWorkMode && prevWorkMode !== mode) store.rememberDisplaySettings(prevWorkMode);
+    const nextDisplay = store.loadDisplaySettings(mode);
+    // S275: Prezentacja to tryb ogladania - X-ray (podglad edycji) nie moze byc w niej wlaczony.
+    if (mode === 'presentation' && store.xray) { store.setXray(false); nextDisplay.xray = false; }
+    const displayRebuild = prevDisplay.edgeHighlight !== nextDisplay.edgeHighlight || prevDisplay.xray !== nextDisplay.xray || prevDisplay.bwMode !== nextDisplay.bwMode;
     if (mode === 'presentation') { store.setSelectedId(null); store.setMultiSelect([]); scene.setSelected(null); }
     // w trybie prezentacji i ustawiania mebli tylko narzędzie Przesuń (budowa płyt tylko w trybie konstrukcji)
     if (mode !== 'construction') setToolUI('move');
-    const sections = ['sec-elements', 'sec-hardware', 'sec-materials', 'sec-templates', 'sec-decorations', 'sec-room', 'sec-sun', 'sec-shots', 'sec-controls'];
-    const visible = (prof.sections && prof.sections[mode]) || MODE_SECTIONS[mode] || MODE_SECTIONS.construction;
+    const sections = modePanels.PANEL_SECTIONS;
+    const visible = modePanels.visibleSections(mode, prof);
     sections.forEach((id) => { const el = $(id); if (el) el.style.display = visible.indexOf(id) >= 0 ? '' : 'none'; });
-    ['tool-group', 'tool-move', 'tool-resize', 'tool-pencil', 'tool-measure', 'collision-label', 'snap-label', 'dims-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'render-wrap', 'btn-xray', 'btn-edges', 'btn-bw', 'view-btn', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'undo-group', 'btn-cmd'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
+    ['tool-group', 'tool-move', 'tool-resize', 'tool-pencil', 'tool-measure', 'collision-label', 'snap-label', 'dims-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'render-wrap', 'nav-wrap', 'btn-xray', 'btn-edges', 'btn-bw', 'view-wrap', 'view-btn', 'view-rot-left', 'view-rot-right', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'undo-group', 'btn-cmd', 'plan-file-wrap', 'plan-opts-wrap'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
     (MODE_TOOLBAR_HIDE[mode] || []).forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
     const pToolHide = (prof.toolbarHide || []).concat((prof.modeToolbarHide && prof.modeToolbarHide[mode]) || []);
     pToolHide.forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
     ((prof.modeToolbarShow && prof.modeToolbarShow[mode]) || []).forEach((id) => { if (pToolHide.indexOf(id) < 0) { const el = $(id); if (el) el.style.display = ''; } });
     document.body.classList.toggle('mode-presentation', mode === 'presentation');
     document.body.classList.toggle('mode-plan', mode === 'plan');
+    document.body.dataset.mode = mode;
+    // S192 (P0): w Rzucie Pomieszczenie jest zawsze otwarte i bez nagłówka-akordeonu.
+    const roomSec = $('sec-room');
+    if (roomSec && mode === 'plan') {
+      roomSec.open = true;
+      // S215: na starcie widoczne są tylko Wymiary; Otwory/Ściany/Wygląd i Zaawansowane zostają zwinięte.
+      roomSec.querySelectorAll('details').forEach((d) => { d.open = false; });
+    }
+    const tmClose = $('tool-menu'); if (tmClose) tmClose.classList.add('hidden');
+    // S185: odzwierciedl ustawienia wyświetlania aktywnego trybu w przyciskach i scenie.
+    const bx = $('btn-xray'); if (bx) bx.classList.toggle('active', !!store.xray);
+    const be = $('btn-edges'); if (be) be.classList.toggle('active', !!store.edgeHighlight);
+    const bb = $('btn-bw'); if (bb) bb.classList.toggle('active', !!store.bwMode);
+    const db = $('dims-label'); if (db) syncToggleBtn(db, store.showFurnitureDims);
+    applyGridUI(String(store.gridSize));
+    if (displayRebuild) scene.buildScene();
+    // S145: tryb Mebel (construction) izoluje zaznaczony mebel; wyjście przywraca widoczność i kamerę.
+    if (prevWorkMode === null) {
+      if (mode === 'construction') mebelIsolation.enterMode(true);
+    } else if (mode === 'construction') {
+      if (prevWorkMode !== 'construction') mebelIsolation.enterMode();
+      else mebelIsolation.syncSelection();
+    } else if (prevWorkMode === 'construction') {
+      mebelIsolation.leaveMode();
+    }
+    prevWorkMode = mode;
     const pf = $('plan-full');
     if (pf) {
       if (mode === 'plan') { pf.classList.remove('hidden'); drawPlanFull(); }
@@ -3852,7 +3938,7 @@ function bindEvents() {
     if (cmdBar) cmdBar.style.display = (mode === 'presentation' || prof.commandLine === false) ? 'none' : '';
     const vmenu = $('view-select-menu');
     if (vmenu && mode === 'presentation') vmenu.classList.add('hidden');
-    document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+    document.querySelectorAll('.mode-btn, .mode-seg-btn').forEach((b) => { const on = b.dataset.mode === mode; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     // wyjdź z trybu kinowego przy zmianie trybu; wyczyść podświetlenie hover
     if (mode !== 'presentation' && document.body.classList.contains('cinema')) { document.body.classList.remove('cinema'); window.dispatchEvent(new Event('resize')); }
     if (scene.setHoverElement) scene.setHoverElement(null);
@@ -3861,6 +3947,8 @@ function bindEvents() {
     if (scene.onWorkModeChange) scene.onWorkModeChange();
     // wymiary mebli zależą od trybu (tylko Ustawianie)
     scene.updateDimensions();
+    syncPresNav(mode); // S250: Orbita/Chodzenie — wyjscie poza Prezentacje, zapamietany wybor w Prezentacji
+    syncXrBarLabels(); // S272: podpowiedz AR zalezy od trybu (Pokoj + zaznaczony mebel = Montuj w AR)
     syncModeSelect();
   };
   function syncModeSelect() {
@@ -3877,13 +3965,20 @@ function bindEvents() {
       o.textContent = i18n.t(key);
       sel.appendChild(o);
     });
-    sel.value = store.workMode || 'construction';
+    sel.value = store.workMode || 'furniture';
+    document.querySelectorAll('.mode-seg-btn').forEach((b) => {
+      const on = (prof.modes || []).indexOf(b.dataset.mode) >= 0;
+      b.classList.toggle('profile-hidden', !on);
+      const act = b.dataset.mode === (store.workMode || 'furniture');
+      b.classList.toggle('active', act);
+      b.setAttribute('aria-pressed', act ? 'true' : 'false');
+    });
   }
   const requestWorkMode = (mode) => { const p = profiles.currentProfile(); if ((p.modes || []).indexOf(mode) < 0) return; applyWorkMode(mode); };
-  document.querySelectorAll('.mode-btn').forEach((b) => { b.onclick = () => requestWorkMode(b.dataset.mode); });
+  document.querySelectorAll('.mode-btn, .mode-seg-btn').forEach((b) => { b.onclick = () => requestWorkMode(b.dataset.mode); });
   if ($('mode-select-mobile')) $('mode-select-mobile').onchange = (e) => { requestWorkMode(e.target.value); syncModeSelect(); };
-  applyWorkMode(store.workMode || 'construction');
-  const PROFILE_MENU_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'file-import-label', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-photo-quote', 'btn-ai-designer', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-vr', 'btn-help'];
+  applyWorkMode(store.workMode || 'furniture');
+  const PROFILE_MENU_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'file-import-label', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-photo-quote', 'btn-ai-designer', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-help'];
   // Grupy root widoczne tylko gdy maja choc jedna widoczna pozycje (profil / logowanie / PWA / szkic).
   let fmObserver = null;
   const syncRootGroups = () => {
@@ -3921,7 +4016,7 @@ function bindEvents() {
     const cfg = profiles.getProfile(id);
     profiles.saveProfile(cfg.id);
     document.body.dataset.profile = cfg.id;
-    document.querySelectorAll('.mode-btn').forEach((b) => b.classList.toggle('profile-hidden', (cfg.modes || []).indexOf(b.dataset.mode) < 0));
+    document.querySelectorAll('.mode-btn, .mode-seg-btn').forEach((b) => b.classList.toggle('profile-hidden', (cfg.modes || []).indexOf(b.dataset.mode) < 0));
     syncProfileMenu(cfg);
     ['btn-group', 'btn-connect'].forEach((elId) => {
       const el = $(elId);
@@ -3941,42 +4036,111 @@ function bindEvents() {
       const el = $(pair[0]);
       if (el) el.classList.toggle('profile-hidden', pair[1] === false);
     });
-    if (opts.setMode) applyWorkMode(cfg.startMode); else applyWorkMode(store.workMode || cfg.startMode);
+    if (opts.setMode) applyWorkMode(store.pickStartMode(cfg.startMode, store.state.elements.length > 0)); else applyWorkMode(store.workMode || cfg.startMode);
     if (store.hooks.refreshProps) { try { store.hooks.refreshProps(); } catch (e) {} }
     if ($('overlay-templates') && !$('overlay-templates').classList.contains('hidden')) renderTemplates();
   };
-  const applyRoom = () => {
-    store.setRoom({ width: Number($('room-w').value) || 0, height: Number($('room-h').value) || 0, depth: Number($('room-d').value) || 0 });
+  // S215: czytelne wymiary z jednostką mm, sensowna walidacja i presety rozmiaru.
+  const ROOM_DIM_RULES = {
+    'room-w': { min: 1500, max: 12000, fallback: 3000 },
+    'room-d': { min: 1500, max: 12000, fallback: 3500 },
+    'room-h': { min: 2000, max: 4000, fallback: 2500 }
+  };
+  const readRoomDim = (id, normalize) => {
+    const el = $(id); if (!el) return null;
+    const rule = ROOM_DIM_RULES[id];
+    let v = Number(el.value);
+    if (!isFinite(v) || v <= 0) { if (!normalize) return null; v = rule.fallback; }
+    v = Math.max(rule.min, Math.min(rule.max, v));
+    if (normalize) el.value = String(Math.round(v));
+    return v;
+  };
+  const applyRoom = (normalize) => {
+    const w = readRoomDim('room-w', normalize), d = readRoomDim('room-d', normalize), h = readRoomDim('room-h', normalize);
+    if (w == null || d == null || h == null) return;
+    store.setRoom({ width: Math.round(w), height: Math.round(h), depth: Math.round(d) });
     scene.updateGrid();
     scene.updateRoom();
     scene.buildScene();
     scene.applyHighlight();
     if (store.workMode === 'plan') drawPlanFull();
   };
-  $('room-w').oninput = applyRoom;
-  $('room-h').oninput = applyRoom;
-  $('room-d').oninput = applyRoom;
+  ['room-w', 'room-d', 'room-h'].forEach((id) => {
+    const el = $(id); if (!el) return;
+    el.oninput = () => applyRoom(false);
+    el.onchange = () => applyRoom(true);
+    el.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); applyRoom(true); el.blur(); } };
+  });
+  document.querySelectorAll('[data-room-dim-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const vals = String(btn.dataset.roomDimPreset || '').split(',').map(Number);
+      if (vals.length !== 3 || vals.some((v) => !(v > 0))) return;
+      if ($('room-w')) $('room-w').value = vals[0];
+      if ($('room-d')) $('room-d').value = vals[1];
+      if ($('room-h')) $('room-h').value = vals[2];
+      applyRoom(true);
+      saveDraftSoon();
+    };
+  });
   $('room-show').onchange = (e) => { store.setShowRoom(e.target.checked); scene.updateRoom(); };
   $('wall-color').oninput = (e) => { store.setWallColor(e.target.value); scene.updateRoom(); };
-  if ($('floor-color')) $('floor-color').oninput = (e) => { store.setFloorColor(e.target.value); scene.updateRoom(); };
-  if ($('floor-type')) $('floor-type').onchange = (e) => { store.setFloorType(e.target.value); scene.updateRoom(); };
+  if ($('floor-color')) $('floor-color').oninput = (e) => { store.setFloorCustomColor(e.target.value); syncFloorUI(); scene.updateRoom(); };
+  if ($('floor-type')) $('floor-type').onchange = (e) => { store.setFloorCustomType(e.target.value); syncFloorUI(); scene.updateRoom(); };
+  syncFloorUI();
   // Zachowaj dodatkowe pola pasa (bottom / walls / spans - np. kafelki nad blatem tylko na ścianie ciągu).
-  const applyBand = () => {
+  const applyBand = (ev) => {
     const wb = store.wallBand || {};
-    store.setWallBand(Object.assign({}, wb, {
+    let walls = BAND_WALL_KEYS.filter((k) => { const cb = $('band-wall-' + k); return cb ? cb.checked : true; });
+    // Zawsze co najmniej jedna ściana — odznaczenie ostatniej jest cofane.
+    if (!walls.length && ev && ev.target && ev.target.id && ev.target.id.indexOf('band-wall-') === 0) {
+      ev.target.checked = true;
+      walls = BAND_WALL_KEYS.filter((k) => { const cb = $('band-wall-' + k); return cb ? cb.checked : true; });
+    }
+    if (!walls.length) walls = BAND_WALL_KEYS.slice();
+    const next = applyBandForm(wb, {
       enabled: $('band-enabled').checked,
       height: Number($('band-height').value) || 0,
+      bottom: Number($('band-bottom') ? $('band-bottom').value : 0) || 0,
       color: $('band-color').value,
+      walls,
+      bandType: $('band-type') ? $('band-type').value : wb.bandType,
       style: $('tile-style') ? $('tile-style').value : wb.style,
       format: $('tile-format') ? $('tile-format').value : wb.format,
       orient: $('tile-orient') ? $('tile-orient').value : wb.orient,
+      bond: $('tile-bond') ? $('tile-bond').value : wb.bond,
       grout: $('tile-grout') ? $('tile-grout').value : wb.grout
-    }));
+    });
+    store.setWallBand(next);
+    const bandOpts = $('band-options'); if (bandOpts) bandOpts.style.display = next.enabled ? '' : 'none';
+    const isLamel = normalizeBandType(next.bandType) === 'lamel';
+    ['tile-style', 'tile-format', 'tile-orient', 'tile-bond', 'tile-grout'].forEach((id) => { const el = $(id); if (el) el.disabled = isLamel; });
     scene.updateRoom();
   };
   $('band-enabled').onchange = applyBand;
   $('band-height').oninput = applyBand;
+  if ($('band-bottom')) $('band-bottom').oninput = applyBand;
+  BAND_WALL_KEYS.forEach((k) => { const cb = $('band-wall-' + k); if (cb) cb.onchange = applyBand; });
   $('band-color').oninput = applyBand;
+  // S239: rodzaj wykończenia pasa — płytki / lamele / kamień (kamień przełącza na trawertyn, lamele na ciepłe drewno).
+  if ($('band-type')) $('band-type').onchange = () => {
+    const wb0 = store.wallBand || {};
+    const bt = normalizeBandType($('band-type').value);
+    if (bt === 'lamel' && (!wb0.color || wb0.color === '#a8c8d8')) {
+      if ($('band-color')) $('band-color').value = DEFAULT_LAMEL_COLOR;
+      store.setWallBand(Object.assign({}, wb0, { color: DEFAULT_LAMEL_COLOR }));
+    }
+    if (bt === 'stone') {
+      const st = tileStyleById($('tile-style') ? $('tile-style').value : wb0.style);
+      if (st.pattern !== 'stone') {
+        if ($('tile-style')) $('tile-style').value = 'travertine';
+        if ($('tile-format')) $('tile-format').value = '60x120';
+        if ($('band-color')) $('band-color').value = '#d2c4ab';
+        store.setWallBand(Object.assign({}, wb0, { style: 'travertine', format: '60x120', color: '#d2c4ab' }));
+      }
+    }
+    applyBand();
+  };
+  if ($('tile-bond')) $('tile-bond').onchange = applyBand;
   // Kafelki z katalogu (S133): wzór/kolor ustawia też kolor bazowy; format, ułożenie i fuga odświeżają ściany.
   if ($('tile-style')) $('tile-style').onchange = () => {
     const wb = store.wallBand || {};
@@ -3993,27 +4157,32 @@ function bindEvents() {
   $('baseboard-height').oninput = applyBaseboard;
   $('baseboard-color').oninput = applyBaseboard;
   const applyCeilingLight = (opts) => {
+    const o = opts || {};
     const bEl = $('ceiling-light-brightness');
     const cl = {
       enabled: !!$('ceiling-light-enabled').checked,
-      variant: $('ceiling-light-variant').value === 'line' ? 'line' : 'perimeter',
+      variant: 'perimeter', // S223: jedyny wariant — karnisz (cove)
       color: $('ceiling-light-color').value === 'white' ? 'white' : 'warm',
       brightness: Math.max(0, Math.min(100, Number(bEl && bEl.value) || 0))
     };
     store.setCeilingLight(cl);
     const lv = $('ceiling-light-brightness-val');
     if (lv) lv.textContent = Math.round(cl.brightness) + '%';
-    if (opts && opts.glow && scene.applyCeilingLight) scene.applyCeilingLight();
-    else scene.updateRoom();
+    if (o.glow && scene.applyCeilingLight) {
+      withLightBusy(() => scene.applyCeilingLight(), { key: 'ceiling-glow', heavy: false, debounce: o.debounce || 0 });
+    } else {
+      withLightBusy(() => scene.updateRoomSteps(), { key: 'ceiling', heavy: true, debounce: o.debounce || 0 });
+    }
     saveDraftSoon();
   };
   $('ceiling-light-enabled').onchange = () => applyCeilingLight();
   $('ceiling-light-variant').onchange = () => applyCeilingLight();
   $('ceiling-light-color').onchange = () => applyCeilingLight();
-  $('ceiling-light-brightness').oninput = () => applyCeilingLight({ glow: true });
+  $('ceiling-light-brightness').oninput = () => applyCeilingLight({ glow: true, debounce: LIGHT_BUSY_DEBOUNCE });
   $('slope').oninput = (e) => { store.setSlope(Number(e.target.value) || 0); scene.updateRoom(); };
   $('slope-angle').oninput = (e) => { store.setSlopeAngle(Math.max(5, Math.min(85, Number(e.target.value) || 40))); scene.updateRoom(); };
-  const applySun = () => {
+  const applySun = (opts) => {
+    const o = opts || {};
     const month = Number($('sun-month').value) || 6;
     const day = Number($('sun-day').value) || 21;
     store.setSun({
@@ -4022,7 +4191,7 @@ function bindEvents() {
       hour: Number($('sun-hour').value) || 0,
       day: dayOfYear(month, day)
     });
-    scene.updateSun();
+    withLightBusy(() => scene.updateSunSteps(), { key: 'sun', heavy: true, debounce: o.debounce || 0 });
     const h = Number($('sun-hour').value) || 0;
     const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
     const hv = $('sun-hour-val');
@@ -4038,7 +4207,7 @@ function bindEvents() {
   };
   $('sun-enabled').onchange = applySun;
   $('sun-north').onchange = applySun;
-  $('sun-hour').oninput = applySun;
+  $('sun-hour').oninput = () => applySun({ debounce: LIGHT_BUSY_DEBOUNCE });
   $('sun-month').onchange = () => { fillSunDays(Number($('sun-month').value), 1); applySun(); };
   $('sun-day').onchange = applySun;
   const applyLampBrightness = () => {
@@ -4048,7 +4217,7 @@ function bindEvents() {
     const pct = Math.max(0, Math.min(maxPct, isFinite(raw) ? raw : 100));
     const factor = pct / 100;
     store.setLampBrightness(factor);
-    scene.setLampBrightness(factor);
+    withLightBusy(() => scene.setLampBrightnessSteps(factor), { key: 'lamp', heavy: false, debounce: LIGHT_BUSY_DEBOUNCE });
     const lv = $('lamp-brightness-val');
     if (lv) lv.textContent = pct > 0 ? pct + '%' : '0% (' + i18n.t('lamp.off') + ')';
     saveDraftSoon();
@@ -4079,6 +4248,19 @@ function bindEvents() {
   $('btn-room-window').onclick = () => { const wt = $('room-window-type') ? ($('room-window-type').value || windowTypes.DEFAULT_WINDOW_TYPE) : windowTypes.DEFAULT_WINDOW_TYPE; store.pushUndo(i18n.t('opening.undoAdd')); store.addOpening('window', 'back', nextPos(), 0, { winType: wt }); scene.updateRoom(); renderOpenings(); saveDraftSoon(); };
   $('btn-room-roof').onclick = () => { store.pushUndo(i18n.t('opening.undoAdd')); store.addOpening('roof', 'roof', nextPos()); scene.updateRoom(); renderOpenings(); saveDraftSoon(); };
   $('btn-room-clear').onclick = () => { store.pushUndo(i18n.t('opening.undoDelete')); store.clearOpenings(); scene.updateRoom(); renderOpenings(); saveDraftSoon(); };
+  // S239: słup konstrukcyjny (obudowa) — element z kolizjami, od podłogi do sufitu, w kolorze ściany.
+  if ($('btn-room-column')) $('btn-room-column').onclick = () => {
+    const size = Math.max(100, Math.min(600, Number($('room-column-size') && $('room-column-size').value) || 300));
+    const roomH = Math.max(200, Number(store.room && store.room.height) || 2500);
+    store.pushUndo(i18n.t('room.columnUndo'));
+    placeDecoration('slup', 0, 0, 0, 0, { w: size, h: roomH, d: size });
+    const el = store.state.elements[store.state.elements.length - 1];
+    if (el) { el.color = store.wallColor || '#e9e3d6'; el.column = true; el.name = i18n.t('dec.slup'); }
+    afterStateChange();
+    if (el) scene.setSelected(el.id);
+    if (store.workMode === 'plan') { try { drawPlanFull(); } catch (e) {} }
+    saveDraftSoon();
+  };
   // Tryb Rzut 2D: obsługa UI (pasek, tło rysunku, eksporty, cofanie) w wydzielonym module plan-ui.js.
   planUI.initPlanUI({
     applyWorkMode,
@@ -4094,6 +4276,7 @@ function bindEvents() {
     if ($('wall-color')) $('wall-color').value = store.wallColor || '#e9e3d6';
     if ($('floor-color')) $('floor-color').value = store.floorColor || '#b07a45';
     if ($('floor-type')) $('floor-type').value = store.floorType || 'planks';
+    syncFloorUI();
     syncBandControls();
     const bb = store.baseboard || {};
     if ($('baseboard-enabled')) $('baseboard-enabled').checked = !!bb.enabled;
@@ -4111,6 +4294,7 @@ function bindEvents() {
     syncLayersUI();
     scene.applyLayerVisibility();
     planUI.refreshPlanAfterLoad();
+    if (typeof updateVersionUI === 'function') updateVersionUI();
   };
   store.hooks.afterOpeningChange = () => {
     scene.updateRoom();
@@ -4170,12 +4354,19 @@ function bindEvents() {
     const list = store.openings || [];
     const addSel = $('room-window-type');
     if (addSel) populateWindowTypeOptions(addSel, addSel.value || windowTypes.DEFAULT_WINDOW_TYPE);
-    if (!list.length) { openingsMsg = ''; wrap.innerHTML = ''; if (store.workMode === 'plan') drawPlanFull(); return; }
+    const badge = $('room-openings-count');
+    if (badge) { badge.textContent = String(list.length); badge.classList.toggle('hidden', !list.length); }
+    if (!list.length) {
+      openingsMsg = '';
+      wrap.innerHTML = '<div class="hint room-openings-empty" style="margin-top:4px">' + store.escapeHtml(i18n.t('room.openings.empty')) + '</div>';
+      if (store.workMode === 'plan') drawPlanFull();
+      return;
+    }
     const walls = ['front', 'back', 'left', 'right'];
     const wallLabel = (w) => i18n.t('room.wall.' + w);
-    const numCtrl = (cls, val, title, min) => '<span class="opening-num"><input type="number" class="' + cls + '" step="10"' + (min != null ? ' min="' + min + '"' : '') + ' value="' + Math.round(val) + '" title="' + title + '"> mm</span>';
-    wrap.innerHTML = '<div class="hint" style="margin-top:6px;font-weight:600">' + i18n.t('room.openings') + '</div>' +
-      (openingsMsg ? '<div class="opening-msg">' + store.escapeHtml(openingsMsg) + '</div>' : '') +
+    const numLabel = { 'opening-posmm': 'opening.posShort', 'opening-w': 'opening.wShort', 'opening-h': 'opening.hShort', 'opening-sill': 'opening.sillShort' };
+    const numCtrl = (cls, val, title, min) => '<span class="opening-num">' + (numLabel[cls] ? '<span class="opening-num-label" aria-hidden="true">' + i18n.t(numLabel[cls]) + '</span>' : '') + '<input type="number" class="' + cls + '" step="10"' + (min != null ? ' min="' + min + '"' : '') + ' value="' + Math.round(val) + '" title="' + title + '" inputmode="decimal" enterkeyhint="done"> mm</span>';
+    wrap.innerHTML = (openingsMsg ? '<div class="opening-msg">' + store.escapeHtml(openingsMsg) + '</div>' : '') +
       list.map((o, i) => {
         const isRoof = o.type === 'roof';
         const isWin = o.type === 'window';
@@ -4240,6 +4431,7 @@ function bindEvents() {
       };
       const posRange = row.querySelector('.opening-pos');
       if (posRange) {
+        let posRangePushed = false;
         posRange.oninput = (e) => {
           const o = getO();
           if (!o) return;
@@ -4247,6 +4439,7 @@ function bindEvents() {
           const L = planOpenings.wallLen(o.wall, store.room);
           const res = planOpenings.resolveOpeningCenter(o, rawPos * L, store.room, store.openings, { snap: false });
           if (!res.ok) return;
+          if (!posRangePushed) { store.pushUndo(i18n.t('opening.undoMove')); posRangePushed = true; }
           store.updateOpening(o.id, { pos: res.pos });
           if (Math.abs(res.pos - rawPos) > 0.002) e.target.value = res.pos.toFixed(4);
           const pm = row.querySelector('.opening-posmm');
@@ -4255,7 +4448,7 @@ function bindEvents() {
           scene.updateRoom();
           if (store.workMode === 'plan') drawPlanFull();
         };
-        posRange.onchange = () => { saveDraftSoon(); };
+        posRange.onchange = () => { posRangePushed = false; saveDraftSoon(); };
       }
       const posmmEl = row.querySelector('.opening-posmm');
       if (posmmEl) {
@@ -4287,7 +4480,9 @@ function bindEvents() {
     });
     if (store.workMode === 'plan') drawPlanFull();
   }
-  const introDismiss = () => { const o = $('overlay-intro'); if (o) o.classList.add('hidden'); try { localStorage.setItem('stolarz-intro-done', '1'); } catch (e) {} };
+  // S215: pierwsze wypełnienie listy otworów (podpowiedź „brak” + typ okna) już przy starcie.
+  renderOpenings();
+  const introDismiss = () => { const o = $('overlay-intro'); if (o) o.classList.add('hidden'); document.body.classList.add('app-mode'); try { localStorage.setItem('stolarz-intro-done', '1'); } catch (e) {} };
   const resetBaseboardForSample = () => {
     store.setBaseboard({ enabled: true, height: 80, color: '#e8e2d6' });
     const bbe = $('baseboard-enabled'), bbh = $('baseboard-height'), bbc = $('baseboard-color');
@@ -4309,13 +4504,25 @@ function bindEvents() {
     if ($('floor-color')) $('floor-color').value = stl.floor;
     store.setFloorType(stl.type);
     if ($('floor-type')) $('floor-type').value = stl.type;
+    // S204: styl pokoju przykładowego może wskazać preset podłogi (S197) — nadpisuje kolor/fitting po setFloorType.
+    store.setFloorPreset(stl.preset || '');
+    syncFloorUI();
     // Oświetlenie sufitowe: tylko wybrane pokoje przykładowe (SAMPLE_STYLE[...].ceilingLight), pozostałe — wyłączone.
     store.setCeilingLight(stl.ceilingLight || null);
     syncCeilingLightUI();
   };
+  // S241b: po wczytaniu przykładu nazwa projektu = nazwa przykładu (pasek nazwy od razu pokazuje przykład).
+  const setDemoProjectName = (name) => {
+    if (!name) return;
+    store.state.name = name;
+    const pn = $('project-name');
+    if (pn) pn.value = name;
+    if (store.state.versioning) versioning.noteEdit(store.state);
+  };
   const loadRoomPreset = (p, opts) => {
     if (!p) return;
     activeDemoSlug = demoSlugForName(p.name);
+    setDemoProjectName(p.name);
     $('room-w').value = p.w; $('room-h').value = p.h; $('room-d').value = p.d;
     const slopeVal = p.slope || 0;
     $('slope').value = slopeVal;
@@ -4336,7 +4543,7 @@ function bindEvents() {
       store.setPlanStairs([]);
       store.setPlanLabels([{ x: 0, z: 0, name: p.name }]);
       kitchen.setKitchenRun(null);
-      (ROOM_OPENINGS[p.name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
+      (ROOM_OPENINGS[p.name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w, o)); // S198: przekaż winType itd.
       store.setSelectedId(null);
       store.setMultiSelect([]);
       afterStateChange();
@@ -4347,7 +4554,7 @@ function bindEvents() {
       furnishRoom(p.name);
     }
     renderOpenings();
-    applyWorkMode('furniture');
+    applyWorkMode('presentation'); // S241b: przykłady otwierają się od razu w Prezentacji (jawny mode= w URL nadpisuje w applyDemoRequest)
   };
   designerPresetLoader = (name) => loadRoomPreset(ROOM_PRESETS.find((x) => x.name === name), { empty: true });
   // Przywrócenie pól UI pokoju po cofnięciu operacji AI, która wczytała pusty przykład.
@@ -4361,6 +4568,7 @@ function bindEvents() {
     if ($('wall-color')) $('wall-color').value = store.wallColor;
     if ($('floor-color')) $('floor-color').value = store.floorColor;
     if ($('floor-type')) $('floor-type').value = store.floorType;
+    syncFloorUI();
     const b = store.baseboard || {};
     if ($('baseboard-enabled')) $('baseboard-enabled').checked = !!b.enabled;
     if ($('baseboard-height')) $('baseboard-height').value = b.height || 80;
@@ -4376,11 +4584,13 @@ function bindEvents() {
   const bs = $('btn-intro-sample'); if (bs) bs.onclick = () => { introDismiss(); withBusySync(i18n.t('busy.kitchen.add'), () => loadSampleRoom('Kuchnia')); };
   const bm = $('btn-start-mebel'); if (bm) bm.onclick = () => { introDismiss(); applyWorkMode('construction'); const bt = $('btn-templates'); if (bt) bt.click(); };
   const bp = $('btn-start-pokoj'); if (bp) bp.onclick = () => { introDismiss(); applyWorkMode('furniture'); const ov = $('overlay-rooms'); if (ov) ov.classList.remove('hidden'); };
+  // S257: glowny przycisk „Zobacz przykłady” na ekranie powitalnym — to samo co #btn-start-pokoj / #btn-room-presets.
+  const bx = $('btn-intro-examples'); if (bx) bx.onclick = () => { introDismiss(); applyWorkMode('furniture'); const ov = $('overlay-rooms'); if (ov) ov.classList.remove('hidden'); };
   const br = $('btn-start-rzut'); if (br) br.onclick = () => { introDismiss(); applyWorkMode('plan'); };
   const bc = $('btn-intro-close'); if (bc) bc.onclick = introDismiss;
   let introDone = false;
   try { introDone = localStorage.getItem('stolarz-intro-done') === '1'; } catch (e) {}
-  if (!introDone) { const o = $('overlay-intro'); if (o) o.classList.remove('hidden'); }
+  if (!introDone) { const o = $('overlay-intro'); if (o) o.classList.remove('hidden'); document.body.classList.remove('app-mode'); } else { document.body.classList.add('app-mode'); }
 
   // --- Profile odbiorców (intended audience): wybór na starcie i w hamburgerze ---
   const selectProfile = (pid, keepOpen) => {
@@ -4422,6 +4632,7 @@ function bindEvents() {
   const loadParterSample = () => {
     introDismiss();
     activeDemoSlug = 'parter';
+    setDemoProjectName('Parter');
     $('room-w').value = 11450; $('room-h').value = 2700; $('room-d').value = 8950;
     $('slope').value = 0; store.setSlope(0);
     $('slope-angle').value = 40; store.setSlopeAngle(40);
@@ -4454,6 +4665,7 @@ function bindEvents() {
     scene.updateRoom();
     scene.buildScene();
     renderOpenings();
+    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja
     applyViewUI('persp');
     scene.frameRoom();
     if (store.workMode === 'plan') drawPlanFull();
@@ -4496,6 +4708,8 @@ function bindEvents() {
     store.setWallColor('#e9e3d6'); if ($('wall-color')) $('wall-color').value = '#e9e3d6';
     store.setFloorColor('#b07a45'); if ($('floor-color')) $('floor-color').value = '#b07a45';
     store.setFloorType('planks'); if ($('floor-type')) $('floor-type').value = 'planks';
+    store.setFloorPreset('');
+    syncFloorUI();
     $('room-w').value = wv; $('room-h').value = hv; $('room-d').value = dv;
     $('slope').value = 0; $('slope-angle').value = 40;
     store.setSelectedId(null); store.setMultiSelect([]);
@@ -4507,8 +4721,18 @@ function bindEvents() {
     if (store.workMode === 'plan') drawPlanFull();
     saveDraftSoon();
   };
-  rp.innerHTML = '<button class="tpl-card room-card" id="btn-room-new">' + roomThumb('Nowe pomieszczenie') + '<b>' + i18n.t('room.new') + '</b><span class="tpl-sub">' + i18n.t('room.new.sub') + '</span></button>' +
-    ROOM_PRESETS.map((p, i) => '<button class="tpl-card room-card" data-room="' + i + '">' + roomThumb(p.name) + '<b>' + p.name + '</b><span class="tpl-sub">' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m</span></button>').join('');
+  // S260: przyklady pogrupowane w kategorie — naglowek + siatka kafli w kazdej grupie.
+  const roomGroups = groupRoomPresets(ROOM_PRESETS);
+  rp.innerHTML = '<div class="rooms-new-row"><button class="tpl-card room-card" id="btn-room-new">' + roomThumb('Nowe pomieszczenie') + '<b>' + i18n.t('room.new') + '</b><span class="tpl-sub">' + i18n.t('room.new.sub') + '</span></button></div>' +
+    roomGroups.map((g) => '<section class="rooms-group" data-room-group="' + g.id + '"><h3 class="rooms-group-title" data-i18n="' + g.titleKey + '">' + i18n.t(g.titleKey) + '</h3><div class="rooms-group-grid" data-rooms-group="' + g.id + '">' +
+      g.items.map((it) => '<button class="tpl-card room-card" data-room="' + it.index + '">' + roomThumb(it.name) + '<b>' + it.name + '</b><span class="tpl-sub">' + (ROOM_PRESETS[it.index].w / 1000) + ' × ' + (ROOM_PRESETS[it.index].d / 1000) + ' m</span></button>').join('') +
+      '</div></section>').join('');
+  const roomsGroupGrids = {};
+  rp.querySelectorAll('.rooms-group-grid').forEach((el) => { roomsGroupGrids[el.dataset.roomsGroup] = el; });
+  const appendToRoomGroup = (groupId, node) => {
+    const grid = roomsGroupGrids[groupId] || roomsGroupGrids.other || roomsGroupGrids.whole;
+    if (grid) grid.appendChild(node); else rp.appendChild(node);
+  };
   if ($('btn-room-new')) $('btn-room-new').onclick = openRoomNew;
   if ($('rn-cancel')) $('rn-cancel').onclick = () => { $('overlay-room-new').classList.add('hidden'); $('overlay-rooms').classList.remove('hidden'); };
   if ($('rn-create')) $('rn-create').onclick = () => {
@@ -4532,11 +4756,12 @@ function bindEvents() {
   parterBtn.className = 'tpl-card room-card';
   parterBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/parter.png" alt="" loading="lazy"><b>Parter — dom</b><span class="tpl-sub">szkic z rzutu</span>';
   parterBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); loadParterSample(); };
-  rp.appendChild(parterBtn);
+  appendToRoomGroup(groupForExtra('parter'), parterBtn);
   // Mieszkanie w bloku (2 pokoje, ~45 m²): ściany z planu + umeblowanie jak w próbkach pomieszczeń
   const loadMieszkanieSample = () => {
     introDismiss();
     activeDemoSlug = 'mieszkanie-blok';
+    setDemoProjectName('Mieszkanie w bloku');
     $('room-w').value = MIESZKANIE.w; $('room-h').value = MIESZKANIE.h; $('room-d').value = MIESZKANIE.d;
     $('slope').value = 0; store.setSlope(0);
     $('slope-angle').value = 40; store.setSlopeAngle(40);
@@ -4570,7 +4795,7 @@ function bindEvents() {
     scene.updateRoom();
     scene.buildScene();
     renderOpenings();
-    applyWorkMode('furniture');
+    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja
     applyViewUI('persp');
     scene.frameRoom();
     if (store.workMode === 'plan') drawPlanFull();
@@ -4580,13 +4805,274 @@ function bindEvents() {
   mieszkanieBtn.className = 'tpl-card room-card';
   mieszkanieBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/mieszkanie.png" alt="" loading="lazy"><b>Mieszkanie w bloku</b><span class="tpl-sub">2 pokoje, ~45 m²</span>';
   mieszkanieBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); loadMieszkanieSample(); };
-  rp.appendChild(mieszkanieBtn);
+  appendToRoomGroup(groupForExtra('mieszkanie'), mieszkanieBtn);
+
+  // S241 TYMCZASOWY PRZYKŁAD: kuchnia w U (3 ściany) — karta w Przykładach (ukryta pod i18n demo.kuchniaU).
+  const kuchniaUBtn = document.createElement('button');
+  kuchniaUBtn.className = 'tpl-card room-card';
+  kuchniaUBtn.id = 'btn-room-kuchnia-u';
+  kuchniaUBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/kuchnia-u.png" alt="" loading="lazy"><b>' + i18n.t('demo.kuchniaU') + '</b><span class="tpl-sub">3 × 4 m · kuchnia w U</span>';
+  kuchniaUBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); withBusySync(i18n.t('busy.kitchen.add'), () => loadKuchniaUSample()); };
+  appendToRoomGroup(groupForExtra('kuchnia-u'), kuchniaUBtn);
+  // S244: kuchnia szałwiowa w U — karta w Przykładach (nowy przykład ze zdjęcia).
+  const kuchniaSzawlowaBtn = document.createElement('button');
+  kuchniaSzawlowaBtn.className = 'tpl-card room-card';
+  kuchniaSzawlowaBtn.id = 'btn-room-kuchnia-szawlowa';
+  kuchniaSzawlowaBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/kuchnia-szawlowa.png" alt="" loading="lazy"><b>' + i18n.t('demo.kuchniaSzawlowa') + '</b><span class="tpl-sub">2,4 × 3,8 m · kuchnia w U</span>';
+  kuchniaSzawlowaBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); withBusySync(i18n.t('busy.kitchen.add'), () => loadKuchniaSzawlowaSample()); };
+  appendToRoomGroup(groupForExtra('kuchnia-szawlowa'), kuchniaSzawlowaBtn);
+
+  // S244: kuchnia szałwiowa w U — 3 ciągi (lewa: narożna 128×60 + zlew pod oknem + szuflady; tył: szuflady + szafka; prawa: lodówka w zabudowie + wysoka 2-skrzydłowa + szuflady + piekarnik pod blatem + narożna).
+  // Blat U monolit (dąb 40 mm, R10), podłoga marmur 'tile-marble', lamele za blatem, szafki górne do sufitu z LED COB.
+
+  // S244: PRZYKŁAD — kuchnia szałwiowa w U (ze zdjęcia): fronty shaker m-sage18 + czarne gałki, blat dąb 40 mm, marmur 60×120.
+  const loadKuchniaSzawlowaSample = () => {
+    introDismiss();
+    activeDemoSlug = 'kuchnia-szawlowa';
+    setDemoProjectName(i18n.t('demo.kuchniaSzawlowa'));
+    const room = KUCHNIA_SZAWLOWA_ROOM;
+    $('room-w').value = room.width; $('room-h').value = room.height; $('room-d').value = room.depth;
+    $('slope').value = 0; store.setSlope(0);
+    $('slope-angle').value = 40; store.setSlopeAngle(40);
+    resetBaseboardForSample();
+    setSampleBand(kuchniaSzawlowaStyle());
+    store.setShowRoom(true);
+    if ($('room-show')) $('room-show').checked = true;
+    store.clearOpenings();
+    store.clearPlanWalls();
+    store.setPlanStairs([]);
+    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaSzawlowa') }]);
+    store.setRoom({ width: room.width, height: room.height, depth: room.depth });
+    store.state.elements = [];
+    store.state.groups = [];
+    store.state.hardware = [];
+    kitchen.setKitchenRun(null);
+    buildKuchniaSzawlowa();
+    store.setSelectedId(null);
+    store.setMultiSelect([]);
+    afterStateChange();
+    scene.updateGrid();
+    scene.updateRoom();
+    scene.buildScene();
+    renderOpenings();
+    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja
+    applyViewUI('persp');
+    scene.frameRoom();
+    if (store.workMode === 'plan') drawPlanFull();
+    saveDraftSoon();
+  };
+
+  // Ładowanie przykładu/pokoju: overlay postępu
+
+  // S241 TYMCZASOWY PRZYKŁAD: kuchnia w U (3 ściany) — dokładnie jak w filmie 13 v4 (3 ciągi, 2× narożna 128×60, blat U monolit, słupek AGD piekarnik+mikrofala).
+  // Do usunięcia w całości: ten blok + karta powyżej + wpis w applyDemoRequest + public/js/demo-kuchnia-u.js + demo-link.js (SPECIAL 'kuchnia-u') + i18n demo.kuchniaU.
+  const loadKuchniaUSample = () => {
+    introDismiss();
+    activeDemoSlug = 'kuchnia-u';
+    setDemoProjectName(i18n.t('demo.kuchniaU'));
+    $('room-w').value = 3000; $('room-h').value = 2500; $('room-d').value = 4000;
+    $('slope').value = 0; store.setSlope(0);
+    $('slope-angle').value = 40; store.setSlopeAngle(40);
+    resetBaseboardForSample();
+    setSampleBand('Kuchnia');
+    store.setShowRoom(true);
+    if ($('room-show')) $('room-show').checked = true;
+    store.clearOpenings();
+    store.clearPlanWalls();
+    store.setPlanStairs([]);
+    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaU') }]);
+    store.setRoom({ width: 3000, height: 2500, depth: 4000 });
+    store.state.elements = [];
+    store.state.groups = [];
+    store.state.hardware = [];
+    kitchen.setKitchenRun(null);
+    buildKuchniaU();
+    store.setSelectedId(null);
+    store.setMultiSelect([]);
+    afterStateChange();
+    scene.updateGrid();
+    scene.updateRoom();
+    scene.buildScene();
+    renderOpenings();
+    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja (zamiast Pokoju)
+    applyViewUI('persp');
+    scene.frameRoom();
+    if (store.workMode === 'plan') drawPlanFull();
+    saveDraftSoon();
+  };
+
   // Ładowanie przykładu/pokoju: overlay postępu (ciężka synchronizacja sceny) po oddaniu klatki na overlay.
   const withBusySync = (text, fn) => {
     showBusy(text, { delay: 0 });
     const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : (f) => setTimeout(f, 16);
     raf(() => setTimeout(() => { try { fn(); } finally { raf(() => setTimeout(hideBusy, 0)); } }, 0));
   };
+
+  // S249: tryb telewizora (Samsung Tizen / pilot). Ekran startowy TV, galeria przykladow z podgladem 3D
+  // i czysta Prezentacja sterowana strzalkami. Domyslnie tryb Szybki (S211: bez swiatel, niski DPR).
+  if (TV_MODE && !new URLSearchParams(location.search).has('share')) {
+    const tvParams = new URLSearchParams(location.search);
+    const tvDemo = parseDemoParams(location.search, ROOM_PRESETS);
+    const tvInitial = tvDemo && tvDemo.target ? (tvDemo.mode === 'presentation' ? 'presenting' : 'editor') : 'home';
+    if (scene.setFastRender) scene.setFastRender(true);
+    if (scene.setPhotoreal) scene.setPhotoreal(false);
+    introDismiss(); // ekran startowy TV zastepuje intro (takze po powrocie z Prezentacji)
+    // S249: TV — tlo sceny spojne z ekranem TV (brak czarnych pasow) + kadrowanie modelu.
+    let tvBackdropTex = null;
+    const tvPaintBackdrop = () => {
+      try {
+        if (!scene.scene || !THREE) return;
+        if (!tvBackdropTex) {
+          const c = document.createElement('canvas'); c.width = 32; c.height = 256;
+          const g = c.getContext && c.getContext('2d');
+          if (!g) return;
+          const grd = g.createLinearGradient(0, 0, 0, 256);
+          grd.addColorStop(0, '#1b1f2a'); grd.addColorStop(0.55, '#11141a'); grd.addColorStop(1, '#1b1611');
+          g.fillStyle = grd; g.fillRect(0, 0, 32, 256);
+          tvBackdropTex = new THREE.CanvasTexture(c);
+          if (THREE.SRGBColorSpace) tvBackdropTex.colorSpace = THREE.SRGBColorSpace;
+          tvBackdropTex.needsUpdate = true;
+        }
+        scene.scene.background = tvBackdropTex;
+      } catch (e) {}
+    };
+    const tvShiftCam = (frac) => {
+      const st = scene.getCamState ? scene.getCamState() : null;
+      if (!st || !Array.isArray(st.pos) || !Array.isArray(st.target)) return;
+      const vw = window.innerWidth || 1920, vh = window.innerHeight || 1080;
+      const aspect = Math.max(0.5, vw / Math.max(1, vh));
+      const off = [st.pos[0] - st.target[0], st.pos[1] - st.target[1], st.pos[2] - st.target[2]];
+      const dist = Math.hypot(off[0], off[1], off[2]);
+      if (!dist) return;
+      const fwd = [-off[0] / dist, -off[1] / dist, -off[2] / dist];
+      let rx = -fwd[2], rz = fwd[0];
+      const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+      const shift = dist * aspect * frac;
+      scene.setCamState({ pos: [st.pos[0] - rx * shift, st.pos[1], st.pos[2] - rz * shift], target: [st.target[0] - rx * shift, st.target[1], st.target[2] - rz * shift] });
+    };
+    const TV_SHOTS = ['Całość', 'Przód', 'Bok', 'Z góry', 'Zbliżenie'];
+    let tvShotIndex = 0;
+    const tvApplyShot = (idx, opts) => {
+      const o = opts || {};
+      const n = TV_SHOTS.length;
+      tvShotIndex = ((Math.round(idx) % n) + n) % n;
+      const name = TV_SHOTS[tvShotIndex];
+      const presenting = o.presenting === true || (window.__tvMode && window.__tvMode.getScreen && window.__tvMode.getScreen() === 'presenting');
+      const compact = (window.innerWidth || 1920) <= 1100;
+      try {
+        if (name === 'Z góry') {
+          scene.frameRoom({ zoom: 0.84 });
+          const st = scene.getCamState ? scene.getCamState() : null;
+          if (st && Array.isArray(st.pos)) {
+            const off = [st.pos[0] - st.target[0], st.pos[1] - st.target[1], st.pos[2] - st.target[2]];
+            const dist = Math.hypot(off[0], off[1], off[2]) || 5000;
+            scene.setCamState({ pos: [st.target[0] + 0.012 * dist, st.target[1] + dist, st.target[2] + 0.012 * dist], target: st.target });
+          }
+        } else {
+          let zoom = 0.86;
+          if (name === 'Zbliżenie') zoom = compact ? 0.68 : 0.7;
+          else if (name === 'Przód') zoom = 0.78;
+          else if (name === 'Bok') zoom = 0.78;
+          else if (name === 'Całość') zoom = compact ? 0.8 : 0.86;
+          scene.frameRoom({ zoom });
+          if (name === 'Przód') scene.rotateView(-23);
+          else if (name === 'Bok') scene.rotateView(67);
+          if (!presenting) tvShiftCam(compact ? 0.11 : 0.09);
+        }
+      } catch (e) {}
+      tvPaintBackdrop();
+      return name;
+    };
+    const tvDayNight = () => {
+      const btn = $('btn-daynight');
+      if (btn) btn.click();
+      tvPaintBackdrop();
+      setTimeout(tvPaintBackdrop, 80);
+      const cb = $('sun-enabled');
+      return cb && !cb.checked ? 'night' : 'day';
+    };
+    const tvGetDayNight = () => {
+      const cb = $('sun-enabled');
+      return cb && !cb.checked ? 'night' : 'day';
+    };
+    const tvToggleFullscreen = () => {
+      try {
+        if (document.fullscreenElement) { if (document.exitFullscreen) document.exitFullscreen(); return false; }
+        const el = document.documentElement;
+        if (el && el.requestFullscreen) { const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => {}); }
+      } catch (e) {}
+      return true;
+    };
+    const tvLoadExample = (slug, extra) => new Promise((resolve) => {
+      const req = parseDemoParams('?demo=' + encodeURIComponent(slug), ROOM_PRESETS);
+      if (!req || !req.target) { resolve({ ok: false, shot: TV_SHOTS[tvShotIndex] }); return; }
+      let ok = false;
+      const mode = extra && extra.mode === 'presenting' ? 'presenting' : 'preview';
+      const run = () => {
+        try {
+          const target = req.target;
+          if (target.kind === 'preset') loadSampleRoom(target.name);
+          else if (target.kind === 'parter') loadParterSample();
+          else if (target.kind === 'mieszkanie') loadMieszkanieSample();
+          else if (target.kind === 'kuchnia-u') loadKuchniaUSample();
+          else if (target.kind === 'kuchnia-szawlowa') loadKuchniaSzawlowaSample();
+          applyWorkMode('presentation');
+          applyViewUI('persp');
+          tvShotIndex = 0; // nowy pokoj startuje z domyslnego ujecia
+          tvApplyShot(0, { presenting: mode === 'presenting' });
+          ok = true;
+        } catch (err) { console.warn('[tv] Nie udało się wczytać przykładu:', err); }
+      };
+      withBusySync('Wczytuję przykład…', run);
+      setTimeout(() => resolve({ ok, shot: TV_SHOTS[tvShotIndex] }), 120);
+    });
+    const tvWalkPulse = {};
+    window.__tvMode = tvMode.initTvMode({
+      document, window,
+      examples: tvMode.TV_EXAMPLES,
+      initialScreen: tvInitial,
+      slideParam: tvDemo && tvDemo.target ? tvDemo.slug : '',
+      onExample: tvLoadExample,
+      onDayNight: tvDayNight,
+      getDayNight: tvGetDayNight,
+      onShot: (dir) => tvApplyShot(tvShotIndex + (dir < 0 ? -1 : 1), { presenting: window.__tvMode && window.__tvMode.getScreen && window.__tvMode.getScreen() === 'presenting' }),
+      onRotate: () => { try { scene.rotateView(15); tvPaintBackdrop(); } catch (err) {} },
+      onFullscreen: tvToggleFullscreen,
+      onEnterPresentation: () => tvApplyShot(tvShotIndex, { presenting: true }),
+      onNew: () => {
+        introDismiss();
+        store.pushUndo('Nowy projekt');
+        store.resetProjectDefaults();
+        store.applyProjectData(store.emptyState());
+        store.setSelectedId(null);
+        store.setMultiSelect([]);
+        store.hooks.afterStateChange();
+        if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
+        applyWorkMode('furniture');
+        applyViewUI('persp');
+        scene.frameRoom();
+      },
+      onLoad: () => { try { return api.openProjects(); } catch (err) { console.warn('[tv] openProjects:', err); return null; } },
+      onCinema: (on) => { try { toggleCinema(!!on); } catch (err) {} },
+      // S301: przycisk "Chodz/Stop" w doku TV + Play/Stop na pilocie + wskaznik myszy jako strzalki.
+      t: (k) => { try { return i18n.t(k); } catch (err) { return k; } },
+      onWalk: (want) => {
+        try { return want ? setPresNavMode('walk', { persist: false }) : setPresNavMode('orbit', { persist: false }); }
+        catch (err) { return false; }
+      },
+      onWalkKey: (action) => {
+        const map = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', enter: 'Enter' };
+        const code = map[action];
+        if (!code || !scene.isWalking || !scene.isWalking()) return;
+        if (code === 'Enter') { if (scene.walkInteract) scene.walkInteract(); return; }
+        scene.setKey(code, true);
+        clearTimeout(tvWalkPulse[code]);
+        tvWalkPulse[code] = setTimeout(() => { try { scene.setKey(code, false); } catch (err) {} }, 180);
+      },
+      onPresent: () => { try { applyWorkMode('presentation'); } catch (err) {} }
+    });
+    tvPaintBackdrop();
+  }
   // Sekcja "Przykłady" w menu hamburgera — skróty do popularnych pomieszczeń (pełna galeria w "Wszystkie przykłady…").
   const examplesMenuGroup = $('examples-menu-group');
   if (examplesMenuGroup) {
@@ -4612,7 +5098,7 @@ function bindEvents() {
     store.setEdgeHighlight(!store.edgeHighlight);
     $('btn-edges').classList.toggle('active', store.edgeHighlight);
     scene.buildScene();
-    const rm = $('render-menu'); if (rm) rm.classList.add('hidden');
+    const vm = $('view-select-menu'); if (vm) vm.classList.add('hidden');
   };
   if ($('btn-bw')) $('btn-bw').onclick = () => {
     store.setBwMode(!store.bwMode);
@@ -4626,21 +5112,34 @@ function bindEvents() {
   async function setRenderMode(mode) {
     const seq = ++renderModeSeq;
     if (mode && mode.indexOf('ray') === 0 && IS_ANDROID) { alert('Ray tracing nie jest dostępny w wersji Android — używam trybu Normalny.'); applyRenderUI('normal'); return; }
-    if (mode === 'normal') {
+    if (mode === 'fast') {
+      // S211: tryb Szybki (bez swiatel) - natychmiastowy, bez withLightBusy i bez przebudowy sceny.
       scene.stopRaytrace();
-      scene.setRenderModels(false);
+      scene.setFastRender(true);
+      scene.setHdriMode(false);
       scene.setPhotoreal(false);
+    } else if (mode === 'normal') {
+      scene.stopRaytrace();
+      scene.setFastRender(false);
+      withLightBusy(() => { scene.setRenderModels(false); scene.setHdriMode(false); scene.setPhotoreal(false); }, { key: 'render-mode', heavy: true });
     } else if (mode === 'photo') {
       scene.stopRaytrace();
-      scene.setRenderModels(true);
-      scene.setPhotoreal(true);
+      scene.setFastRender(false);
+      withLightBusy(() => { scene.setRenderModels(true); scene.setHdriMode(false); scene.setPhotoreal(true); }, { key: 'render-mode', heavy: true });
+    } else if (mode === 'hdri') {
+      // S259: osobny tryb HDRI - PBR + mapa HDRI (srodowisko, odbicia, miekkie cienie), bez SSAO i pelnych modeli Foto.
+      scene.stopRaytrace();
+      scene.setFastRender(false);
+      withLightBusy(() => { scene.setRenderModels(false); scene.setHdriMode(true); scene.setPhotoreal(true); }, { key: 'render-mode', heavy: true });
     } else {
+      scene.setFastRender(false); // S211: powrot z trybu Szybkiego przed ray tracingiem
       // raytrace: 3 poziomy jakości 'ray-fast' | 'ray-smooth' | 'ray-best' (zawsze z odszumianiem)
       const base = mode.endsWith('-denoise') ? mode.slice(0, -8) : mode; // '-denoise'.length === 8
       scene.setDenoise(true);
       const spp = base === 'ray-fast' ? 1 : (base === 'ray-smooth' ? 3 : 6);
       scene.setRayQuality(spp);
       if (scene.isPhotoreal()) scene.setPhotoreal(false);
+      scene.setHdriMode(false);
       if (!scene.isRaytracing()) {
         if (!scene.raytraceSupported()) { alert(i18n.t('raytrace.unsupported')); applyRenderUI('normal'); return; }
         // Wyrazny baner NATYCHMIAST: pierwsze uruchomienie na danej karcie kompiluje shadery pathtracera
@@ -4678,6 +5177,82 @@ function bindEvents() {
 
   renderModeApply = setRenderMode;
 
+  // S261: reczny wybor trybu pamietany w localStorage (szanowany przy starcie, bez nadpisywania).
+  function writeStoredRenderMode(v) { try { localStorage.setItem(perfAuto.RENDER_MODE_KEY, v); } catch (e) {} }
+  function readStoredRenderMode() { try { return localStorage.getItem(perfAuto.RENDER_MODE_KEY) || ''; } catch (e) { return ''; } }
+  function chooseRenderMode(mode) {
+    if (mode === 'auto') {
+      renderAutoChoice = true;
+      writeStoredRenderMode('auto');
+      const profile = perfAuto.detectPerfProfile(perfAuto.collectDeviceInfo(window));
+      applyRenderUI(profile.weak ? 'fast' : 'normal');
+      return;
+    }
+    renderAutoChoice = false;
+    writeStoredRenderMode(mode);
+    applyRenderUI(mode);
+  }
+
+  // S269: Warsztat — jedno okno z zakładkami; kafle wywołują dotychczasowe przyciski (te same handlery, bez duplikacji logiki).
+  const WS_TABS = ['cut', 'buy', 'install', 'check'];
+  let wsActiveTab = 'cut';
+  try { const savedTab = localStorage.getItem('stolarz_workshop_tab'); if (WS_TABS.indexOf(savedTab) >= 0) wsActiveTab = savedTab; } catch (e) {}
+  const wsSetTab = (tab) => {
+    wsActiveTab = WS_TABS.indexOf(tab) >= 0 ? tab : 'cut';
+    try { localStorage.setItem('stolarz_workshop_tab', wsActiveTab); } catch (e) {}
+    const ov = $('overlay-workshop');
+    if (!ov) return;
+    ov.querySelectorAll('[data-ws-tab]').forEach((b) => {
+      const on = b.dataset.wsTab === wsActiveTab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    ov.querySelectorAll('[data-ws-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.wsPanel !== wsActiveTab));
+    const activeBtn = ov.querySelector('.ws-tab[data-ws-tab="' + wsActiveTab + '"]');
+    if (activeBtn && activeBtn.scrollIntoView) {
+      try { activeBtn.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) { activeBtn.scrollIntoView(false); }
+    }
+  };
+  const wsRefreshDrc = () => {
+    let errors = 0, warnings = 0;
+    try {
+      const issues = drc.runDRC();
+      (issues || []).forEach((it) => { if (it && it.kind === 'error') errors++; else warnings++; });
+    } catch (e) {}
+    const total = errors + warnings;
+    const info = total ? i18n.t('ws.drcIssues').replace('{e}', errors).replace('{w}', warnings) : i18n.t('ws.drcOk');
+    const badge = $('ws-drc-badge');
+    if (badge) {
+      badge.textContent = total ? String(total) : '✓';
+      badge.className = 'ws-badge' + (total ? (errors ? ' err' : ' warn') : ' ok');
+      badge.title = info;
+    }
+    const desc = $('ws-drc-desc');
+    if (desc) desc.textContent = info;
+  };
+  const wsOpen = () => {
+    if ($('file-menu')) closeFileMenu();
+    const ov = $('overlay-workshop');
+    if (!ov) return;
+    wsSetTab(wsActiveTab);
+    wsRefreshDrc();
+    ov.classList.remove('hidden');
+  };
+  if ($('btn-workshop')) $('btn-workshop').onclick = wsOpen;
+  const wsOverlay = $('overlay-workshop');
+  if (wsOverlay) {
+    wsOverlay.addEventListener('click', (e) => {
+      const tb = e.target.closest && e.target.closest('[data-ws-tab]');
+      if (tb) { wsSetTab(tb.dataset.wsTab); return; }
+      const tile = e.target.closest && e.target.closest('[data-ws-open]');
+      if (!tile) return;
+      const targetId = tile.dataset.wsOpen;
+      wsOverlay.classList.add('hidden');
+      const btn = $(targetId);
+      if (btn) btn.click();
+    });
+  }
+
   materialPicker.initMaterialPicker();
   document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => $(b.dataset.close).classList.add('hidden')));
   document.querySelectorAll('.overlay').forEach((o) => o.addEventListener('pointerdown', (e) => { if (e.target === o) o.classList.add('hidden'); }));
@@ -4697,7 +5272,10 @@ function bindEvents() {
     e.stopPropagation();
     const act = b.dataset.selact;
     if (act === 'dup') duplicateSelected();
-    else if (act === 'rot') interaction.rotateSelected('y');
+    else if (act === 'rot' || act === 'rotleft' || act === 'rotright') {
+      const el0 = store.getEl(store.selectedId);
+      if (el0) store.rotateYawByDeg(el0, act === 'rotleft' ? -90 : 90, { group: !!store.pickedGroup, label: i18n.t('p.rotUndo') });
+    }
     else if (act === 'floor') { const r = runCommand('floor'); if (r) $('cmd-output').textContent = r; }
     else if (act === 'tech') openTechDraw();
     else if (act === 'detail') furnitureDetail.open();
@@ -4707,15 +5285,75 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
     const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
+    const inputType = (e.target.type || '').toLowerCase();
+    const textEntry = tag === 'textarea' || (tag === 'input' && ['checkbox', 'radio', 'range', 'color', 'file', 'button', 'submit', 'reset'].indexOf(inputType) < 0);
+    // S250: tryb chodzenia w Prezentacji — W/S = przod/tyl, Q/E = krok w bok, A/D i strzalki lewo/prawo = obrot,
+    // strzalki gora/dol = ruch, Shift = szybciej, C = kucnij/wstan, Esc/V = powrot do orbity.
+    if (store.workMode === 'presentation' && scene.isWalking && scene.isWalking()) {
+      // S250b: w chodzeniu klawisze ruchu dzialaja takze, gdy fokus zostal na suwaku/select z panelu swiatla
+      // (wczesniej inField blokowalo WASD po przeliczeniu swiatla). Blokujemy tylko widoczne pola tekstowe;
+      // ukryte pole (np. textarea zamknietego feedbacku) traktujemy jak brak fokusu.
+      const tgt = e.target;
+      const hiddenField = !!(tgt && tgt.closest && tgt.closest('.hidden, [aria-hidden="true"]'));
+      if (textEntry && !hiddenField) return;
+      if (hiddenField && tgt && typeof tgt.blur === 'function') { try { tgt.blur(); } catch (err) {} }
+      // S301: Tizen daje strzalki z key="Unidentified" i keyCode 37..40 — normalizujemy do e.code.
+      const wcode = walkEventCode(e);
+      if (wcode === 'Escape' || wcode === 'KeyV') { e.preventDefault(); if (window.__presNavSet) window.__presNavSet('orbit'); return; }
+      if (wcode === 'KeyC') {
+        e.preventDefault();
+        if (!e.repeat) { if (scene.walkToggleCrouch) scene.walkToggleCrouch(); if (window.__syncWalkCrouch) window.__syncWalkCrouch(); }
+        return;
+      }
+      if (wcode === 'Enter') { e.preventDefault(); if (!e.repeat && scene.walkInteract) scene.walkInteract(); return; }
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(wcode)) {
+        e.preventDefault(); scene.setKey(wcode, true); return;
+      }
+      if (wcode === 'Space') { e.preventDefault(); return; }
+    }
     // Ctrl+K — linia komend
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); if (profiles.currentProfile().commandLine === false) return; const cb = $('cmd-bar'); if (cb) cb.classList.remove('hidden'); const ci = $('cmd-input'); if (ci) ci.focus(); return; }
     if (e.key === 'Escape') {
+      // S185: Esc kończy aktywne narzędzie (Metr/Ołówek) zanim odznaczy mebel.
+      if (store.tool === 'measure' || store.tool === 'pencil') { interaction.clearMeasure(); setToolUI('move'); return; }
       if (document.body.classList.contains('cinema') && window.__toggleCinema) { window.__toggleCinema(false); return; }
       if (document.querySelector('#left.open, #right.open')) { closePanels(); return; }
       const ov = Array.prototype.slice.call(document.querySelectorAll('.overlay')).filter((o) => !o.classList.contains('hidden'));
       if (ov.length) { ov[ov.length - 1].classList.add('hidden'); return; }
+      // S185: Esc w trybie Mebel odznacza mebel i przywraca widok wszystkich mebli (koniec izolacji S150).
+      if (store.workMode === 'construction' && (store.selectedId || (store.multiSelect && store.multiSelect.length) || mebelIsolation.isActive())) {
+        store.setSelectedId(null);
+        store.setMultiSelect([]);
+        store.setPickedGroup(false);
+        scene.setSelected(null);
+        mebelIsolation.leaveMode();
+        if (store.hooks.refreshProps) store.hooks.refreshProps();
+        return;
+      }
     }
-    if (inField) return;
+    // S250: V w Prezentacji przelacza Orbita <-> Chodzenie (skrot dla desktopu).
+    if (!inField && store.workMode === 'presentation' && e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault(); if (window.__presNavSet) window.__presNavSet(scene.isWalking() ? 'orbit' : 'walk'); return;
+    }
+    // S195: read-only — tylko kamera i widok, bez edycji/skrotów.
+    if (store.isReadOnly && store.isReadOnly()) {
+      if (inField) return;
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, true); return; }
+      if (e.code === 'Space') { e.preventDefault(); scene.jump(); return; }
+      if (e.code === 'KeyF') { e.preventDefault(); scene.frameRoom(); return; }
+      if (e.code === 'KeyH') { e.preventDefault(); if (window.__toggleCinema) window.__toggleCinema(); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (document.querySelector('.overlay:not(.hidden)')) return; e.preventDefault(); scene.rotateViewStep(e.key === 'ArrowLeft' ? -1 : 1); return; }
+      return;
+    }
+    const keyLower = String(e.key || '').toLowerCase();
+    const undoKey = (e.ctrlKey || e.metaKey) && !e.altKey && keyLower === 'z' && !e.shiftKey;
+    const redoKey = (e.ctrlKey || e.metaKey) && !e.altKey && (keyLower === 'y' || (keyLower === 'z' && e.shiftKey));
+    if (inField) {
+      // W polach wyboru/suwakach zmiana jest zatwierdzana od razu, wiec cofnij/ponow dziala mimo fokusu.
+      // W polach tekstowych/numerycznych oddajemy Ctrl+Z natywnemu cofaniu wpisywania.
+      if (!textEntry && (undoKey || redoKey)) { e.preventDefault(); if (redoKey) store.redo(); else appUndo(); }
+      return;
+    }
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       const modeByKey = { Digit1: 'plan', Digit2: 'construction', Digit3: 'furniture', Digit4: 'presentation' };
       if (modeByKey[e.code]) { e.preventDefault(); const m = modeByKey[e.code]; if ((profiles.currentProfile().modes || []).indexOf(m) < 0) return; applyWorkMode(m); return; }
@@ -4727,6 +5365,10 @@ function bindEvents() {
         scene.rotateViewStep(e.key === 'ArrowLeft' ? -1 : 1);
         return;
       }
+      if (store.workMode === 'construction') {
+        const toolByKey = { KeyV: 'move', KeyX: 'resize', KeyP: 'pencil', KeyM: 'measure' };
+        if (toolByKey[e.code]) { e.preventDefault(); setToolUI(toolByKey[e.code]); return; }
+      }
       if (e.code === 'KeyK') { e.preventDefault(); const b = $('btn-edges'); if (b) b.click(); return; }
       if (e.code === 'KeyB') { e.preventDefault(); const b = $('btn-bw'); if (b) b.click(); return; }
       if (e.code === 'KeyC') { e.preventDefault(); const b = $('collision-label'); if (b) b.click(); return; }
@@ -4736,7 +5378,7 @@ function bindEvents() {
     }
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, true); }
     if (e.code === 'Space') { e.preventDefault(); scene.jump(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); appUndo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else appUndo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); api.saveProject(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
@@ -4746,20 +5388,145 @@ function bindEvents() {
     else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); interaction.rotateSelected(e.shiftKey ? 'y' : 'z'); }
   });
   window.addEventListener('keyup', (e) => {
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, false); }
+    const wcode = walkEventCode(e);
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(wcode)) { scene.setKey(wcode, false); }
+  });
+  // S301: zgubiony focus (pilot/TV) nie zostawia wcisnietego klawisza ruchu.
+  window.addEventListener('blur', () => {
+    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].forEach((c) => scene.setKey(c, false));
   });
 
-  $('project-name').oninput = (e) => { store.state.name = e.target.value; };
+  const pnEl = $('project-name');
+  if (pnEl) {
+    // S245: tapniecie nazwy projektu rozszerza pole do pelnej edycji (reszta paska chowa sie na czas pisania).
+    pnEl.addEventListener('focus', () => { const tb = $('topbar'); if (tb) tb.classList.add('name-editing'); });
+    pnEl.addEventListener('blur', () => { const tb = $('topbar'); if (tb) tb.classList.remove('name-editing'); });
+  }
+  $('project-name').oninput = (e) => {
+    if (store.isReadOnly && store.isReadOnly()) return;
+    store.state.name = e.target.value;
+    if (store.state.versioning) versioning.noteEdit(store.state);
+  };
   window.addEventListener('resize', scene.updateSize);
   initAiAssistant();
   bindPhotoQuote();
   bindAiDesigner();
+  orderForm.initOrderForm({
+    getProject: () => store.serializeProject(),
+    getLang: () => i18n.getLang()
+  });
   window.__runCommandAsync = runCommandAsync;
   const showToast = (msg) => {
     const t = $('toast'); if (!t) return;
     t.textContent = msg; t.classList.remove('hidden');
     clearTimeout(showToast._t); showToast._t = setTimeout(() => t.classList.add('hidden'), 2400);
   };
+  // S261: autodetekcja wydajnosci na starcie - slaby telefon od razu w trybie Szybkim (S211).
+  // Reczny wybor z localStorage ma priorytet; mocne urzadzenie zostaje w domyslnym Normalnym.
+  const applyAutoStartup = () => {
+    const stored = readStoredRenderMode();
+    const profile = perfAuto.detectPerfProfile(perfAuto.collectDeviceInfo(window));
+    const pick = perfAuto.pickStartupRenderMode({ storedMode: stored, profile });
+    if (pick.manual) {
+      renderAutoChoice = false;
+      applyRenderUI(pick.mode);
+      return;
+    }
+    renderAutoChoice = true;
+    if (pick.mode === 'fast') {
+      applyRenderUI('fast');
+      showToast(i18n.t('render.autoFastToast'));
+      return;
+    }
+    applyRenderUI('normal', { skipApply: true }); // domyslny stan sceny to Normalny - bez zbednego withLightBusy
+    // Krotki pomiar pierwszych klatek: wolne klatki (>~45 ms) -> automatycznie tryb Szybki.
+    const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : null;
+    if (!raf) return;
+    perfAuto.measureFrameTime({ frames: perfAuto.MEASURE_FRAMES, raf }).then((avg) => {
+      if (avg == null || !(avg > perfAuto.SLOW_FRAME_MS)) return;
+      const cur = readStoredRenderMode();
+      if (cur && cur !== 'auto') return; // uzytkownik wybral tryb recznie w trakcie pomiaru
+      if (!renderAutoChoice) return;
+      applyRenderUI('fast');
+      showToast(i18n.t('render.autoFastToast'));
+    }).catch(() => {});
+  };
+  applyAutoStartup();
+  // S251: pelny ekran (mobile + desktop) i straznik przycisku Wstecz (Android/iOS PWA).
+  const fsController = navBack.createFullscreenController({
+    win: window,
+    doc: document,
+    el: document.documentElement,
+    gestureTarget: $('canvas') || document,
+    onHint: (msg) => showToast(msg),
+    onState: (on) => {
+      document.body.classList.toggle('fullscreen-active', !!on);
+      const lbl = $('btn-fullscreen-lbl');
+      if (lbl) lbl.textContent = i18n.t(on ? 'fs.exit' : 'fs.label');
+      const lbl2 = $('btn-fullscreen-intro-lbl');
+      if (lbl2) lbl2.textContent = i18n.t(on ? 'fs.exit' : 'fs.label');
+      ['btn-fullscreen', 'btn-fullscreen-intro'].forEach((id) => { const b = $(id); if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    }
+  });
+  fsController.bind($('btn-fullscreen'));
+  fsController.bind($('btn-fullscreen-intro'));
+  if ($('btn-fullscreen')) $('btn-fullscreen').addEventListener('click', () => { try { closeMobileMore(); } catch (e) {} });
+  fsController.restore();
+
+  const backGuard = navBack.createBackGuard({
+    win: window,
+    history: window.history,
+    location: window.location,
+    onToast: (msg) => showToast(msg),
+    toastMessage: i18n.t('fs.backHint')
+  });
+  // Rejestr warstw od najnizszej do najwyzszej — closeTopLayer zamyka od konca (gore stosu).
+  backGuard.registerLayer({
+    name: 'presentation-mode',
+    open: () => store.workMode === 'presentation' && !(store.isReadOnly && store.isReadOnly()),
+    close: () => { applyWorkMode('furniture'); return true; }
+  });
+  backGuard.registerLayer({
+    name: 'cinema',
+    open: () => document.body.classList.contains('cinema'),
+    close: () => { if (window.__toggleCinema) window.__toggleCinema(false); else document.body.classList.remove('cinema'); return true; }
+  });
+  backGuard.registerLayer({
+    name: 'side-panels',
+    open: () => !!document.querySelector('#left.open, #right.open'),
+    close: () => { closePanels(); return true; }
+  });
+  backGuard.registerLayer({
+    name: 'ctx-menu',
+    open: () => { const m = $('ctx-menu'); return !!m && !m.classList.contains('hidden'); },
+    close: () => { hideCtxMenu(); return true; }
+  });
+  backGuard.registerLayer({
+    name: 'file-menu',
+    open: () => { const m = $('file-menu'); return !!m && !m.classList.contains('hidden'); },
+    close: () => { closeFileMenu(); return true; }
+  });
+  backGuard.registerLayer({
+    name: 'mobile-more',
+    open: () => !!mobileMore && !mobileMore.classList.contains('hidden'),
+    close: () => { closeMobileMore(); return true; }
+  });
+  backGuard.registerLayer({
+    name: 'active-tool',
+    open: () => store.tool === 'measure' || store.tool === 'pencil',
+    close: () => { interaction.clearMeasure(); setToolUI('move'); return true; }
+  });
+  backGuard.registerLayer({
+    name: 'overlays',
+    open: () => Array.prototype.some.call(document.querySelectorAll('.overlay'), (o) => !o.classList.contains('hidden')),
+    close: () => {
+      const vis = Array.prototype.filter.call(document.querySelectorAll('.overlay'), (o) => !o.classList.contains('hidden'));
+      if (!vis.length) return false;
+      vis[vis.length - 1].classList.add('hidden');
+      return true;
+    }
+  });
+  backGuard.start();
   const copyToClipboard = async (text) => {
     try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (e) {}
     try {
@@ -4781,6 +5548,8 @@ function bindEvents() {
     if (target.kind === 'preset') loadSampleRoom(target.name);
     else if (target.kind === 'parter') loadParterSample();
     else if (target.kind === 'mieszkanie' && typeof loadMieszkanieSample === 'function') loadMieszkanieSample();
+    else if (target.kind === 'kuchnia-u' && typeof loadKuchniaUSample === 'function') loadKuchniaUSample();
+    else if (target.kind === 'kuchnia-szawlowa' && typeof loadKuchniaSzawlowaSample === 'function') loadKuchniaSzawlowaSample(); // S244 // S241 TYMCZASOWY PRZYKŁAD
     applyWorkMode(req.mode);
     if (req.view) applyViewUI(req.view);
     scene.frameRoom();
@@ -4790,6 +5559,39 @@ function bindEvents() {
   };
   const demoReq = parseDemoParams(location.search, ROOM_PRESETS);
   if (demoReq && demoReq.target) applyDemoRequest(demoReq);
+  // S300: API dla przycisku „Sprawdź” w „Moje uwagi” (js/feedback-view.js) — odtworzenie widoku z uwagi.
+  window.__stolarzViewApi = {
+    presets: ROOM_PRESETS,
+    loadTarget: (target) => {
+      if (!target || !target.kind) return false;
+      if (target.kind === 'preset') {
+        const p = ROOM_PRESETS.find((x) => x.name === target.name);
+        if (!p) return false;
+        loadRoomPreset(p);
+        return true;
+      }
+      if (target.kind === 'parter') { loadParterSample(); return true; }
+      if (target.kind === 'mieszkanie' && typeof loadMieszkanieSample === 'function') { loadMieszkanieSample(); return true; }
+      if (target.kind === 'kuchnia-u' && typeof loadKuchniaUSample === 'function') { loadKuchniaUSample(); return true; }
+      if (target.kind === 'kuchnia-szawlowa' && typeof loadKuchniaSzawlowaSample === 'function') { loadKuchniaSzawlowaSample(); return true; }
+      return false;
+    },
+    applyWorkMode: (mode) => { applyWorkMode(mode); },
+    applyViewUI: (view) => { applyViewUI(view); },
+    setCamera: (cam) => {
+      if (!cam || !Array.isArray(cam.pos)) return;
+      scene.setCamState({ pos: cam.pos, target: Array.isArray(cam.target) ? cam.target : undefined });
+    },
+    setDayNight: (dn) => {
+      const cb = $('sun-enabled');
+      if (!cb) return;
+      const want = dn !== 'night';
+      if (cb.checked !== want) { cb.checked = want; cb.dispatchEvent(new Event('change')); }
+      if (typeof syncDayNight === 'function') syncDayNight();
+    },
+    applyRenderUI: (mode) => { applyRenderUI(mode); },
+    setWalk: (on) => { if (typeof window.__presNavSet === 'function') window.__presNavSet(on ? 'walk' : 'orbit', { persist: false }); }
+  };
   // Link ?share=<id> oraz menu „Prezentacje (HDRI)”: offline HDRI + zdjęcia — patrz js/share-view.js
   const SHARE_MENU_IDS = ['kuchnia', 'biuro', 'kuchnia-z-wyspa'];
   const shareCallbacks = {
@@ -4801,7 +5603,7 @@ function bindEvents() {
     onNight: () => {
       const cur = store.sun || {};
       store.setSun({ ...cur, enabled: true, hour: 22 }); // noc: słońce za horyzontem, wnętrze oświetlają lampy
-      if (scene.updateSun) scene.updateSun();
+      withLightBusy(() => { if (scene.updateSunSteps) scene.updateSunSteps(); else if (scene.updateSun) scene.updateSun(); }, { key: 'sun', heavy: true });
     }
   };
   const openShare = async (id, opts) => {
@@ -4877,663 +5679,49 @@ function bindEvents() {
   if (shareId && !(demoReq && demoReq.target)) {
     openShare(shareId, { highQuality: false, history: false });
   }
-}
-
-function bindPhotoQuote() {
-  const b = $('btn-photo-quote');
-  if (!b) return;
-  b.onclick = async () => {
-    closeFileMenu();
-    showBusy(i18n.t('busy.loading'), { delay: 150 });
-    try {
-      await ensurePhotoQuote();
-      hideBusy();
-      photoQuoteUI.open();
-    } catch (err) {
-      hideBusy();
-      alert(i18n.t('pq.loadError'));
-    }
-  };
-}
-function ensurePhotoQuote() {
-  if (photoQuoteUI) return Promise.resolve();
-  if (!photoQuotePromise) {
-    photoQuotePromise = Promise.all([import('./js/photo-quote.js'), import('./js/photo-quote-ui.js')])
-      .then(([pq, ui]) => { photoQuote = pq; photoQuoteUI = ui; initPhotoQuote(); })
-      .catch((err) => { photoQuotePromise = null; throw err; });
-  }
-  return photoQuotePromise;
-}
-function initPhotoQuote() {
-  if (!photoQuoteUI) return;
-  photoQuoteUI.init({
-    getMaterials: () => (store.state && store.state.materials) || [],
-    onInsertProject: (modules, opts) => {
-      const o = opts || {};
-      const mats = (store.state && store.state.materials) || [];
-      const bodyId = mats.some((m) => m.id === o.materialId)
-        ? o.materialId
-        : ((mats.find((m) => m.id === 'm-white18') || mats[0] || {}).id || null);
-      const oldRun = store.state && store.state.kitchenRun;
-      const topId = oldRun && oldRun.topMaterial && mats.some((m) => m.id === oldRun.topMaterial)
-        ? oldRun.topMaterial
-        : ((mats.find((m) => m.id === 'm-sonoma18') || mats.find((m) => m.kind === 'wood') || mats[0] || {}).id || null);
-      const built = photoQuote.modulesToKitchenRun(modules, {
-        wallWidthMm: o.wallWidthMm,
-        ceilingHeight: (store.room && store.room.height) || 2500,
-        bodyMaterial: bodyId,
-        topMaterial: topId
-      });
-      const res = kitchen.insertKitchenIntoProject({ run: built.run });
-      if (afterStateChange) afterStateChange();
-      if (scene.frameRoom) scene.frameRoom();
-      return { groups: res.groups, elements: res.elements, skipped: built.skipped };
-    }
-  });
-}
-
-// ── Zaprojektuj wnętrze (AI) — Etap 1: prompt -> rozmieszczenie mebli w pokoju ─────────────
-function bindAiDesigner() {
-  const b = $('btn-ai-designer');
-  if (!b) return;
-  b.onclick = async () => {
-    closeFileMenu();
-    showBusy(i18n.t('busy.loading'), { delay: 150 });
-    try {
-      await ensureAiDesigner();
-      hideBusy();
-      aiDesignerUI.open();
-    } catch (err) {
-      hideBusy();
-      alert(i18n.t('ad.loadError'));
-    }
-  };
-}
-function ensureAiDesigner() {
-  if (aiDesignerUI) return Promise.resolve();
-  if (!aiDesignerPromise) {
-    aiDesignerPromise = Promise.all([import('./js/ai-designer.js'), import('./js/ai-designer-ui.js')])
-      .then(([ad, ui]) => { aiDesigner = ad; aiDesignerUI = ui; initAiDesigner(); })
-      .catch((err) => { aiDesignerPromise = null; throw err; });
-  }
-  return aiDesignerPromise;
-}
-function initAiDesigner() {
-  if (!aiDesignerUI) return;
-  aiDesignerUI.init({
-    getTargets: () => [{ id: 'current', label: i18n.t('ad.target.current') }].concat(
-      ROOM_PRESETS.map((p) => ({ id: 'preset:' + p.name, label: p.name + ' — ' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m' }))
-    ),
-    getTargetContext: (targetId) => designerTargetContext(String(targetId || 'current')),
-    onApply: (payload) => applyAiDesign(payload)
-  });
-}
-function collectDesignerObstacles() {
-  const out = [];
-  if (!store.state || !Array.isArray(store.state.elements)) return out;
-  const els = store.state.elements;
-  const seen = new Set();
-  (store.state.groups || []).forEach((g) => {
-    const box = new THREE.Box3();
-    let any = false;
-    (g.memberIds || []).forEach((id) => {
-      if (seen.has(id)) return;
-      seen.add(id);
-      const b = scene.elementWorldBox ? scene.elementWorldBox(id) : null;
-      if (b && !b.isEmpty()) { box.union(b); any = true; }
-    });
-    if (any && !box.isEmpty()) {
-      out.push({ name: g.name || (g.assembly && g.assembly.kind) || 'meble', x1: box.min.x, z1: box.min.z, x2: box.max.x, z2: box.max.z, y0: box.min.y, y1: box.max.y });
-    }
-  });
-  els.forEach((el) => {
-    if (seen.has(el.id)) return;
-    if (el.type !== 'model' && el.type !== 'appliance') return;
-    if (el.flat || el.hanging) return;
-    const b = scene.elementWorldBox ? scene.elementWorldBox(el.id) : null;
-    if (b && !b.isEmpty()) out.push({ name: el.name || el.model || el.appliance || 'dekoracja', x1: b.min.x, z1: b.min.z, x2: b.max.x, z2: b.max.z, y0: b.min.y, y1: b.max.y });
-  });
-  return out;
-}
-function designerTargetContext(targetId) {
-  if (targetId.indexOf('preset:') === 0) {
-    const name = targetId.slice(7);
-    const p = ROOM_PRESETS.find((x) => x.name === name);
-    if (!p) return null;
-    const openings = (ROOM_OPENINGS[p.name] || []).map((o) => Object.assign({}, o));
-    return { targetLabel: p.name, isPreset: true, obstacles: [], room: { width: p.w, depth: p.d, height: p.h, slope: p.slope || 0, openings, obstacles: [] } };
-  }
-  const obstacles = collectDesignerObstacles();
-  const openings = (store.openings || []).map((o) => Object.assign({}, o));
-  const r = store.room || { width: 3000, depth: 4000, height: 2500 };
-  return { targetLabel: i18n.t('ad.target.current'), isPreset: false, obstacles, room: { width: r.width, depth: r.depth, height: r.height, slope: store.slope || 0, openings, obstacles } };
-}
-function resolveDesignerMaterial(hint) {
-  if (!hint) return null;
-  const mats = (store.state && store.state.materials) || [];
-  const h = String(hint).toLowerCase().trim();
-  if (!h) return null;
-  let m = mats.find((x) => String(x.id || '').toLowerCase() === h);
-  if (m) return m.id;
-  m = mats.find((x) => x.name && h.length >= 3 && (x.name.toLowerCase().includes(h) || h.includes(x.name.toLowerCase())));
-  if (m) return m.id;
-  const keys = [
-    ['oak', 'm-oak'], ['dab', 'm-oak'], ['dąb', 'm-oak'], ['walnut', 'm-walnut'], ['orzech', 'm-walnut'],
-    ['sonoma', 'm-sonoma'], ['white', 'm-white'], ['bial', 'm-white'], ['biał', 'm-white'],
-    ['black', 'm-black'], ['czarn', 'm-black'], ['grey', 'm-grey'], ['gray', 'm-grey'], ['szar', 'm-grey'],
-    ['ash', 'm-ash'], ['jesion', 'm-ash'], ['pine', 'm-pine'], ['sosn', 'm-pine'], ['beech', 'm-beech'], ['buk', 'm-beech']
-  ];
-  for (const [k, pref] of keys) {
-    if (h.indexOf(k) >= 0) {
-      const hit = mats.find((x) => String(x.id || '').indexOf(pref) === 0);
-      if (hit) return hit.id;
-    }
-  }
-  return null;
-}
-// Cofnięcie z obsługą pełnego snapshotu (pokój + otwory + styl) dla operacji AI na przykładzie.
-function appUndo() {
-  const pending = aiDesignUndoSnapshot;
-  if (pending && store.undoStack.length === pending.depth) {
-    aiDesignUndoSnapshot = null;
-    store.undo();
-    try {
-      store.applyProjectData(pending.snapshot);
-      store.setSelectedId(null);
-      store.setMultiSelect([]);
-      if (typeof designerRestoreUi === 'function') designerRestoreUi();
-      afterStateChange();
-      scene.updateRoom();
-      if (scene.frameRoom) scene.frameRoom();
-      if (store.redoStack) store.redoStack.length = 0;
-      store.updateUndoButtons();
-    } catch (e) {}
-    return;
-  }
-  aiDesignUndoSnapshot = null;
-  store.undo();
-}
-function applyAiDesign(payload) {
-  if (!payload || !Array.isArray(payload.placed) || !payload.placed.length) return { error: 'no_items' };
-  const snapshot = JSON.parse(JSON.stringify(store.serializeProject()));
-  aiDesignUndoSnapshot = null;
-  let inserted = 0;
-  try {
-    store.pushUndo(i18n.t('ad.undoLabel'));
-    const targetId = String(payload.targetId || 'current');
-    if (targetId.indexOf('preset:') === 0 && typeof designerPresetLoader === 'function') {
-      designerPresetLoader(targetId.slice(7));
-    }
-    const groupsBefore = (store.state.groups || []).length;
-    let elementsBefore = (store.state.elements || []).length;
-    const failed = [];
-    const failedIds = new Set();
-    payload.placed.forEach((it) => {
-      const i = it.index;
-      try {
-        const x = Math.round(Number(it.x) || 0), z = Math.round(Number(it.z) || 0), ry = Number(it.ry) || 0;
-        const y = Number(it.y) || 0;
-        if (it.dec) {
-          const dec = decorations.decorationById(it.dec);
-          if (!dec) throw new Error('unknown_decoration');
-          const entry = aiDesigner.catalogEntry(it.dec);
-          const over = {};
-          if (entry && entry.flat) { over.w = it.width; }
-          else if (entry && entry.resize) { over.w = it.width; over.h = it.height; over.d = it.depth; }
-          placeDecoration(it.dec, x, z, ry, y, over);
-        } else if (it.kind) {
-          if (!templates.getTemplate(it.kind)) throw new Error('unknown_kind');
-          const matId = resolveDesignerMaterial(it.material);
-          placeFurniture(it.kind, x, z, ry, matId, y, { width: it.width, height: it.height, depth: it.depth });
-        } else {
-          throw new Error('invalid_item');
-        }
-        inserted++;
-      } catch (e) {
-        failedIds.add(i);
-        failed.push({ index: i, kind: it.kind, dec: it.dec, namePl: it.namePl, nameEn: it.nameEn, reason: 'invalid' });
-      }
-    });
-    if (!inserted) throw new Error('nothing_inserted');
-    store.setSelectedId(null);
-    store.setMultiSelect([]);
-    afterStateChange();
-    if (scene.frameRoom) scene.frameRoom();
-    let drcInfo = null;
-    try {
-      const issues = drc.runDRC();
-      if (Array.isArray(issues)) drcInfo = { warnings: issues.length, sample: issues.slice(0, 5).map((q) => q.text || '') };
-    } catch (e) {}
-    const groupsAdded = Math.max(0, (store.state.groups || []).length - groupsBefore);
-    if (targetId.indexOf('preset:') === 0) aiDesignUndoSnapshot = { snapshot, depth: store.undoStack.length };
-    return { inserted, groups: groupsAdded, elements: store.state.elements.length, skipped: failed, failedIds, drc: drcInfo };
-  } catch (err) {
-    try {
-      store.applyProjectData(snapshot);
-      store.setSelectedId(null);
-      store.setMultiSelect([]);
-      afterStateChange();
-      scene.updateRoom();
-      if (scene.frameRoom) scene.frameRoom();
-      if (snapshot.room) {
-        if ($('room-w')) $('room-w').value = snapshot.room.width;
-        if ($('room-h')) $('room-h').value = snapshot.room.height;
-        if ($('room-d')) $('room-d').value = snapshot.room.depth;
-      }
-      if ($('slope')) $('slope').value = snapshot.slope || 0;
-      if ($('slope-angle')) $('slope-angle').value = snapshot.slopeAngle || 40;
-      if (scene.updateGrid) scene.updateGrid();
-    } catch (e) {}
-    return { error: String((err && err.message) || err) };
-  }
-}
-
-let aiPanelBound = false;
-function initAiAssistant() {
-  if (aiPanelBound) return;
-  aiPanelBound = true;
-  const toggleBtn = $('btn-ai-toggle');
-  const overlay = $('overlay-ai');
-  const form = $('ai-form');
-  const input = $('ai-input');
-  const statusEl = $('ai-status');
-  const resultEl = $('ai-result');
-  const progWrap = $('ai-progress-wrap');
-  const progBar = $('ai-progress-bar');
-  const dlBtn = $('ai-download');
-  const sendBtn = $('ai-send');
-  const messagesEl = $('ai-messages');
-  const head = $('ai-head') || (overlay && overlay.querySelector('.ai-head'));
-  const minBtn = $('ai-min');
-  const debugBtn = $('ai-debug-toggle');
-  const modelSel = $('ai-model');
-  const AI_POS_KEY = 'stolarz_ai_pos';
-  const AI_DEBUG_KEY = 'stolarz_ai_debug';
-  let submitting = false;
-  let drag = null;
-  let minimized = false;
-  let showDebug = false;
-
-  const applyDebug = (on, save) => {
-    showDebug = !!on;
-    if (overlay) overlay.classList.toggle('show-debug', showDebug);
-    if (debugBtn) {
-      debugBtn.classList.toggle('active', showDebug);
-      debugBtn.setAttribute('aria-pressed', showDebug ? 'true' : 'false');
-    }
-    if (save) { try { if (typeof localStorage !== 'undefined') localStorage.setItem(AI_DEBUG_KEY, showDebug ? '1' : '0'); } catch (e) {} }
-  };
-  if (debugBtn) {
-    debugBtn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      applyDebug(!showDebug, true);
-    };
-  }
-  try { applyDebug(typeof localStorage !== 'undefined' && localStorage.getItem(AI_DEBUG_KEY) === '1', false); } catch (e) { applyDebug(false, false); }
-
-  const clampPos = (left, top) => {
-    const margin = 8;
-    const w = (overlay && overlay.offsetWidth) || 360;
-    const h = (overlay && overlay.offsetHeight) || 520;
-    const maxLeft = Math.max(margin, (window.innerWidth || 1024) - w - margin);
-    const maxTop = Math.max(margin, (window.innerHeight || 768) - h - margin);
-    return { left: Math.round(Math.max(margin, Math.min(left, maxLeft))), top: Math.round(Math.max(margin, Math.min(top, maxTop))) };
-  };
-  const savePos = (left, top) => {
-    try { if (typeof localStorage !== 'undefined') localStorage.setItem(AI_POS_KEY, JSON.stringify({ left: Math.round(left), top: Math.round(top) })); } catch (e) {}
-  };
-  const applyPos = (left, top, save) => {
-    if (!overlay) return null;
-    const p = clampPos(left, top);
-    overlay.style.left = p.left + 'px';
-    overlay.style.top = p.top + 'px';
-    overlay.style.right = 'auto';
-    overlay.style.bottom = 'auto';
-    if (save) savePos(p.left, p.top);
-    return p;
-  };
-  const defaultPos = () => {
-    const w = (overlay && overlay.offsetWidth) || 380;
-    const h = (overlay && overlay.offsetHeight) || 520;
-    return { left: (window.innerWidth || 1024) - w - 16, top: (window.innerHeight || 768) - h - 16 };
-  };
-  const ensurePanelVisible = () => {
-    if (!overlay || overlay.classList.contains('hidden')) return;
-    const posAttr = overlay.dataset.positioned;
-    if (!posAttr) {
-      let saved = null;
-      try { saved = JSON.parse(localStorage.getItem(AI_POS_KEY) || 'null'); } catch (e) {}
-      if (saved && isFinite(saved.left) && isFinite(saved.top)) applyPos(Number(saved.left), Number(saved.top), false);
-      else { const d = defaultPos(); applyPos(d.left, d.top, false); }
-      overlay.dataset.positioned = '1';
+  // S195: link read-only (?project=<slug>#p=<payload>) — wczytuje projekt i blokuje edycję.
+  const roLink = versioning.parseReadOnlyLocation(location.search, location.hash);
+  if (roLink) {
+    if (!roLink.payload) {
+      alert(i18n.t('readonly.badLink'));
     } else {
-      const left = parseFloat(overlay.style.left);
-      const top = parseFloat(overlay.style.top);
-      if (isFinite(left) && isFinite(top)) applyPos(left, top, false);
-      else { const d = defaultPos(); applyPos(d.left, d.top, false); }
-    }
-  };
-  const setMinimized = (v) => {
-    minimized = !!v;
-    if (!overlay) return;
-    overlay.classList.toggle('minimized', minimized);
-    if (minBtn) {
-      minBtn.textContent = minimized ? '▢' : '–';
-      minBtn.title = i18n.t(minimized ? 'ai.restore' : 'ai.minimize');
-      minBtn.setAttribute('aria-label', minBtn.title);
-      minBtn.setAttribute('aria-expanded', minimized ? 'false' : 'true');
-    }
-    if (!overlay.classList.contains('hidden')) {
-      const left = parseFloat(overlay.style.left);
-      const top = parseFloat(overlay.style.top);
-      applyPos(isFinite(left) ? left : overlay.offsetLeft, isFinite(top) ? top : overlay.offsetTop, true);
-    }
-  };
-  const onDragMove = (e) => {
-    if (!drag || !overlay || (e.pointerId !== undefined && e.pointerId !== drag.id)) return;
-    const p = clampPos(drag.left + (e.clientX - drag.x), drag.top + (e.clientY - drag.y));
-    overlay.style.left = p.left + 'px';
-    overlay.style.top = p.top + 'px';
-    overlay.style.right = 'auto';
-    overlay.style.bottom = 'auto';
-  };
-  const onDragEnd = (e) => {
-    if (!drag) return;
-    if (e && e.pointerId !== undefined && e.pointerId !== drag.id) return;
-    drag = null;
-    if (overlay) {
-      overlay.classList.remove('dragging');
-      savePos(overlay.offsetLeft, overlay.offsetTop);
-    }
-  };
-  if (head) {
-    head.addEventListener('pointerdown', (e) => {
-      if (e.target && e.target.closest && e.target.closest('button')) return;
-      if (e.button != null && e.button !== 0) return;
-      if (!overlay) return;
-      const r = overlay.getBoundingClientRect();
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top };
-      overlay.classList.add('dragging');
-      try { head.setPointerCapture(e.pointerId); } catch (err) {}
-      e.preventDefault();
-    });
-    window.addEventListener('pointermove', onDragMove);
-    window.addEventListener('pointerup', onDragEnd);
-    window.addEventListener('pointercancel', onDragEnd);
-  }
-  if (minBtn) {
-    minBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); setMinimized(!minimized); };
-  }
-  window.addEventListener('resize', () => {
-    if (overlay && !overlay.classList.contains('hidden')) {
-      const left = parseFloat(overlay.style.left), top = parseFloat(overlay.style.top);
-      if (isFinite(left) && isFinite(top)) applyPos(left, top, false);
-    }
-  });
-
-  const populateModelSelect = () => {
-    if (!modelSel) return;
-    const models = llmBrowser.getModels();
-    modelSel.innerHTML = '';
-    models.forEach((m) => {
-      const opt = document.createElement('option');
-      opt.value = m.key;
-      opt.textContent = i18n.t(m.labelKey);
-      modelSel.appendChild(opt);
-    });
-  };
-  const syncModelSelect = (st) => {
-    if (!modelSel) return;
-    const models = llmBrowser.getModels();
-    if (modelSel.options.length !== models.length) populateModelSelect();
-    const noWebgpu = st.preferredDevice === 'wasm';
-    models.forEach((m) => {
-      const opt = modelSel.querySelector('option[value="' + m.key + '"]');
-      if (!opt) return;
-      opt.disabled = noWebgpu && !m.allowWasm;
-      opt.textContent = i18n.t(m.labelKey) + (opt.disabled ? ' — ' + i18n.t('ai.model.requiresWebGPU') : '');
-    });
-    if (st.modelKey && modelSel.value !== st.modelKey) modelSel.value = st.modelKey;
-  };
-  if (modelSel) {
-    modelSel.onchange = () => {
-      const resolved = llmBrowser.setModel(modelSel.value);
-      if (resolved) { modelSel.value = resolved; renderState(); }
-    };
-  }
-
-  const renderState = (st) => {
-    st = st || llmBrowser.getState();
-    syncModelSelect(st);
-    const mi = llmBrowser.modelInfo(st.modelKey, { device: st.device || st.preferredDevice, dtype: st.dtype || st.preferredDtype });
-    const modelName = mi.family;
-    if (toggleBtn) {
-      toggleBtn.setAttribute('aria-checked', st.enabled ? 'true' : 'false');
-      toggleBtn.classList.toggle('active', !!st.enabled);
-    }
-    if (statusEl) {
-      let line = '';
-      if (st.ready) {
-        line = tf(st.device === 'webgpu' ? 'ai.status.ready' : 'ai.status.readyWasm', {
-          model: modelName, device: st.device || mi.device || '?', dtype: st.dtype || mi.dtype || '?'
-        });
-      } else if (st.loading) {
-        const pct = Math.max(0, Math.min(100, Number(st.progress) || 0));
-        const mb = Math.round((st.loadedBytes || 0) / 1048576);
-        const total = Math.round((st.totalBytes || 0) / 1048576);
-        line = total > 0
-          ? tf('ai.status.loadingPct', { model: modelName, pct, mb, total })
-          : tf('ai.status.loadingSimple', { model: modelName, pct });
-      } else if (st.error) {
-        line = tf('ai.status.error', { model: modelName, msg: st.error });
-      } else if (st.switched) {
-        line = tf('ai.status.switched', { model: modelName, sizeMb: mi.sizeMb });
-      } else {
-        const pref = st.preferredDevice === 'wasm' ? (' ' + i18n.t('ai.status.noWebGPU')) : '';
-        line = tf('ai.status.notReady', { model: modelName, sizeMb: mi.sizeMb }) + pref;
-      }
-      if (st.hasCache === false) line += (line ? ' ' : '') + i18n.t('ai.status.noCache');
-      statusEl.textContent = line;
-    }
-    if (progWrap) progWrap.classList.toggle('hidden', !st.loading);
-    if (progBar) progBar.style.width = Math.max(2, Math.min(100, Number(st.progress) || 0)) + '%';
-    if (dlBtn) {
-      dlBtn.classList.toggle('hidden', !!st.ready || !!st.loading);
-      dlBtn.disabled = !!st.loading || !st.enabled;
-    }
-    if (sendBtn) sendBtn.disabled = !!st.busy || submitting;
-  };
-
-  const setAiEnabled = (on) => {
-    const st = llmBrowser.setEnabled(on);
-    nlp.setProvider(on ? 'browser' : null);
-    renderState(st);
-    if (on) {
-      if (overlay) {
-        overlay.classList.remove('hidden');
-        if (minimized) setMinimized(false);
-        ensurePanelVisible();
-      }
-      llmBrowser.probe().then(() => renderState()).catch(() => {});
-      if (input) setTimeout(() => { try { input.focus(); } catch (e) {} }, 30);
-    } else {
-      if (overlay) overlay.classList.add('hidden');
-    }
-  };
-
-  const startOn = llmBrowser.restoreEnabled();
-  nlp.setProvider(startOn ? 'browser' : null);
-  if (toggleBtn) {
-    toggleBtn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!llmBrowser.isEnabled()) {
-        setAiEnabled(true);
-      } else if (overlay && (overlay.classList.contains('hidden') || overlay.classList.contains('minimized'))) {
-        if (overlay.classList.contains('minimized')) setMinimized(false);
-        overlay.classList.remove('hidden');
-        ensurePanelVisible();
-        renderState();
-        if (input) setTimeout(() => { try { input.focus(); } catch (err) {} }, 30);
-      } else {
-        setAiEnabled(false);
-      }
-      if (typeof closeFileMenu === 'function') closeFileMenu();
-    };
-  }
-
-  const downloadModel = async () => {
-    if (llmBrowser.isReady() || llmBrowser.getState().loading) return;
-    if (resultEl) resultEl.textContent = '';
-    try { await llmBrowser.load(); } catch (e) {}
-    renderState();
-  };
-  if (dlBtn) dlBtn.onclick = downloadModel;
-
-  if (form) {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (submitting) return;
-      const text = input ? input.value.trim() : '';
-      if (!text) return;
-      if (!llmBrowser.isEnabled()) setAiEnabled(true);
-      submitting = true;
-      if (sendBtn) sendBtn.disabled = true;
-      if (resultEl) resultEl.textContent = '';
-      try {
-        const ruleIntent = nlp.parse(stripQuotesLocal(text));
-        if (!ruleIntent && !llmBrowser.isReady()) {
-          try { await llmBrowser.load(); } catch (err) {}
+      (async () => {
+        try {
+          const data = await versioning.decodeProjectPayload(roLink.payload);
+          if (!data || !Array.isArray(data.elements)) throw new Error('bad project');
+          store.applyProjectData(data);
+          store.setSelectedId(null);
+          store.setMultiSelect([]);
+          store.clearHistory();
+          store.setReadOnly(true);
+          if (store.hooks.afterStateChange) store.hooks.afterStateChange();
+          if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
+          enterReadOnlyMode();
+          const verOk = versioning.verifyVersion(store.state);
+          if (verOk === false) console.warn('[readonly] version hash mismatch');
+          toastS195(i18n.t('readonly.loaded'));
+        } catch (err) {
+          console.warn('[readonly]', err);
+          alert(i18n.t('readonly.badLink'));
         }
-        if (input) input.value = '';
-        let out = '';
-        try { out = await runNlCommand(text, { source: 'panel' }); }
-        catch (err) { out = tf('ai.providerError', { msg: (err && err.message) || String(err) }); }
-        if (resultEl) resultEl.textContent = out || '';
-      } finally {
-        submitting = false;
-        renderState();
-        if (input) { try { input.focus(); } catch (err) {} }
-      }
-    });
+      })();
+    }
   }
-
-  llmBrowser.subscribe((st) => renderState(st));
-  renderState();
-  if (startOn) llmBrowser.probe().then(() => renderState()).catch(() => {});
+  if (typeof updateVersionUI === 'function') updateVersionUI();
 }
 
-function openTechDraw() {
-  const el = store.getEl(store.selectedId);
-  if (!el) return;
-  const ids = (el.groupId && store.pickedGroup) ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id) : [el.id];
-  const box = new THREE.Box3();
-  let any = false;
-  ids.forEach((id) => {
-    const m = store.getEl(id);
-    if (!m || ['panel', 'door', 'drawer', 'frame'].indexOf(m.type) < 0) return;
-    const g = scene.elementGroups.get(id);
-    if (g) { box.union(new THREE.Box3().setFromObject(g)); any = true; }
-  });
-  if (!any) return;
-  const size = box.getSize(new THREE.Vector3());
-  const W = Math.round(size.x), H = Math.round(size.y), D = Math.round(size.z);
-  const grp = el.groupId ? store.getGroup(el.groupId) : null;
-  const name = (grp && grp.name) || el.name || 'Meble';
-  const sc = Math.min(0.16, 460 / Math.max(W, 1));
-  const fw = Math.max(60, Math.round(W * sc)), fh = Math.max(40, Math.round(H * sc)), sw = Math.max(40, Math.round(D * sc));
-  const x2 = 70 + fw + 70;
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + (x2 + sw + 120) + '" height="' + (fh + 190) + '" font-family="Arial,sans-serif" font-size="12">' +
-    '<text x="70" y="28" font-size="15" font-weight="700">' + store.escapeHtml(name) + ' — rysunek techniczny</text>' +
-    '<rect x="70" y="50" width="' + fw + '" height="' + fh + '" fill="#f5f0e7" stroke="#222" stroke-width="1.5"/>' +
-    '<rect x="' + x2 + '" y="50" width="' + sw + '" height="' + fh + '" fill="#efe9df" stroke="#222" stroke-width="1.5"/>' +
-    '<text x="' + (70 + fw / 2) + '" y="' + (50 + fh + 16) + '" text-anchor="middle" fill="#777">widok z przodu</text>' +
-    '<text x="' + (x2 + sw / 2) + '" y="' + (50 + fh + 16) + '" text-anchor="middle" fill="#777">widok z boku</text>' +
-    '<line x1="70" y1="' + (50 + fh + 32) + '" x2="' + (70 + fw) + '" y2="' + (50 + fh + 32) + '" stroke="#c62828"/>' +
-    '<text x="' + (70 + fw / 2) + '" y="' + (50 + fh + 47) + '" text-anchor="middle" fill="#c62828">' + W + ' mm</text>' +
-    '<line x1="' + (x2 + sw + 16) + '" y1="50" x2="' + (x2 + sw + 16) + '" y2="' + (50 + fh) + '" stroke="#c62828"/>' +
-    '<text x="' + (x2 + sw + 0) + '" y="' + (50 + fh + 32) + '" text-anchor="end" fill="#c62828">' + D + ' mm</text>' +
-    '<text x="' + (70 + fw + 8) + '" y="' + (50 + fh / 2) + '" fill="#c62828">' + H + ' mm</text>' +
-    '</svg>';
-  const html = '<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>' + store.escapeHtml(name) + ' — rysunek</title>' +
-    '<style>body{font-family:Arial,sans-serif;padding:16px;color:#111}button{padding:7px 14px;font-size:13px;margin-bottom:10px}p{font-size:12px;color:#444}@media print{button{display:none}}</style></head><body>' +
-    '<button onclick="window.print()">🖨 Drukuj / zapisz PDF</button>' + svg +
-    '<p>Wymiary gabarytowe: ' + W + ' × ' + H + ' × ' + D + ' mm (szer. × wys. × gł.) · Projekt: ' + store.escapeHtml((store.state && store.state.name) || '') + ' · ' + new Date().toLocaleDateString('pl-PL') + '</p></body></html>';
-  const w = window.open('', '_blank');
-  if (!w) { alert('Zablokowano okno rysunku'); return; }
-  w.document.write(html);
-  w.document.close();
-}
+const aiDesignerGlue = createAiDesignerGlue({
+  closeFileMenu,
+  afterStateChange,
+  placeDecoration,
+  placeFurniture,
+  getDesignerPresetLoader: () => designerPresetLoader,
+  getDesignerRestoreUi: () => designerRestoreUi
+});
+const { bindPhotoQuote, bindAiDesigner, appUndo } = aiDesignerGlue;
+const aiPanel = createAiPanel({ closeFileMenu, tf, stripQuotesLocal, runNlCommand });
+const initAiAssistant = aiPanel.initAiAssistant;
 
-function saveShotPNG() {
-  try {
-    scene.renderFrame();
-    const cv = scene.renderer.domElement;
-    const url = cv.toDataURL('image/png');
-    const raw = (store.state && store.state.name) || 'prezentacja';
-    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'prezentacja';
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = safe + '_prezentacja.png';
-    document.body.appendChild(a); a.click(); a.remove();
-  } catch (e) { alert('Nie udało się zapisać zrzutu: ' + e.message); }
-}
-
-let statsBox = null, statsFrames = 0, statsT0 = 0;
-function toggleStats() {
-  if (statsBox) { statsBox.remove(); statsBox = null; return 'statystyki: wyłączone'; }
-  statsBox = document.createElement('div');
-  statsBox.className = 'stats-box';
-  statsBox.textContent = 'FPS …';
-  document.body.appendChild(statsBox);
-  statsFrames = 0;
-  statsT0 = performance.now();
-  return 'statystyki: włączone';
-}
-function statsTick() {
-  if (!statsBox) return;
-  statsFrames++;
-  const now = performance.now();
-  const dt = now - statsT0;
-  if (dt < 500) return;
-  const fps = Math.round((statsFrames * 1000) / dt);
-  const inf = scene.renderer && scene.renderer.info;
-  statsBox.textContent = 'FPS ' + fps + (inf ? ' · draw ' + inf.render.calls + ' · tri ' + inf.render.triangles + ' · geo ' + inf.memory.geometries : '');
-  statsFrames = 0;
-  statsT0 = now;
-}
-
-function updateSelToolbar() {
-  const bar = $('sel-toolbar');
-  if (!bar) return;
-  const el = store.selectedId ? store.getEl(store.selectedId) : null;
-  const ok = !!el && (store.workMode === 'construction' || store.workMode === 'furniture') && scene.camera && scene.elementGroups;
-  if (!ok || document.querySelector('.overlay:not(.hidden)')) { bar.classList.add('hidden'); return; }
-  const g = scene.elementGroups.get(el.id);
-  if (!g) { bar.classList.add('hidden'); return; }
-  const b = new THREE.Box3().setFromObject(g);
-  if (b.isEmpty()) { bar.classList.add('hidden'); return; }
-  const c = b.getCenter(new THREE.Vector3()); c.y = b.max.y + 30;
-  const v = c.clone().project(scene.camera);
-  if (v.z > 1 || v.z < -1) { bar.classList.add('hidden'); return; }
-  const wrap = $('viewport-wrap');
-  if (!wrap) return;
-  const r = wrap.getBoundingClientRect();
-  let x = r.left + (v.x * 0.5 + 0.5) * r.width;
-  let y = r.top + (-v.y * 0.5 + 0.5) * r.height;
-  if (x < r.left || x > r.right || y < r.top || y > r.bottom) { bar.classList.add('hidden'); return; }
-  const dbtn = $('btn-furniture-detail');
-  if (dbtn) dbtn.classList.toggle('hidden', !el.groupId);
-  bar.classList.remove('hidden');
-  // na wąskim ekranie pasek nie może wyjechać poza krawędzie
-  const hw = (bar.offsetWidth || 0) / 2 + 6;
-  if (hw > 0 && r.width > hw * 2) x = Math.min(Math.max(x, r.left + hw), r.right - hw);
-  const minY = r.top + (bar.offsetHeight || 0) + 8;
-  if (y < minY) y = minY;
-  bar.style.left = Math.round(x) + 'px';
-  bar.style.top = Math.round(Math.max(r.top + 28, y)) + 'px';
-}
 
 function bootIcon(kind) {
   document.body.classList.add('icon-mode');
@@ -5578,7 +5766,53 @@ function bootRoomIcon(slug) {
   store.setBaseboard({ enabled: true, height: 80, color: '#e8e2d6' });
   const name = Object.keys(ROOM_IMAGES).find((k) => ROOM_IMAGES[k] === slug);
   const preset = name ? ROOM_PRESETS.find((x) => x.name === name) : null;
-  if (slug === 'mieszkanie') {
+  // S241b: osobne miniatury dla przykładów kuchni (ikony kart Przykładów) — ?room-icon=kuchnia-u / ?room-icon=kuchnia-szawlowa.
+  if (slug === 'kuchnia-u') {
+    store.setRoom({ width: 3000, height: 2500, depth: 4000 });
+    store.setSlope(0);
+    store.setSlopeAngle(40);
+    const stl = SAMPLE_STYLE['Kuchnia'] || { wall: '#e9e3d6', floor: '#b07a45', type: 'planks' };
+    store.setWallBand(stl.band || { enabled: false, height: 1200, color: '#a8c8d8' });
+    store.setWallColor(stl.wall);
+    store.setFloorColor(stl.floor);
+    store.setFloorType(stl.type);
+    store.setFloorPreset(stl.preset || '');
+    store.state.elements = [];
+    store.state.groups = [];
+    store.state.hardware = [];
+    store.clearOpenings();
+    store.clearPlanWalls();
+    store.setPlanStairs([]);
+    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaU') }]);
+    kitchen.setKitchenRun(null);
+    buildKuchniaU();
+    store.setSelectedId(null);
+    store.setMultiSelect([]);
+  } else if (slug === 'kuchnia-szawlowa') {
+    const stl = kuchniaSzawlowaStyle();
+    store.setRoom({ width: KUCHNIA_SZAWLOWA_ROOM.width, height: KUCHNIA_SZAWLOWA_ROOM.height, depth: KUCHNIA_SZAWLOWA_ROOM.depth });
+    store.setSlope(0);
+    store.setSlopeAngle(40);
+    store.setWallBand(stl.band || { enabled: false, height: 1200, color: '#a8c8d8' });
+    store.setWallColor(stl.wall);
+    store.setFloorColor(stl.floor);
+    store.setFloorType(stl.type);
+    store.setFloorPreset(stl.preset || '');
+    store.state.elements = [];
+    store.state.groups = [];
+    store.state.hardware = [];
+    store.clearOpenings();
+    store.clearPlanWalls();
+    store.setPlanStairs([]);
+    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaSzawlowa') }]);
+    kitchen.setKitchenRun(null);
+    buildKuchniaSzawlowa();
+    // S241b: miniatura bez lamp i bez photoreal — w SwiftShader pełny render szawlowej nie oddaje klatki (16 min); meble i dekoracje zostają.
+    store.state.elements = store.state.elements.filter((e) => !decorations.isLampElement(e));
+    scene.setPhotoreal(false); scene.setFastRender(true);
+    store.setSelectedId(null);
+    store.setMultiSelect([]);
+  } else if (slug === 'mieszkanie') {
     store.setRoom({ width: MIESZKANIE.w, height: MIESZKANIE.h, depth: MIESZKANIE.d });
     store.setSlope(0);
     store.setSlopeAngle(40);
@@ -5586,6 +5820,7 @@ function bootRoomIcon(slug) {
     store.setWallColor(MIESZKANIE_STYLE.wall);
     store.setFloorColor(MIESZKANIE_STYLE.floor);
     store.setFloorType(MIESZKANIE_STYLE.type);
+    store.setFloorPreset(MIESZKANIE_STYLE.preset || '');
     store.state.elements = [];
     store.state.groups = [];
     store.state.hardware = [];
@@ -5608,7 +5843,8 @@ function bootRoomIcon(slug) {
     });
     store.setSelectedId(null);
     store.setMultiSelect([]);
-  } else if (preset) {
+  }
+  if (preset) {
     store.setRoom({ width: preset.w, height: preset.h, depth: preset.d });
     store.setSlope(preset.slope || 0);
     store.setSlopeAngle(preset.slopeAngle || 40);
@@ -5617,6 +5853,7 @@ function bootRoomIcon(slug) {
     store.setWallColor(stl.wall);
     store.setFloorColor(stl.floor);
     store.setFloorType(stl.type);
+    store.setFloorPreset(stl.preset || '');
     store.state.elements = [];
     store.state.groups = [];
     store.state.hardware = [];
@@ -5625,7 +5862,7 @@ function bootRoomIcon(slug) {
     store.setPlanStairs([]);
     store.setPlanLabels([{ x: 0, z: 0, name: preset.name }]);
     kitchen.setKitchenRun(ROOM_KITCHEN_RUN[preset.name] || null);
-    (ROOM_OPENINGS[preset.name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
+    (ROOM_OPENINGS[preset.name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w, o)); // S198: przekaż winType itd.
     (ROOM_FURNISH[preset.name] || []).forEach((f) => {
       if (f.kitchenRun) kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
       else if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0, f);
@@ -5635,14 +5872,19 @@ function bootRoomIcon(slug) {
     store.setSelectedId(null);
     store.setMultiSelect([]);
   }
+  if (slug === 'garaz') store.state.elements = store.state.elements.filter((e) => e.appliance !== 'tire-rack-ceiling'); // S311: sufitowy stojak na opony nie wisi w powietrzu przy sufitem
   scene.updateGrid();
   scene.updateRoom();
   scene.buildScene();
   scene.applyHighlight();
-  scene.frameRoom({ zoom: 0.84 });
+  scene.frameRoom({ zoom: slug === 'kuchnia-szawlowa' ? 1.35 : 0.84 });
+  scene.setFastRender(true); // S311: miniatury w trybie Szybkim (jak kuchnia szałwiowa) — jasne, spójne światło i szybki render w SwiftShader
+  applyRoomIconCamera(scene, store.room, slug); // S311: wspólny kadr 3/4 z góry (wzór: kuchnia szałwiowa) — ściany bliższe kamerze ukryte
+  scene.setRoomIconMode(true); // jasne tło ikony po frameRoom (updateSun ustawia ciemne w trybie Szybkim)
   let frames = 0, idle = 0;
   const t0 = performance.now();
   function loop() {
+    if (window.__roomIconPause) return; // S311: pauza pętli przed zrzutem miniatury (screenshot nie konkuruje z rAF WebGL)
     requestAnimationFrame(loop);
     scene.controls.update();
     scene.updateRoomVisibility();
@@ -5650,7 +5892,7 @@ function bootRoomIcon(slug) {
     frames++;
     window.__roomIconFrames = frames;
     if (scene.modelsLoading()) idle = 0; else idle++;
-    if (frames > 5 && (idle > 10 || performance.now() - t0 > 25000)) window.__roomIconReady = true;
+    if (frames > 5 && (idle > 10 || performance.now() - t0 > 25000)) { window.__roomIconReady = true; window.__roomIconPause = true; } // S311: po gotowej klatce zatrzymaj pętlę (statyczna miniatura; screenshot nie czeka na kolejny ciężki frame)
   }
   loop();
 }
@@ -5665,9 +5907,9 @@ function scheduleHideSplash() {
 function boot() {
   const params = new URLSearchParams(location.search);
   const roomIconSlug = params.get('room-icon');
-  if (roomIconSlug && (roomIconSlug === 'mieszkanie' || Object.keys(ROOM_IMAGES).some((k) => ROOM_IMAGES[k] === roomIconSlug))) { bootRoomIcon(roomIconSlug); scheduleHideSplash(); return; }
+  if (roomIconSlug && (roomIconSlug === 'mieszkanie' || roomIconSlug === 'kuchnia-u' || roomIconSlug === 'kuchnia-szawlowa' || Object.keys(ROOM_IMAGES).some((k) => ROOM_IMAGES[k] === roomIconSlug))) { bootRoomIcon(roomIconSlug); scheduleHideSplash(); return; }
   const iconKind = params.get('icon');
-  if (iconKind && (templates.PARAM_DEFS[iconKind] || decorations.decorationById(iconKind))) { bootIcon(iconKind); scheduleHideSplash(); return; }
+  if (iconKind && (templates.PARAM_DEFS[iconKind] || decorations.decorationById(iconKind) || kitchen.KITCHEN_TYPES.some((t) => t.kind === iconKind))) { bootIcon(iconKind); scheduleHideSplash(); return; }
   store.setState(store.emptyState(i18n.t('project.name')));
   scene.initThree();
   // ?render=1 — warianty render dekoracji od razu (eksport do Blendera: export-room.mjs).
@@ -5680,8 +5922,7 @@ function boot() {
   wardrobe.initWardrobe();
   cabinet.initCabinet();
   elevations.initElevations();
-  bindVRButton();
-  bindARButton();
+  initXrModeButtons();
   $('lang-select').value = i18n.getLang();
   i18n.applyI18n();
   analytics.initAnalytics();
@@ -5705,13 +5946,38 @@ function boot() {
   preloadHingeModels().then(() => afterStateChange()).catch(() => {});
   store.setUser(store.token, store.username);
   if (!store.DEMO && store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
-  function loop() { requestAnimationFrame(loop); if ((vr && vr.isActive()) || (ar && ar.isActive())) return; scene.controls.update(); scene.updateAnimations(); scene.updateRoomVisibility(); updateSelToolbar(); statsTick(); scene.renderFrame(); }
+  let loopErrLogged = false;
+  function loop() {
+    requestAnimationFrame(loop);
+    if ((vr && vr.isActive()) || (ar && ar.isActive())) return;
+    // S250b: wyjatek w ktorejkolwiek z funkcji pomocniczych nie moze zatrzymac rysowania sceny
+    // (kamera/animacje/UI) — inaczej Prezentacja wyglada jak „zamrozona”, a zrzut z feedbacku ja odblokowuje.
+    try {
+      if (!(scene.isWalking && scene.isWalking())) scene.controls.update();
+      scene.updateAnimations();
+      scene.updateRoomVisibility();
+      updateSelToolbar();
+      statsTick();
+    } catch (err) {
+      if (!loopErrLogged) { loopErrLogged = true; try { console.error('[loop]', err); } catch (e) {} }
+    }
+    try { scene.renderFrame(); } catch (err) {
+      if (!loopErrLogged) { loopErrLogged = true; try { console.error('[loop] renderFrame:', err); } catch (e) {} }
+    }
+  }
   loop();
   scheduleHideSplash();
 }
 
 store.hooks.afterStateChange = afterStateChange;
-store.hooks.refreshProps = props.refreshProps;
+store.hooks.syncCeilingLight = syncCeilingLightUI;
+store.hooks.refreshProps = () => {
+  props.refreshProps();
+  updateSideBadges();
+  // S145: w trybie Mebel zmiana zaznaczenia przełącza izolację na wybrany mebel (brak wyboru -> przywróć wszystko).
+  if (store.workMode === 'construction') mebelIsolation.syncSelection();
+  syncXrBarLabels(); // S272: Pokoj + zaznaczony mebel = Montuj w AR
+};
 store.hooks.draftSoon = saveDraftSoon;
 store.hooks.deleteSelected = deleteSelected;
 store.hooks.ungroup = ungroup;

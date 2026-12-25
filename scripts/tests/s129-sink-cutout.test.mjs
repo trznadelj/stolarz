@@ -8,7 +8,7 @@ import * as bom from '../../public/js/bom.js';
 import * as cut from '../../public/js/cut.js';
 import * as drilling from '../../public/js/drilling.js';
 import { cutoutPanelGeometry } from '../../public/js/scene-geometry.js';
-import { KITCHEN_SINK, SINK_TYPES } from '../../public/js/sink-types.js';
+import { KITCHEN_SINK, SINK_TYPES, sinkCutoutFor } from '../../public/js/sink-types.js';
 
 function setupRoom(wall, items, opts) {
   const o = opts || {};
@@ -70,9 +70,13 @@ test('S129: kuchnia z kreatora — wycięcie pod zlew jest pod zlewem na każdej
     assert.ok(Array.isArray(top.cutouts) && top.cutouts.length >= 2, wall + ': blat ma cutouts');
     const c = top.cutouts.find((x) => x.type === 'sink');
     assert.ok(c, wall + ': wycięcie pod zlew');
-    assert.equal(c.w, KITCHEN_SINK.width, wall + ': szerokość wycięcia 560');
-    assert.ok(c.d === KITCHEN_SINK.depth || c.d === 480, wall + ': głębokość 460 (lub 480 wg S126): ' + c.d);
-    assert.equal(c.front, KITCHEN_SINK.cutoutFront, wall + ': 40 mm od frontu');
+    // S152: wycięcie mniejsze od zlewu (ramka zakrywa krawędź) i wyśrodkowane pod zlewem.
+    const exp = sinkCutoutFor('bowl', KITCHEN_SINK.width, KITCHEN_SINK.depth);
+    assert.equal(c.w, exp.w, wall + ': szerokość wycięcia ' + exp.w);
+    assert.equal(c.d, exp.d, wall + ': głębokość wycięcia ' + exp.d);
+    assert.ok(c.w < KITCHEN_SINK.width && c.d < KITCHEN_SINK.depth, wall + ': wycięcie mniejsze od zlewu');
+    const expFront = kitchen.TOP_DEPTH / 2 - KITCHEN_SINK.zOffset - exp.d / 2;
+    assert.ok(Math.abs(c.front - expFront) < 0.2, wall + ': wycięcie wyśrodkowane w głębi blatu (' + c.front + ' vs ' + expFront + ')');
     const wc = cutoutWorldCenter(top, c);
     assert.ok(Math.abs(wc.x - sink.transform.x) < 1, wall + ': wycięcie X pod zlewem (' + wc.x.toFixed(0) + ' vs ' + sink.transform.x.toFixed(0) + ')');
     assert.ok(Math.abs(wc.z - sink.transform.z) < 1, wall + ': wycięcie Z pod zlewem (' + wc.z.toFixed(0) + ' vs ' + sink.transform.z.toFixed(0) + ')');
@@ -116,7 +120,8 @@ test('S129: wycięcie nie znika po zmianie materiału całej kuchni ani przy zmi
     const r = setupRoom('left', filmRun(st.id));
     const c = r.top.cutouts.find((x) => x.type === 'sink');
     assert.ok(c, st.id + ': wycięcie pod zlew');
-    assert.ok(c.w === 560 && (c.d === 460 || c.d === 480), st.id + ': wycięcie 560×(460/480)');
+    const exp = sinkCutoutFor(st.id, KITCHEN_SINK.width, KITCHEN_SINK.depth);
+    assert.ok(c.w === exp.w && c.d === exp.d, st.id + ': wycięcie ' + exp.w + '×' + exp.d + ' (jest ' + c.w + '×' + c.d + ')');
     const wc = cutoutWorldCenter(r.top, c);
     assert.ok(Math.abs(wc.x - r.sink.transform.x) < 1 && Math.abs(wc.z - r.sink.transform.z) < 1, st.id + ': wycięcie pod zlewem po zmianie typu zlewu');
     assert.equal(trisInsideCutout(cutoutPanelGeometry(r.top), c, r.top.width, r.top.height).inside, 0, st.id + ': otwór w geometrii');
@@ -137,7 +142,7 @@ test('S129: wycięcie pod zlew w BOM, rozkroju i wierceniach (rysunek/CNC)', () 
   const holes = ((dm[top.id] && dm[top.id].whole) || []).filter((h) => h.type === 'cutout');
   assert.equal(holes.length, top.cutouts.length, 'wiercenia/rysunek: wycięcia blatu');
   const hc = holes.find((h) => Math.round(h.w) === Math.round(c.w) && Math.round(h.h) === Math.round(c.d));
-  assert.ok(hc, 'wycięcie 560×460 w wierceniach');
+  assert.ok(hc, 'wycięcie ' + c.w + '×' + c.d + ' w wierceniach');
   assert.ok(Math.abs(hc.x - c.x) < 0.2, 'środek wycięcia X w układzie płyty (' + hc.x + ' vs ' + c.x + ')');
   assert.ok(Math.abs(hc.y - (c.front + c.d / 2)) < 0.2, 'środek wycięcia Y w układzie płyty');
 });

@@ -1,12 +1,13 @@
 {
-  "name": "Stolarz — projektowanie mebli 3D",
+  "name": "Stolarz — darmowy projektant mebli 3D",
   "short_name": "Stolarz",
-  "description": "Projektowanie mebli na wymiar: szablony parametryczne, pomieszczenia 3D, DRC, BOM, rozkrój płyt i oferta.",
+  "description": "Darmowy projektant mebli na wymiar w przeglądarce: kuchnie, szafy przesuwne, komody. Wizualizacja 3D, lista części, rozkrój płyt, DXF/CNC i wycena.",
   "lang": "pl",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "orientation": "any",
   "background_color": "#1e1f24",
   "theme_color": "#1e1f24",
@@ -33,5 +34,6 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "./"
 }

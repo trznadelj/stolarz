@@ -72,18 +72,20 @@ test('plan-render: drzwi wewnetrzne Parteru — skrzydlo + luk, bez podwojenia d
   assert.ok(prims.some((p) => p.g === 'plan-opening' && p.ga && p.ga['data-type'] === 'door' && p.ga['data-wall'] === 'back'));
 });
 
-test('plan-render: drzwi wewnetrzne Mieszkania — otwieraja sie w strone wiekszego pomieszczenia', () => {
+test('plan-render: drzwi wewnetrzne Mieszkania — skrzydlo pokoju dziennego otwarte w druga strone (S198)', () => {
   setupMieszkanie();
   const model = render.computePlanModel();
   assert.equal(model.doors.length, 3);
   const prims = render.buildPlanPrimitives({ model, dims: false, grid: false, title: false });
   const leaves = prims.filter((p) => p.g === 'plan-door' && p.t === 'line');
   assert.equal(leaves.length, 3);
-  // drzwi przedpokoj -> pokoj dzienny (x=400, z=500): skrzydlo otwiera sie na -z (do pokoju)
-  const leaf = leaves.find((l) => approx(l.x1, 800, 1) && approx(l.y1, 500, 1) || approx(l.x2, 800, 1) && approx(l.y2, 500, 1));
-  assert.ok(leaf, 'skrzydlo drzwi przy x=400/z=500');
+  // S198: drzwi przedpokoj -> pokoj dzienny (x=400, z=500) maja ry=0 — w 3D skrzydlo otwiera sie w druga strone (do przedpokoju),
+  // a rzut 2D rysuje zawias po nowej stronie (x=10 po S318) i nadal kieruje luk do wiekszego pomieszczenia (pokoj, z < 500).
+  // S318: skrzydlo 780 mm w otworze 800 mm — zawias 10 mm od krawedzi otworu (x=10, nie 0).
+  const leaf = leaves.find((l) => (approx(l.x1, 10, 1) && approx(l.y1, 500, 1)) || (approx(l.x2, 10, 1) && approx(l.y2, 500, 1)));
+  assert.ok(leaf, 'skrzydlo drzwi przy x=400/z=500 (zawias x=10)');
   const zs = [leaf.y1, leaf.y2];
-  assert.ok(Math.min(...zs) < 400 && Math.max(...zs) <= 500.5, 'skrzydlo po stronie pokoju (z < 500)');
+  assert.ok(Math.min(...zs) < 400 && Math.max(...zs) <= 500.5, 'rzut: skrzydlo po stronie pokoju (z < 500)');
 });
 
 test('plan-render: linie pomocnicze wymiarow scian dzialowych i zewnetrznych', () => {

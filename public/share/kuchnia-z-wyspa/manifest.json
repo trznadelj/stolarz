@@ -2,13 +2,12 @@
   "id": "kuchnia-z-wyspa",
   "title": "Kuchnia z wyspą",
   "demo": "kuchnia-z-wyspa",
-  "generatedAt": "2026-12-21T15:49:00.191Z",
+  "generatedAt": "2026-12-24T17:08:41.750Z",
   "hdri": "hdri.hdr",
   "photos": [
     "photo-1.jpg",
     "photo-2.jpg",
     "photo-3.jpg"
   ],
-  "night": true,
-  "notes": "Kuchnia z wyspa 5400x4400x2600 mm w trybie nocnym: ciemne niebo za oknami, cieple lampy (lampka, 2x lampa wiszaca nad wyspa i stolem, plafon). Cycles + OIDN. HDRI: Cycles equirect 1024x512; fotki: Cycles 1600x900, OIDN, AgX, DOF f/2.8."
+  "notes": "Kuchnia z wyspa 5400x4400x2600 mm w trybie dziennym: slonce za oknami, area w oknach, miekkie wypelnienie. Cycles + OIDN. HDRI: Cycles equirect 1536x768; fotki: Cycles 1600x900, OIDN, AgX, DOF f/2.8."
 }

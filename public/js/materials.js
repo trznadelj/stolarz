@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as store from './store.js';
 import { pbrSpec, generateColorMap, generateFamilyMaps } from './pbr-textures.js';
+import { finishPbr } from './front-style.js';
 
 // Realne tekstury Kronospan (Kronodesign Standard). Obrazy pobierane z CDN Kronospan
 // (Access-Control-Allow-Origin: *), z proceduralnym fallbackiem, gdy brak internetu.
@@ -165,7 +166,10 @@ export function materialFor(el, grainOverride) {
   } else if (md.kind === 'glass') {
     mat = new THREE.MeshPhysicalMaterial({ color: md.color, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.3, depthWrite: false, clearcoat: 1.0, clearcoatRoughness: 0.05 });
   } else if (md.kind === 'mirror') {
-    mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, metalness: 1.0, envMapIntensity: 1.5 });
+    // S275: lustro nie moze byc czarne bez srodowiska - jasny kolor + metalness 0.92; scene.js podpina envMap
+    // (najpierw studio, potem probka CubeCamera odbijajaca wnetrze pomieszczenia).
+    mat = new THREE.MeshPhysicalMaterial({ color: 0xe6edf3, roughness: 0.04, metalness: 0.92, envMapIntensity: 1.0 });
+    mat.userData.isMirror = true;
   } else {
     // Laminat (gladki/matowy), kamien/beton, tkanina - proceduralne PBR.
     const spec = pbrSpec(md);
@@ -188,8 +192,21 @@ export function materialFor(el, grainOverride) {
       clearcoatRoughness: gloss ? 0.05 : (polished ? 0.15 : 0.28)
     });
   }
-  if (store.xray && !cleanMaterials) { mat.transparent = true; mat.opacity = 0.35; }
+  // S237: wykończenie lakier mat / połysk (pole elementu finish) — mat ~0.62, połysk ~0.14 + clearcoat.
+  // Lakier kryje strukturę: bez mapy roughness (gładka powłoka), normalna zostaje.
+  if (el && (el.finish === 'mat' || el.finish === 'gloss') && md && md.kind !== 'glass' && md.kind !== 'mirror') {
+    const fp = finishPbr(el.finish);
+    mat.roughness = fp.roughness;
+    mat.clearcoat = fp.clearcoat;
+    mat.clearcoatRoughness = fp.clearcoatRoughness;
+    if (mat.roughnessMap) { mat.roughnessMap = null; mat.metalnessMap = null; }
+    mat.needsUpdate = true;
+  }
+  if (store.xray && !cleanMaterials) {
+    // S275: X-ray to podglad edycji - w Prezentacji materialy zostaja nieprzezroczyste.
+    if (store.workMode !== 'presentation') { mat.transparent = true; mat.opacity = 0.35; }
+  }
   // Stabilna nazwa materialu - klucz grupowania w eksporcie GLB/FBX (tekstury uslojenia).
-  mat.name = md ? (md.id + (md.kind === 'wood' ? ':' + grainDeg : '')) : 'default';
+  mat.name = md ? (md.id + (md.kind === 'wood' ? ':' + grainDeg : '') + (el && (el.finish === 'mat' || el.finish === 'gloss') ? ':' + el.finish : '')) : 'default';
   return mat;
 }

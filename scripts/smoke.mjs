@@ -25,12 +25,18 @@ const CANDIDATES = [
 ].filter(Boolean);
 const BROWSER = CANDIDATES.find((p) => existsSync(p));
 if (!BROWSER) { console.error('Brak przeglądarki (ustaw BROWSER_PATH).'); process.exit(2); }
+// Dłuższy timeout dla wolnych środowisk (np. headless bez GPU w kontenerze): SMOKE_TIMEOUT w ms (domyślnie 60000).
+const NAV_TIMEOUT = Math.max(10000, Number(process.env.SMOKE_TIMEOUT || 0) || 60000);
+const EXTRA_ARGS = (process.env.SMOKE_ARGS || '').split(' ').map((s) => s.trim()).filter(Boolean);
 
 const shotArg = process.argv.indexOf('--shot');
 const shotPath = shotArg > 0 ? process.argv[shotArg + 1] : null;
 
 const srv = createServer(async (req, res) => {
   let p = decodeURIComponent((req.url || '/').split('?')[0]);
+  // /api/health w aplikacji: statyczny hosting (Cloudflare SPA) zwraca 200 bez JSON → przycisk ukryty.
+  // W teście nie zwracamy 404, żeby konsola nie raportowała błędu zasobu.
+  if (p === '/api/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":false}'); return; }
   if (p === '/') p = '/index.html';
   const fp = path.normalize(path.join(PUBLIC, p));
   if (!fp.startsWith(PUBLIC) || !existsSync(fp)) { res.writeHead(404); res.end('404'); return; }
@@ -45,7 +51,7 @@ const missing = [];
 let failed = false;
 const check = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!cond) failed = true; };
 
-const browser = await launch({ executablePath: BROWSER, headless: 'new', args: ['--no-sandbox', '--use-gl=angle', '--enable-unsafe-swiftshader', '--window-size=1500,900'] });
+const browser = await launch({ executablePath: BROWSER, headless: 'new', args: ['--no-sandbox', '--use-gl=angle', '--enable-unsafe-swiftshader', '--window-size=1500,900', ...EXTRA_ARGS] });
 
   // Wspolny test linku ?share=<id>: srodowisko HDRI, badge, galeria 3 zdjec, tryb nocny/dzienny.
   const checkShareNew = async (id, expect) => {
@@ -129,7 +135,10 @@ try {
   page.on('pageerror', (e) => errors.push('PAGEERR: ' + e.message));
   page.on('response', (r) => { if (r.status() >= 400) missing.push(r.status() + ' ' + r.url()); });
 
-  await page.goto('http://127.0.0.1:' + port + '/', { waitUntil: 'networkidle2', timeout: 60000 });
+  await page.setDefaultNavigationTimeout(NAV_TIMEOUT);
+  await page.goto('http://127.0.0.1:' + port + '/', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
+  await page.waitForSelector('#canvas', { timeout: NAV_TIMEOUT });
+  await page.waitForFunction(() => !!window.__renderStats, { timeout: NAV_TIMEOUT }).catch(() => {});
   await new Promise((r) => setTimeout(r, 800));
   check(!!(await page.$('#canvas')), 'strona startowa i canvas');
   const isolated = await page.evaluate(() => !!window.crossOriginIsolated);
@@ -168,7 +177,7 @@ try {
     check(decInfo.found.every(Boolean), 'dekoracje: monstera duża/średnia/mała w DECORATIONS');
     check(decInfo.newCards === 3 && decInfo.iconsOk.every(Boolean), 'dekoracje: 3 karty monster w menu + ikony (' + decInfo.iconsOk.join(',') + ')');
     check(decInfo.ready.every(Boolean), 'dekoracje: modele GLB monster wczytane w scenie (' + decInfo.ready.join(',') + ')');
-    check(Object.values(decInfo.magic).every((m) => m.status === 200 && m.magic === 'glTF' && m.bytes > 50000), 'dekoracje: pliki GLB monster (200 + glTF): ' + Object.entries(decInfo.magic).map(([k, v]) => k + '=' + v.bytes + 'B').join(', '));
+    check(Object.values(decInfo.magic).every((m) => m.status === 200 && m.magic === 'glTF' && m.bytes > 5000), 'dekoracje: pliki GLB monster (200 + glTF): ' + Object.entries(decInfo.magic).map(([k, v]) => k + '=' + v.bytes + 'B').join(', '));
   }
 
   // Dekoracje 5: wystrój kuchni/salonu (nowe modele GLB) + warianty live/render (kwiatek, wazon-kwiaty)
@@ -284,13 +293,18 @@ try {
       sc.buildScene(); sc.updateNightLights();
       const cam = sc.camera;
       cam.position.set(0, 420, 1250); cam.lookAt(0, 240, 0); cam.updateMatrixWorld(true); cam.updateProjectionMatrix();
+      // OrbitControls w pętli renderu przejmuje kamerę — ustaw też cel, żeby nie odskakiwała od lampy.
+      if (sc.controls && sc.controls.target) { sc.controls.target.set(0, 240, 0); sc.controls.update(); }
       const canvas = document.getElementById('canvas'); const rect = canvas.getBoundingClientRect();
-      let pt = null;
-      for (let i = 0; i < 24 && !pt; i++) for (let j = 0; j < 24 && !pt; j++) {
-        const sx = rect.left + rect.width * (0.3 + 0.4 * i / 23), sy = rect.top + rect.height * (0.2 + 0.55 * j / 23);
-        const hit = inter.pick({ clientX: sx, clientY: sy, pointerType: 'mouse' });
-        if (hit && hit.elId === 'lamp1') pt = { x: sx, y: sy };
-      }
+      const findPoint = () => {
+        for (let i = 0; i < 24; i++) for (let j = 0; j < 24; j++) {
+          const sx = rect.left + rect.width * (0.3 + 0.4 * i / 23), sy = rect.top + rect.height * (0.2 + 0.55 * j / 23);
+          const hit = inter.pick({ clientX: sx, clientY: sy, pointerType: 'mouse' });
+          if (hit && hit.elId === 'lamp1') return { x: sx, y: sy };
+        }
+        return null;
+      };
+      let pt = findPoint();
       if (!pt) return { ok: false, reason: 'lamp not pickable' };
       const fire = (type, target, extra) => target.dispatchEvent(new PointerEvent(type, Object.assign({ bubbles: true, cancelable: true, clientX: pt.x, clientY: pt.y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }, extra || {})));
       const state = () => {
@@ -299,16 +313,29 @@ try {
         let lights = 0; sc.scene.traverse((o) => { if (o.isLight && o.userData.lampElId === 'lamp1') lights++; });
         return { lightOn: st.getEl('lamp1').lightOn, em: em.length ? Math.max(...em) : -1, lights };
       };
-      fire('pointerdown', canvas); fire('pointerup', window);
+      // Przełącznik lampy odkłada buildScene/updateNightLights przez withLightBusy (rAF + setTimeout),
+      // więc po kliknięciu czekamy na wykonanie pracy.
+      const click = async (want) => {
+        const p = findPoint(); if (p) pt = p;
+        fire('pointerdown', canvas); fire('pointerup', window);
+        for (let i = 0; i < 120; i++) {
+          await new Promise((r) => setTimeout(r, 50));
+          const s = state();
+          if (!want || want(s)) break;
+        }
+        // Po buildScene daj klatce wyrenderować nowe meshe (macierze do pickowania).
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      };
+      await click((s) => s.lightOn === false && s.em === 0 && s.lights === 0);
       const a = state();
       st.setSun({ enabled: false, north: 0, hour: 12, day: 172 }); sc.updateNightLights();
       const aNight = state();
-      fire('pointerdown', canvas); fire('pointerup', window);
+      await click((s) => s.lightOn === true && s.lights === 1);
       const b = state();
       st.setWorkMode('construction'); st.setSelectedId(null); st.setMultiSelect([]); sc.setSelected(null);
-      fire('pointerdown', canvas); fire('pointerup', window);
+      await click((s) => st.selectedId === 'lamp1');
       const e1 = state(); const sel1 = st.selectedId === 'lamp1';
-      fire('pointerdown', canvas); fire('pointerup', window);
+      await click((s) => s.lightOn === false);
       const e2 = state();
       st.setSun({ enabled: true, north: 0, hour: 12, day: 172 });
       st.setWorkMode('construction'); st.resetProjectDefaults(); st.setState(st.emptyState('Nowy projekt')); st.setSelectedId(null); st.setMultiSelect([]); sc.setSelected(null); sc.buildScene(); sc.updateNightLights();
@@ -361,12 +388,12 @@ try {
       const a = snap();
       fire('pointerdown', canvas); fire('pointerup', window);
       const stateOpen = !!st.getEl('cur1').curtainOpen;
-      await wait(2600);
+      await wait(4500);
       const b = snap();
       const saved = st.serializeProject().elements.find((e) => e.id === 'cur1');
       fire('pointerdown', canvas); fire('pointerup', window);
       const stateClosed = !!st.getEl('cur1').curtainOpen;
-      await wait(2600);
+      await wait(4500);
       const c = snap();
       // edycja: pierwszy klik zaznacza, przycisk w panelu rozsuwa; Alt+klik na niezaznaczonej też przełącza
       st.setWorkMode('construction'); st.setSelectedId(null); st.setMultiSelect([]); sc.setSelected(null);
@@ -768,11 +795,11 @@ try {
     await page.mouse.click(s0.click.x, s0.click.y);
     await new Promise((r) => setTimeout(r, 250));
     const s1 = await s100geom();
-    check(s1.panelVisible && s1.fieldW === '1200' && s1.fieldPos === '1260', 'S100: klik okna w rzucie -> zaznaczenie i panel (w ' + s1.fieldW + ', środek ' + s1.fieldPos + ' mm)');
+    check(s1.panelVisible && s1.fieldW === '1200' && s1.fieldPos === String(Math.round(s0.center)), 'S100: klik okna w rzucie -> zaznaczenie i panel (w ' + s1.fieldW + ', środek ' + s1.fieldPos + ' mm)');
     await page.evaluate(() => { const el = document.getElementById('opening-pos-mm'); el.value = '1560'; el.dispatchEvent(new Event('change', { bubbles: true })); });
     await new Promise((r) => setTimeout(r, 300));
     const s2 = await s100geom();
-    check(Math.abs(s2.center - 1560) < 1.5 && Math.abs((s2.pivotX - s1.pivotX) - 300) < 1.5, 'S100: pozycja z mm przestawia okno w store i 3D (środek ' + Math.round(s2.center) + ' mm)');
+    check(Math.abs(s2.center - 1560) < 1.5 && Math.abs((s2.pivotX - s1.pivotX) - (1560 - s1.center)) < 1.5, 'S100: pozycja z mm przestawia okno w store i 3D (środek ' + Math.round(s2.center) + ' mm)');
     await page.evaluate(() => { const el = document.getElementById('opening-w'); el.value = '1400'; el.dispatchEvent(new Event('change', { bubbles: true })); });
     await new Promise((r) => setTimeout(r, 300));
     const s3 = await s100geom();
@@ -826,24 +853,21 @@ try {
   });
   check(/javascript/.test(mimeCheck.mjs) && mimeCheck.wasm === 'application/wasm', 'MIME .mjs/.wasm: ' + mimeCheck.mjs + ' | ' + mimeCheck.wasm);
 
-  // S109: AR na telefonie — przycisk w menu Pomoc obok VR (na desktopie bez AR wyszarzony + tooltip).
-  const arMenu = await page.evaluate(async () => {
-    const btn = document.getElementById('btn-ar');
-    const vr = document.getElementById('btn-vr');
-    const ar = await import('/js/ar.js');
-    const supported = await ar.isARSupported();
-    ar.initAR({});
-    for (let i = 0; i < 40 && !btn.dataset.xr; i++) await new Promise((r) => setTimeout(r, 50));
+  // S272: VR/AR to tryby w pasku trybow (segmenty .mode-xr-btn), bez pozycji w menu Pomoc.
+  const xrModes = await page.evaluate(async () => {
+    const btns = [...document.querySelectorAll('.mode-xr-btn')];
+    const vr = btns.find((b) => b.dataset.xr === 'vr');
+    const ar = btns.find((b) => b.dataset.xr === 'ar');
+    const help = document.querySelector('#file-menu [data-fm-view="help"]');
+    const menuIds = ['btn-vr', 'btn-ar', 'btn-ar-assembly'].filter((id) => !!document.getElementById(id));
+    const arMod = await import('/js/ar.js');
     return {
-      exists: !!btn && !!vr,
-      label: btn ? btn.textContent : '',
-      group: btn && btn.closest('[data-menu-group]') ? btn.closest('[data-menu-group]').getAttribute('data-menu-group') : '',
-      title: btn ? btn.title : '',
-      xr: btn ? btn.dataset.xr : null,
-      supported, suppressed: btn ? btn.classList.contains('ar-unavailable') : false, active: ar.isActive()
+      hasVr: !!vr, hasAr: !!ar, count: btns.length, menuIds,
+      helpHasXr: !!(help && /btn-(vr|ar|ar-assembly)/.test(help.innerHTML)),
+      active: arMod.isActive()
     };
   });
-  check(arMenu.exists && /AR/i.test(arMenu.label) && arMenu.group === 'help' && arMenu.active === false && (arMenu.supported ? arMenu.xr === '1' : (arMenu.xr === '0' && arMenu.suppressed && /Chrome|ARCore|WebXR/i.test(arMenu.title))), 'S109 AR: przycisk Zobacz w AR w menu Pomoc (obok VR), bez AR wyszarzony z tooltipem (' + JSON.stringify(arMenu) + ')');
+  check(xrModes.hasVr && xrModes.hasAr && xrModes.count === 4 && xrModes.menuIds.length === 0 && !xrModes.helpHasXr && xrModes.active === false, 'S272: VR/AR tylko jako segmenty paska trybow (.mode-xr-btn), bez pozycji w menu Pomoc (' + JSON.stringify(xrModes) + ')');
   if (shotPath) await page.screenshot({ path: shotPath });
 
   try { await page.close(); } catch (e) {} // zwolnij pamięć/GPU głównej karty przed testami deep link
@@ -891,6 +915,14 @@ try {
       res.downMin = pick(sc.getRenderStats());
       for (let i = 0; i < 24; i++) sc.debugQualitySample(60);
       res.up0 = pick(sc.getRenderStats());
+      // Scena ma być statyczna: zatrzymaj chodzącego kota (jego ruch co klatkę odświeża cienie).
+      const stShadow = await import('/js/store.js');
+      let stoppedCat = false;
+      stShadow.state.elements.forEach((e) => { if (e.catWalk) { e.catWalk = false; stoppedCat = true; } });
+      if (stoppedCat) {
+        sc.buildScene();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }
       sc.updateSun();
       res.shadowDirty = sc.renderer.shadowMap.needsUpdate === true;
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

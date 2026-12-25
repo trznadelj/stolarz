@@ -21,7 +21,11 @@ const ALIASES = {
 };
 const SPECIAL = {
   parter: { kind: 'parter', name: 'Parter' },
-  'mieszkanie-blok': { kind: 'mieszkanie', name: 'Mieszkanie w bloku' }
+  'mieszkanie-blok': { kind: 'mieszkanie', name: 'Mieszkanie w bloku' },
+  // S241 TYMCZASOWY PRZYKŁAD: kuchnia w U (3 ściany) — film 13 v4 (do usunięcia razem z demo w app.js).
+  'kuchnia-u': { kind: 'kuchnia-u', name: 'Kuchnia w U (3 ściany)' },
+  // S244: NOWY PRZYKŁAD: kuchnia szałwiowa w U (fronty shaker m-sage18, blat dąb 40 mm, podłoga marmur 60×120).
+  'kuchnia-szawlowa': { kind: 'kuchnia-szawlowa', name: 'Kuchnia szałwiowa (U)' }
 };
 
 export function slugifyDemo(name) {
@@ -35,6 +39,8 @@ export function demoSlugForName(name) {
   if (!name) return '';
   if (name === 'Parter' || name === 'Parter - dom') return 'parter';
   if (name === 'Mieszkanie w bloku') return 'mieszkanie-blok';
+  if (name === 'Kuchnia w U (3 ściany)') return 'kuchnia-u'; // S241 TYMCZASOWY PRZYKŁAD
+  if (name === 'Kuchnia szałwiowa (U)') return 'kuchnia-szawlowa'; // S244
   return slugifyDemo(name);
 }
 

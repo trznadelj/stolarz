@@ -441,7 +441,7 @@ function optionsHTML(list, selected) {
 }
 function fieldRow(label, id, val, min, max, step, unit, extra) {
   return '<label class="kd-field"><span>' + esc(label) + (unit ? ' (' + esc(unit) + ')' : '') + '</span><input id="' + id + '" type="number" value="' + fmt(val) + '"' +
-    (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' step="' + (step || 10) + '"' + (extra || '') + '></label>';
+    (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' step="' + (step || 10) + '"' + (extra || '') + ' inputmode="decimal" enterkeyhint="done"></label>';
 }
 
 function presetOptionsHTML() {
@@ -517,7 +517,7 @@ function leftHTML(cfg, lay) {
     const sel = i === selectedSection ? ' sel' : '';
     s += '<div class="kt-row cb-sec-row' + sel + '" data-sec="' + i + '">' +
       '<div class="kt-row-top"><span class="kt-num">▦ P' + (i + 1) + '</span><span class="kt-name">' + esc(T('cb.section')) + ' ' + (i + 1) + '</span></div>' +
-      '<div class="kt-row-ctrl"><input class="kt-w cb-sec-w" type="number" data-sec-w="' + i + '" value="' + fmt(sec.width) + '" min="120" max="6000" step="10" title="' + esc(T('cb.secWidth')) + '"><span class="kt-unit">mm</span>' +
+      '<div class="kt-row-ctrl"><input class="kt-w cb-sec-w" type="number" data-sec-w="' + i + '" value="' + fmt(sec.width) + '" min="120" max="6000" step="10" title="' + esc(T('cb.secWidth')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>' +
       '<button type="button" data-act="dup-sec" data-sec="' + i + '" title="' + esc(T('cb.dupSection')) + '">⧉</button>' +
       '<button type="button" data-act="del-sec" data-sec="' + i + '" title="' + esc(T('cb.delSection')) + '" class="danger"' + (cfg.sections.length <= 1 ? ' disabled' : '') + '>✕</button></div></div>';
   });
@@ -538,15 +538,15 @@ function leftHTML(cfg, lay) {
 function modRowHTML(si, mod, idx, count) {
   const t = mod.type;
   let ctrl = '';
-  if (t === 'space') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="0" max="4500" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
-  else if (t === 'drawer-inner') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="60" max="600" step="10" title="' + esc(T('cb.mod.height')) + '"><span class="kt-unit">mm</span>';
-  else if (t === 'rod') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="30" max="200" step="10" title="' + esc(T('cb.mod.height')) + '"><span class="kt-unit">mm</span>';
+  if (t === 'space') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="0" max="4500" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
+  else if (t === 'drawer-inner') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="60" max="600" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
+  else if (t === 'rod') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="30" max="200" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
   else if (t === 'cargo') {
-    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="160" max="1600" step="10" title="' + esc(T('cb.mod.height')) + '"><span class="kt-unit">mm</span>';
-    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="count" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.count || 1) + '" min="1" max="2" step="1" title="' + esc(T('cb.mod.count')) + '"><span class="kt-unit">' + esc(T('cb.mod.count')) + '</span>';
+    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="160" max="1600" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
+    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="count" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.count || 1) + '" min="1" max="2" step="1" title="' + esc(T('cb.mod.count')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + esc(T('cb.mod.count')) + '</span>';
   } else if (t === 'drawer') {
-    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="0" max="2000" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
-    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="count" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.count || 1) + '" min="1" max="8" step="1" title="' + esc(T('cb.mod.drawers')) + '"><span class="kt-unit">' + esc(T('cb.mod.drawers')) + '</span>';
+    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="0" max="2000" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
+    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="count" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.count || 1) + '" min="1" max="8" step="1" title="' + esc(T('cb.mod.drawers')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + esc(T('cb.mod.drawers')) + '</span>';
   } else if (t === 'shelf-half') {
     ctrl += '<select class="cb-mod-sel" data-field="half" data-mid="' + esc(mod.id) + '" title="' + esc(T('cb.mod.half')) + '">' +
       optionsHTML([{ value: 'width', label: T('cb.mod.half.width') }, { value: 'depth', label: T('cb.mod.half.depth') }], mod.half || 'width') + '</select>';
@@ -594,6 +594,12 @@ function rightHTML(cfg, lay) {
     if (ds.count && ds.rows === 2) {
       s += fieldRow(T('cb.doorsSplit') + ' — ' + T('cb.doorsSplitAuto'), 'cb-door-split', ds.splitH, 0, lay.H, 10, 'mm');
       if (laySec && laySec.w) s += '<div class="kd-note">' + esc(T('cb.doorRows2') + ': ' + fmt((lay.doorAreaH / 2)) + ' / ' + fmt((lay.doorAreaH / 2)) + ' mm') + '</div>';
+    }
+    // S276: fronty szuflad nakladane albo wpuszczone (inset) - pokaz gdy w meblu sa szuflady
+    const hasFrontDrawers = cfg.sections.some((sec) => (sec.modules || []).some((m) => m && m.type === 'drawer'));
+    if (hasFrontDrawers) {
+      s += '<label class="kd-field"><span>' + esc(T('a.drawerMount')) + '</span><select id="cb-drawer-mount">' +
+        optionsHTML([{ value: 'external', label: T('a.drawer.external') }, { value: 'inset', label: T('a.drawer.inset') }], cfg.drawerMount === 'inset' ? 'inset' : 'external') + '</select></label>';
     }
     s += '</div>';
   }
@@ -954,6 +960,7 @@ function onHostChange(e) {
   if (id === 'cb-mat-body') { cfg.materialId = el.value; renderAll(); return; }
   if (id === 'cb-mat-front') { cfg.doorMaterialId = el.value; renderAll(); return; }
   if (id === 'cb-back-type') { cfg.back.type = el.value === 'board' ? 'board' : 'mdf'; renderAll(); return; }
+  if (id === 'cb-drawer-mount') { cfg.drawerMount = el.value === 'inset' ? 'inset' : 'external'; renderAll(); return; }
   if (id === 'cb-slide-leaves') { cfg.sliding.leaves = clampNum(el.value, cfg.sliding.leaves, 2, 4); renderAll(); return; }
   if (id === 'cb-slide-system') { cfg.sliding.system = el.value; renderAll(); return; }
   if (id === 'cb-slide-mirror') { cfg.sliding.mirrorLeaf = clampNum(el.value, 0, 0, 4); renderAll(); return; }

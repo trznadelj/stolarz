@@ -1,17 +1,26 @@
 import { t, getLang } from './i18n.js';
-import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, holeSizeText, panelNrPadded, HOLE_TYPE_COLORS } from './drilling.js';
+import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, panelNrPadded, HOLE_TYPE_COLORS, holeTypeMonoColor } from './drilling.js';
 import { buildBTL, buildWoodWop, buildTCN, buildGCode, cncFileName } from './cnc.js';
 import { edgeBandHTMLFromRows, hardwareCatalogByTypeFromRows, runnerListHTMLFromRows, assemblyExplodedSVGFromRows, panelLabelsHTMLFromRows } from './production.js';
 import { panelWorkingDrawingSVG } from './working-drawing.js';
 import { buildDiagramParts, renderAssemblySVG, partsBounds, partJoinPoints } from './assembly-diagram.js';
 import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
+import { jointCompareHTML } from './assembly-joints.js';
+import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ikeaStepCardHTML, ruleIconSVG, goodPracticeHTML, stepTipsHTML } from './assembly-ikea.js';
 
 (function () {
+  // Tryb druku (?print=1): dokument A4 czarno-biały (okładka, BOM, kroki, mapy wierceń, lista kontrolna).
+  var QS = new URLSearchParams(location.search || '');
+  var PRINT = QS.get('print') === '1' || location.hash === '#print';
+  var PRINT_REV = (QS.get('rev') || 'A').slice(0, 12);
+  if (PRINT) document.body.classList.add('print-doc');
   var raw = localStorage.getItem('stolarz_assembly_data');
   var data = null;
   try { data = raw ? JSON.parse(raw) : null; } catch (e) {}
   var content = document.getElementById('content');
   var metaEl = document.getElementById('meta');
+  var lang = getLang();
+  function stripEmoji(s) { return String(s == null ? '' : s).replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ''); }
   function tf(key, vars) {
     var s = t(key);
     if (vars) Object.keys(vars).forEach(function (k) { s = s.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k])); });
@@ -23,7 +32,11 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
   if (h1El) h1El.textContent = '📘 ' + t('asm.title');
   var printBtn = document.getElementById('print');
   if (printBtn) printBtn.textContent = '🖨 ' + t('asm.print');
-  if (printBtn) printBtn.onclick = function () { window.print(); };
+  if (printBtn) printBtn.onclick = function () {
+    if (PRINT) { window.print(); return; }
+    // S220: druk zawsze czarno-biały (dokument A4 bez ciemnych teł)
+    location.href = location.pathname + '?print=1&rev=' + encodeURIComponent(PRINT_REV);
+  };
   if (!data || !Array.isArray(data.rows) || !data.rows.length) {
     metaEl.textContent = t('asm.noData');
     return;
@@ -37,9 +50,100 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
 
   // ---- części z geometrią (do rysowania) — z realnym położeniem części skrzyń szuflad ----
   var parts = buildDiagramParts(rows);
+  // S226: na okładce i rysunku „Gotowe” przy zamkniętych frontach nie rysujemy wewnętrznych półek/drążka
+  // (malowanie ścianek bez bufora głębi potrafi „przebić” je przez duże skrzydła drzwi).
+  var hasDoors = rows.some(function (r) { return r.elType === 'door' || /^drzwi|^door/i.test(r.name || ''); });
+  var coverParts = hasDoors ? parts.filter(function (p) { return !/^półka|^shelf|^drążek|^hanging rail/i.test(p.name || ''); }) : parts;
+  // S170: litery płyt (A, B, C… wg kolejności P01..Pxx z BOM) — używane w krokach i wierceniu
+  var letters = buildLetters(rows);
 
   function furnOf(r) { return r.furniture && r.furniture !== '-' ? r.furniture : t('asm.otherGroup'); }
   var steps = buildAssemblySteps(rows, { hardware: hw });
+  var rememberHtml = goodPracticeHTML();
+
+  // ---- tryb druku (B&W): narzędzia/okucia na krok, okładka, lista kontrolna ----
+  var TOOL_BY_HOLE = {
+    'confirmat-face': 'wiertło Ø8 mm (lico)',
+    'confirmat-edge': 'wiertło Ø5 mm (krawędź)',
+    'dowel': 'wiertło Ø8 mm, kołki',
+    'eccentric-cam': 'frez Ø15 mm (lico, gł. 14 mm)',
+    'eccentric-face': 'wiertło Ø5 mm (lico, gł. 12 mm)',
+    'eccentric-tunnel': 'wiertło Ø8 mm (krawędź, gł. 34 mm)',
+    'through-face': 'wiertło Ø4 mm',
+    'through-edge': 'wiertło Ø4 mm',
+    'hinge-cup': 'śednik Ø35 mm (zawias puszkowy)',
+    'hinge-screw': 'wkrętak PZ2',
+    'hinge-plate': 'wiertło Ø10 mm',
+    'hinge-plate-10': 'wiertło Ø10 mm',
+    'hinge-clamp': 'wkrętak PZ2',
+    'runner': 'wiertło Ø5 mm (gł. 12 mm)',
+    'handle': 'wiertło Ø5 mm',
+    'groove': 'piła rowkująca / frez Ø4 mm',
+    'system32': 'bolce podpółkowe Ø5 mm (system 32)'
+  };
+  var TOOL_BY_STEP = {
+    prep: 'wkrętarka (wiertarko-wkrętarka), kątownik, młotek gumowy, ściski stolarskie, poziomica',
+    guides: 'wiertarka, wkrętarka, wiertło Ø5 mm, wkręty 4×16, poziomica (prowadnice równolegle do krawędzi)',
+    carcass: 'młotek gumowy, kątownik, ściski stolarskie',
+    shelves: 'bolce podpółkowe (4 szt. na półkę)',
+    back: 'młotek gumowy lub wkrętarka (konfirmaty)',
+    drawers: 'wkrętarka, kątownik, ściski',
+    drawer: 'wkrętarka, kątownik, ściski',
+    fronts: 'wkrętak, poziomica, regulacja zawiasów',
+    insertDrawers: 'wkrętak, prowadnice',
+    handles: 'szablon rozstawu uchwytów, wkrętak',
+    legs: 'klucz imbusowy lub wkrętarka, poziomica',
+    finish: 'poziomica, klucz do regulacji nóżek, ściereczka'
+  };
+  function stepExtraHtml(s) {
+    var cnt = {}, order = [];
+    (s.rows || []).forEach(function (r) {
+      (r.holes || []).forEach(function (h) {
+        if (h.type === 'system32' || h.type === 'cutout' || h.type === 'groove') return;
+        if (!cnt[h.type]) { cnt[h.type] = 0; order.push(h.type); }
+        cnt[h.type]++;
+      });
+    });
+    var tools = [], seen = {};
+    order.forEach(function (tp) { var tx = TOOL_BY_HOLE[tp]; if (tx && !seen[tx]) { seen[tx] = true; tools.push(tx); } });
+    if (TOOL_BY_STEP[s.key]) tools.push(TOOL_BY_STEP[s.key]);
+    var hwList = order.map(function (tp) { return holeTypeLabel(tp, lang) + ' ×' + cnt[tp]; }).join(', ');
+    if (!tools.length && !hwList) return '';
+    var out = '<div class="pr-step-extra">';
+    if (tools.length) out += '<div class="pr-tools"><b>Narzędzia:</b> ' + esc(tools.join(', ')) + '</div>';
+    if (hwList) out += '<div class="pr-hw"><b>Okucia (otwory) w kroku:</b> ' + esc(hwList) + '</div>';
+    out += '</div>';
+    return out;
+  }
+  function coverHtml() {
+    var bb = partsBounds(parts);
+    var dims = data.dims || (Math.round(bb.w) + ' × ' + Math.round(bb.h) + ' × ' + Math.round(bb.d) + ' mm');
+    var dateStr = '';
+    try { dateStr = new Date().toLocaleDateString(getLang() === 'en' ? 'en-GB' : 'pl-PL'); } catch (e) { dateStr = new Date().toISOString().slice(0, 10); }
+    var figs = coverParts.length ? renderAssemblySVG({ parts: coverParts, highlight: [], mode: 'assembled', mono: true, labels: false, showDims: false }) : '';
+    var cover = '<section class="pr-cover">'
+      + '<div class="pr-cover-top"><span class="pr-kicker">' + esc(String(t('asm.title')).toUpperCase()) + '</span><span class="pr-rev">rev. ' + esc(PRINT_REV) + '</span></div>'
+      + '<h1 class="pr-cover-title">' + esc(data.name || 'Mebel') + '</h1>'
+      + (data.subtitle ? '<p class="pr-cover-sub">' + esc(data.subtitle) + '</p>' : '')
+      + (figs ? '<div class="pr-cover-fig">' + figs + '</div>' : '')
+      + '<div class="pr-cover-meta">' + esc(dims) + ' &nbsp;·&nbsp; ' + esc(tf('asm.metaParts', { n: rows.length })) + ' &nbsp;·&nbsp; ' + esc(dateStr) + ' &nbsp;·&nbsp; rev. ' + esc(PRINT_REV) + '</div>'
+      + '</section>';
+    return cover;
+  }
+  function checklistHtml() {
+    var out = '<section class="pr-section pr-checklist">';
+    out += '<h2><span class="pr-num">6.</span> ' + esc(t('asm.s170.doneTitle')) + '</h2>';
+    var fig = coverParts.length ? renderAssemblySVG({ parts: coverParts, highlight: [], mode: 'assembled', mono: true, labels: false, showDims: false }) : '';
+    if (fig) out += '<div class="pr-done-fig">' + fig + '</div>';
+    out += '<h3>' + esc(t('asm.s170.checkTitle')) + '</h3><div class="pr-check-grid">';
+    ['joints', 'square', 'back', 'moving', 'handles', 'level'].forEach(function (k) {
+      out += '<div class="pr-check-item"><span class="pr-cb"></span>' + esc(t('asm.s170.chk.' + k)) + '</div>';
+    });
+    out += '</div>';
+    out += '<div class="pr-safety">' + ruleIconSVG('wall').replace('class="rule-icon rule-wall"', 'class="safety-icon"') + '<div class="pr-safety-txt"><b>' + esc(t('asm.s170.safetyTitle')) + '</b><div>' + esc(t('asm.s170.safetyWall')) + '</div></div></div>';
+    out += '</section>';
+    return out;
+  }
 
   // ---- mapy wierceń (sekcja przed krokami montażu) ----
   var lang = getLang();
@@ -56,27 +160,20 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
     var holes = Array.isArray(r.holes) ? r.holes : [];
     if (!holes.length) return;
     holeTotal += holes.length;
-    drillPlates.push({ nr: r.nr, name: r.name, w: r.w, h: r.h, t: r.t, grain: grainOf(r), holes: holes });
+    drillPlates.push({ nr: r.nr, letter: letters[r.nr] || '', name: r.name, w: r.w, h: r.h, t: r.t, grain: grainOf(r), holes: holes, edges: r.edgeBanding, edgesText: r.edges });
   });
-  function sideText(h) {
-    if (h.side === 'edge') {
-      var d = { left: 'drill.side.left', right: 'drill.side.right', top: 'drill.side.top', bottom: 'drill.side.bottom' };
-      return t('drill.side.edge') + ' ' + (d[h.edge] ? t(d[h.edge]) : (h.edge || ''));
-    }
-    return t('drill.side.face') + (h.faceSign < 0 ? ' (tył)' : '');
-  }
   var drillHtml = '<div class="card" id="drill-section"><h2>🔩 ' + esc(t('drill.title')) + '</h2><p class="muted">' + esc(t('drill.intro')) + '</p>';
   if (!drillPlates.length) {
     drillHtml += '<p class="muted">' + esc(t('drill.noPanels')) + '</p></div>';
   } else {
-    var order = ['confirmat-face', 'confirmat-edge', 'eccentric-cam', 'eccentric-bolt', 'through-face', 'through-edge', 'hinge-cup', 'hinge-screw', 'hinge-plate', 'hinge-plate-10', 'hinge-clamp', 'handle', 'runner', 'dowel', 'groove', 'system32'];
+    var order = ['confirmat-face', 'confirmat-edge', 'eccentric-cam', 'eccentric-face', 'eccentric-tunnel', 'through-face', 'through-edge', 'hinge-cup', 'hinge-screw', 'hinge-plate', 'hinge-plate-10', 'hinge-clamp', 'handle', 'runner', 'dowel', 'groove', 'system32'];
     var present = {};
     drillPlates.forEach(function (p) { p.holes.forEach(function (h) { present[h.type] = (present[h.type] || 0) + 1; }); });
     drillHtml += '<p class="muted">' + esc(t('drill.summary').replace('{n}', drillPlates.length).replace('{h}', holeTotal)) + '</p>';
     drillHtml += '<div class="chips drill-legend">';
     order.forEach(function (tp) {
       if (!present[tp]) return;
-      drillHtml += '<span class="chip"><span class="dot" style="background:' + (HOLE_TYPE_COLORS[tp] || '#999') + '"></span>' + esc(holeTypeLabel(tp, lang)) + ' <b>' + present[tp] + '</b></span>';
+      drillHtml += '<span class="chip"><span class="dot" style="background:' + (PRINT ? holeTypeMonoColor(tp) : (HOLE_TYPE_COLORS[tp] || '#999')) + '"></span>' + esc(holeTypeLabel(tp, lang)) + ' <b>' + present[tp] + '</b></span>';
     });
     // Tabela wierteł (zbiorczo, wyliczona z danych drilling)
     var bitsMap = {};
@@ -95,7 +192,8 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
       drillHtml += '<table class="bits-table"><thead><tr><th>' + esc(t('drill.bits.bit')) + '</th><th class="r">' + esc(t('drill.bits.depth')) + '</th><th class="r">' + esc(t('drill.bits.count')) + '</th><th>' + esc(t('drill.bits.use')) + '</th></tr></thead><tbody>';
       bits.forEach(function (b) {
         var uses = Object.keys(b.types).map(function (tp) { return holeTypeLabel(tp, lang) + ' (' + b.types[tp] + ')'; }).join(', ');
-        drillHtml += '<tr><td><b>Ø' + b.dia + '</b></td><td class="r">' + b.depth + ' ' + esc(t('drill.mm')) + '</td><td class="r">' + b.count + '</td><td>' + esc(uses) + '</td></tr>';
+        var bitLabel = b.dia === 35 ? esc(t('drill.bits.forstner35')) : ('Ø' + b.dia);
+        drillHtml += '<tr><td><b>' + bitLabel + '</b></td><td class="r">' + b.depth + ' ' + esc(t('drill.mm')) + '</td><td class="r">' + b.count + '</td><td>' + esc(uses) + '</td></tr>';
       });
       drillHtml += '</tbody></table></div>';
     }
@@ -106,20 +204,10 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
       drillHtml += '<div class="card drill-plate">';
       drillHtml += '<div class="drill-head"><h3><span class="plate-nr">' + esc(panelNrPadded(p.nr)) + '</span> ' + esc(p.name) + '</h3>';
       drillHtml += '<div class="drill-meta muted">' + esc(t('drill.dims')) + ': ' + Math.round(p.w) + ' × ' + Math.round(p.h) + ' × ' + Math.round(p.t) + ' ' + esc(t('drill.mm')) + (p.grain === 0 || p.grain === 90 ? ' · ' + esc(t('drill.grain')) + ': ' + esc(t(p.grain === 0 ? 'drill.grainH' : 'drill.grainV')) : '') + '</div>';
-      drillHtml += '<button class="drill-dxf-one" data-pi="' + pi + '">⬇ ' + esc(t('drill.dxfOne')) + '</button></div>';
-      drillHtml += '<div class="lico-info"><b>' + esc(t('drill.faceSide')) + '</b> — ' + esc(t('drill.faceNote')) + '</div>';
-      drillHtml += drillMapSVG(p, t, lang);
-      drillHtml += '<table class="drill-table"><thead><tr><th>' + esc(t('drill.col.nr')) + '</th><th>' + esc(t('drill.col.type')) + '</th><th>' + esc(t('drill.col.size')) + '</th><th>' + esc(t('drill.col.side')) + '</th><th class="r">' + esc(t('drill.col.x')) + '</th><th class="r">' + esc(t('drill.col.y')) + '</th></tr></thead><tbody>';
-      var rowNo = 0, sysCount = 0, sysSide = '';
-      p.holes.forEach(function (h) {
-        if (h.type === 'system32') { sysCount++; if (!sysSide) sysSide = sideText(h); return; }
-        rowNo++;
-        drillHtml += '<tr><td>' + rowNo + '</td><td>' + esc(holeTypeLabel(h.type, lang)) + '</td><td>' + esc(holeSizeText(h)) + '</td><td>' + esc(sideText(h)) + '</td><td class="r">' + (Math.round(h.x * 10) / 10) + '</td><td class="r">' + (Math.round(h.y * 10) / 10) + '</td></tr>';
-      });
-      if (sysCount) {
-        drillHtml += '<tr><td>Σ</td><td>' + esc(holeTypeLabel('system32', lang)) + ': ' + sysCount + ' ' + (lang === 'en' ? 'holes' : 'otworów') + '</td><td>Ø5 × 12</td><td>' + esc(sysSide) + '</td><td class="r">—</td><td class="r">—</td></tr>';
-      }
-      drillHtml += '</tbody></table></div>';
+      drillHtml += '<button class="drill-dxf-one" data-pi="' + pi + '">' + esc(t('drill.dxfOne')) + '</button></div>';
+      drillHtml += '<div class="pr-drill-head"><span class="pr-letter">' + esc(p.letter) + '</span><span class="pr-drill-title">' + esc(t('n.panel')) + ' ' + esc(p.letter) + '</span></div>';
+      drillHtml += drillMapSVG(p, t, lang, { mono: PRINT });
+      drillHtml += '</div>';
     });
   }
   function dxfDownload(panel) {
@@ -135,7 +223,7 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
 
   // ---- widok diagramów: złożony / rozstrzelony (zapamiętany wybór) ----
   var viewMode = 'assembled';
-  try { var savedView = localStorage.getItem('stolarz_assembly_view'); if (savedView === 'assembled' || savedView === 'exploded') viewMode = savedView; } catch (e) {}
+  if (!PRINT) { try { var savedView = localStorage.getItem('stolarz_assembly_view'); if (savedView === 'assembled' || savedView === 'exploded') viewMode = savedView; } catch (e) {} }
   var diagViews = []; // per krok: gotowe SVG w obu widokach + legenda
   function dimsTextOf(groupParts) {
     var b = partsBounds(groupParts);
@@ -162,13 +250,16 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
     if (!order.length) return '';
     var out = '<div class="diag-legend diag-joins"><span class="muted">' + esc(t('asm.joinPoints')) + ':</span>';
     order.forEach(function (tp) {
-      out += '<span class="dleg dleg-join"><span class="dot" style="background:' + (HOLE_TYPE_COLORS[tp] || '#999') + '"></span>' + esc(holeTypeLabel(tp, lang)) + ' <b>' + counts[tp] + '</b></span>';
+      out += '<span class="dleg dleg-join"><span class="dot" style="background:' + (PRINT ? holeTypeMonoColor(tp) : (HOLE_TYPE_COLORS[tp] || '#999')) + '"></span>' + esc(holeTypeLabel(tp, lang)) + ' <b>' + counts[tp] + '</b></span>';
     });
     out += '</div>';
     return out;
   }
 
-  var html = '<div class="card"><h2>' + esc(t('asm.stepsTitle')) + '</h2>';
+  var stepsCards = '';
+  var hasCarcassStep = steps.some(function (s) { return s.key === 'carcass'; });
+  var jointCardDone = false;
+  var ikeaStepNo = 0;
   steps.forEach(function (s, i) {
     var view = null;
     if (s.group) {
@@ -178,8 +269,8 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
       if (groupParts.length) {
         var hlRows = rows.filter(function (r) { return hlSet[r.nr] && r.w && r.h; });
         view = {
-          assembled: renderAssemblySVG({ parts: groupParts, highlight: s.hl, mode: 'assembled', stepNo: i + 1 }),
-          exploded: renderAssemblySVG({ parts: groupParts, highlight: s.hl, mode: 'exploded', stepNo: i + 1 }),
+          assembled: renderAssemblySVG({ parts: groupParts, highlight: s.hl, mode: 'assembled', stepNo: i + 1, mono: PRINT }),
+          exploded: renderAssemblySVG({ parts: groupParts, highlight: s.hl, mode: 'exploded', stepNo: i + 1, mono: PRINT }),
           dims: dimsTextOf(groupParts),
           legend: stepLegendHtml(hlRows),
           joins: stepJoinHtml(groupParts, hlSet)
@@ -187,26 +278,42 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
         diagViews[i] = view;
       }
     }
-    html += '<div class="card step-card" data-step="' + i + '"><div><span class="step-no">' + (i + 1) + '</span><span class="step-title">' + esc(s.title) + '</span></div><p>' + esc(s.text) + '</p>';
-    if (view) {
-      html += '<div class="diag-tools">'
-        + '<div class="diag-view" role="group" aria-label="' + esc(t('asm.view.label')) + '">'
-        + '<button type="button" class="diag-view-btn" data-view="assembled">' + esc(t('asm.view.assembled')) + '</button>'
-        + '<button type="button" class="diag-view-btn" data-view="exploded">' + esc(t('asm.view.exploded')) + '</button>'
-        + '</div>'
-        + '<span class="muted diag-dims">' + esc(t('asm.overall')) + ': ' + esc(view.dims) + '</span>'
-        + '</div>'
-        + '<div class="diag-host" data-step="' + i + '">' + view[viewMode] + '</div>'
-        + view.legend + view.joins;
+    if (PRINT) {
+      // S170: karta kroku w stylu IKEA — wielki numer, krótki tytuł, duży rysunek izo z literami płyt,
+      // strzałki ruchu, łuk obrotu, kółko-zoom z okuciem i liczbą, linie wyrównania. Bez akapitów.
+      if (view) {
+        ikeaStepNo++;
+        stepsCards += ikeaStepCardHTML(s, ikeaStepNo, { parts: parts, letters: letters, index: i });
+      }
+    } else {
+      stepsCards += '<div class="card step-card" data-step="' + i + '"><div><span class="step-no">' + (i + 1) + '</span><span class="step-title">' + esc(s.title) + '</span></div><p>' + esc(s.text) + '</p>';
+      stepsCards += stepTipsHTML(s);
+      if (view) {
+        stepsCards += '<div class="diag-tools">'
+          + '<div class="diag-view" role="group" aria-label="' + esc(t('asm.view.label')) + '">'
+          + '<button type="button" class="diag-view-btn" data-view="assembled">' + esc(t('asm.view.assembled')) + '</button>'
+          + '<button type="button" class="diag-view-btn" data-view="exploded">' + esc(t('asm.view.exploded')) + '</button>'
+          + '</div>'
+          + '<span class="muted diag-dims">' + esc(t('asm.overall')) + ': ' + esc(view.dims) + '</span>'
+          + '</div>'
+          + '<div class="diag-host" data-step="' + i + '">' + view[viewMode] + '</div>'
+          + view.legend + view.joins;
+      }
+      stepsCards += '</div>';
     }
-    html += '</div>';
+    // S164: przekrój „Mimośród czy konfirmat?” tuż po kroku „Korpus” (HTML i PDF — wspólny stepsCards).
+    if (!jointCardDone && (s.key === 'carcass' || (!hasCarcassStep && i === 0))) {
+      stepsCards += jointCompareHTML({ mono: PRINT });
+      jointCardDone = true;
+    }
   });
-  html += '</div>';
-  html += '<div class="card"><h2>' + esc(t('asm.partsTitle')) + '</h2><table><thead><tr><th>' + esc(t('asm.col.nr')) + '</th><th>' + esc(t('asm.col.name')) + '</th><th>' + esc(t('asm.col.furniture')) + '</th><th class="r">' + esc(t('asm.col.width')) + '</th><th class="r">' + esc(t('asm.col.height')) + '</th><th class="r">' + esc(t('asm.col.thickness')) + '</th><th>' + esc(t('asm.col.material')) + '</th><th>' + esc(t('asm.col.edges')) + '</th></tr></thead><tbody>';
+  var partsTableHtml = '<table><thead><tr><th>' + esc(t('asm.col.nr')) + '</th><th>' + esc(t('asm.col.name')) + '</th><th>' + esc(t('asm.col.furniture')) + '</th><th class="r">' + esc(t('asm.col.width')) + '</th><th class="r">' + esc(t('asm.col.height')) + '</th><th class="r">' + esc(t('asm.col.thickness')) + '</th><th>' + esc(t('asm.col.material')) + '</th><th>' + esc(t('asm.col.edges')) + '</th></tr></thead><tbody>';
   rows.forEach(function (r) {
-    html += '<tr><td>' + esc(r.nr) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.furniture || '-') + '</td><td class="r">' + r.w + '</td><td class="r">' + r.h + '</td><td class="r">' + r.t + '</td><td>' + esc(r.mat) + '</td><td>' + esc(r.edges || '-') + '</td></tr>';
+    partsTableHtml += '<tr><td>' + esc(r.nr) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.furniture || '-') + '</td><td class="r">' + r.w + '</td><td class="r">' + r.h + '</td><td class="r">' + r.t + '</td><td>' + esc(r.mat) + '</td><td>' + esc(r.edges || '-') + '</td></tr>';
   });
-  html += '</tbody></table></div>';
+  partsTableHtml += '</tbody></table>';
+  var html = '<div class="card"><h2>' + esc(t('asm.stepsTitle')) + '</h2>' + stepsCards + '</div>'
+    + '<div class="card"><h2>' + esc(t('asm.partsTitle')) + '</h2>' + partsTableHtml + '</div>';
   // ---- dokumenty produkcyjne (okleiny / okucia / rysunek złożeniowy) ----
   var prodHtml = '<div class="card" id="prod-section"><h2>📄 ' + esc(t('prod.docsTitle')) + '</h2>';
   prodHtml += '<h3>' + esc(t('prod.edgeTitle')) + '</h3>' + edgeBandHTMLFromRows(rows);
@@ -220,6 +327,7 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
       prodHtml += '<div class="hw-pos muted">' + g.items.slice(0, 12).map(function (it) { return esc(it.nr) + ': ' + (Math.round(it.x * 10) / 10) + ', ' + (Math.round(it.y * 10) / 10); }).join(' · ') + (g.items.length > 12 ? ' …' : '') + '</div></div>';
     });
   }
+  prodHtml += '<p class="muted jc-hw-link"><a href="#joint-compare">' + esc(t('asm.jc.hwLink')) + '</a></p>';
   prodHtml += '<h3>' + esc(t('prod.assemblyTitle')) + '</h3>' + assemblyExplodedSVGFromRows(rows, { offset: 60 });
   prodHtml += '<h3>' + esc(t('prod.labelsTitle')) + '</h3><p class="muted">' + esc(t('prod.labelsHint')) + '</p><button id="labels-open">' + esc(t('prod.labelsBtn')) + '</button>';
   prodHtml += '</div>';
@@ -237,7 +345,42 @@ import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
   cncPanels.forEach(function (p, i) { cncHtml += '<option value="' + i + '">' + esc(panelNrPadded(p.nr) + ' ' + p.name) + '</option>'; });
   cncHtml += '</select><select id="cnc-fmt"><option value="btl">BTL</option><option value="woodwop">WoodWop</option><option value="tcn">TCN</option><option value="gcode">G-code</option><option value="svg">Rys. wykon. (SVG)</option></select><button id="cnc-one">⬇ ' + esc(t('cnc.download')) + '</button></div></div>';
 
-  content.innerHTML = drillHtml + prodHtml + cncHtml + html;
+  if (PRINT) {
+    var drillPrint = drillHtml.replace(/<h2>[^<]*<\/h2>/, '<h2><span class="pr-num">4.</span> ' + esc(t('asm.s170.drillTitle')) + '</h2>' + drillNoteHTML());
+    var bomParts = '<table class="pr-parts"><thead><tr><th>' + esc(t('asm.s170.boardLetter')) + '</th><th>Nr</th><th>Nazwa</th><th class="r">Szer. (mm)</th><th class="r">Wys. (mm)</th><th class="r">Grub. (mm)</th><th>Materiał</th><th>Okleina (krawędzie)</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      bomParts += '<tr><td><b class="pr-letter">' + esc(letters[r.nr] || '') + '</b></td><td>' + esc(r.nr) + '</td><td>' + esc(r.name) + '</td><td class="r">' + r.w + '</td><td class="r">' + r.h + '</td><td class="r">' + r.t + '</td><td>' + esc(r.mat) + '</td><td>' + esc(r.edges || '—') + '</td></tr>';
+    });
+    bomParts += '</tbody></table>';
+    var bom = '<section class="pr-section pr-bom"><h2><span class="pr-num">3.</span> ' + esc(t('asm.s170.boardsTitle')) + '</h2>' + boardListHTML(rows, letters) + bomParts;
+    bom += '<h3>Oklejanie krawędzi</h3>' + edgeBandHTMLFromRows(rows);
+    var runnerHtmlP = runnerListHTMLFromRows(rows);
+    if (runnerHtmlP) bom += '<h3>Prowadnice szuflad</h3>' + runnerHtmlP;
+    var hwCatP = hardwareCatalogByTypeFromRows(rows);
+    if (hwCatP.length) {
+      bom += '<h3>Okucia i otwory montażowe (wg typów)</h3><table class="pr-hw-table"><thead><tr><th>Typ</th><th class="r">Ilość</th><th>Pozycje (nr: X, Y mm)</th></tr></thead><tbody>';
+      hwCatP.forEach(function (g) {
+        var pos = g.items.slice(0, 10).map(function (it) { return esc(it.nr) + ': ' + (Math.round(it.x * 10) / 10) + ', ' + (Math.round(it.y * 10) / 10); }).join(' · ') + (g.items.length > 10 ? ' · …' : '');
+        bom += '<tr><td>' + esc(holeTypeLabel(g.type, lang)) + '</td><td class="r">' + g.count + '</td><td>' + pos + '</td></tr>';
+      });
+      bom += '</tbody></table>';
+    }
+    bom += '<p class="pr-note">Okucia wg podsumowania: ' + esc(hwText || '—') + '. Oznaczenia P1–P' + rows.length + ' odpowiadają tabeli płyt.</p></section>';
+    var drillSecHtml = drillPlates.length ? '<section class="pr-section pr-drill">' + drillPrint + '</section>' : '';
+    // S170: kolejność jak w instrukcji IKEA — okładka → narzędzia/zasady → części (okucia) → płyty (litery) → wiercenie → kroki → gotowe.
+    bom = toolsHTML()
+      + fittingsHTML({ rows: rows, hardware: hw, eccentricVariants: data.eccentricVariants, throughVariants: data.throughVariants, hinges: data.hinges, runners: data.runners, handles: data.handles, sliding: data.sliding })
+      + bom + drillSecHtml;
+    // S235: karta „Pamiętaj” tuż po okładce (pierwsza strona instrukcji)
+    bom = goodPracticeHTML() + bom;
+    var stepsSecP = '<section class="pr-section pr-steps"><h2><span class="pr-num">5.</span> %%STEPS%%</h2>' + stepsCards + '</section>';
+    stepsSecP = stepsSecP.replace('%%STEPS%%', esc(t('asm.stepsTitle')));
+    var drillSecP = '';
+    content.innerHTML = stripEmoji(coverHtml() + bom + stepsSecP + drillSecP + checklistHtml());
+  } else {
+    drillHtml = rememberHtml + drillHtml;
+    content.innerHTML = drillHtml + prodHtml + cncHtml + html;
+  }
   // przełącznik widoku (złożony / rozstrzelony) dla każdego kroku
   function setCardView(host, mode) {
     var idx = +host.getAttribute('data-step');

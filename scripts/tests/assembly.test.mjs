@@ -158,3 +158,24 @@ test('assembly-diagram: etykiety numerów nie nakładają się na siebie', () =>
   const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   assert.equal(overlap, false, 'etykiety P1/P2 nie mogą się nakładać');
 });
+
+test('assembly-diagram: tryb mono (druk B&W) rysuje tylko szarości, bez akcentów i bez wymiarów na okładce', () => {
+  i18n.setLang('pl');
+  const rows = [
+    { nr: 'P1', name: 'Bok', elType: 'panel', w: 600, h: 400, t: 18, transform: { x: 0, y: 0, z: 0 }, holes: [{ type: 'confirmat-face', side: 'face', faceSign: 1, dia: 8, depth: 13, x: 100, y: 200 }] },
+    { nr: 'P2', name: 'Półka', elType: 'panel', w: 560, h: 380, t: 18, transform: { x: 0, y: 150, z: 0 } }
+  ];
+  const parts = buildDiagramParts(rows);
+  const svg = renderAssemblySVG({ parts, highlight: ['P1'], stepNo: 2, mono: true });
+  assert.ok(svg.includes('fill="#ffffff"'), 'białe tła plakietek');
+  assert.ok(!svg.includes('#f2c66d') && !svg.includes('#8d95a6') && !svg.includes('#b8c0d0'), 'brak kolorów akcentów');
+  const rgb = [...svg.matchAll(/(?:fill|stroke)="rgb\((\d+),(\d+),(\d+)\)"/g)];
+  assert.ok(rgb.length > 0, 'są wypełnienia szare');
+  rgb.forEach((m) => assert.ok(m[1] === m[2] && m[2] === m[3], 'kolor rgb(' + m[1] + ',' + m[2] + ',' + m[3] + ') nie jest szary'));
+  // okładka: bez numerów pozycji i bez wymiarowania (wymiary są w tabeli)
+  const cover = renderAssemblySVG({ parts, highlight: [], mono: true, labels: false, showDims: false });
+  assert.ok(!cover.includes(' mm</text>'), 'brak wymiarów na okładce');
+  assert.ok(!cover.includes('>P1<') && !cover.includes('>P2<'), 'brak etykiet pozycji na okładce');
+  assert.ok(cover.includes('<polygon'), 'geometria nadal jest rysowana');
+});
+

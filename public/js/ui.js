@@ -72,17 +72,27 @@ export function refreshMaterialsList() {
 export function refreshHardwareList() {
   const c = $('hardware-list');
   c.innerHTML = '';
+  const label = $('hardware-added-label');
+  if (label) label.classList.toggle('hidden', !store.state.hardware.length);
   store.state.hardware.forEach((h) => {
     const row = document.createElement('div');
-    row.className = 'material-row';
+    row.className = 'hw-added-row';
     const nm = document.createElement('span');
-    nm.className = 'name'; nm.textContent = t('hw.' + h.type) || h.type;
-    const cnt = document.createElement('input');
-    cnt.type = 'number'; cnt.value = h.count; cnt.min = 0; cnt.style.width = '60px';
-    const del = document.createElement('button'); del.textContent = '✕';
-    cnt.oninput = (e) => { h.count = Math.max(0, Number(e.target.value) || 0); };
+    nm.className = 'name';
+    nm.textContent = t('hw.' + h.type) || h.type;
+    const sub = document.createElement('small'); sub.textContent = t('hw.inProject');
+    nm.appendChild(sub);
+    const step = document.createElement('div'); step.className = 'hw-stepper';
+    const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.setAttribute('aria-label', '−');
+    const cnt = document.createElement('span'); cnt.textContent = String(h.count);
+    const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+'; plus.setAttribute('aria-label', '+');
+    const setCount = (v) => { h.count = Math.max(0, Math.round(v)); cnt.textContent = String(h.count); store.hooks.afterStateChange(); };
+    minus.onclick = () => { store.pushUndo(); setCount((Number(h.count) || 0) - 1); };
+    plus.onclick = () => { store.pushUndo(); setCount((Number(h.count) || 0) + 1); };
+    step.append(minus, cnt, plus);
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'icon-btn'; del.textContent = '✕'; del.title = t('mat.delete');
     del.onclick = () => { store.pushUndo(); store.state.hardware = store.state.hardware.filter((x) => x.id !== h.id); store.hooks.afterStateChange(); };
-    row.append(nm, cnt, del);
+    row.append(nm, step, del);
     c.appendChild(row);
   });
 }

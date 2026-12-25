@@ -65,6 +65,7 @@ const RAW_CATALOG = [
   { dec: 'lampa-sufitowa', cat: 'lighting', name: 'Lampa sufitowa', nameEn: 'Ceiling lamp', w: 450, h: 450, d: 450, mount: 'ceiling', resize: false, aliases: ['lampa', 'lamp', 'ceiling-lamp', 'lighting', 'oswietlenie', 'lampa-gorna'] },
   { dec: 'plafon', cat: 'lighting', name: 'Plafon', nameEn: 'Flush ceiling light', w: 420, h: 130, d: 420, mount: 'ceiling', resize: true, aliases: ['ceiling-light', 'flush-light'] },
   { dec: 'zyrandol', cat: 'lighting', name: 'Żyrandol', nameEn: 'Chandelier', w: 640, h: 560, d: 640, mount: 'ceiling', resize: true, aliases: ['chandelier'] },
+  { dec: 'zyrandol-papierowy', cat: 'lighting', name: 'Żyrandol papierowy', nameEn: 'Paper globe chandelier', w: 520, h: 620, d: 520, mount: 'ceiling', resize: true, aliases: ['paper-chandelier', 'paper-globe', 'zyrandol-papier', 'zyrandol-ikea', 'ikea-zyrandol', 'regolit', 'maskros', 'ps-2014'] },
   { dec: 'lampa-wiszaca', cat: 'lighting', name: 'Lampa wisząca', nameEn: 'Pendant lamp', w: 320, h: 700, d: 320, mount: 'ceiling', resize: true, aliases: ['pendant', 'pendant-lamp', 'hanging-lamp'] },
   { dec: 'lampka', cat: 'lighting', name: 'Lampka', nameEn: 'Table/floor lamp', w: 300, h: 450, d: 300, resize: false, aliases: ['table-lamp', 'floor-lamp', 'lampka-nocna', 'lampka-stojaca'] },
   // ── Dekoracje: media i ściana ──
@@ -84,6 +85,8 @@ const RAW_CATALOG = [
   { dec: 'poduszki', cat: 'decor', name: 'Poduszki', nameEn: 'Cushions', w: 500, h: 150, d: 500, resize: false, aliases: ['pillows', 'cushions'] },
   { dec: 'ksiazki', cat: 'decor', name: 'Książki', nameEn: 'Books', w: 300, h: 180, d: 250, resize: false, aliases: ['książki', 'books'] },
   { dec: 'kosz-na-smieci', cat: 'decor', name: 'Kosz na śmieci', nameEn: 'Waste bin', w: 320, h: 420, d: 320, resize: true, aliases: ['kosz', 'waste-bin', 'trash-can', 'bin'] },
+  { dec: 'ociekacz', cat: 'decor', name: 'Ociekacz GTV', nameEn: 'GTV dish drainer', w: 460, h: 190, d: 380, resize: true, aliases: ['ociekacz', 'suszarka', 'drainer', 'dish rack', 'gtv'] },
+  { dec: 'reling', cat: 'decor', name: 'Reling kuchenny', nameEn: 'Kitchen rail', w: 500, h: 80, d: 50, resize: true, aliases: ['reling', 'relingi', 'rail', 'hak'] },
   // ── Łazienka / pralnia ──
   { dec: 'wc', cat: 'bath', name: 'WC', nameEn: 'Toilet', w: 400, h: 800, d: 650, wallAffine: true, resize: true, aliases: ['toaleta', 'toilet'] },
   { dec: 'pralka', cat: 'bath', name: 'Pralka', nameEn: 'Washing machine', w: 600, h: 850, d: 600, wallAffine: true, resize: true, aliases: ['washing-machine', 'washer'] },
