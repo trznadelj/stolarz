@@ -40,11 +40,15 @@ test('S267: reguła wg wysokości frontu (mm): <=900 → 2, 900–1600 → 3, 16
   assert.equal(hingeCountForHeight(2494), 5);
 });
 
-test('S267: wąskie skrzydło (<=500 mm) — maks. 3 zawiasy (słupek 444/331 mm, także przy pełnej wysokości)', () => {
+test('S267/S615: wąskie skrzydło (<=500 mm) — do 2000 mm maks. 3, powyżej 2000 mm 4 (do 2200) lub 5', () => {
   assert.equal(HINGE_NARROW_MAX_W, 500);
-  assert.equal(hingeCountForHeight(1961, 444), 3, 'słupek 444×1961 (kuchnia zielona) → 3 zamiast 5/4');
-  assert.equal(hingeCountForHeight(2494, 331), 3, 'słupek 331×2494 (kuchnia szałwiowa) → 3');
-  assert.equal(hingeCountForHeight(2100, 500), 3, 'granica 500 mm → 3');
+  assert.equal(hingeCountForHeight(1961, 444), 3, 'słupek 444×1961 (kuchnia zielona) → 3');
+  assert.equal(hingeCountForHeight(2494, 331), 5, 'S615: słupek 331×2494 (kuchnia szałwiowa) → 5 zawiasów');
+  assert.equal(hingeCountForHeight(2000, 500), 3, 'granica 2000 mm wąskie → 3');
+  assert.equal(hingeCountForHeight(2001, 500), 4, 'S615: >2000 wąskie → 4');
+  assert.equal(hingeCountForHeight(2200, 444), 4, 'do 2200 wąskie → 4');
+  assert.equal(hingeCountForHeight(2201, 444), 5, 'powyżej 2200 wąskie → 5');
+  assert.equal(hingeCountForHeight(2100, 500), 4, 'granica 500 mm, 2100 → 4');
   assert.equal(hingeCountForHeight(2100, 501), 5, 'szersze skrzydło → wg wysokości (5)');
   assert.equal(hingeCountForHeight(1600, 444), 3);
   assert.equal(hingeCountForHeight(900, 444), 2);
@@ -92,14 +96,14 @@ test('S267: kuchnia zielona (preset „Kuchnia”): słupek 444×1961 → 3 (nie
   for (const d of ds.filter((x) => Math.round(x.height) === 714 && x.hingeCount > 0)) assert.equal(d.hingeCount, 2, 'front dolny 714 mm → 2 (bez regresji)');
 });
 
-test('S267: kuchnia szałwiowa (?demo=kuchnia-szawlowa): słupek 2494 → 3, szafki górne 1044 → 2', () => {
+test('S267/S615: kuchnia szałwiowa (?demo=kuchnia-szawlowa): słupek 2494 → 5 (wysokie wąskie), szafki górne 1044 → 2', () => {
   buildDemoSzawlowa();
   const ds = doors();
   const tall = ds.filter((d) => d.height > 2000);
   assert.ok(tall.length >= 2, 'wysokie fronty słupka w demie: ' + tall.length);
   for (const d of tall) {
-    assert.equal(d.hingeCount, 3, 'wysoki wąski front ' + Math.round(d.width) + '×' + Math.round(d.height) + ' → 3 zawiasy');
-    assert.equal(hingeCountForDoor(d), 3);
+    assert.ok(d.hingeCount >= 4, 'S615: wysoki wąski front ' + Math.round(d.width) + '×' + Math.round(d.height) + ' → min. 4 zawiasy (jest ' + d.hingeCount + ')');
+    assert.equal(d.hingeCount, hingeCountForDoor(d));
   }
   const wall = ds.filter((d) => { const g = groupOf(d); return g.kitchenKind === 'szafka-wiszaca' || g.kitchenKind === 'szafka-pod-okap'; });
   assert.ok(wall.length >= 5, 'szafki górne w demie: ' + wall.length);
@@ -107,5 +111,8 @@ test('S267: kuchnia szałwiowa (?demo=kuchnia-szawlowa): słupek 2494 → 3, sza
     assert.equal(d.hingeCount, 2, 'górna szafka 1044 mm → 2 zawiasy (' + Math.round(d.width) + '×' + Math.round(d.height) + ')');
     assert.equal(d.wallFront, true);
   }
-  for (const d of ds) assert.ok(d.hingeCount <= 3, 'front ' + Math.round(d.width) + '×' + Math.round(d.height) + ' ma ' + d.hingeCount + ' zawiasów');
+  for (const d of ds) {
+    const lim = d.height > 2000 ? 5 : 3;
+    assert.ok(d.hingeCount <= lim, 'front ' + Math.round(d.width) + '×' + Math.round(d.height) + ' ma ' + d.hingeCount + ' zawiasów (limit ' + lim + ')');
+  }
 });

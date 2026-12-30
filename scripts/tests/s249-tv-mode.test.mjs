@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as tv from '../../public/js/tv-mode.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const TVJS = read('public/js/tv-mode.js');
 const s249Start = CSS.indexOf('S249: TRYB TELEWIZORA');
 function balancedBlock(src, start) {
@@ -240,8 +241,8 @@ test('S249: integracja app.js — ?tv=1 / UA, klasa na body, tryb Szybki (S211),
   assert.ok(APP.includes("onNew: () => {"), 'Nowy projekt');
   assert.ok(APP.includes('introDismiss();\n        store.pushUndo(\'Nowy projekt\');'), 'Nowy projekt bez confirm na TV');
   assert.ok(APP.includes('store.applyProjectData(store.emptyState());'), 'pusty projekt');
-  // Domyslny TV nie pokazuje menu startowego, gdy przyszlismy z ?demo=... (od razu Prezentacja)
-  assert.ok(APP.includes("const tvInitial = tvDemo && tvDemo.target ? (tvDemo.mode === 'presentation' ? 'presenting' : 'editor') : 'home';"), 'link ?demo+tv');
+  // S529: TV zawsze startuje z ekranu wyboru (koniec z auto-startem sceny 3D po ?demo=...)
+  assert.ok(APP.includes("const tvInitial = 'home';"), 'link ?demo+tv -> ekran wyboru (S529)');
   assert.ok(APP.includes("if (TV_MODE && !new URLSearchParams(location.search).has('share')) {"), 'share-view nie jest przechwytywane');
 });
 

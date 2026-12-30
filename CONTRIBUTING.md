@@ -51,12 +51,23 @@ Krótki przewodnik dla kontrybutorów. Architektura: [docs/ARCHITECTURE.md](docs
 - `npm test` = lekka czysta logika (bez three.js/DOM/Chrome/serwera). Test wymagający przeglądarki oznacz `// @browser` w pierwszych linijkach — fast go pominie. Testy three.js/serwera, które mają iść tylko w batch, dodaj do `SKIP_FAST` w `scripts/run-tests.mjs`.
 - Import modułów: `import * as x from '../../public/js/x.js';` (loader w `register-loader.mjs` mapuje `three` na vendor i stubuje `scene.js`). Przykłady: `scripts/tests/s197-floor-library.test.mjs`, `s201-repo-structure.test.mjs`.
 
+## Hooki git (S466)
+
+```bash
+git config core.hooksPath .githooks
+```
+
+- `.githooks/pre-commit` (<2 s): limity długości (`public/app.js` < 5400, `public/js/scene.js` < 5100, `public/js/templates.js` < 2400, `public/js/appliances.js` < 3150), `node --check` stagingowanych `.js`/`.mjs`.
+- `public/sw.js`: commit deva jest odrzucany przez `.githooks/commit-msg`, chyba że komunikat commita zawiera `sw` i `bump` (np. `chore(sw): bump cache po S467`). SW bumpuje Frodo przez `gen-sw`.
+- Wyłączenie: `SKIP_HOOKS=1 git commit ...`.
+
 ## Uruchamianie
 
 ```bash
 npm install
 npm start          # http://localhost:3000
 npm test           # fast (czysta logika)
+node scripts/run-tests.mjs --changed  # S466: tylko testy powiązane z git diff main...HEAD (fallback: pełny batch)
 npm run test:batch # wszystkie testy node
 npm run test:daily # batch + smoke + e2e (przed push)
 ```

@@ -1,3 +1,4 @@
+import { readAppSrc } from './app-src.mjs';
 // S317: Mieszkanie w bloku — ekran TV z proceduralnym newsem + gładka szafka RTV.
 // Uwaga z feedbacku 20261225-203814-8014.
 import test from 'node:test';
@@ -17,7 +18,7 @@ import {
 
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
 const TV_NEWS_SRC = await readFile(new URL('../../public/js/tv-news.js', import.meta.url), 'utf8');
-const APP_SRC = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 const rad = (ry) => ((ry || 0) * Math.PI) / 180;
 
 // Kontekst 2D zapisujący wywołania (do testu treści newsa bez przeglądarki).
@@ -102,8 +103,9 @@ test('S317 scene.js: tekstura newsa, remap UV ekranu, emisja w nocy bez niebiesk
   assert.match(SCENE_SRC, /import \{ setupTvNewsScreen, registerTvNewsScreen, clearTvNewsScreens, animateTvNewsScreens, TV_NEWS_EMISSIVE \} from '\.\/tv-news\.js'/);
   assert.match(SCENE_SRC, /el\.tvNews && mat/, 'scena podpina news gdy flaga tvNews');
   assert.match(SCENE_SRC, /const news = setupTvNewsScreen\(o, mat\);/, 'scena korzysta z helpera tv-news.js');
-  assert.match(TV_NEWS_SRC, /mat\.map = tex;\s*mat\.emissiveMap = tex;/, 'tekstura newsa jako map i emissiveMap');
-  assert.match(TV_NEWS_SRC, /uv\.setXY\(i, \(maxX - pos\.getX\(i\)\) \/ dw, \(pos\.getY\(i\) - minY\) \/ dh\);/, 'UV ekranu mapowane na 0..1 (bez atlasu)');
+  // S333: plansza 16:9 przed przednią ścianką TV (ekran modelu na +Z) z teksturą jako map i emissiveMap.
+  assert.match(TV_NEWS_SRC, /map: tex, emissiveMap: tex/, 'tekstura newsa jako map i emissiveMap');
+  assert.match(TV_NEWS_SRC, /new THREE\.Mesh\(new THREE\.PlaneGeometry\(pw, ph\), smat\)/, 'plansza newsa 16:9 (PlaneGeometry)');
   assert.match(TV_NEWS_SRC, /new THREE\.CanvasTexture\(cv\)/, 'proceduralna tekstura canvas dla ekranu TV');
   assert.match(SCENE_SRC, /animateTvNewsScreens\(\); \/\/ S317/, 'animacja tickera w pętli renderu');
   assert.match(SCENE_SRC, /clearTvNewsScreens\(\); \/\/ S317/, 'ekrany news czyszczone przy przebudowie sceny');
@@ -149,15 +151,15 @@ test('S317 szafka RTV w Mieszkaniu: gładki blat (pełne nakrycie) i gładkie fr
   i18n.setLang('pl');
   const rtv = MIESZKANIE_FURNISH.find((f) => f.kind === 'rtv');
   assert.ok(rtv, 'szafka RTV w Mieszkaniu');
-  assert.equal(rtv.material, 'm-wenge18', 'korpus dalej wenge — spójny z resztą salonu (S198)');
+  assert.equal(rtv.material, 'm-grafit18', 'S523: korpus grafit jak blat i fronty (jednolity kolor szafki RTV)');
   const md = store.materialDef('m-grafit18');
   assert.ok(md && md.kind === 'plain', 'materiał blatów/frontów jest gładki (kind=plain, bez struktury drewna)');
   const tp = templates.getTemplate('rtv');
   const params = Object.assign({}, tp.defaults, rtv.overrides || {}, { materialId: rtv.material });
   assert.equal(params.topOverlap, 'top', 'blat nakrywa boki (ciągła gładka powierzchnia)');
   assert.equal(params.legs, 80, 'nóżki 80 mm jak w Salonie');
-  assert.equal(params.topMaterialId, 'm-grafit18', 'gładki materiał blatu');
-  assert.equal(params.doorMaterialId, 'm-grafit18', 'gładki materiał frontów');
+  assert.ok(!params.topMaterialId || params.topMaterialId === 'm-grafit18', 'S523: blat z materiału korpusu (grafit)');
+  assert.ok(!params.doorMaterialId || params.doorMaterialId === 'm-grafit18', 'S523: fronty z materiału korpusu (grafit)');
   const els = templates.generateFor('rtv', params);
   const panel = (e) => e.type === 'panel';
   const top = els.filter((e) => panel(e) && e.width === params.width && Math.abs(e.transform.rx) > 1).sort((a, b) => b.transform.y - a.transform.y)[0];
@@ -174,10 +176,10 @@ test('S317 szafka RTV w Mieszkaniu: gładki blat (pełne nakrycie) i gładkie fr
   }
   const sides = els.filter((e) => panel(e) && (e.name === 'Bok lewy' || e.name === 'Bok prawy'));
   assert.ok(sides.length >= 2, 'boki korpusu');
-  for (const s of sides) assert.equal(s.materialId, 'm-wenge18', 'boki korpusu wenge (spójne z salonem)');
+  for (const s of sides) assert.equal(s.materialId, 'm-grafit18', 'S523: boki korpusu grafit (jednolity kolor)');
   const legs = els.filter((e) => panel(e) && e.width === 40 && e.height === 80);
   assert.equal(legs.length, 6, '6 nóżek 40×80');
-  for (const l of legs) assert.equal(l.materialId, 'm-wenge18', 'nóżki wenge');
+  for (const l of legs) assert.equal(l.materialId, 'm-grafit18', 'S523: nóżki grafit (jak cała szafka RTV)');
   // Szafka nie zasłania ekranu TV: góra szafki (450 + 80) poniżej dolnej krawędzi telewizora (620).
   const topY = top.transform.y + (top.thickness || 0) / 2; // blat jest poziomy: oś Y to grubość płyty
   const tv = MIESZKANIE_FURNISH.find((f) => f.dec === 'telewizor-75');

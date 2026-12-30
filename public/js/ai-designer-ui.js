@@ -1,18 +1,15 @@
 // ai-designer-ui.js — okno „Zaprojektuj wnętrze (AI)” (Etap 1: prompt -> umeblowanie).
-// Warstwa DOM: prompt, wybór docelowego pokoju, ustawienia AI BYOK (te same klucze co „Wycena ze zdjęcia”),
+// Warstwa DOM: prompt, wybór docelowego pokoju, ustawienia AI BYOK (te same klucze co „Szacunek ze zdjęcia”),
 // wywołanie API, planowanie rozmieszczenia i wstawienie do projektu przez callbacki app.js.
 import * as ad from './ai-designer.js';
 import * as pq from './photo-quote.js';
 import * as i18n from './i18n.js';
 import { showBusy, hideBusy } from './busy.js';
+import { createAiSettingsUI, initAiSettingsPanel } from './ai-settings-ui.js';
+import { escHtml as esc } from './util.js';
+import { hasLocalAi } from './ai-http.js';
 
 const $ = (id) => document.getElementById(id);
-
-function esc(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 function t(key, vars) {
   let s = i18n.t(key);
@@ -60,87 +57,12 @@ function openAdvanced(focusKey) {
   }
 }
 
-// ── Ustawienia AI (BYOK) — te same storage keys i funkcje co photo-quote.js ────────────────
-function populateModelList(presetId) {
-  const dl = $('ad-model-list');
-  if (!dl) return;
-  const preset = presetId ? pq.presetById(presetId) : null;
-  const seen = new Set();
-  const names = [];
-  (preset ? preset.models : []).concat(pq.MODEL_SUGGESTIONS).forEach((m) => {
-    if (m && !seen.has(m)) { seen.add(m); names.push(m); }
-  });
-  dl.innerHTML = names.map((m) => '<option value="' + esc(m) + '"></option>').join('');
-}
-
-function fillSettingsInputs(settings) {
-  const s = settings || pq.DEFAULT_SETTINGS;
-  const base = $('ad-api-base');
-  const model = $('ad-api-model');
-  const key = $('ad-api-key');
-  const presetSel = $('ad-api-preset');
-  if (base) base.value = s.baseUrl || pq.DEFAULT_SETTINGS.baseUrl;
-  if (model) model.value = s.model || pq.DEFAULT_SETTINGS.model;
-  if (key) key.value = s.apiKey || '';
-  const preset = pq.findPresetByBaseUrl(base ? base.value : s.baseUrl);
-  if (presetSel) presetSel.value = preset ? preset.id : 'custom';
-  populateModelList(preset ? preset.id : null);
-}
-
-function readSettingsInputs() {
-  const base = $('ad-api-base');
-  const model = $('ad-api-model');
-  const key = $('ad-api-key');
-  return {
-    baseUrl: base ? String(base.value || '').trim() : '',
-    model: model ? String(model.value || '').trim() : '',
-    apiKey: key ? String(key.value || '').trim() : ''
-  };
-}
-
-function onPresetChange() {
-  const sel = $('ad-api-preset');
-  if (!sel) return;
-  const preset = pq.presetById(sel.value);
-  if (!preset) { populateModelList(null); return; }
-  const base = $('ad-api-base');
-  const model = $('ad-api-model');
-  if (base) base.value = preset.baseUrl;
-  if (model) {
-    const known = [].concat(
-      pq.MODEL_SUGGESTIONS,
-      (pq.presetById('deepseek') || { models: [] }).models,
-      (pq.presetById('openrouter') || { models: [] }).models
-    );
-    if (!model.value || known.indexOf(model.value) >= 0) model.value = preset.models[0] || model.value;
-  }
-  populateModelList(preset.id);
-}
-
-function onBaseInput() {
-  const base = $('ad-api-base');
-  const sel = $('ad-api-preset');
-  if (!base || !sel) return;
-  const preset = pq.findPresetByBaseUrl(base.value);
-  sel.value = preset ? preset.id : 'custom';
-  populateModelList(preset ? preset.id : null);
-}
-
-function onSaveSettings() {
-  const saved = pq.saveSettings(readSettingsInputs());
-  fillSettingsInputs(saved);
-  const st = $('ad-api-status');
-  if (st) st.textContent = t('pq.apiSaved');
-  setStatus('', '');
-}
-
-function onClearKey() {
-  pq.clearApiKey();
-  const key = $('ad-api-key');
-  if (key) key.value = '';
-  const st = $('ad-api-status');
-  if (st) st.textContent = t('pq.apiCleared');
-}
+// ── Ustawienia AI (BYOK) — wspólny panel z photo-quote-ui.js (ai-settings-ui.js) ────────────
+const aiSettings = createAiSettingsUI({ prefix: 'ad', pq, t, esc, setStatus, noApiKeyKey: 'ad.needKey' });
+const {
+  populateModelList, fillSettingsInputs, readSettingsInputs, onPresetChange,
+  onBaseInput, onSaveSettings, onClearKey, errorMessage
+} = aiSettings;
 
 // ── Docelowy pokój ─────────────────────────────────────────────────────────────────────────
 function getTargets() {
@@ -244,17 +166,6 @@ function renderResult(result) {
   box.innerHTML = html;
 }
 
-function errorMessage(res) {
-  if (!res) return t('ad.errParse');
-  const err = String(res.error || '');
-  if (err === 'http_401' || err === 'http_403') return t('ad.errAuth', { status: res.status || err.split('_')[1] });
-  if (err === 'network') return t('ad.errNetwork');
-  if (err.indexOf('http_') === 0) return t('ad.errApi', { msg: res.message || err });
-  if (err === 'parse_error' || err === 'invalid_schema' || err === 'empty_response' || err === 'bad_api_json') return t('ad.errParse');
-  if (err === 'no_api_key') return t('ad.needKey');
-  return t('ad.errApi', { msg: res.message || err || '' });
-}
-
 // ── Główne działanie: prompt -> API -> plan -> wstawienie ──────────────────────────────────
 async function onDesign() {
   if (state.busy) return;
@@ -268,7 +179,7 @@ async function onDesign() {
   }
   const settings = pq.saveSettings(readSettingsInputs());
   fillSettingsInputs(settings);
-  if (!settings.apiKey) {
+  if (!settings.apiKey && !(await hasLocalAi())) {
     setStatus(t('ad.needKey'), 'error');
     openAdvanced(true);
     return;
@@ -367,14 +278,7 @@ function bindEvents() {
   if (design) design.onclick = onDesign;
   const target = $('ad-target');
   if (target) target.onchange = renderRoomInfo;
-  const preset = $('ad-api-preset');
-  if (preset) preset.onchange = onPresetChange;
-  const base = $('ad-api-base');
-  if (base) base.addEventListener('input', onBaseInput);
-  const save = $('ad-api-save');
-  if (save) save.onclick = onSaveSettings;
-  const clear = $('ad-api-clear');
-  if (clear) clear.onclick = onClearKey;
+  aiSettings.bindSettingsEvents();
   const prompt = $('ad-prompt');
   if (prompt) {
     prompt.addEventListener('keydown', (e) => {
@@ -383,12 +287,11 @@ function bindEvents() {
   }
   const langSel = $('lang-select');
   if (langSel) langSel.addEventListener('change', () => {
-    populateModelList(($('ad-api-preset') && $('ad-api-preset').value) || null);
+    aiSettings.refreshModels();
     populateTargets();
     renderRoomInfo();
     setBusy(state.busy);
-    const apiSt = $('ad-api-status');
-    if (apiSt) apiSt.textContent = '';
+    aiSettings.clearStatusText();
     if (state.lastResult) renderResult(state.lastResult);
     setStatus(state.busy ? t('ad.designing') : '', state.busy ? 'info' : '');
   });
@@ -396,13 +299,14 @@ function bindEvents() {
 
 export function init(opts) {
   state.callbacks = opts || {};
-  if (state.bound) return api;
-  if (!$('overlay-ai-designer')) return api;
-  state.bound = true;
-  bindEvents();
-  fillSettingsInputs(pq.loadSettings());
-  populateModelList(null);
-  return api;
+  return initAiSettingsPanel({
+    state,
+    api,
+    overlayId: 'overlay-ai-designer',
+    bindEvents,
+    panel: aiSettings,
+    loadSettings: pq.loadSettings
+  });
 }
 
 export const api = {

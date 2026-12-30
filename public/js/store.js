@@ -3,13 +3,20 @@ import { connectionName, isConnType, DEFAULT_ECCENTRIC_VARIANT, DEFAULT_THROUGH_
 import { normalizeCeilingLight } from './ceiling-light.js';
 import * as floorLib from './floor-library.js';
 import { PROJECT_SCHEMA_VERSION, serializeProject as normalizeProjectData, normalizeProject } from './project-schema.js';
+import { GUIDE_STORAGE_KEY } from './guides.js';
 import { ELEMENT_TYPES } from './constants.js';
+import { escXml } from './format.js';
+import { normalizeHandleMode, NO_HANDLES_MODE } from './handles.js';
+import { CATALOG_MATERIALS as DECOR_CATALOG_MATERIALS, CATALOG_OVERRIDES as DECOR_CATALOG_OVERRIDES } from './decor-catalog.js'; // S617: katalog dekorow Kronospan/Egger
 // Wspólny stan, narzędzia, fabryki elementów, undo/redo.
 export const UNITS = 'mm';
 // Tryb demo: ustawiane na true przez workflow GitHub Pages (statyczna wersja).
 export const DEMO = false;
 
 export const HW_NAMES = {
+  karuzela34_128: 'Karuzela 3/4 128×60',
+  lemans_128: 'LeMans 128×60 (II)',
+  magicCorner_128: 'Magic corner 128×60 (II)',
   confirmat: 'Konfirmat',
   runnerScrew: 'Wkręty do prowadnic 4×16 mm (płyta)',
   dowel: 'Kołek meblowy Ø8×30',
@@ -23,6 +30,9 @@ export const HW_NAMES = {
   aventosHl: 'Podnośnik Blum Aventos HL (kpl.)',
   aventosHf: 'Podnośnik Blum Aventos HF (kpl.)',
   suspension: 'Zawieszenie',
+  suspensionRail: 'Szyna montażowa do zawieszenia',
+  wallPlug: 'Kołek rozporowy do ściany',
+  wallScrew: 'Wkręt do zawieszenia (do ściany)',
   cargo: 'System cargo',
   legs: 'Nóżki regulowane',
   gasLift: 'Siłownik gazowy',
@@ -84,6 +94,9 @@ export const DEFAULT_MATERIALS = [
   { id: 'm-sand18', name: 'Piaskowy', thickness: 18, kind: 'plain', color: '#d8c9b0', price: 36, category: 'uni' },
   // S244: szałwiowa zieleń (fronty shaker kuchni szałwiowej) - matowy laminat 18 mm
   { id: 'm-sage18', name: 'Szałwiowa zieleń', thickness: 18, kind: 'plain', color: '#a9b9a5', price: 40, category: 'uni' },
+  // S372: Kuchnia WOW — farba/olej matowy na fronty (bez połysku): oliwka i ciepły beż.
+  { id: 'm-olive18', name: 'Głęboka oliwka (olejowosk mat)', thickness: 18, kind: 'plain', color: '#4f5b45', price: 62, category: 'uni' },
+  { id: 'm-beige-mat18', name: 'Ciepły beż matowy', thickness: 18, kind: 'plain', color: '#c9b394', price: 52, category: 'uni' },
   { id: 'm-lightgrey18', name: 'Jasny szary', thickness: 18, kind: 'plain', color: '#d3d3d0', price: 39, category: 'uni' },
   { id: 'm-darkgrey18', name: 'Ciemny szary', thickness: 18, kind: 'plain', color: '#777b80', price: 40, category: 'uni' },
   { id: 'm-brown18', name: 'Brązowy', thickness: 18, kind: 'plain', color: '#6a4b34', price: 41, category: 'uni' },
@@ -120,6 +133,12 @@ export const DEFAULT_MATERIALS = [
   { id: 'm-oak-torano18', name: 'Dąb Torano', thickness: 18, kind: 'wood', color: '#a17b55', price: 45, category: 'oak' },
   { id: 'm-oak-belluno18', name: 'Dąb Belluno', thickness: 18, kind: 'wood', color: '#b2916b', price: 45, category: 'oak' },
   { id: 'm-oak-graphite18', name: 'Dąb Grafitowy', thickness: 18, kind: 'wood', color: '#5c5753', price: 48, category: 'oak' },
+  // S372: Kuchnia WOW — dąb naturalny fluted (żłobkowany, pionowe reedy).
+  { id: 'm-oak-fluted18', name: 'Dąb fluted (żłobkowany)', thickness: 18, kind: 'wood', color: '#b58a5e', price: 78, category: 'oak', fluted: true },
+  // S381: WOW v2 — jeden ton dębu #B58A5E na ramy witryny, półki i wsporniki.
+  { id: 'm-oak-honey18', name: 'Dąb olejowany (rama/półki)', thickness: 18, kind: 'wood', color: '#b58a5e', price: 64, category: 'oak' },
+  // S385: mosiądz szczotkowany #B08D57 (profil Gola 20 mm pod blatem, akcenty).
+  { id: 'm-brass18', name: 'Mosiądz szczotkowany', thickness: 18, kind: 'plain', color: '#b08d57', price: 240, category: 'uni', brass: true },
   // Dekory drewna — jesiony
   { id: 'm-ash18', name: 'Jesion', thickness: 18, kind: 'wood', color: '#d6c4a4', price: 41, category: 'ash' },
   { id: 'm-ash-sycylia18', name: 'Jesion Sycylia', thickness: 18, kind: 'wood', color: '#d4bc9c', price: 43, category: 'ash' },
@@ -173,20 +192,49 @@ export const DEFAULT_MATERIALS = [
   { id: 'm-travertine18', name: 'Trawertyn', thickness: 18, kind: 'plain', color: '#d2c4ab', price: 52, category: 'stone' },
   { id: 'm-slate18', name: 'Łupek', thickness: 18, kind: 'plain', color: '#565a5e', price: 48, category: 'stone' },
   { id: 'm-onyx18', name: 'Onyks', thickness: 18, kind: 'plain', color: '#dcd6ca', price: 56, category: 'stone' },
+  // S372: Kuchnia WOW — blat z ciemnego lastryka (terrazzo) i mikrocement.
+  { id: 'm-terrazzo18', name: 'Lastryko ciemne (terrazzo)', thickness: 20, kind: 'plain', color: '#2e2d2a', price: 96, category: 'stone', terrazzo: true },
+  { id: 'm-microcement18', name: 'Mikrocement ciepły', thickness: 18, kind: 'plain', color: '#b7ab9c', price: 70, category: 'stone' },
+  // S381: WOW v2 — płyta backslashu: trawertyn honowany #D8C7AE, 10 mm (żyłki #C6B497, jaśniej #E3D5BF).
+  { id: 'm-travertine-slab10', name: 'Trawertyn honowany (płyta 10 mm)', thickness: 10, kind: 'plain', color: '#d8c7ae', price: 180, category: 'stone', honed: true },
+  // S443: proceduralne tekstury powierzchni — trawertyn honowany 18 mm, lastryko jasne, biała cegła, fluted inne niż dąb.
+  { id: 'm-travertine-honed18', name: 'Trawertyn honowany', thickness: 18, kind: 'plain', color: '#d8c7ae', price: 120, category: 'stone', honed: true },
+  { id: 'm-terrazzo-light18', name: 'Lastryko jasne (terrazzo)', thickness: 20, kind: 'plain', color: '#d9cebc', price: 96, category: 'stone', terrazzo: true },
+  { id: 'm-brick-white18', name: 'Biała cegła malowana', thickness: 18, kind: 'plain', color: '#ece7dc', price: 88, category: 'stone', brick: true },
+  { id: 'm-walnut-fluted18', name: 'Orzech fluted (żłobkowany)', thickness: 18, kind: 'wood', color: '#6b4f36', price: 82, category: 'walnut', fluted: true },
+  { id: 'm-olive-fluted18', name: 'Oliwka fluted (żłobkowany)', thickness: 18, kind: 'plain', color: '#5c6b4a', price: 80, category: 'uni', fluted: true },
   // Tkaniny (tapicerka, materace, pościel)
   { id: 'm-fabric-grey', name: 'Tkanina szara', thickness: 18, kind: 'plain', color: '#8e939b', price: 70, category: 'fabric' },
   { id: 'm-fabric-beige', name: 'Tkanina beżowa', thickness: 18, kind: 'plain', color: '#cfc2ad', price: 70, category: 'fabric' },
   { id: 'm-fabric-dark', name: 'Tkanina grafitowa', thickness: 18, kind: 'plain', color: '#4a4e55', price: 75, category: 'fabric' },
   { id: 'm-fabric-navy', name: 'Tkanina granatowa', thickness: 18, kind: 'plain', color: '#33415c', price: 72, category: 'fabric' },
   { id: 'm-fabric-green', name: 'Tkanina butelkowa', thickness: 18, kind: 'plain', color: '#3f5a47', price: 72, category: 'fabric' },
+  // S383: pościel i tekstylia — len naturalny #D9CEBC i koc oliwkowy #4F5B45.
+  { id: 'm-linen18', name: 'Len naturalny (pościel)', thickness: 18, kind: 'plain', color: '#d9cebc', price: 68, category: 'fabric' },
+  { id: 'm-knit-olive18', name: 'Koc oliwkowy', thickness: 18, kind: 'plain', color: '#4f5b45', price: 74, category: 'fabric' },
   // Szkło i lustro
-  { id: 'm-glass4', name: 'Szkło', thickness: 4, kind: 'glass', color: '#bcd4de', price: 90, category: 'glass' },
+  { id: 'm-glass4', name: 'Szkło 5 mm', thickness: 5, kind: 'glass', color: '#bcd4de', price: 90, category: 'glass' }, // S416: grubość szyby = GLASS_DOOR_T (5 mm) — spójnie z BOM
+  // S381: WOW v2 — szkło ryflowane (reeded) do witryny: pionowe pręgi, mleczniejsze rowki.
+  { id: 'm-glass-reeded', name: 'Szkło ryflowane (reeded)', thickness: 5, kind: 'glass', color: '#dfe7e8', price: 160, category: 'glass', reeded: true },
   { id: 'm-mirror', name: 'Lustro', thickness: 4, kind: 'mirror', color: '#c8ccd4', price: 120, category: 'glass' },
   // Płyty cienkie
   { id: 'm-mdf3', name: 'MDF 3 mm', thickness: 3, kind: 'plain', color: '#cdc5b6', price: 10, category: 'thin' },
+  { id: 'm-hdf4', name: 'HDF 4 mm', thickness: 4, kind: 'plain', color: '#c9c1b2', price: 12, category: 'thin' },
   { id: 'm-hdf3', name: 'HDF 3 mm', thickness: 3, kind: 'plain', color: '#c9c1b2', price: 9, category: 'thin' },
   { id: 'm-mdf6', name: 'MDF 6 mm', thickness: 6, kind: 'plain', color: '#c7bfae', price: 14, category: 'thin' }
 ];
+
+// S617: katalog dekorow (10 Kronospan + 15 Egger) — nowe materialy na koncu listy (cena = price_m2 z katalogu);
+// istniejace materialy dostaja producer/code/catalogName/price_group, a 6 nazw jest poprawionych wg katalogu (stara nazwa w legacyName).
+DECOR_CATALOG_MATERIALS.forEach((m) => { if (!DEFAULT_MATERIALS.some((x) => x.id === m.id)) DEFAULT_MATERIALS.push(m); });
+DECOR_CATALOG_OVERRIDES.forEach((o) => {
+  const m = DEFAULT_MATERIALS.find((x) => x.id === o.id);
+  if (!m) return;
+  if (o.rename) { if (!m.legacyName) m.legacyName = o.legacyName || m.name; m.name = o.name; }
+  m.producer = o.producer; m.code = o.code; m.price_m2 = o.price_m2; m.price_group = o.price_group; m.price_source = o.price_source; m.format = o.format;
+  if (o.structure) m.structure = o.structure;
+  m.catalogName = o.catalogName || o.name;
+});
 
 export const $ = (id) => document.getElementById(id);
 
@@ -259,10 +307,11 @@ export function rotateYawByDeg(el, deltaDeg, opts) {
   const cur = radToDeg((el.transform && el.transform.ry) || 0);
   return applyYawDeg(el, cur + (Number(deltaDeg) || 0), opts);
 }
-export function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+export function escapeHtml(s) { return escXml(String(s)); }
 
 export let state = null;
 export let selectedId = null;
+export let selectedGuideId = null; // S424: zaznaczona linia pomocnicza
 export let undoStack = [];
 export let redoStack = [];
 let undoLabels = [];
@@ -355,6 +404,9 @@ export function resetDisplaySettings() {
   edgeHighlight = false; xray = false; bwMode = false; showFurnitureDims = false; gridSize = 1;
 }
 export let pickedGroup = true;
+export let selectionScope = 'element'; // S693: poziom zaznaczenia hierarchicznego: element | group | kitchen
+// S408: zaznaczony odcinek blatu monolitu L/U — { elId, index } albo null (cały blat / zwykły element).
+export let selectedSegment = null;
 export let room = { width: 3000, height: 2500, depth: 4000 };
 export let showRoom = true;
 export let wallColor = '#e9e3d6';
@@ -373,6 +425,11 @@ export let token = (typeof localStorage !== 'undefined' && localStorage.getItem(
 export let username = (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_user')) || null;
 
 export const hooks = { afterStateChange: () => {}, afterProjectLoad: () => {}, refreshProps: () => {}, draftSoon: () => {}, deleteSelected: () => {}, ungroup: () => {}, deleteAssembly: () => {}, onEdit: () => {} };
+
+// S415: zamknięcie nakładki pustego stanu (#empty-hint) — ukryta do końca pustego projektu.
+export let emptyHintDismissed = false;
+export function dismissEmptyHint() { emptyHintDismissed = true; }
+export function resetEmptyHint() { emptyHintDismissed = false; }
 
 // S195: tryb podglądu (link read-only) — blokuje edycję i zapis szkicu.
 export let readOnly = false;
@@ -412,7 +469,14 @@ export function emptyState(name) {
     materials: clone(DEFAULT_MATERIALS),
     elements: [],
     hardware: [],
-    groups: []
+    groups: [],
+    guides: [],
+    lines: [],
+    faces: [],
+    hiddenFaces: [], // S697: usunięte twarze (klucze pętli) — nie odtwarzają się w rebuildFaces
+    importedModels: {},
+    handleMode: 'auto',
+    noHandles: false
   };
 }
 
@@ -527,12 +591,64 @@ export function pushUndo(label) {
   redoLabels = [];
   updateUndoButtons();
 }
+// S340: anulowanie nieudanego/porzuconego ruchu (Esc w trakcie rozciągania) — zdejmuje pustą migawkę undo.
+export function cancelLastUndo() {
+  if (!undoStack.length) return;
+  undoStack.pop();
+  undoLabels.pop();
+  undoOpenings.pop();
+  undoPlan.pop();
+  updateUndoButtons();
+}
+// S464: reprezentant zaznaczenia grupy/zestawu — pierwszy sensowny element (płyta/drzwi/szuflada), nie łącznik.
+export function selectionRepresentativeId(els) {
+  const list = (els || []).filter(Boolean);
+  const isConn = (e) => e.type === 'confirmat' || e.type === 'eccentric' || e.type === 'through';
+  const rep = list.find((e) => !isConn(e) && ['panel', 'door', 'drawer', 'frame'].indexOf(e.type) >= 0) || list.find((e) => !isConn(e)) || list[0] || null;
+  return rep ? rep.id : null;
+}
+// S464: migawka zaznaczenia przed undo/redo — po cofnięciu/przywróceniu wracamy do zaznaczenia (element albo cały zestaw).
+function historySelectionSnapshot() {
+  const el = selectedId && state && Array.isArray(state.elements) ? state.elements.find((e) => e && e.id === selectedId) : null;
+  return { selectedId, multiSelect: (multiSelect || []).slice(), pickedGroup, selectionScope, groupId: el && el.groupId ? el.groupId : null, guideId: selectedGuideId }; // S465/S693
+}
+function restoreSelectionAfterHistory(prev) {
+  selectedGuideId = null;
+  if (!prev) { selectedId = null; multiSelect = []; selectionScope = 'element'; return; }
+  const els = (state && Array.isArray(state.elements)) ? state.elements : [];
+  const byId = (id) => els.find((e) => e && e.id === id);
+  if (prev.selectedId && byId(prev.selectedId)) {
+    selectedId = prev.selectedId;
+    const ms = (prev.multiSelect || []).filter((id) => !!byId(id));
+    multiSelect = ms.length ? ms : [selectedId];
+    pickedGroup = prev.pickedGroup; selectionScope = prev.selectionScope || (prev.pickedGroup ? 'group' : 'element');
+    return;
+  }
+  // element mógł zostać przegenerowany (zmiana typu/parametrów) — wracamy do grupy/zestawu
+  if (prev.groupId && state && Array.isArray(state.groups) && state.groups.some((g) => g && g.id === prev.groupId)) {
+    const members = els.filter((e) => e && e.groupId === prev.groupId);
+    const repId = selectionRepresentativeId(members);
+    if (repId) {
+      selectedId = repId;
+      multiSelect = members.map((e) => e.id);
+      pickedGroup = true; selectionScope = 'group';
+      return;
+    }
+  }
+  selectedId = null;
+  multiSelect = [];
+  selectionScope = 'element';
+  // S465: jesli nie wracamy do elementu, przywroc zaznaczona prowadnice (jesli istnieje)
+  if (prev && prev.guideId && state && Array.isArray(state.guides) && state.guides.some((g) => g && g.id === prev.guideId)) selectedGuideId = prev.guideId;
+}
 function afterUndoRedo() {
   hooks.afterStateChange();
   if (typeof hooks.afterOpeningChange === 'function') hooks.afterOpeningChange();
 }
 export function undo() {
   if (readOnly || !undoStack.length) return;
+  const prevSel = historySelectionSnapshot();
+  const undoneLabel = undoLabels.length ? undoLabels[undoLabels.length - 1] : '';
   redoStack.push(clone(state));
   redoOpenings.push(clone(openings));
   redoPlan.push(planSnapshot());
@@ -542,11 +658,13 @@ export function undo() {
   if (opSnap) openings = opSnap;
   restorePlanSnapshot(undoPlan.pop());
   if (undoLabels.length) undoLabels.pop();
-  selectedId = null;
+  restoreSelectionAfterHistory(prevSel);
   afterUndoRedo();
+  if (typeof hooks.onUndo === 'function') { try { hooks.onUndo(undoneLabel); } catch (e) {} }
 }
 export function redo() {
   if (readOnly || !redoStack.length) return;
+  const prevSel = historySelectionSnapshot();
   undoStack.push(clone(state));
   undoOpenings.push(clone(openings));
   undoPlan.push(planSnapshot());
@@ -556,11 +674,13 @@ export function redo() {
   if (opSnap) openings = opSnap;
   restorePlanSnapshot(redoPlan.pop());
   if (redoLabels.length) redoLabels.pop();
-  selectedId = null;
+  restoreSelectionAfterHistory(prevSel);
   afterUndoRedo();
 }
 export function updateUndoButtons() {
   const bu = $('btn-undo'), br = $('btn-redo');
+  // S483: stały przycisk Cofnij na telefonie — ten sam stan co #btn-undo.
+  const bf = $('undo-fab'); if (bf && bu) { bf.disabled = !!bu.disabled; if (bu.title) { bf.title = bu.title; if (bf.setAttribute) bf.setAttribute('aria-label', bu.title); } }
   if (bu) {
     bu.disabled = !undoStack.length;
     const lbl = undoLabels.length ? undoLabels[undoLabels.length - 1] : '';
@@ -573,17 +693,25 @@ export function updateUndoButtons() {
   }
 }
 export function setState(s) { state = s; }
-export function setSelectedId(id) { selectedId = id; }
+export function setSelectedId(id) { selectedId = id; if (id) selectedGuideId = null; }
+export function setSelectedGuideId(id) { selectedGuideId = id || null; } // S424
 export function clearRedo() { redoStack = []; redoOpenings = []; redoPlan = []; redoLabels = []; updateUndoButtons(); }
 export function clearHistory() { undoStack = []; redoStack = []; undoLabels = []; redoLabels = []; undoOpenings = []; redoOpenings = []; undoPlan = []; redoPlan = []; }
 export function setMultiSelect(arr) { multiSelect = arr; }
 export function setXray(v) { xray = !!v; touchDisplaySetting('xray', xray); }
 // S275: X-ray to podglad edycji - w Prezentacji meble musza byc nieprzezroczyste.
-export function xrayVisible() { return !!(xray && workMode !== 'presentation'); }
+export function xrayVisible() { return !!xray; } // S735: X-ray takze w Prezentacji (jawny przelacznik w Trybie renderowania)
 export function setGridSize(v) { gridSize = v; touchDisplaySetting('gridSize', v); }
 export function setLayer(v) { layer = v; }
 export function setCollisionResist(v) { collisionResist = v; }
 export function setSnapEnabled(v) { snapEnabled = v; }
+// S352: widoczność linii pomocniczych (prowadnic) - domyślnie ON, zapamiętana w localStorage.
+export let showGuides = (() => { try { return localStorage.getItem(GUIDE_STORAGE_KEY) !== '0'; } catch (e) { return true; } })();
+export function setShowGuides(v) {
+  showGuides = !!v;
+  try { localStorage.setItem(GUIDE_STORAGE_KEY, showGuides ? '1' : '0'); } catch (e) {}
+}
+export function guidesVisible() { return !!(showGuides && (workMode === 'construction' || workMode === 'furniture')); }
 export function setWorkMode(v) { workMode = v; }
 // S227: przy starcie pustego projektu (brak mebla) domyślny tryb to Pokój (furniture);
 // gdy projekt ma meble, zostaje preferencja profilu (np. Mebel = construction).
@@ -596,9 +724,26 @@ export function setTool(v) { tool = v; }
 export function setEdgeHighlight(v) { edgeHighlight = !!v; touchDisplaySetting('edgeHighlight', edgeHighlight); }
 export function setBwMode(v) { bwMode = !!v; touchDisplaySetting('bwMode', bwMode); }
 export function setShowFurnitureDims(v) { showFurnitureDims = !!v; touchDisplaySetting('showFurnitureDims', showFurnitureDims); }
-export function setPickedGroup(v) { pickedGroup = v; }
+export function setPickedGroup(v) { pickedGroup = !!v; selectionScope = pickedGroup ? 'group' : 'element'; } // S693: pickedGroup resetuje poziom do group/element
+export function setSelectionScope(v) { selectionScope = (v === 'group' || v === 'kitchen') ? v : 'element'; pickedGroup = selectionScope !== 'element'; } // S693: kuchnia (cała) | grupa | element
+// S419: zaznaczenie linii (zwykłych krawędzi) i płaszczyzn (twarzy) — niezależne od selectedId (elementów).
+export let selectedLineIds = [];
+export let selectedFaceId = null;
+// S422: zaznaczone linie pomocnicze (prowadnice) — id (jak selectedLineIds dla krawędzi).
+export let selectedGuideIds = [];
+export function setSelectedLineIds(ids) { selectedLineIds = Array.isArray(ids) ? ids.slice() : []; }
+export function setSelectedGuideIds(ids) { selectedGuideIds = Array.isArray(ids) ? ids.slice() : []; }
+export function setSelectedFaceId(id) { selectedFaceId = id || null; }
+export function setSelectedSegment(v) { selectedSegment = v || null; }
 export function setRoom(r) { room = r; }
 export function setShowRoom(v) { showRoom = v; }
+// S387: globalny tryb uchwytów w projekcie ('auto' | 'none' | 'push').
+export function getHandleMode() { return normalizeHandleMode(state && state.handleMode); }
+export function setHandleMode(mode) { if (state) state.handleMode = normalizeHandleMode(mode); }
+// S603: fronty bez uchwytów — globalny przełącznik nadpisujący uchwyty ustawione w elementach.
+export function getNoHandles() { return !!(state && state.noHandles === true); }
+export function setNoHandles(on) { if (state) state.noHandles = !!on; }
+export function getEffectiveHandleMode() { return getNoHandles() ? NO_HANDLES_MODE : getHandleMode(); }
 export function setWallColor(v) { wallColor = v; }
 export function setFloorColor(v) { floorColor = v; floorPreset = ''; }
 export function setFloorType(v) { floorType = v === 'tiles' ? 'tiles' : (v === 'microcement' ? 'microcement' : 'planks'); floorPreset = ''; }
@@ -723,7 +868,9 @@ export function applyProjectData(data) {
   // S201: normalizacja/migracja danych projektu (stare projekty, niebezpieczne pola).
   const normalized = normalizeProject(data, { defaultMaterials: DEFAULT_MATERIALS });
   if (!normalized) return;
+  resetEmptyHint();
   data = normalized;
+  selectedGuideId = null; // S424: nowy projekt/wczytanie czysci zaznaczona linie
   if (data.room && typeof data.room === 'object') room = clone(data.room);
   if (typeof data.showRoom === 'boolean') showRoom = data.showRoom;
   if (typeof data.wallColor === 'string') wallColor = data.wallColor;

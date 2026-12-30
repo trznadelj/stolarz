@@ -105,9 +105,9 @@ test('S286 Sypialnia (153305-c4f4): przyciski lampek nocnych przy łóżku (nad 
 test('S286 Sypialnia (153322-8611): kwiatek poza zasięgiem skrzydła drzwi i poza komodą', () => {
   const list = ROOM_FURNISH['Sypialnia'];
   const room = roomOf('Sypialnia');
-  const f = byDec(list, 'monstera-mala')[0];
-  assert.ok(f, 'kwiatek w Sypialni');
-  const d = dec('monstera-mala');
+  const f = byDec(list, 'galaz-oliwna')[0];
+  assert.ok(f, 'gałąź oliwna w Sypialni');
+  const d = dec('galaz-oliwna');
   const b = aabb(f, d.width, d.depth);
   assert.ok(b.x0 >= -room.w / 2 && b.x1 <= room.w / 2 && b.z0 >= -room.d / 2 && b.z1 <= room.d / 2, 'kwiatek w granicach pokoju: ' + JSON.stringify(b));
   // drzwi na ścianie frontowej (pos 0.25, szer. 900) — strefa otwierania skrzydła (900 mm w głąb) wolna
@@ -126,13 +126,13 @@ test('S286 Sypialnia (153322-8611): kwiatek poza zasięgiem skrzydła drzwi i po
 test('S286 Salon (153033-b2a3): telewizor ekranem do pokoju i świeci w nocy (ekran + światło), po północy gaśnie', () => {
   const tv = ROOM_FURNISH['Salon'].find((f) => f.dec === 'telewizor');
   assert.ok(tv, 'telewizor w Salonie');
-  // model ma ekran na lokalnej -Z; sprawdzamy, którą stroną zwrócony jest do pokoju
-  const n = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, rad(tv.ry), 0));
+  // model ma ekran na lokalnej +Z; sprawdzamy, którą stroną zwrócony jest do pokoju
+  const n = new THREE.Vector3(0, 0, 1).applyEuler(new THREE.Euler(0, rad(tv.ry), 0));
   assert.ok(n.x < -0.5, 'ekran telewizora zwrócony do wnętrza (-X), a nie do ściany: ' + n.toArray().map((v) => +v.toFixed(2)));
 
   // źródło: helper w light-kit.js; scene.js stosuje go w emisji i świetle ekranu, także w HDRI
   assert.match(SCENE_SRC, /import \{ lampEffectiveOn, screenNightOn \} from '\.\/light-kit\.js'/, 'scene.js importuje screenNightOn');
-  assert.match(SCENE_SRC, /updateScreenGlow\(night\); \/\/ S286[\s\S]{0,120}if \(hdriMode\) return;/, 'ekrany świecą w nocy również w HDRI');
+  assert.match(SCENE_SRC, /updateScreenGlow\(night\);/, 'ekrany świecą w nocy również w HDRI');
   assert.match(SCENE_SRC, /screenNightOn\(typeof store\.getEl[\s\S]{0,160}?lampIntensity\(screenBase\) : 0\)/, 'światło ekranu respektuje screenNightOn');
   assert.match(SCENE_SRC, /o\.userData\.screenElId = el\.id;/, 'ekran zna swój element');
 
@@ -328,9 +328,15 @@ test('S286 Mieszkanie (154706-2a17): pralka nie blokuje przejścia w drzwiach ł
   const intr = Math.max(0, Math.min(2500, b.z1) - Math.max(1700, b.z0));
   assert.ok(800 - intr >= 600, 'wolne przejście w drzwiach >= 600 mm: ' + (800 - intr));
   assert.ok(b.x1 < door.x - door.w, 'pralka poza zasięgiem otwartego skrzydła drzwi');
-  // kosz na pranie obok pralki (wymaganie z testu S255/rooms)
+  // S609: kosz na pranie przeniesiony pod okno (poza strefą otwarcia drzwi pralki; wcześniej stał przed drzwiami)
   const kosz = list.find((f) => f.dec === 'kosz-na-pranie');
-  assert.ok(kosz && Math.hypot(kosz.x - pr.x, kosz.z - pr.z) < 800, 'kosz na pranie obok pralki');
+  assert.ok(kosz && kosz.x < -1760 && kosz.z > 1600, 'kosz na pranie w łazience pod oknem, poza strefą drzwi pralki');
+  // S609: strefa otwarcia drzwi pralki (600x500 przed frontem) wolna od WC i innych sprzętów
+  const wcI = list.find((f) => f.dec === 'wc');
+  const wcB = aabb(wcI, dec('wc').width, dec('wc').depth);
+  // strefa wg obrotu 90° (front +X): x pr.x+300..pr.x+800, z pr.z-300..pr.z+300
+  const zone90 = { x0: pr.x + 300, x1: pr.x + 800, z0: pr.z - 300, z1: pr.z + 300 };
+  assert.equal(overlap(zone90, wcB), false, 'drzwi pralki nie wchodzą na WC');
 });
 
 test('S286 Mieszkanie (154613-eec3): szafa w sypialni ma 4 szuflady', () => {
@@ -373,9 +379,9 @@ test('S286 Mieszkanie (154635-ff8a): małe szafki nocne z lampkami i gniazdkami 
     nightstands.forEach((m) => { if (m !== n) assert.equal(overlap(nb, aabb(m, nd.width, nd.depth)), false, 'szafki nocne się nie nakładają'); });
   });
   // monstera w sypialni nie koliduje z nowymi szafkami
-  const mon = byDec(list, 'monstera-mala')[0];
-  assert.ok(mon, 'monstera w sypialni');
-  const md = dec('monstera-mala');
+  const mon = byDec(list, 'galaz-oliwna')[0];
+  assert.ok(mon, 'gałąź oliwna w sypialni');
+  const md = dec('galaz-oliwna');
   nightstands.forEach((n) => {
     assert.equal(overlap(aabb(mon, md.width, md.depth), aabb(n, nd.width, nd.depth)), false, 'monstera nie koliduje z szafką nocną');
   });

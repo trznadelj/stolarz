@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import './helpers.mjs';
 import * as THREE from 'three';
 import * as store from '../../public/js/store.js';
+import { readInteractionSrc } from './interaction-src.mjs';
 
 globalThis.addEventListener = globalThis.addEventListener || (() => {});
 globalThis.removeEventListener = globalThis.removeEventListener || (() => {});
@@ -16,7 +17,7 @@ const fakeCanvas = {
 const origGetById = document.getElementById.bind(document);
 document.getElementById = (id) => (id === 'canvas' ? fakeCanvas : origGetById(id));
 
-const src = fs.readFileSync(new URL('../../public/js/interaction.js', import.meta.url), 'utf8');
+const src = readInteractionSrc();
 const interaction = await import('../../public/js/interaction.js');
 
 function makeMesh(elId, z) {

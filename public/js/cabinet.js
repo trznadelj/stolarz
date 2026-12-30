@@ -2,26 +2,44 @@
 import * as store from './store.js';
 import * as templates from './templates.js';
 import { t as T } from './i18n.js';
+import { materialLabel } from './decor-catalog.js'; // S617: producent + kod w liście materiałów
 import { SLIDING_SYSTEMS } from './sliding-systems.js';
 import {
-  CABINET_TYPES, computeCabinetLayout, normalizeCabinetConfig, fitCabinetSections,
+  CABINET_TYPES, computeCabinetLayout, normalizeCabinetConfig, fitCabinetSections, validateSectionWidth,
+  validateModuleHeight, validateSectionInterior,
   sampleConfig, cloneConfig, newModuleId, normalizeModule
 } from './cabinet-model.js';
 import { getCabinetPreset, GENERIC_PRESET_KINDS } from './cabinet-presets.js';
+import { createEditorShell } from './editor-shell.js';
+import { createSvgExporter } from './svg-export.js';
+import { clampNum, r1 as r2 } from './util.js';
+import { addWallHangingHardware } from './wall-hanging.js';
+import { fmt0 as fmt } from './format.js';
 
 const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const fmt = (n) => String(Math.round(Number(n) || 0));
-const r2 = (n) => Math.round(Number(n) * 10) / 10;
-function clampNum(v, def, a, b) { const x = Number(v); const n = Number.isFinite(x) ? x : def; return Math.max(a, Math.min(b, n)); }
-function tt(key, vars) { let s = T(key); Object.keys(vars || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); }); return s; }
+
+const shell = createEditorShell({ T, esc, fmt, store });
+const { fieldRow, optionsHTML, removeGroupElements, tt } = shell;
+const wallGeom = shell.wallGeomFor(10);
+// S694: mapowanie ścian dla zapisanych mebli bez znacznika ltr (stary kierunek lewej/prawej ściany).
+function wallGeomLegacy(wall, RW, RD) {
+  if (wall === 'left') return { ox: -RW / 2 + 10, oz: -RD / 2 + 10, ux: 0, uz: 1, nx: 1, nz: 0, ry: -90 };
+  if (wall === 'right') return { ox: RW / 2 - 10, oz: RD / 2 - 10, ux: 0, uz: -1, nx: -1, nz: 0, ry: 90 };
+  return wallGeom(wall, RW, RD);
+}
 
 const MOD_ICON = { space: '▭', shelf: '▬', 'shelf-half': '◧', 'drawer-inner': '🗄', drawer: '🗃', rod: '👔', cargo: '🧺' };
-const MOD_ADD = ['space', 'shelf', 'shelf-half', 'drawer-inner', 'rod', 'cargo'];
+// S459: „Szuflada (front)” (drawer) obok „Szuflada wewn.” (drawer-inner) — frontową szufladę można dodać z palety bez presetu.
+const MOD_ADD = ['space', 'shelf', 'shelf-half', 'drawer-inner', 'drawer', 'rod', 'cargo'];
 
 let bound = false;
 let editingGroupId = null;
 let selectedSection = 0;
+// S464: wpisana szerokość pionu poza zakresem — zostaje w polu, z komunikatem inline zamiast cichego powrotu do wyliczonej.
+let secWidthError = null;
+// S484: inline błędy wysokości modułów (wpisana wartość zostaje w polu, jak secWidthError po S464).
+let modHeightErrors = {};
 let mobileTab = 'draw';
 let dragId = null;
 let dropTarget = null;
@@ -260,65 +278,12 @@ export function buildCabinetSVG(layArg) {
 
 // ═══════════════════════ Eksport SVG / PNG ═══════════════════════
 export function exportSVGString() { return buildCabinetSVG(computeCabinetLayout(ensureCabinetConfig())); }
-function svgDataURL(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
-export async function elevationPNGDataURL(targetW) {
-  const svg = exportSVGString();
-  const m = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
-  const vbW = m ? parseFloat(m[1]) : 1800;
-  const vbH = m ? parseFloat(m[2]) : 1400;
-  const Wd = targetW || 2000;
-  const Hd = Math.max(200, Math.round(Wd * vbH / vbW));
-  const img = new Image();
-  await new Promise((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error('svg load')); img.src = svgDataURL(svg); });
-  const cv = document.createElement('canvas');
-  cv.width = Wd; cv.height = Hd;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, Wd, Hd);
-  ctx.drawImage(img, 0, 0, Wd, Hd);
-  return cv.toDataURL('image/png');
-}
-function safeBaseName() {
-  const raw = ((store.state && store.state.name) || 'projekt').replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_');
-  return (raw || 'projekt') + '_mebel_elewacja';
-}
-export function downloadElevationSVG() {
-  const svg = exportSVGString();
-  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = safeBaseName() + '.svg';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-export async function downloadElevationPNG() {
-  const url = await elevationPNGDataURL(2000);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = safeBaseName() + '.png';
-  document.body.appendChild(a); a.click(); a.remove();
-}
+const exporter = createSvgExporter({ getSvg: () => exportSVGString(), name: () => store.state && store.state.name, suffix: '_mebel_elewacja', pngWidth: 2000, fallbackVbH: 1400 });
+export const elevationPNGDataURL = exporter.elevationPNGDataURL;
+export const downloadElevationSVG = exporter.downloadElevationSVG;
+export const downloadElevationPNG = exporter.downloadElevationPNG;
 
 // ═══════════════════════ Wstawianie do projektu 3D ═══════════════════════
-function wallGeom(wall, W, D) {
-  const WALL_T = 10;
-  if (wall === 'front') return { ox: W / 2 - WALL_T, oz: D / 2 - WALL_T, ux: -1, uz: 0, nx: 0, nz: -1, ry: 180 };
-  if (wall === 'left') return { ox: -W / 2 + WALL_T, oz: -D / 2 + WALL_T, ux: 0, uz: 1, nx: 1, nz: 0, ry: -90 };
-  if (wall === 'right') return { ox: W / 2 - WALL_T, oz: D / 2 - WALL_T, ux: 0, uz: -1, nx: -1, nz: 0, ry: 90 };
-  return { ox: -W / 2 + WALL_T, oz: -D / 2 + WALL_T, ux: 1, uz: 0, nx: 0, nz: 1, ry: 0 };
-}
-function removeGroupElements(gids) {
-  if (!gids || !gids.size) return;
-  const removedIds = (store.state.elements || []).filter((e) => e.groupId && gids.has(e.groupId)).map((e) => e.id);
-  const removedSet = new Set(removedIds);
-  store.state.elements = (store.state.elements || []).filter((e) => !(e.groupId && gids.has(e.groupId)));
-  store.state.groups = (store.state.groups || []).filter((g) => !gids.has(g.id));
-  store.state.elements = store.state.elements.filter((e) => {
-    if (e.type !== 'confirmat' && e.type !== 'eccentric' && e.type !== 'through') return true;
-    if (!e.panelIds || !e.panelIds.length) return true;
-    return !e.panelIds.some((pid) => removedSet.has(pid));
-  });
-}
-
 // Umieszcza mebel z kreatora (konfiguracja wg cabinet-model.js) w projekcie w punkcie (x, z) z obrotem ry (stopnie).
 // Uzywane m.in. przez przyklady pomieszczen (furnishRoom) — grupa jest edytowalna w kreatorze (mebel-generyczny).
 export function placeCabinetConfig(inputCfg, opts) {
@@ -377,7 +342,7 @@ export function insertCabinetIntoProject(targetGroupId) {
     const room = store.room || {};
     const RW = Number(room.width) || 3000;
     const RD = Number(room.depth) || 4000;
-    const gw = wallGeom(cfg.wall, RW, RD);
+    const gw = cfg.wallOrder === 'legacy' ? wallGeomLegacy(cfg.wall, RW, RD) : wallGeom(cfg.wall, RW, RD);
     const off = Number(cfg.offset) || 0;
     const at = (s, depth) => ({
       x: gw.ox + gw.ux * (off + s) + gw.nx * (depth / 2),
@@ -410,9 +375,9 @@ export function insertCabinetIntoProject(targetGroupId) {
   } else {
     store.state.groups = (store.state.groups || []).concat([grp]);
   }
-  // zawieszenie szafki wiszącej (kątowniki) w BOM
+  // S471: zawieszenie szafki wiszącej — zawieszki wg szerokości (2/3/4) + szyna montażowa + kołki + wkręty
   store.state.hardware = (store.state.hardware || []).filter((h) => !h.cabinetSusp);
-  if (cfg.type === 'wiszaca') store.state.hardware.push({ id: store.newId('h'), type: 'suspension', count: 2, cabinetSusp: true });
+  if (cfg.type === 'wiszaca') addWallHangingHardware(store.state.hardware, lay.W, { newId: () => store.newId('h'), tag: 'cabinet', meta: { cabinetSusp: true } });
   store.state.cabinetConfig = cfg;
   editingGroupId = null;
   store.setSelectedId(null);
@@ -425,9 +390,13 @@ export function openCabinetForGroup(groupId) {
   const grp = (store.state && store.state.groups || []).find((g) => g.id === groupId);
   if (!grp || !grp.assembly || grp.assembly.kind !== 'mebel-generyczny') return false;
   store.state.cabinetConfig = normalizeCabinetConfig(grp.assembly.params || {});
+  // S694: stary zapisany mebel (brak wallOrder) zostaje w starym mapowaniu ścian.
+  store.state.cabinetConfig.wallOrder = (grp.assembly.params && grp.assembly.params.wallOrder === 'ltr') ? 'ltr' : 'legacy';
   editingGroupId = groupId;
   selectedSection = 0;
   zoomLevel = 1; zoomScroll = null;
+  secWidthError = null;
+  modHeightErrors = {};
   renderAll();
   const ov = $('overlay-cabinet');
   if (!ov) return false;
@@ -436,13 +405,6 @@ export function openCabinetForGroup(groupId) {
 }
 
 // ═══════════════════════ UI ═══════════════════════
-function optionsHTML(list, selected) {
-  return list.map((o) => '<option value="' + esc(o.value) + '"' + (String(o.value) === String(selected) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
-}
-function fieldRow(label, id, val, min, max, step, unit, extra) {
-  return '<label class="kd-field"><span>' + esc(label) + (unit ? ' (' + esc(unit) + ')' : '') + '</span><input id="' + id + '" type="number" value="' + fmt(val) + '"' +
-    (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' step="' + (step || 10) + '"' + (extra || '') + ' inputmode="decimal" enterkeyhint="done"></label>';
-}
 
 function presetOptionsHTML() {
   // gotowe meble z cabinet-presets.js (te same presety co w Szablonach), pogrupowane kategoriami
@@ -463,7 +425,7 @@ function presetOptionsHTML() {
 }
 
 function leftHTML(cfg, lay) {
-  const mats = (store.state.materials || []).map((m) => ({ value: m.id, label: m.name }));
+  const mats = (store.state.materials || []).map((m) => ({ value: m.id, label: materialLabel(m) }));
   const matBody = cfg.materialId || (store.state.materials[0] && store.state.materials[0].id) || '';
   const matFront = cfg.doorMaterialId || matBody;
   let s = '<div class="kd-sec-title">' + esc(T('cb.type')) + '</div><div class="kd-fields">';
@@ -515,11 +477,14 @@ function leftHTML(cfg, lay) {
   s += '<div id="cb-sec-list">';
   cfg.sections.forEach((sec, i) => {
     const sel = i === selectedSection ? ' sel' : '';
-    s += '<div class="kt-row cb-sec-row' + sel + '" data-sec="' + i + '">' +
+    const err = secWidthError && secWidthError.si === i ? secWidthError : null;
+    const wVal = err ? err.typed : fmt(sec.width);
+    s += '<div class="kt-row cb-sec-row' + sel + (err ? ' cb-sec-err-row' : '') + '" data-sec="' + i + '">' +
       '<div class="kt-row-top"><span class="kt-num">▦ P' + (i + 1) + '</span><span class="kt-name">' + esc(T('cb.section')) + ' ' + (i + 1) + '</span></div>' +
-      '<div class="kt-row-ctrl"><input class="kt-w cb-sec-w" type="number" data-sec-w="' + i + '" value="' + fmt(sec.width) + '" min="120" max="6000" step="10" title="' + esc(T('cb.secWidth')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>' +
+      '<div class="kt-row-ctrl"><input class="kt-w cb-sec-w' + (err ? ' cb-sec-err-inp' : '') + '" type="number" data-sec-w="' + i + '" value="' + esc(wVal) + '" min="120" max="6000" step="10" title="' + esc(T('cb.secWidth')) + '"' + (err ? ' aria-invalid="true"' : '') + ' inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>' +
       '<button type="button" data-act="dup-sec" data-sec="' + i + '" title="' + esc(T('cb.dupSection')) + '">⧉</button>' +
       '<button type="button" data-act="del-sec" data-sec="' + i + '" title="' + esc(T('cb.delSection')) + '" class="danger"' + (cfg.sections.length <= 1 ? ' disabled' : '') + '>✕</button></div></div>';
+    if (err) s += '<div class="kd-note kt-hint cb-sec-err" data-sec-err="' + i + '" style="color:#c0392b">' + esc(secWidthErrorText(err)) + '</div>';
   });
   s += '</div>';
   s += '<div class="kd-btn-row"><button type="button" id="cb-add-sec">' + esc(T('cb.addSection')) + '</button></div>';
@@ -535,17 +500,28 @@ function leftHTML(cfg, lay) {
   return s;
 }
 
-function modRowHTML(si, mod, idx, count) {
+function modRowHTML(si, mod, idx, count, vctx) {
   const t = mod.type;
+  const vc = vctx || {};
+  const terr = vc.terr || null;
+  const ierr = vc.ierr || null;
+  const overflow = !!vc.overflow;
+  const conflict = !!vc.conflict;
+  const hasHeight = ['space', 'drawer-inner', 'rod', 'cargo', 'drawer'].indexOf(t) >= 0;
+  const errInp = !!(terr || ierr || (overflow && hasHeight));
+  const rowErr = !!(terr || ierr || conflict || (overflow && hasHeight));
+  const hVal = terr ? String(terr.typed) : fmt(mod.height);
+  const hCls = 'kt-w cb-mod-h' + (errInp ? ' cb-mod-err-inp' : '');
+  const hExtra = errInp ? ' aria-invalid="true"' : '';
   let ctrl = '';
-  if (t === 'space') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="0" max="4500" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
-  else if (t === 'drawer-inner') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="60" max="600" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
-  else if (t === 'rod') ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="30" max="200" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
+  if (t === 'space') ctrl += '<input class="' + hCls + '" type="number" data-field="height" data-mid="' + esc(mod.id) + '"' + hExtra + ' value="' + esc(hVal) + '" min="0" max="4500" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
+  else if (t === 'drawer-inner') ctrl += '<input class="' + hCls + '" type="number" data-field="height" data-mid="' + esc(mod.id) + '"' + hExtra + ' value="' + esc(hVal) + '" min="60" max="600" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
+  else if (t === 'rod') ctrl += '<input class="' + hCls + '" type="number" data-field="height" data-mid="' + esc(mod.id) + '"' + hExtra + ' value="' + esc(hVal) + '" min="30" max="200" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
   else if (t === 'cargo') {
-    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="160" max="1600" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
+    ctrl += '<input class="' + hCls + '" type="number" data-field="height" data-mid="' + esc(mod.id) + '"' + hExtra + ' value="' + esc(hVal) + '" min="160" max="1600" step="10" title="' + esc(T('cb.mod.height')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">mm</span>';
     ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="count" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.count || 1) + '" min="1" max="2" step="1" title="' + esc(T('cb.mod.count')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + esc(T('cb.mod.count')) + '</span>';
   } else if (t === 'drawer') {
-    ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="height" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.height) + '" min="0" max="2000" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
+    ctrl += '<input class="' + hCls + '" type="number" data-field="height" data-mid="' + esc(mod.id) + '"' + hExtra + ' value="' + esc(hVal) + '" min="0" max="2000" step="10" title="' + esc(T('cb.mod.height') + ' (0 = ' + T('cb.mod.auto') + ')') + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + (mod.height > 0 ? 'mm' : esc(T('cb.mod.auto'))) + '</span>';
     ctrl += '<input class="kt-w cb-mod-h" type="number" data-field="count" data-mid="' + esc(mod.id) + '" value="' + fmt(mod.count || 1) + '" min="1" max="8" step="1" title="' + esc(T('cb.mod.drawers')) + '" inputmode="decimal" enterkeyhint="done"><span class="kt-unit">' + esc(T('cb.mod.drawers')) + '</span>';
   } else if (t === 'shelf-half') {
     ctrl += '<select class="cb-mod-sel" data-field="half" data-mid="' + esc(mod.id) + '" title="' + esc(T('cb.mod.half')) + '">' +
@@ -556,9 +532,32 @@ function modRowHTML(si, mod, idx, count) {
   ctrl += '<button type="button" data-act="up" data-mid="' + esc(mod.id) + '" title="' + esc(T('cb.mod.moveUp')) + '"' + (idx === 0 ? ' disabled' : '') + '>▲</button>';
   ctrl += '<button type="button" data-act="down" data-mid="' + esc(mod.id) + '" title="' + esc(T('cb.mod.moveDown')) + '"' + (idx >= count - 1 ? ' disabled' : '') + '>▼</button>';
   ctrl += '<button type="button" data-act="del-mod" data-mid="' + esc(mod.id) + '" title="' + esc(T('cb.mod.remove')) + '" class="danger">✕</button>';
-  return '<div class="kt-row cb-mod-row" data-sec="' + si + '" data-mid="' + esc(mod.id) + '" data-type="' + esc(t) + '" draggable="true">' +
+  let notes = '';
+  if (terr || ierr) {
+    const e = terr ? { code: terr.check.reason, min: terr.check.min, max: terr.check.max } : { code: ierr.code, min: ierr.min, max: ierr.max };
+    notes += '<div class="kd-note kt-hint cb-mod-err" data-mod-err="' + esc(mod.id) + '" style="color:#c0392b">' + esc(moduleHeightErrorText(t, e)) + '</div>';
+  }
+  if (conflict) notes += '<div class="kd-note kt-hint cb-mod-err cb-mod-conflict-err" data-mod-err="' + esc(mod.id) + '" data-mod-conflict="1" style="color:#c0392b">' + esc(tt('cb.modErrDrawerDoor', { name: T('cb.mod.' + t) })) + '</div>';
+  return '<div class="kt-row cb-mod-row' + (rowErr ? ' cb-mod-err-row' : '') + (conflict ? ' cb-mod-conflict-row' : '') + (overflow && hasHeight ? ' cb-mod-overflow-row' : '') + '" data-sec="' + si + '" data-mid="' + esc(mod.id) + '" data-type="' + esc(t) + '" draggable="true">' +
     '<div class="kt-row-top"><span class="kt-drag" title="' + esc(T('cb.mod.dragHint')) + '">⋮⋮</span><span class="kt-num">' + (MOD_ICON[t] || '•') + '</span><span class="kt-name">' + esc(T('cb.mod.' + t)) + '</span></div>' +
-    '<div class="kt-row-ctrl">' + ctrl + '</div></div>';
+    '<div class="kt-row-ctrl">' + ctrl + '</div></div>' + notes;
+}
+
+function secWidthErrorText(err) {
+  const i = (err && err.si != null ? err.si : 0) + 1;
+  const c = (err && err.check) || {};
+  const typed = String(err && err.typed != null ? err.typed : '');
+  if (c.reason === 'lastAuto') return tt('cb.secErrLast', { i, typed, expected: c.expected, w: Math.round(Number(ensureCabinetConfig().width) || 0) });
+  if (c.reason === 'tooWide') return tt('cb.secErrTooWide', { i, max: c.max, min: c.min });
+  if (c.reason === 'tooNarrow') return tt('cb.secErrTooNarrow', { i, min: c.min });
+  return tt('cb.secErrInvalid', { i, min: c.min, max: c.max });
+}
+
+function moduleHeightErrorText(type, e) {
+  const name = T('cb.mod.' + type);
+  if (e && e.code === 'tooLow') return tt('cb.modErrMin', { name, min: e.min });
+  if (e && e.code === 'tooHigh') return tt('cb.modErrMax', { name, max: e.max });
+  return tt('cb.modErrInvalid', { name, min: e && e.min, max: e && e.max });
 }
 
 function rightHTML(cfg, lay) {
@@ -568,9 +567,19 @@ function rightHTML(cfg, lay) {
   const ds = cfg.doors.perSection[si] || { count: 0, rows: 1, splitH: 0 };
   let s = '<div class="kd-sec-title">' + esc(T('cb.section')) + ' ' + (si + 1) + ' — ' + esc(T('cb.modules')) + '</div>';
   s += '<div class="kd-note">' + esc(T('cb.mod.dragHint')) + '</div>';
-  s += '<div class="wd-mod-list cb-mod-list" data-sec="' + si + '">';
+  const interior = validateSectionInterior(cfg, si);
+  s += '<div class="wd-mod-list cb-mod-list' + (interior.overflow ? ' cb-mod-list-overflow' : '') + '" data-sec="' + si + '">';
   if (!sec.modules.length) s += '<div class="kd-empty">' + esc(T('cb.modEmpty')) + '</div>';
-  sec.modules.forEach((mod, idx) => { s += modRowHTML(si, mod, idx, sec.modules.length); });
+  sec.modules.forEach((mod, idx) => {
+    const terr = (modHeightErrors[mod.id] && modHeightErrors[mod.id].si === si) ? modHeightErrors[mod.id] : null;
+    const ierr = (interior.moduleErrors && interior.moduleErrors[mod.id]) || null;
+    const conflict = (interior.conflicts || []).some((c) => c.mid === mod.id);
+    s += modRowHTML(si, mod, idx, sec.modules.length, { terr, ierr, conflict, overflow: interior.overflow });
+  });
+  if (interior.overflow) {
+    s += '<div class="kd-note kt-hint cb-mod-err cb-overflow-err" data-overflow-err="1" style="color:#c0392b">' +
+      esc(tt('cb.modErrOverflow', { sum: Math.round(interior.total), inner: Math.round(interior.innerH), over: Math.round(interior.overBy) })) + '</div>';
+  }
   s += '</div>';
   s += '<div class="kd-sec-title">' + esc(T('cb.palette')) + '</div><div class="kd-palette cb-mod-pal">';
   MOD_ADD.forEach((t) => {
@@ -582,8 +591,10 @@ function rightHTML(cfg, lay) {
     if (lay.sliding) s += '<div class="kd-note">' + esc(lay.sliding.systemName + ': ' + lay.sliding.leafCount + ' × ' + fmt(lay.sliding.doorW) + ' × ' + fmt(lay.sliding.doorH) + ' mm') + '</div>';
   } else {
     s += '<div class="kd-sec-title">' + esc(T('cb.doors')) + '</div><div class="kd-fields">';
-    s += '<label class="kd-field"><span>' + esc(T('cb.doorsCount')) + '</span><select id="cb-door-count">' +
+    const doorConflict = (interior.conflicts || []).length > 0;
+    s += '<label class="kd-field"><span>' + esc(T('cb.doorsCount')) + '</span><select id="cb-door-count"' + (doorConflict ? ' aria-invalid="true" class="cb-mod-err-inp"' : '') + '>' +
       optionsHTML([{ value: 0, label: T('cb.noDoors') || '0' }, { value: 1, label: '1' }, { value: 2, label: '2' }], ds.count) + '</select></label>';
+    if (doorConflict) s += '<div class="kd-note kt-hint cb-mod-err cb-door-conflict" data-door-conflict="1" style="color:#c0392b">' + esc(tt('cb.modErrDoorConflict')) + '</div>';
     s += '<label class="kd-field"><span>' + esc(T('cb.doorRows')) + '</span><select id="cb-door-rows"' + (ds.count ? '' : ' disabled') + '>' +
       optionsHTML([{ value: 1, label: T('cb.doorRows1') }, { value: 2, label: T('cb.doorRows2') }], ds.rows) + '</select></label>';
     if (ds.count === 1) {
@@ -606,19 +617,18 @@ function rightHTML(cfg, lay) {
   return s;
 }
 
-function statusHTML(lay) {
-  let s = '<div class="kd-status">';
-  s += '<span>' + esc(T('cb.status.width')) + ': <b>' + fmt(lay.W) + '</b> mm</span>';
-  s += '<span>' + esc(T('cb.status.height')) + ': <b>' + fmt(lay.H) + '</b> mm</span>';
-  s += '<span>' + esc(T('cb.status.sections')) + ': <b>' + lay.sections.length + '</b></span>';
-  s += '<span>' + esc(T('cb.status.sum')) + ': <b>' + fmt(lay.sections.reduce((a, x) => a + x.w, 0)) + '</b> / ' + fmt(lay.innerW - (lay.sections.length - 1) * lay.t) + ' mm</span>';
-  s += '<span>' + esc(T('cb.status.height')) + ' ' + esc(T('cb.status.inner')) + ': <b>' + fmt(lay.innerH) + '</b> mm</span>';
+const statusHTML = shell.createStatusHTML((lay) => {
+  const out = [];
+  out.push('<span>' + esc(T('cb.status.width')) + ': <b>' + fmt(lay.W) + '</b> mm</span>');
+  out.push('<span>' + esc(T('cb.status.height')) + ': <b>' + fmt(lay.H) + '</b> mm</span>');
+  out.push('<span>' + esc(T('cb.status.sections')) + ': <b>' + lay.sections.length + '</b></span>');
+  out.push('<span>' + esc(T('cb.status.sum')) + ': <b>' + fmt(lay.sections.reduce((a, x) => a + x.w, 0)) + '</b> / ' + fmt(lay.innerW - (lay.sections.length - 1) * lay.t) + ' mm</span>');
+  out.push('<span>' + esc(T('cb.status.height')) + ' ' + esc(T('cb.status.inner')) + ': <b>' + fmt(lay.innerH) + '</b> mm</span>');
   const codes = {};
   lay.warnings.forEach((w) => { codes[w.code] = true; });
-  Object.keys(codes).forEach((code) => { s += '<span class="kd-warn">⚠ ' + esc(T('cb.warn.' + code)) + '</span>'; });
-  s += '</div>';
-  return s;
-}
+  Object.keys(codes).forEach((code) => { out.push('<span class="kd-warn">⚠ ' + esc(T('cb.warn.' + code)) + '</span>'); });
+  return out;
+});
 
 function setMobileTab(host, tab) {
   mobileTab = tab || 'draw';
@@ -700,46 +710,50 @@ function onHostWheel(e) {
 }
 
 function editorHTML(cfg, lay) {
-  const tabBtn = (key, labelKey) => '<button type="button" class="kd-tab' + (mobileTab === key ? ' active' : '') + '" data-kdtab="' + key + '">' + esc(T(labelKey)) + '</button>';
-  return '<div class="kd-head">' +
-    '<div class="kd-title"><b>🗄️ ' + esc(T('cb.title')) + '</b><span class="kd-sub">' + esc(T('cb.subtitle')) + (editingGroupId ? ' · ' + esc(T('cb.editing')) : '') + '</span></div>' +
-    '<div class="kd-actions">' +
-    '<button type="button" class="kd-more-btn" title="' + esc(T('kd.more')) + '" aria-label="' + esc(T('kd.more')) + '">⋯</button>' +
-    '<span class="kd-extra"><button type="button" id="cb-example">' + esc(T('cb.example')) + '</button>' +
-    '<button type="button" id="cb-reset">' + esc(T('cb.reset')) + '</button></span>' +
-    '<button type="button" id="cb-svg" title="' + esc(T('cb.exportSvg')) + '">SVG</button>' +
-    '<button type="button" id="cb-png" title="' + esc(T('cb.exportPng')) + '">PNG</button>' +
-    '<button type="button" id="cb-insert" class="primary"' + (editingGroupId ? ' data-editing="1"' : '') + '>' + esc(editingGroupId ? T('cb.apply') : T('cb.insert')) + '</button>' +
-    '<button type="button" id="cb-close" class="kd-close" title="' + esc(T('cb.close')) + '">✕</button>' +
-    '</div></div>' +
-    '<div class="kd-tabs" role="tablist">' + tabBtn('draw', 'kd.draw') + tabBtn('items', 'kd.items') + tabBtn('settings', 'kd.settings') + '</div>' +
-    '<div class="kd-body kd-mtab-' + mobileTab + '">' +
-    '<aside class="kd-left" id="cb-left">' + leftHTML(cfg, lay) + '</aside>' +
-    '<div class="kd-center"><div class="kd-mhint">' + esc(T('kd.hint.cabinet')) + '</div>' + zoomBarHTML() +
-    '<div class="kd-canvas" id="cb-canvas" data-zoom="' + Math.round(zoomLevel * 100) / 100 + '" title="' + esc(T('cb.zoom.hint')) + '"><div class="cb-zoom-inner" id="cb-zoom-inner" data-zoom="' + Math.round(zoomLevel * 100) / 100 + '" style="width:' + zoomPct() + '%;height:' + zoomPct() + '%">' + buildCabinetSVG(lay) + '</div></div>' + statusHTML(lay) + '</div>' +
-    '<aside class="kd-right" id="cb-right">' + rightHTML(cfg, lay) + '</aside>' +
-    '</div>';
+  const head = shell.editorHeadHTML({
+    icon: '🗄️', titleKey: 'cb.title', subtitleKey: 'cb.subtitle',
+    editing: editingGroupId, editingKey: 'cb.editing',
+    extra: [{ id: 'cb-example', key: 'cb.example' }, { id: 'cb-reset', key: 'cb.reset' }, { id: 'cb-feedback', key: 'feedback.button', cls: 'kd-feedback', hidden: true }],
+    svg: { id: 'cb-svg', titleKey: 'cb.exportSvg' },
+    png: { id: 'cb-png', titleKey: 'cb.exportPng' },
+    insert: { id: 'cb-insert', key: 'cb.insert', applyKey: 'cb.apply', editingAttr: true },
+    close: { id: 'cb-close', key: 'cb.close' }
+  });
+  return shell.editorPageHTML({
+    head,
+    tabs: shell.editorTabsHTML(mobileTab),
+    mobileTab,
+    leftClass: 'kd-left', leftId: 'cb-left', left: leftHTML(cfg, lay),
+    centerClass: 'kd-center',
+    center: '<div class="kd-mhint">' + esc(T('kd.hint.cabinet')) + '</div>' + zoomBarHTML() +
+      '<div class="kd-canvas" id="cb-canvas" data-zoom="' + Math.round(zoomLevel * 100) / 100 + '" title="' + esc(T('cb.zoom.hint')) + '"><div class="cb-zoom-inner" id="cb-zoom-inner" data-zoom="' + Math.round(zoomLevel * 100) / 100 + '" style="width:' + zoomPct() + '%;height:' + zoomPct() + '%">' + buildCabinetSVG(lay) + '</div></div>' + statusHTML(lay),
+    rightClass: 'kd-right', rightId: 'cb-right', right: rightHTML(cfg, lay)
+  });
 }
 
-export function renderAll() {
-  const ov = $('overlay-cabinet');
-  if (!ov) return;
-  const cfg = ensureCabinetConfig();
-  fitCabinetSections(cfg);
-  if (selectedSection >= cfg.sections.length) selectedSection = cfg.sections.length - 1;
-  if (selectedSection < 0) selectedSection = 0;
-  const lay = computeCabinetLayout(cfg);
-  const host = ov.querySelector('#cabinet-editor') || ov;
-  const prevCanvas = ov.querySelector('#cb-canvas');
-  if (prevCanvas) zoomScroll = { left: prevCanvas.scrollLeft, top: prevCanvas.scrollTop };
-  host.innerHTML = editorHTML(cfg, lay);
-  const canvas = ov.querySelector('#cb-canvas');
-  if (canvas) {
-    syncZoomUI();
-    if (zoomScroll) { canvas.scrollLeft = zoomScroll.left; canvas.scrollTop = zoomScroll.top; }
-  }
-  zoomScroll = null;
-}
+export const renderAll = shell.createRenderAll({
+    overlayId: 'overlay-cabinet', editorId: 'cabinet-editor',
+    prepare: () => {
+      const cfg = ensureCabinetConfig();
+      fitCabinetSections(cfg);
+      if (selectedSection >= cfg.sections.length) selectedSection = cfg.sections.length - 1;
+      if (selectedSection < 0) selectedSection = 0;
+      return { cfg, lay: computeCabinetLayout(cfg) };
+    },
+    saveScroll: (host, ov) => {
+      const prevCanvas = ov.querySelector('#cb-canvas');
+      if (prevCanvas) zoomScroll = { left: prevCanvas.scrollLeft, top: prevCanvas.scrollTop };
+    },
+    html: (c) => editorHTML(c.cfg, c.lay),
+    restoreScroll: (host, ov) => {
+      const canvas = ov.querySelector('#cb-canvas');
+      if (canvas) {
+        syncZoomUI();
+        if (zoomScroll) { canvas.scrollLeft = zoomScroll.left; canvas.scrollTop = zoomScroll.top; }
+      }
+      zoomScroll = null;
+    }
+  });
 
 function currentSection() {
   const cfg = ensureCabinetConfig();
@@ -797,6 +811,8 @@ export function reorderCabinetModule(dragMid, targetMid, after) {
 function addSection() {
   const cfg = ensureCabinetConfig();
   if (cfg.sections.length >= 6) return;
+  secWidthError = null;
+  modHeightErrors = {};
   const sec = { width: 400, modules: [normalizeModule({ id: newModuleId(), type: 'space', height: 0 })] };
   cfg.sections.push(sec);
   cfg.doors.perSection.push({ count: cfg.type === 'przesuwna' ? 0 : 1, rows: 1, splitH: 0 });
@@ -810,6 +826,8 @@ function addSection() {
 function dupSection(i) {
   const cfg = ensureCabinetConfig();
   if (cfg.sections.length >= 6) return;
+  secWidthError = null;
+  modHeightErrors = {};
   const src = cfg.sections[i];
   if (!src) return;
   const copy = cloneConfig(src);
@@ -824,6 +842,8 @@ function dupSection(i) {
 function delSection(i) {
   const cfg = ensureCabinetConfig();
   if (cfg.sections.length <= 1) return;
+  secWidthError = null;
+  modHeightErrors = {};
   cfg.sections.splice(i, 1);
   cfg.doors.perSection.splice(i, 1);
   fitCabinetSections(cfg);
@@ -831,16 +851,19 @@ function delSection(i) {
   renderAll();
 }
 
-function loadExample() {
-  const cfg = ensureCabinetConfig();
-  const matB = cfg.materialId, matF = cfg.doorMaterialId;
-  const fresh = sampleConfig(cfg.type);
-  fresh.materialId = matB; fresh.doorMaterialId = matF;
-  fresh.wall = cfg.wall; fresh.offset = cfg.offset;
-  store.state.cabinetConfig = fresh;
-  selectedSection = 0;
-  renderAll();
-}
+const loadExample = shell.createLoadExample({
+  ensure: ensureCabinetConfig,
+  apply: (cfg) => {
+    const matB = cfg.materialId, matF = cfg.doorMaterialId;
+    const fresh = sampleConfig(cfg.type);
+    fresh.materialId = matB; fresh.doorMaterialId = matF;
+    fresh.wall = cfg.wall; fresh.offset = cfg.offset;
+    store.state.cabinetConfig = fresh;
+    selectedSection = 0;
+    secWidthError = null;
+  },
+  render: () => renderAll()
+});
 function resetConfig() {
   const cfg = ensureCabinetConfig();
   const matB = cfg.materialId, matF = cfg.doorMaterialId;
@@ -848,6 +871,8 @@ function resetConfig() {
   fresh.materialId = matB; fresh.doorMaterialId = matF;
   store.state.cabinetConfig = fresh;
   selectedSection = 0;
+  secWidthError = null;
+  modHeightErrors = {};
   renderAll();
 }
 
@@ -862,6 +887,8 @@ function changeType(newType) {
   fresh.wall = cfg.wall; fresh.offset = cfg.offset;
   store.state.cabinetConfig = fresh;
   selectedSection = 0;
+  secWidthError = null;
+  modHeightErrors = {};
   renderAll();
 }
 
@@ -877,14 +904,17 @@ function applyCabinetPreset(kind) {
   fresh.wall = cfg.wall; fresh.offset = cfg.offset;
   store.state.cabinetConfig = fresh;
   selectedSection = 0;
+  secWidthError = null;
+  modHeightErrors = {};
   renderAll();
 }
 
-function insertFromUI() {
-  const target = editingGroupId;
-  try { insertCabinetIntoProject(target); } catch (e) { console.error('cabinet insert', e); return; }
-  closeCabinet();
-}
+const insertFromUI = shell.createInsertFromUI({
+  target: () => editingGroupId,
+  insert: insertCabinetIntoProject,
+  close: closeCabinet,
+  tag: 'cabinet insert'
+});
 
 function onHostClick(e) {
   const tgt = e.target;
@@ -905,7 +935,7 @@ function onHostClick(e) {
     if (id === 'cb-zoom-in') { setCabinetZoom(zoomLevel * ZOOM_STEP); return; }
     if (id === 'cb-zoom-out') { setCabinetZoom(zoomLevel / ZOOM_STEP); return; }
     if (id === 'cb-zoom-fit') { zoomFit(); return; }
-    if (id === 'cb-close') { closeCabinet(); return; }
+if (id === 'cb-close') { closeCabinet(); return; }
     if (id === 'cb-example') { loadExample(); return; }
     if (id === 'cb-reset') { resetConfig(); return; }
     if (id === 'cb-svg') { downloadElevationSVG(); return; }
@@ -948,6 +978,10 @@ function onHostChange(e) {
   if (!el) return;
   const cfg = ensureCabinetConfig();
   const id = el.id || '';
+  const isSecW = !!(el.dataset && el.dataset.secW != null);
+  const isModHeight = !!(el.dataset && el.dataset.field === 'height' && el.dataset.mid);
+  if (!isSecW) secWidthError = null;
+  if (!isModHeight) modHeightErrors = {};
   if (id === 'cb-type') { changeType(el.value); return; }
   if (id === 'cb-preset') { const kind = el.value; if (kind) applyCabinetPreset(kind); return; }
   if (id === 'cb-width') { cfg.width = clampNum(el.value, cfg.width, 300, 6000); fitCabinetSections(cfg); renderAll(); return; }
@@ -987,11 +1021,21 @@ function onHostChange(e) {
     cfg.doors.perSection[si].splitH = Math.max(0, Math.min(cfg.height, Math.round(Number(el.value) || 0)));
     renderAll(); return;
   }
-  // szerokość pionu
+  // szerokość pionu (S464: wpis poza zakresem zostaje w polu + inline błąd, bez cichego nadpisywania)
   if (el.dataset && el.dataset.secW != null) {
     const si = Number(el.dataset.secW);
     const sec = cfg.sections[si];
-    if (sec) { sec.width = Math.max(120, Math.round(Number(el.value) || sec.width)); fitCabinetSections(cfg); }
+    const typed = String(el.value == null ? '' : el.value).trim();
+    if (sec) {
+      const check = validateSectionWidth(cfg, si, typed);
+      if (check.ok) {
+        secWidthError = null;
+        sec.width = check.width;
+        fitCabinetSections(cfg);
+      } else {
+        secWidthError = { si, typed, check };
+      }
+    }
     renderAll(); return;
   }
   // pola modułu
@@ -1001,12 +1045,14 @@ function onHostChange(e) {
     if (!mod) return;
     const f = el.dataset.field;
     if (f === 'height') {
-      const v = Math.max(0, Math.round(Number(el.value) || 0));
-      if (mod.type === 'space') mod.height = Math.min(4500, v);
-      else if (mod.type === 'drawer') mod.height = Math.min(2000, v);
-      else if (mod.type === 'drawer-inner') mod.height = Math.max(60, Math.min(600, v || 150));
-      else if (mod.type === 'rod') mod.height = Math.max(30, Math.min(200, v || 60));
-      else if (mod.type === 'cargo') mod.height = Math.max(160, Math.min(1600, v || 500));
+      // S484: walidacja inline (min/max) — błędny wpis zostaje w polu z aria-invalid, bez cichego clampowania.
+      const chk = validateModuleHeight(mod, el.value);
+      if (chk.ok) {
+        delete modHeightErrors[mod.id];
+        mod.height = chk.height;
+      } else {
+        modHeightErrors[mod.id] = { si: selectedSection, mid: mod.id, typed: String(el.value == null ? '' : el.value).trim(), check: chk };
+      }
     } else if (f === 'count') {
       const maxC = mod.type === 'drawer' ? 8 : 2;
       mod.count = Math.max(1, Math.min(maxC, Math.round(Number(el.value) || 1)));
@@ -1064,6 +1110,8 @@ export function openCabinet() {
   const ov = $('overlay-cabinet');
   editingGroupId = null;
   zoomLevel = 1; zoomScroll = null;
+  secWidthError = null;
+  modHeightErrors = {};
   ensureCabinetConfig();
   renderAll();
   if (ov) ov.classList.remove('hidden');

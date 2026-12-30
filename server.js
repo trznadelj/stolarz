@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const os = require('os');
 const { DatabaseSync } = require('node:sqlite');
 const render = require('./server/render.js');
+const aiProxy = require('./server/ai-proxy.js'); // S650: lokalne proxy /api/ai → OpenClaw
 const { resolveTlsConfig, buildHttpsRedirect } = require('./server/tls-config.js');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -127,6 +128,19 @@ function now() { return Math.floor(Date.now() / 1000); }
 async function handleApi(req, res, url) {
   const method = req.method;
   const pathname = url.pathname;
+
+  // S650: lokalne proxy AI (OpenAI-compatible) → OpenClaw; bez wymagania logowania w Stolarzu (dev/lokalny agent).
+  if (pathname === '/api/ai' || pathname === '/api/ai/chat') {
+    if (method === 'GET') {
+      const st = aiProxy.aiProxyStatus(process.env);
+      if (!st.enabled) return json(res, 503, { enabled: false, error: { message: 'Local AI proxy is disabled (set OPENCLAW_AI_URL)', type: 'local_ai_disabled' }, code: 'local_ai_disabled' });
+      return json(res, 200, { enabled: true, agent: st.agent, urlConfigured: st.urlConfigured, timeoutMs: st.timeoutMs });
+    }
+    if (method !== 'POST') return json(res, 405, { error: { message: 'method not allowed', type: 'invalid_request_error' }, code: 'invalid_request' });
+    const b = await readBody(req);
+    const out = await aiProxy.requestAiProxy(b, { env: process.env, fetchImpl: globalThis.fetch });
+    return json(res, out.status, out.body);
+  }
 
   // Auth endpoints
   if (pathname === '/api/register' && method === 'POST') {

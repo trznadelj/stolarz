@@ -20,7 +20,12 @@ export const HARDWARE_SKUS = {
   // S178: bolec podpolkowy (podporka polki w otworze O5, 4 szt. na polke)
   shelfPin: 'belmeb-bolec-polkowy',
   suspension: 'suspension-bracket',
+  // S471: szyna montażowa, kołek rozporowy i wkręt do zawieszenia szafki wiszącej
+  suspensionRail: 'belmeb-szyna-zawieszkowa',
+  wallPlug: 'belmeb-kolek-rozporowy',
+  wallScrew: 'belmeb-wkret-do-zawieszek',
   cargo: 'cargo-basket',
+  cargoTall: 'cargo-tall-fullheight', // S671: cargo pełnej wysokości
   waste: 'waste-bin-2x30',
   // S157: warianty cargo (150-500), Maxima, segregacja odpadów, ociekacz GTV i reling
   cargo150: 'cargo-basket-150',
@@ -39,6 +44,17 @@ export const HARDWARE_SKUS = {
   karuzela34: 'karuzela-3-4',
   lemans: 'blum-lemans',
   magicCorner: 'blum-magic-corner',
+  // S582 (K-12): mechanizmy do narożnej 128×60 — osobne SKU
+  karuzela34_128: 'karuzela-3-4-128',
+  lemans_128: 'blum-lemans-128',
+  magicCorner_128: 'blum-magic-corner-128',
+  // S658: stół na stelażu metalowym
+  metalProfile40: 'metal-profile-40x40x2',
+  metalProfile50: 'metal-profile-50x50x2',
+  metalAngleL40: 'metal-angle-l-40x40x4',
+  metalFlat30x5: 'metal-flat-30x5',
+  metalFoot: 'metal-foot-adjustable',
+  metalTopScrew: 'metal-top-screw-5x40', // S672: wkręt do blatu 5×40
   gasLift: 'gas-lift',
   legs: 'leg-adjustable',
   aventosHk: 'aventos-hk',

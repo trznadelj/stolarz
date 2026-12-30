@@ -25,8 +25,8 @@ import {
   PARTER_DOORS, PARTER_OPENINGS, PARTER_STAIRS, PARTER_LABELS, parterWallSegments,
   MIESZKANIE, MIESZKANIE_DOORS, MIESZKANIE_OPENINGS, MIESZKANIE_LABELS, MIESZKANIE_FURNISH, mieszkanieWallSegments
 } from '../../public/js/rooms-data.js';
-import { buildKuchniaU, KUCHNIA_U_ROOM } from '../../public/js/demo-kuchnia-u.js';
 import { buildKuchniaSzawlowa, KUCHNIA_SZAWLOWA_ROOM } from '../../public/js/demo-kuchnia-szawlowa.js';
+import { buildKuchniaWow, KUCHNIA_WOW_ROOM } from '../../public/js/demo-kuchnia-wow.js';
 import { demoSlugForName } from '../../public/js/demo-link.js';
 
 const metaMap = new Map(); // elId -> wymiary dekoracji (dla modeli GLB: width/height/depth z katalogu)
@@ -191,17 +191,18 @@ function loadMieszkanie() {
   });
 }
 
-function loadKuchniaU() {
-  fresh();
-  store.setRoom({ width: KUCHNIA_U_ROOM.width, height: KUCHNIA_U_ROOM.height, depth: KUCHNIA_U_ROOM.depth });
-  kitchen.setKitchenRun(null);
-  buildKuchniaU();
-}
-
 function loadKuchniaSzawlowa() {
   fresh();
   kitchen.setKitchenRun(null);
   buildKuchniaSzawlowa();
+}
+
+// S372: Kuchnia WOW (2026) — słupki fluted, oliwka mat, lastryko, zellige, fronty bezuchwytowe.
+function loadKuchniaWow() {
+  fresh();
+  store.setRoom({ width: KUCHNIA_WOW_ROOM.width, height: KUCHNIA_WOW_ROOM.height, depth: KUCHNIA_WOW_ROOM.depth });
+  kitchen.setKitchenRun(null);
+  buildKuchniaWow();
 }
 
 // Bryły AABB jak w scene.js: płyty/stelaże — BoxGeometry(width, height, thickness),
@@ -369,8 +370,8 @@ const DEMOS = ROOM_PRESETS.map((p) => ({ slug: demoSlugForName(p.name), name: p.
 DEMOS.push(
   { slug: 'parter', name: 'Parter', load: loadParter },
   { slug: 'mieszkanie-blok', name: 'Mieszkanie w bloku', load: loadMieszkanie },
-  { slug: 'kuchnia-u', name: 'Kuchnia w U (3 ściany)', load: loadKuchniaU },
-  { slug: 'kuchnia-szawlowa', name: 'Kuchnia szałwiowa (U)', load: loadKuchniaSzawlowa }
+  { slug: 'kuchnia-szawlowa', name: 'Kuchnia szałwiowa (U)', load: loadKuchniaSzawlowa },
+  { slug: 'kuchnia-wow', name: 'Kuchnia WOW (2026)', load: loadKuchniaWow }
 );
 
 let cached = null;
@@ -381,7 +382,7 @@ function auditAll() {
 
 test('S279: wszystkie przykłady (pokoje + dema) — DRC bez błędów', () => {
   const res = auditAll();
-  assert.equal(res.length, 22, 'liczba przykładów (18 pokoi + 4 dema)');
+  assert.equal(res.length, 22, 'liczba przykładów (18 pokoi + 4 dema; S549: usunięto kuchnia-u)');
   const bad = res.filter((r) => r.errors.length);
   const lines = bad.map((r) => r.slug + ' (' + r.nEls + ' el.): ' + r.errors.join(' | '));
   assert.equal(bad.length, 0, 'DRC błędy w przykładach:\n' + lines.join('\n'));

@@ -157,8 +157,8 @@ test('S235: instrukcja ZIP (buildInstructionHTML) zawiera kartę i wskazówki', 
 test('S235: standalone/HTML i CSS mają sekcję Pamiętaj + tipy; i18n parity', () => {
   const standalone = fs.readFileSync(new URL('public/js/assembly-standalone.js', ROOT), 'utf8');
   assert.ok(standalone.includes('goodPracticeHTML') && standalone.includes('stepTipsHTML'), 'import w standalone');
-  assert.ok(standalone.includes('var rememberHtml = goodPracticeHTML()'), 'karta inicjowana');
-  assert.ok(standalone.includes('bom = goodPracticeHTML()'), 'karta w druku po okładce (początek BOM)');
+  assert.ok(standalone.includes("var rememberHtml = isMetalFrame ? '' : goodPracticeHTML({ rows: rows, hardware: hw })"), 'karta inicjowana (ukryta dla stol-stelaz)');
+  assert.ok(standalone.includes("bom = (isMetalFrame ? '' : goodPracticeHTML({ rows: rows, hardware: hw })) + bom"), 'karta w druku po okładce (początek BOM)');
   assert.ok(standalone.includes('drillHtml = rememberHtml + drillHtml'), 'karta w podglądzie HTML');
   assert.ok(standalone.includes('stepsCards += stepTipsHTML(s)'), 'tipy w krokach podglądu');
   const html = fs.readFileSync(new URL('public/assembly.html', ROOT), 'utf8');

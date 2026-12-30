@@ -1,3 +1,25 @@
+/* ============================================================================
+   Stolarz — style.css (arkusz globalny: aplikacja 3D + mobilny interfejs)
+   ----------------------------------------------------------------------------
+   KANON BREAKPOINTÓW (S441):
+     • max-width: 820px — telefon / wąski tablet = główny próg mobilny;
+       wariant z landscape dotykowym: (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px)
+     • max-width: 860px — historyczny próg bloków edytorów 2D (kuchnia/szafa/mebel),
+       spójny z progiem 860 px w JS (isNarrowKitchenView) — nie zmieniać bez zmiany JS;
+     • max-width: 380px — najwęższe telefony (375 px);
+     • min-width: 821px / min-width: 1450px — desktop (pełne etykiety paska narzędzi);
+     • pointer: coarse, prefers-reduced-motion: reduce, print — modyfikatory.
+   ----------------------------------------------------------------------------
+   ZASADY:
+     1. Plik jest dopisywany chronologicznie (bloki z markerem === Sxxx); nowsze nadpisują starsze — nie zmieniać kolejności bloków.
+     2. Ogon pliku (sekcje od S168 do końca) trzyma reguły w @media all / @media (max-width: 820px) na najwyższym poziomie:
+        testy (S168/S171/S245/S246/S249, s435) skanują ogon i wycinają sekcje po markerach === Sxxx,
+        dlatego reguły muszą zostać w TYM pliku, między markerami (nie wydzielać ich do osobnych plików CSS).
+     3. Nowe reguły mobilne dopisywać na końcu pliku w bloku @media (max-width: 820px) z markerem sprintu.
+   ----------------------------------------------------------------------------
+   INDEKS SEKCJI (30): S257 · S11 · S14 · S16 · S29 · S92 · S94 · S192 · S208 · S215 · S168 · S171 · S245 · S246 · S254 · S264 · S251 · S250 · S260 · S253 · S269 · S265 · S302 · S304 · S334 · S404 · S398 · S411 · S412 · S415
+   ============================================================================ */
+
 :root {
   --bg: #1e1f24;
   --panel: #282a31;
@@ -323,7 +345,7 @@ canvas, #plan-full-canvas { -webkit-touch-callout: none; -webkit-user-select: no
 .dialog-body form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .dialog-body form input { background: var(--panel2); border: 1px solid var(--border); color: var(--text); padding: 8px; border-radius: 6px; }
 .error { color: var(--danger); font-size: 13px; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1f2430; color: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; font-size: 14px; z-index: 10000; box-shadow: 0 6px 24px rgba(0,0,0,.45); max-width: 90vw; text-align: center; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1f2430; color: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; font-size: 14px; z-index: 10000; box-shadow: 0 6px 24px rgba(0,0,0,.45); max-width: 90vw; text-align: center; pointer-events: none; }
 .toast.hidden { display: none; }
 
 .bom-scroll-hint { display: none; }
@@ -347,6 +369,12 @@ table.bom tr:nth-child(even) td { background: #24262c; }
 .file-item input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .file-sep { border: none; border-top: 1px solid rgba(128,128,128,0.25); margin: 6px 0; }
 .file-menu-label { padding: 4px 10px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+/* S337: filtr łączników w X-ray (menu Widok) */
+.xray-conn-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 10px; font-size: 12px; color: var(--muted); }
+.xray-conn-filter select { flex: 0 1 auto; min-width: 112px; max-width: 160px; }
+.view-check { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 13px; color: var(--text); cursor: pointer; }
+.view-check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+
 .file-menu-group { display: flex; flex-direction: column; gap: 4px; }
 /* S185: spójne ikony wszystkich pozycji menu burgerowego (data-icon). */
 #file-menu .file-menu-group > button, #file-menu .file-menu-group > .file-item, #file-menu .fm-group-btn, #file-menu .fm-ai-toggle, #file-menu .fm-pq-toggle { display: flex; align-items: center; gap: 8px; text-align: left; }
@@ -379,6 +407,8 @@ table.shop-table td { vertical-align: top; }
 .quote-controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin-bottom: 12px; }
 .quote-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 700; color: var(--text); }
 .quote-field input { width: 96px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 8px 10px; font-size: 18px; font-weight: 700; text-align: right; }
+.quote-field.quote-labor-toggle { flex-direction: row; align-items: center; gap: 8px; flex: 0 1 auto; cursor: pointer; user-select: none; }
+.quote-field.quote-labor-toggle input[type="checkbox"] { width: 20px; height: 20px; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--accent, #2f80ed); }
 .quote-actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
 .quote-hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
 .quote-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; }
@@ -723,6 +753,11 @@ button, input, select, textarea, summary { font-family: inherit; }
 .start-card b { font-size: 15px; }
 .start-card span:last-child { font-size: 12px; color: var(--muted); }
 .start-ico { font-size: 30px; line-height: 1; }
+/* S491: pola z nadpisaniem (blat/front) — readonly + plakietka + reset */
+.kt-locked { opacity: .75; cursor: not-allowed; }
+.kt-override-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; color: #1f2937; background: #f6d58e; border: 1px solid #d9a441; vertical-align: middle; }
+.kt-reset-btn { margin-left: 6px; padding: 2px 8px; font-size: 11px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); cursor: pointer; }
+.kt-reset-btn:hover { border-color: var(--accent); }
 /* === S257: „Zobacz przykłady” — glowny, wyrazny przycisk na ekranie powitalnym (przed profilem i start-grid) === */
 button.primary.intro-examples-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 60px; margin: 6px 0 14px; padding: 14px 18px; border-radius: 14px; font-size: 19px; font-weight: 800; letter-spacing: .01em; line-height: 1.2; background: linear-gradient(180deg, #f2b955, var(--accent)); color: #1c1d20; border: 1px solid var(--accent); box-shadow: 0 8px 22px rgba(224, 163, 59, .34); cursor: pointer; touch-action: manipulation; }
 button.primary.intro-examples-btn:hover { filter: brightness(1.07); }
@@ -742,6 +777,8 @@ button.primary.intro-examples-btn .ie-ico { font-size: 23px; line-height: 1; }
 /* Pasek kontekstowy zaznaczenia (unosi się nad meblem) */
 .sel-toolbar { position: fixed; z-index: 75; transform: translate(-50%, -100%); display: inline-flex; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .sel-toolbar button { width: 30px; height: 28px; padding: 0; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; }
+.sel-toolbar .sel-level { display: inline-flex; align-items: center; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; max-width: 190px; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--border); }
+.sel-toolbar .sel-level.hidden { display: none !important; }
 .sel-toolbar.hidden { display: none !important; }
 
 /* Tryb kinowy prezentacji */
@@ -776,8 +813,12 @@ body.cinema #btn-cinema-exit { display: inline-flex; align-items: center; gap: 6
 
 /* Okno Przykładów — duże miniatury z renderów */
 #rooms-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-.room-card { padding: 8px 8px 12px; gap: 6px; }
+.room-card { position: relative; padding: 8px 8px 12px; gap: 6px; }
 .room-card .room-thumb { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 6px; background: #2b2f38; display: block; }
+/* S346: rendery offline (share/<id>/photo-1.jpg) w kaflach przykladow jako duza miniatura + plakietka */
+.room-render-badge { position: absolute; top: 14px; left: 14px; z-index: 1; padding: 2px 7px; border-radius: 999px; background: rgba(20, 22, 28, .78); color: #ffe08a; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; pointer-events: none; }
+.room-card .room-thumb--render { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.room-card .room-thumb--plan { background: #f1ece2; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
 
 /* === Mobilny/Android: typografia, gesty, czytelny pasek, cele dotykowe ≥44 px === */
 #panel-backdrop { display: none; }
@@ -982,6 +1023,7 @@ body.cinema #btn-cinema-exit { display: inline-flex; align-items: center; gap: 6
 .elev-head b { font-size: 15px; color: var(--text); }
 .elev-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .elev-actions button { padding: 7px 11px; font-size: 12.5px; border-radius: 7px; }
+.elev-actions select { padding: 7px 9px; font-size: 12.5px; border-radius: 7px; max-width: 260px; }
 .elev-close { background: transparent !important; border: none !important; color: var(--muted); font-size: 18px; padding: 4px 8px !important; }
 .elev-close:hover { color: #fff; }
 .elev-canvas { flex: 1; min-height: 0; overflow: auto; background: #e9e6df; display: flex; align-items: center; justify-content: center; padding: 10px; }
@@ -1007,6 +1049,12 @@ body.cinema #btn-cinema-exit { display: inline-flex; align-items: center; gap: 6
 .cb-mod-row .kt-row-ctrl { flex-wrap: wrap; row-gap: 4px; }
 .cb-mod-row .kt-w { width: 56px; }
 .cb-mod-row .cb-mod-sel { padding: 3px 4px; font-size: 11px; background: #22242b; border: 1px solid var(--border); border-radius: 5px; color: var(--text); max-width: 108px; }
+/* S484: inline walidacja wnętrza pionu (min/max modułu, overflow, konflikt szuflady z drzwiami) */
+.cb-mod-row.cb-mod-err-row { border-color: #c0392b; box-shadow: inset 0 0 0 1px rgba(192, 57, 43, .45); }
+.cb-mod-row.cb-mod-overflow-row { border-color: #c0392b; }
+.cb-mod-row.cb-mod-conflict-row { border-color: #c0392b; }
+.cb-mod-err-inp { border-color: #c0392b !important; }
+.cb-mod-err { color: #c0392b; }
 .cb-elev { width: 100%; height: 100%; display: block; }
 .cb-elev .cb-sec { cursor: pointer; }
 .cb-sec.sel .cb-item { pointer-events: none; }
@@ -1674,6 +1722,13 @@ button.profile-card.active .profile-desc { color: #3a2e12; }
 #plan-opts-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 70; min-width: 205px; }
 #plan-opts-menu button { width: 100%; text-align: left; }
 #plan-opts-menu #btn-plan-elev { flex-direction: row; align-items: center; gap: 6px; }
+/* S651: przełącznik Schemat / Renderowany w menu Widok rzutu + suwak zmieszania */
+.plan-view-seg { display: flex; gap: 4px; padding: 2px 8px 6px; }
+.plan-view-seg .plan-view-mode { flex: 1 1 0; width: auto; text-align: center !important; justify-content: center; padding: 6px 8px; border-radius: 6px; border: 1px solid #3a3d47; background: #262830; color: #d7dae0; font-size: 12px; }
+.plan-view-seg .plan-view-mode.active { border-color: var(--accent); color: #ffe9bf; background: rgba(224,163,59,0.14); }
+.plan-render-mix-row { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px; font-size: 12px; color: #c8ccd4; }
+.plan-render-mix-row input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.plan-render-mix-row.disabled { opacity: 0.45; }
 #plan-opts-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
   #plan-file-btn, #plan-opts-btn { height: 42px; padding: 4px 6px; font-size: 12px; }
@@ -2018,6 +2073,8 @@ tr.bom-row-edit td { background: var(--panel2); padding: 10px 12px; }
 .bom-joint-price { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bom-joint-price small { display: block; font-weight: 500; color: var(--muted); font-size: 11px; }
 .bom-joint-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* S487: nota przyciętego przelotu w panelu połączeń (typ — głębokość z płyty; przeliczenie; opcja) */
+.bom-joint-note { margin-top: 4px; padding: 4px 6px; font-size: 11px; color: #ffb4b4; background: rgba(224, 82, 82, .10); border: 1px solid rgba(224, 82, 82, .35); border-radius: 5px; }
 .bom-chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 600; border: 1px solid rgba(79, 140, 255, .35); background: rgba(79, 140, 255, .13); color: #8fb4ff; }
 .bom-chip-ecc { background: rgba(224, 163, 59, .12); color: var(--accent); border-color: rgba(224, 163, 59, .35); }
 .bom-chip-hinge { background: rgba(91, 185, 140, .12); color: var(--ok, #5bb98c); border-color: rgba(91, 185, 140, .35); }
@@ -2139,7 +2196,7 @@ body.readonly-mode #btn-new,body.readonly-mode #btn-open,body.readonly-mode #btn
 .ver-hist-empty{font-size:12px;color:var(--muted)}
 .bom-actions{flex-wrap:wrap}
 
-@media (max-width:820px){
+@media (max-width: 820px) {
   .version-badge{display:none}
   .meas-meta,.meas-grid2,.ver-meta{grid-template-columns:1fr}
   .meas-dim-row{grid-template-columns:72px repeat(3,minmax(0,1fr));gap:5px}
@@ -2577,6 +2634,25 @@ body.mode-plan #sec-room-dims.room-dims-card { margin-top: 24px; }
 }
 
 
+/* S369: AI mebel — dialog (opis + wnęka + formularz bez sieci + podgląd). Calosc w @media all: testy S168/S171/S245/S246 skanuja ogon style.css. */
+@media all {
+  #overlay-ai-furniture .aif-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  #overlay-ai-furniture .aif-sec-title { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  #overlay-ai-furniture .aif-alcove { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  #overlay-ai-furniture .aif-input { width: 100%; background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 9px 10px; font: inherit; }
+  #overlay-ai-furniture .aif-input:focus { outline: none; border-color: var(--accent); }
+  #overlay-ai-furniture .ad-actions { flex-wrap: wrap; }
+  #overlay-ai-furniture .ad-actions button:not(.pq-primary) { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 10px 14px; min-height: 48px; cursor: pointer; }
+  #overlay-ai-furniture .ad-actions button:not(.pq-primary):hover { border-color: var(--accent); }
+  #overlay-ai-furniture .aif-rows { display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.45; }
+  #overlay-ai-furniture .aif-rows .main { font-weight: 700; font-size: 15px; }
+  #overlay-ai-furniture .aif-list { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  #overlay-ai-furniture .aif-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin: 2px 0 4px; }
+  #overlay-ai-furniture #aif-answer, #overlay-ai-furniture #aif-fix { margin: 4px 0 2px; }
+  #overlay-ai-furniture #aif-preview-body { display: flex; flex-direction: column; gap: 8px; }
+}
+
+
 /* === S245: ergonomia mobilna — kompaktowe belki, tryby jako 4 segmenty, FAB Dodaj === */
 @media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
   /* Pasek gorny: 2 waskie rzedy (44 px + 46 px) zamiast szerokiego selecta trybu */
@@ -2606,10 +2682,14 @@ body.mode-plan #sec-room-dims.room-dims-card { margin-top: 24px; }
   .mode-seg-btn.profile-hidden { display: none !important; }
   body.readonly-mode #mode-seg-mobile { display: none !important; }
 
-  /* FAB "+ Dodaj": 56 px, dol-po-prawej nad safe-area (Pokoj/Mebel; w Rzucie i Prezentacji ukryty) */
+  /* FAB "+ Dodaj": 56 px, dol-po-prawej nad safe-area (Pokoj/Mebel/Rzut; w Prezentacji ukryty) */
   #fab-add { display: inline-flex !important; position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 50; height: 56px; min-width: 56px; padding: 0 16px 0 12px; align-items: center; justify-content: center; gap: 4px; border-radius: 28px; border: 0; background: var(--accent); color: #1e1f24; font-size: 14px; font-weight: 800; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); cursor: pointer; touch-action: manipulation; }
   #fab-add .fab-plus { font-size: 26px; line-height: 1; font-weight: 700; }
-  body.mode-plan #fab-add, body.mode-presentation #fab-add, body.cinema #fab-add, body.readonly-mode #fab-add, body.panel-open #fab-add { display: none !important; }
+  body.mode-presentation #fab-add, body.cinema #fab-add, body.readonly-mode #fab-add, body.panel-open #fab-add { display: none !important; }
+  /* S554: w Rzucie na telefonie zbędne +/-/reset zoomu (pinch/gest działa) — zamiast nich FAB „+ Dodaj" (hub S478) */
+  body.mode-plan #plan-zoom-ctl { display: none !important; }
+  body.mode-plan #plan-full .plan-hint { right: calc(84px + env(safe-area-inset-right)); }
+  body.mode-plan .plan-opening-panel { bottom: calc(84px + env(safe-area-inset-bottom)); }
 
   /* Arkusz "Wiecej narzedzi": Elementy / Wlasciwosci / Zapisz jako duze kafle */
   #mobile-more-body > .mm-extra-btn { width: 100% !important; min-height: var(--tap); padding: 0 12px !important; display: inline-flex; align-items: center; justify-content: flex-start; gap: 10px; font-size: 15px; font-weight: 600; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 9px; text-align: left; }
@@ -2836,8 +2916,11 @@ body.mode-plan #sec-room-dims.room-dims-card { margin-top: 24px; }
   .tv-gallery-head h2 { margin: 0; font-size: 32px; line-height: 1.05; letter-spacing: -.02em; }
   .tv-gallery-count { font-size: 18px; font-weight: 700; color: #c9ccd5; white-space: nowrap; padding-bottom: 4px; }
   .tv-gallery-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(340px, .9fr); gap: 24px; }
-  .tv-gallery-preview { min-height: 0; border-radius: 18px; overflow: hidden; border: 2px solid rgba(255, 255, 255, .14); background: #171a21; box-shadow: 0 16px 42px rgba(0, 0, 0, .42); }
+  .tv-gallery-preview { position: relative; min-height: 0; border-radius: 18px; overflow: hidden; border: 2px solid rgba(255, 255, 255, .14); background: #171a21; box-shadow: 0 16px 42px rgba(0, 0, 0, .42); }
   .tv-gallery-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  /* S346: plakietka duzego podgladu gdy galeria TV pokazuje render offline zamiast ikony 3D */
+  .tv-render-badge { position: absolute; top: 14px; left: 14px; padding: 4px 11px; border-radius: 999px; background: rgba(14, 16, 21, .8); color: #ffe08a; font-size: 14px; font-weight: 750; letter-spacing: .02em; pointer-events: none; }
+  .tv-render-badge.hidden { display: none; }
   .tv-gallery-info { min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 24px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .15); background: linear-gradient(165deg, rgba(37, 42, 53, .96), rgba(20, 22, 28, .96)); box-shadow: 0 16px 42px rgba(0, 0, 0, .35); overflow: hidden; }
   .tv-gallery-info h3 { margin: 0; font-size: 30px; line-height: 1.1; letter-spacing: -.02em; text-transform: none; color: var(--tv-ink); }
   .tv-gallery-meta { font-size: 15px; font-weight: 800; color: #ffd54a; }
@@ -3295,4 +3378,965 @@ body.mode-plan #sec-room-dims.room-dims-card { margin-top: 24px; }
   body.mode-presentation #topbar #btn-panel-left,
   body.mode-presentation #topbar #btn-panel-right,
   body.mode-presentation #fab-add { display: none !important; }
+}
+
+/* === S334: paleta Nawigacja nad toastem (toast nie zaslania Orbita/Chodzenie na dole ekranu) === */
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #nav-wrap .file-menu-items { z-index: 220; }
+}
+ /* === S347: nakladka diagnostyczna TV (test pilota / zdarzen) + przycisk na ekranie startowym === */ @media all {   #tv-diag { position: fixed; inset: 0; z-index: 12000; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; box-sizing: border-box; background: rgba(6, 8, 14, 0.55); color: #fff; font-family: ui-monospace, Consolas, monospace; pointer-events: auto; }   #tv-diag.hidden { display: none !important; }   #tv-diag .tv-diag-top { display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 700; }   #tv-diag .tv-diag-top b { color: #ffd54a; letter-spacing: 0.04em; }   #tv-diag #tv-diag-count { font-size: 16px; color: #d5d8e0; }   #tv-diag #tv-diag-status { margin-left: auto; font-size: 16px; color: #9fe6b0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }   #tv-diag .tv-diag-live { display: flex; flex-wrap: wrap; gap: 8px; }   #tv-diag .tv-diag-box { flex: 1 1 30%; min-width: 220px; padding: 6px 10px; border: 2px solid rgba(255,255,255,0.28); border-radius: 8px; background: rgba(0,0,0,0.35); font-size: 18px; line-height: 1.25; }   #tv-diag #tv-diag-delta { flex: 2 1 60%; color: #cfe6ff; }   #tv-diag .tv-diag-list { flex: 1 1 auto; margin: 0; padding: 4px 0 0 26px; overflow: hidden; font-size: 15px; line-height: 1.28; }   #tv-diag .tv-diag-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   #tv-diag .tv-diag-list li:first-child { color: #ffd54a; }   #tv-diag .tv-diag-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }   #tv-diag .tv-diag-btns button { font-size: 18px; padding: 8px 16px; min-height: 46px; border-radius: 10px; border: 2px solid #4a5163; background: #1c2230; color: #fff; cursor: pointer; }   #tv-diag .tv-diag-btns button:focus { outline: 4px solid #ffd54a; outline-offset: 2px; background: #2a3550; }   #tv-diag .tv-diag-toast { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); padding: 10px 18px; border-radius: 10px; background: rgba(20, 26, 38, 0.95); border: 2px solid #ffd54a; font-size: 18px; max-width: 90%; text-align: center; }   #tv-diag .tv-diag-toast.hidden { display: none !important; }   .tv-home-diag { flex: none; min-height: 44px; padding: 8px 18px; border-radius: 999px; border: 2px solid #ffd54a; background: rgba(20, 24, 34, 0.85); color: #ffd54a; font-size: 17px; font-weight: 700; cursor: pointer; }   .tv-home-diag:focus { outline: 4px solid #ffd54a; outline-offset: 2px; }   body.tv-diag-open #tv-root { pointer-events: none; } } /* === S347: nakladka diagnostyczna TV (test pilota / zdarzen) + przycisk na ekranie startowym === */
+@media all {
+  #tv-diag { position: fixed; inset: 0; z-index: 12000; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; box-sizing: border-box; background: rgba(6, 8, 14, 0.55); color: #fff; font-family: ui-monospace, Consolas, monospace; pointer-events: auto; }
+  #tv-diag.hidden { display: none !important; }
+  #tv-diag .tv-diag-top { display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 700; }
+  #tv-diag .tv-diag-top b { color: #ffd54a; letter-spacing: 0.04em; }
+  #tv-diag #tv-diag-count { font-size: 16px; color: #d5d8e0; }
+  #tv-diag #tv-diag-status { margin-left: auto; font-size: 16px; color: #9fe6b0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+  #tv-diag .tv-diag-live { display: flex; flex-wrap: wrap; gap: 8px; }
+  #tv-diag .tv-diag-box { flex: 1 1 30%; min-width: 220px; padding: 6px 10px; border: 2px solid rgba(255,255,255,0.28); border-radius: 8px; background: rgba(0,0,0,0.35); font-size: 18px; line-height: 1.25; }
+  #tv-diag #tv-diag-delta { flex: 2 1 60%; color: #cfe6ff; }
+  #tv-diag .tv-diag-list { flex: 1 1 auto; margin: 0; padding: 4px 0 0 26px; overflow: hidden; font-size: 15px; line-height: 1.28; }
+  #tv-diag .tv-diag-list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tv-diag .tv-diag-list li:first-child { color: #ffd54a; }
+  #tv-diag .tv-diag-btns { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  #tv-diag .tv-diag-btns button { font-size: 18px; padding: 8px 16px; min-height: 46px; border-radius: 10px; border: 2px solid #4a5163; background: #1c2230; color: #fff; cursor: pointer; }
+  #tv-diag .tv-diag-btns button:focus { outline: 4px solid #ffd54a; outline-offset: 2px; background: #2a3550; }
+  #tv-diag .tv-diag-toast { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); padding: 10px 18px; border-radius: 10px; background: rgba(20, 26, 38, 0.95); border: 2px solid #ffd54a; font-size: 18px; max-width: 90%; text-align: center; }
+  #tv-diag .tv-diag-toast.hidden { display: none !important; }
+  .tv-home-diag { flex: none; min-height: 44px; padding: 8px 18px; border-radius: 999px; border: 2px solid #ffd54a; background: rgba(20, 24, 34, 0.85); color: #ffd54a; font-size: 17px; font-weight: 700; cursor: pointer; }
+  .tv-home-diag:focus { outline: 4px solid #ffd54a; outline-offset: 2px; }
+  body.tv-diag-open #tv-root { pointer-events: none; }
+}
+
+/* === S404: UX sprint 2 — 3 karty startu, empty state z akcjami, AI bez klucza, Warsztat, mobile podpisy === */
+@media all {
+  .m-lbl { display: none; }
+  .intro-legacy { display: none !important; }
+  #overlay-intro .intro-start-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #overlay-intro .intro-start-3 .start-card { min-height: 112px; padding: 14px 10px; }
+  #overlay-ai-furniture .aif-key-note { display: flex; flex-direction: column; gap: 3px; margin: 0 0 10px; padding: 10px 12px; border: 1px solid rgba(224,163,59,.55); border-radius: 10px; background: rgba(224,163,59,.10); font-size: 13px; line-height: 1.4; }
+  #overlay-ai-furniture .aif-key-note b { color: var(--accent); font-size: 14px; }
+  #overlay-ai-furniture #aif-form { border-color: rgba(224,163,59,.45); }
+  #empty-hint { padding: 16px; color: var(--text); }
+  #empty-hint .empty-card { pointer-events: auto; max-width: 760px; width: 100%; padding: 22px 20px; background: rgba(30,31,36,.94); border: 1px solid var(--border); border-radius: 16px; text-align: center; box-shadow: 0 12px 36px rgba(0,0,0,.35); }
+  #empty-hint .empty-ico { font-size: 34px; line-height: 1; margin-bottom: 4px; }
+  #empty-hint h2 { margin: 0 0 6px; font-size: 20px; }
+  #empty-hint p { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+  #empty-hint .empty-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  #empty-hint .empty-act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 88px; padding: 10px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel2); color: var(--text); cursor: pointer; font: inherit; text-align: center; }
+  #empty-hint .empty-act:hover { border-color: var(--accent); }
+  #empty-hint .empty-act-ico { font-size: 22px; line-height: 1; }
+  #empty-hint .empty-act b { font-size: 14px; }
+  #empty-hint .empty-act span:last-child { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
+  #overlay-workshop .ws-tile[data-ws-pdf] { border-color: rgba(224,163,59,.45); }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #overlay-intro .intro-start-3 { grid-template-columns: 1fr; }
+  #overlay-intro .intro-start-3 .start-card { min-height: 56px; padding: 10px 12px; }
+  #empty-hint { padding: 10px; }
+  #empty-hint .empty-card { padding: 16px 12px; border-radius: 14px; }
+  #empty-hint .empty-ico { font-size: 26px; }
+  #empty-hint h2 { font-size: 17px; }
+  #empty-hint p { font-size: 13px; margin-bottom: 10px; }
+  #empty-hint .empty-actions { grid-template-columns: 1fr; gap: 6px; }
+  #empty-hint .empty-act { flex-direction: row; justify-content: flex-start; text-align: left; min-height: 48px; gap: 8px; padding: 8px 10px; }
+  #empty-hint .empty-act b { font-size: 14px; }
+  #empty-hint .empty-act span:last-child { margin-left: auto; text-align: right; }
+  #topbar #view-wrap > #view-btn, #topbar #render-wrap > #render-btn, #topbar #undo-group button, #topbar #btn-more { flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1; padding: 2px 0 !important; overflow: hidden; }
+  #topbar #view-wrap > #view-btn .tb-ico, #topbar #render-wrap > #render-btn .tb-ico, #topbar #undo-group .tb-ico { font-size: 16px; line-height: 1; }
+  #topbar #view-wrap > #view-btn .tb-caret, #topbar #render-wrap > #render-btn .tb-caret { font-size: 9px; line-height: 1; }
+  #topbar .m-lbl { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8.5px; line-height: 1.1; font-weight: 600; color: var(--muted); }
+  #topbar #undo-group .tb-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8.5px; line-height: 1.1; }
+  #topbar #btn-more { font-size: 15px; }
+  #topbar #btn-more .m-ico { font-size: 17px; line-height: 1; }
+  #topbar #project-name { max-width: min(26vw, 96px) !important; font-size: 14.5px !important; padding: 4px 6px !important; }
+}
+@media (max-width: 380px) {
+  #topbar #project-name { max-width: 72px !important; font-size: 14px !important; }
+}
+
+/* === S398: UX sprint 1 — widoczny pasek narzędzi, tryb Prosto/Więcej, słownik === */
+@media all {
+  #tool-group { display: flex; align-items: center; gap: 2px; }
+  #tool-quick { display: flex; align-items: center; gap: 2px; }
+  #tool-quick .tb-quick-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2, transparent); color: var(--text); cursor: pointer; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  #tool-quick .tb-quick-btn:hover { border-color: var(--accent); }
+  #tool-quick .tb-quick-btn.active { background: var(--accent); color: #1a1a1a; border-color: var(--accent); }
+  #tool-quick .tb-quick-btn .tb-label { display: none; }
+  .props-mode-toggle { display: flex; gap: 4px; margin: 0 0 8px; }
+  .props-mode-toggle button { flex: 1 1 0; min-height: 34px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2, transparent); color: var(--text); cursor: pointer; font-weight: 600; }
+  .props-mode-toggle button.active { background: var(--accent); color: #1a1a1a; border-color: var(--accent); }
+  .props-simple .props-adv { display: none !important; }
+  .glossary-q { margin-left: 6px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel2, transparent); color: var(--text); cursor: pointer; font-weight: 700; line-height: 1; }
+  #help-glossary { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2, rgba(255,255,255,.04)); }
+  #help-glossary .help-row { margin: 4px 0; font-size: 13px; line-height: 1.35; }
+}
+@media (min-width: 1450px) {
+  #tool-quick .tb-quick-btn .tb-label { display: inline; }
+}
+@media (max-width: 820px) {
+  #tool-quick .tb-quick-btn { min-height: 44px; min-width: 44px; }
+}
+
+/* === S411: UX sprint 3 — inline ?, status zapisu, Więcej w menu, mobile podpisy/tytuł === */
+@media all {
+  .help-q { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: 4px; border: 1px solid var(--accent); border-radius: 50%; color: var(--accent); font-size: 11px; font-weight: 700; line-height: 1; vertical-align: middle; cursor: help; user-select: none; }
+  #save-status { margin: 0 0 6px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); color: var(--muted); font-size: 12px; line-height: 1.35; }
+  .fm-more { margin: 2px 0; }
+  .fm-more > summary { list-style: none; cursor: pointer; padding: 6px 10px; font-size: 12px; font-weight: 700; color: var(--accent); border-radius: 6px; }
+  .fm-more > summary::-webkit-details-marker { display: none; }
+  .fm-more > summary::after { content: " ▾"; font-size: 10px; opacity: .8; }
+  .fm-more[open] > summary { color: var(--text); }
+  .fm-more .file-menu-group { margin-top: 4px; }
+  .mm-project-name { padding: 4px 16px 8px; margin: 0; font-size: 13px; font-weight: 700; color: var(--text); background: var(--panel); border-bottom: 1px solid var(--border); white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+  .mm-project-name:empty { display: none; }
+  #guide-hud #guide-hud-panel-btn[disabled] { opacity: .5; cursor: default; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #topbar #project-name { max-width: min(32vw, 112px) !important; }
+  .help-q { width: 18px; height: 18px; font-size: 12px; }
+}
+@media (max-width: 380px) {
+  #topbar #project-name { max-width: 90px !important; } /* S411: nie 72 px — pełny tytuł też w arkuszu Więcej */
+}
+
+/* === S412: mobile polish — taby Warsztatu, tytuł, toast nad FAB; scalona karta Lista części + Lista zakupów === */
+@media all {
+  .ws-tab-lbl-short { display: none; }
+  .ws-pair { grid-column: 1 / -1; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--panel2); overflow: hidden; }
+  .ws-pair > .ws-tile { border: 0; border-radius: 0; background: transparent; }
+  .ws-pair > .ws-pair-main { min-height: 72px; }
+  .ws-pair > .ws-pair-link { border-top: 1px solid var(--border); min-height: 44px; padding: 8px 14px; font-size: 13px; font-weight: 600; color: var(--accent); gap: 8px; background: rgba(224,163,59,.06); }
+  .ws-pair > .ws-pair-link:hover { background: rgba(224,163,59,.12); }
+  .ws-pair > .ws-tile:hover { border-color: transparent; }
+  .ws-pair-arrow { margin-left: auto; font-size: 18px; line-height: 1; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #overlay-workshop .ws-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 8px 8px; overflow-x: auto; }
+  #overlay-workshop .ws-tab { flex: 1 1 0; min-width: 0; width: auto; min-height: 52px; padding: 5px 3px; gap: 1px; flex-direction: column; font-size: 12px; line-height: 1.1; position: relative; }
+  #overlay-workshop .ws-tab .ws-ico { font-size: 17px; }
+  #overlay-workshop .ws-tab .ws-tab-lbl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #overlay-workshop .ws-tab-lbl-full { display: none; }
+  #overlay-workshop .ws-tab-lbl-short { display: inline; }
+  #overlay-workshop .ws-tab #ws-drc-badge { position: absolute; top: 2px; right: 4px; min-width: 15px; height: 15px; font-size: 9px; padding: 0 3px; }
+  #overlay-workshop .ws-pair > .ws-pair-main { min-height: 64px; }
+  #topbar #project-name { max-width: min(34vw, 128px) !important; font-size: 14.5px !important; padding: 4px 8px !important; }
+  .toast { bottom: calc(86px + env(safe-area-inset-bottom)) !important; }
+  body.more-open #toast { display: none !important; }
+}
+@media (max-width: 380px) {
+  #topbar #project-name { max-width: 124px !important; font-size: 14px !important; }
+}
+/* === S415: empty state — przycisk Zamknij (✕) === */
+@media all {
+  #empty-hint .empty-card { position: relative; padding-top: 48px; }
+  #empty-hint .empty-close { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--text); font: 600 12px system-ui, sans-serif; cursor: pointer; }
+  #empty-hint .empty-close:hover { border-color: var(--accent); color: var(--accent); }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #empty-hint .empty-close { min-height: 44px; min-width: 44px; padding: 6px 12px; font-size: 13px; }
+}
+
+
+/* === S435: audyt responsywności 375x812 / 390x844 - pasek narzędzi (Wyciągnij/Ołówek/Linia/Metr) w arkuszu "Więcej" bez przepełnienia === */
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  .mobile-more-body #tool-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mobile-more-body #tool-group #tool-quick { order: 9; grid-column: 1 / -1; display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; min-width: 0; }
+  .mobile-more-body #tool-quick .tb-quick-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-width: 0; min-height: var(--tap); padding: 4px 2px; font-size: 11px; }
+  .mobile-more-body #tool-quick .tb-quick-btn .tb-label { display: block !important; max-width: 100%; padding: 0; font-size: 10.5px; line-height: 1.1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fb-close { min-width: 44px; min-height: 44px; }
+}
+
+
+/* === S454: podgląd demo na hover w oknie „Przykłady” — duże okno z renderem i opisem (tylko myszka) === */
+@media all {
+  #demo-preview { position: fixed; left: 0; top: 0; z-index: 96; width: 400px; max-width: calc(100vw - 16px); margin: 0; padding: 0; background: #23252c; color: var(--text); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, .55); overflow: hidden; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .12s ease-out; }
+  #demo-preview.show { opacity: 1; visibility: visible; }
+  #demo-preview .pv-imgwrap { width: 100%; aspect-ratio: 900 / 625; background: #15171c; overflow: hidden; }
+  #demo-preview .pv-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  #demo-preview .pv-body { padding: 10px 14px 12px; }
+  #demo-preview .pv-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 4px; }
+  #demo-preview .pv-title { font-size: 16px; line-height: 1.2; color: #fff; }
+  #demo-preview .pv-sub { font-size: 12.5px; color: var(--accent); font-weight: 700; white-space: nowrap; }
+  #demo-preview .pv-desc { margin: 0; font-size: 13px; line-height: 1.4; color: #d6d8de; }
+}
+@media (prefers-reduced-motion: reduce) { #demo-preview { transition: none; } }
+
+
+/* === S470: „Co dalej?” po zbudowaniu mebla z kreatora (Szybka szafka) — stały pasek wejść w Warsztat === */
+@media all {
+  .build-next { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 16px); padding: 8px 10px 8px 14px; background: #23252c; border: 1px solid var(--accent); border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+  .build-next.hidden { display: none; }
+  .build-next .bn-title { font-size: 13px; font-weight: 800; color: var(--accent); white-space: nowrap; }
+  .build-next .bn-actions { display: flex; align-items: center; gap: 6px; }
+  .build-next .bn-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  .build-next .bn-btn:hover { border-color: var(--accent); }
+  .build-next .bn-btn .bn-ico { font-size: 16px; line-height: 1; }
+  .build-next .bn-close { flex: none; min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 16px; cursor: pointer; }
+}
+@media (max-width: 820px) {
+  .build-next { left: 8px; right: 8px; bottom: calc(78px + env(safe-area-inset-bottom)); transform: none; flex-wrap: wrap; gap: 6px; padding: 8px; max-width: none; }
+  .build-next .bn-title { display: none; }
+  .build-next .bn-actions { flex: 1 1 100%; order: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .build-next .bn-btn { justify-content: center; min-width: 0; padding: 6px 8px; font-size: 12.5px; white-space: normal; text-align: center; }
+  .build-next .bn-close { position: absolute; top: -14px; right: -2px; min-width: 44px; min-height: 44px; border-radius: 50%; background: #23252c; border-color: var(--accent); }
+}
+
+
+/* === S473: num-sheet — wspólny bottom-sheet liczb (panel właściwości szafki/mebla na telefonie) === */
+@media all {
+  .num-sheet { position: fixed; inset: 0; z-index: 92; display: flex; align-items: flex-end; justify-content: center; }
+  .num-sheet.hidden { display: none; }
+  .num-sheet .ns-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); touch-action: manipulation; }
+  .num-sheet .ns-panel { position: relative; width: 100%; max-width: 520px; max-height: 86dvh; overflow-y: auto; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: #22242b; border: 1px solid #3a3f4b; border-radius: 16px 16px 0 0; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 -12px 32px rgba(0, 0, 0, .5); }
+  .num-sheet .ns-head { display: flex; align-items: center; gap: 8px; }
+  .num-sheet .ns-title { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 800; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .num-sheet .ns-close { flex: none; min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 18px; cursor: pointer; }
+  .num-sheet .ns-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .num-sheet .ns-chip { min-width: 64px; min-height: 44px; padding: 4px 10px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+  .num-sheet .ns-chip:hover { border-color: var(--accent); }
+  .num-sheet .ns-row { display: flex; align-items: stretch; gap: 8px; }
+  .num-sheet .ns-step { flex: 0 0 64px; width: 64px; min-height: 54px; padding: 0; border-radius: 12px; background: var(--panel2); border: 1px solid var(--border); color: var(--accent); font-size: 30px; font-weight: 800; line-height: 1; cursor: pointer; }
+  .num-sheet .ns-step:active { background: #3a3d48; }
+  .num-sheet .ns-val { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: #15171c; border: 2px solid var(--accent); border-radius: 12px; }
+  .num-sheet .ns-input { flex: 1 1 auto; min-width: 0; width: 100%; height: 50px; min-height: 50px; padding: 0; border: none; background: transparent; color: #fff; font-size: 22px; font-weight: 800; text-align: center; }
+  .num-sheet .ns-input:focus { outline: none; }
+  .num-sheet .ns-unit { flex: none; color: var(--muted); font-size: 13px; }
+  .num-sheet .ns-actions { display: flex; gap: 8px; }
+  .num-sheet .ns-ok { flex: 1 1 0; min-height: 52px; border-radius: 12px; background: var(--accent); border: 1px solid var(--accent); color: #1e1f24; font-size: 15px; font-weight: 800; cursor: pointer; }
+  .num-sheet .ns-cancel { flex: 1 1 0; min-height: 52px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 15px; font-weight: 700; cursor: pointer; }
+}
+
+
+/* === S478: jeden hub „+ Dodaj” (FAB) — Szablon · Kreator · AI mebel · Przykłady · Import · Pusty pokój === */
+@media all {
+  #add-hub { position: fixed; inset: 0; z-index: 85; display: flex; align-items: flex-end; justify-content: center; padding-top: env(safe-area-inset-top); }
+  #add-hub.hidden { display: none; }
+  #add-hub .add-hub-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); touch-action: manipulation; }
+  #add-hub .add-hub-sheet { position: relative; width: 100%; max-width: 560px; max-height: 86dvh; overflow-y: auto; padding: 10px 12px calc(16px + env(safe-area-inset-bottom)); background: var(--panel); border: 1px solid var(--border); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 32px rgba(0, 0, 0, .5); display: flex; flex-direction: column; gap: 10px; }
+  #add-hub .add-hub-head { display: flex; align-items: center; gap: 8px; }
+  #add-hub .add-hub-head b { flex: 1 1 auto; min-width: 0; font-size: 17px; }
+  #add-hub .ah-close { flex: none; min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 18px; cursor: pointer; }
+  #add-hub .add-hub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #add-hub .ah-tile { display: flex; align-items: center; gap: 10px; min-height: 72px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); text-align: left; cursor: pointer; }
+  #add-hub .ah-tile:hover, #add-hub .ah-tile:active { border-color: var(--accent); }
+  #add-hub .ah-tile .ah-ico { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; background: rgba(224, 163, 59, .16); font-size: 22px; line-height: 1; }
+  #add-hub .ah-tile .ah-tx { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+  #add-hub .ah-tile .ah-tx b { font-size: 15px; line-height: 1.15; color: var(--text); }
+  #add-hub .ah-tile .ah-tx span { font-size: 11.5px; line-height: 1.25; color: var(--muted); }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #file-menu .ah-dup { display: none !important; }
+  #left #sec-templates.side-sec { display: none !important; }
+}
+
+
+/* === S483: stały przycisk „Cofnij” na telefonie + toast z akcją „Cofnij” zamiast confirm === */
+@media all {
+  .toast.toast-undo { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; max-width: calc(100vw - 24px); text-align: left; }
+  .toast.toast-undo.hidden { display: none; }
+  .toast .toast-msg { min-width: 0; overflow-wrap: anywhere; }
+  .toast .toast-undo-btn { flex: none; min-height: 44px; min-width: 64px; padding: 6px 14px; border-radius: 10px; background: var(--accent); border: 1px solid var(--accent); color: #1e1f24; font-size: 14px; font-weight: 800; cursor: pointer; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  .undo-fab.mobile-only { display: inline-flex !important; position: fixed; left: calc(16px + env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 50; align-items: center; justify-content: center; gap: 6px; min-width: 48px; height: 48px; padding: 0 14px; border-radius: 24px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 13px; font-weight: 700; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); cursor: pointer; }
+  .undo-fab .uf-ico { font-size: 20px; line-height: 1; }
+  .undo-fab:disabled { opacity: .38; pointer-events: none; }
+  body.cinema .undo-fab, body.readonly-mode .undo-fab, body.panel-open .undo-fab, body.add-hub-open .undo-fab { display: none !important; }
+}
+
+
+/* === S486: dymki-coach „Pierwszy projekt w 4 dotknięciach” (krok 2/4 po pierwszym dodaniu, raz na przeglądarkę) === */
+@media all {
+  #coach-bubble { position: fixed; z-index: 70; width: 300px; max-width: calc(100vw - 16px); padding: 12px 12px 10px; background: #23252c; color: var(--text); border: 1px solid var(--accent); border-radius: 14px; box-shadow: 0 14px 36px rgba(0, 0, 0, .5); display: flex; flex-direction: column; gap: 6px; text-align: left; }
+  #coach-bubble.hidden { display: none; }
+  #coach-bubble .cb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #coach-bubble .cb-count { font-size: 12px; font-weight: 800; letter-spacing: .04em; color: var(--accent); }
+  #coach-bubble .cb-skip { min-height: 44px; padding: 2px 12px; border-radius: 8px; background: transparent; border: 1px solid var(--border); color: var(--muted); font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  #coach-bubble .cb-title { font-size: 15px; line-height: 1.2; color: #fff; }
+  #coach-bubble .cb-text { margin: 0; font-size: 13px; line-height: 1.4; color: #d6d8de; }
+  #coach-bubble .cb-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+  #coach-bubble .cb-next { min-height: 44px; min-width: 96px; padding: 6px 16px; border-radius: 10px; background: var(--accent); border: 1px solid var(--accent); color: #1e1f24; font-size: 14px; font-weight: 800; cursor: pointer; }
+  #coach-bubble .cb-prev { min-height: 44px; min-width: 72px; padding: 6px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 13px; font-weight: 700; cursor: pointer; }
+}
+
+
+/* === S490: A11Y — widoczny fokus klawiatury w oknach (focus-visible) === */
+@media all {
+  .overlay button:focus-visible, .overlay a:focus-visible, .overlay input:focus-visible, .overlay select:focus-visible, .overlay textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+
+
+/* === S509: zamykanie paska zaznaczenia nad obiektem (X + Esc) — po zamknięciu nie wraca dla tego zaznaczenia === */
+@media all {
+  .sel-toolbar .selbar-close { flex: none; margin-left: 2px; border-left: 1px solid var(--border); border-radius: 0 6px 6px 0; color: var(--muted); }
+  .sel-toolbar .selbar-close:hover { color: var(--text); }
+}
+/* === S514: paleta narzędziowa kompaktowa domyślnie — koniec z automatycznym paskiem #tool-quick w topbarze === */
+@media all {
+  #topbar #tool-quick { display: none; }
+  #topbar #tool-group { display: flex; align-items: center; gap: 2px; }
+  #topbar #tool-group #tool-btn { display: inline-flex; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  .sel-toolbar .selbar-close { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+}
+
+
+/* S735: licznik FPS (opcja w menu Tryb renderowania; domyslnie OFF) */
+@media all {
+  #fps-badge.fps-badge, .fps-badge { position: fixed; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 9999; padding: 3px 8px; border-radius: 4px; background: rgba(0, 0, 0, .68); color: #7dff7d; font: 600 12px/1.3 ui-monospace, Consolas, monospace; pointer-events: none; letter-spacing: .3px; }
+  .fps-badge.hidden { display: none; }
+}
+
+/* === S520: „Jakość obrazu” jako podmenu w menu trybu renderowania (zamiast luźnych pozycji na dole) === */
+@media all {
+  #render-quality-item .menu-sub { margin-left: auto; opacity: .8; font-size: 11.5px; }
+  #render-quality-sub button { min-height: 38px; }
+  #render-quality-sub .menu-ico { font-size: 15px; width: 20px; text-align: center; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #render-quality-sub button { min-height: var(--tap); font-size: 14px; }
+}
+
+
+/* === S526: tryb TV — karta „Zacznij od pierwszej rzeczy” (#empty-hint) nie atakuje (TV ma własny ekran startowy); większe przyciski okien === */
+@media all {
+  body.tv-mode #empty-hint { display: none !important; }
+  body.tv-mode #coach-bubble { display: none !important; }
+  body.tv-mode .overlay .dialog-head .close, body.tv-mode .overlay .close { min-width: 56px; min-height: 56px; font-size: 24px; }
+  body.tv-mode .overlay button { min-height: 52px; }
+  body.tv-mode #empty-hint button { min-height: 56px; }
+}
+
+/* === S555: kreator kuchni — wieksze ikony i tekst (czytelnie na telefonie; desktop 3-kolumnowy bez zmian) === */
+@media all {
+  .kd-title b { font-size: 19px; }
+  .kd-sub { font-size: 13.5px; }
+  .kd-actions button { padding: 9px 13px; font-size: 14px; }
+  .kd-actions .kd-hist-ico { font-size: 18px; }
+  .kd-close { font-size: 22px; }
+  .kd-sec-title { font-size: 13px; }
+  .kt-pal-head { font-size: 12.5px; }
+  .kt-pal-search { min-height: 40px; font-size: 14px; }
+  .kd-palette { gap: 8px; }
+  .kt-pal-btn { min-height: 46px; padding: 8px 9px; gap: 8px; font-size: 13.5px; }
+  .kt-pal-btn .kt-pal-ico { flex: 0 0 36px; height: 36px; font-size: 23px; }
+  .kt-pal-ico .kt-ico-img { width: 36px; height: 36px; }
+  .kd-empty { font-size: 13.5px; line-height: 1.45; }
+  .kt-list-head { font-size: 12.5px; }
+  .kt-drag-hint { font-size: 12px; }
+  .kt-row { padding: 9px; }
+  .kt-row-top { gap: 8px; }
+  .kt-drag { font-size: 15px; }
+  .kt-num { font-size: 12.5px; padding: 2px 6px; border-radius: 5px; }
+  .kt-name { font-size: 14px; }
+  .kt-row-ctrl button { min-width: 32px; min-height: 32px; padding: 4px 8px; font-size: 14px; }
+  .kt-row-ctrl .kt-w { width: 70px; min-height: 34px; padding: 5px 6px; font-size: 13.5px; }
+  .kt-row-ctrl .kt-unit { font-size: 12px; }
+  .kd-status { font-size: 13.5px; padding: 8px 11px; }
+  .kd-field { font-size: 13px; gap: 4px; }
+  .kd-field input, .kd-field select { min-height: 38px; padding: 8px 9px; font-size: 14.5px; }
+  .kd-check { font-size: 14px; }
+  .kd-check input { width: 18px; height: 18px; }
+  .kd-prop-head { font-size: 15px; }
+  .kd-prop-head b { font-weight: 700; }
+  .kd-btn-row button { min-height: 36px; padding: 7px 8px; font-size: 13.5px; }
+  .kd-note { font-size: 13px; padding: 7px 9px; }
+  .kd-hud b { font-size: 14.5px; }
+  .kd-hud span { font-size: 12.5px; }
+  .kd-chips button { min-width: 44px; min-height: 36px; padding: 6px 8px; font-size: 12.5px; }
+  .kd-adv > summary { font-size: 14px; }
+  .kd-added-banner { font-size: 14px; }
+  .kd-added-banner button { font-size: 14.5px; }
+}
+/* Telefon / waski tablet: te same elementy wieksze o kolejny stopien (tapy >= 44-52 px) */
+@media (max-width: 860px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  .kd-body { padding-bottom: calc(86px + env(safe-area-inset-bottom)) !important; }
+  .kd-mflow-kicker { font-size: 13px; }
+  .kd-mflow-ttl b { font-size: 19px; }
+  .kd-mflow-row { min-height: 58px; gap: 6px; }
+  .kd-mflow-row .kd-micon { width: 54px; min-width: 54px; min-height: 56px; padding: 4px 0; }
+  .kd-micon-i { font-size: 24px; }
+  .kd-micon-t { font-size: 12px; }
+  .kd-mflow-row .kd-mflow-gear, .kd-mflow-row .kd-mclose { width: 52px; min-width: 52px; height: 52px; min-height: 52px; font-size: 22px; }
+  .kd-mflow .kd-tabs .kd-tab, .kd-mflow .kd-tabs .kd-step-chip { min-height: 52px; font-size: 15.5px; }
+  .kd-tab-n { width: 26px; height: 26px; font-size: 14px; }
+  .kd-tabs { padding: 5px 8px; }
+  .kd-tabs button { min-height: 50px; font-size: 16px; }
+  .kd-actions button { min-height: 52px; padding: 6px 8px; font-size: 15px; }
+  .kd-actions #kt-insert, .kd-actions #wd-insert, .kd-actions #cb-insert { font-size: 15.5px !important; min-height: 62px; }
+  .kd-actions .kd-close { width: 52px; min-width: 52px; height: 52px; font-size: 24px; }
+  .kd-actions .kd-hist-ico { font-size: 22px; }
+  .kd-insert-step { width: 28px; height: 28px; font-size: 15px; }
+  .kd-sec-title, .kt-pal-head { font-size: 14px; }
+  .kd-status, .kd-mhint { font-size: 14px; }
+  .kt-pal-search { min-height: 48px; font-size: 16px; }
+  .kd-palette { gap: 10px; }
+  .kt-pal-btn { min-height: 58px; padding: 10px 12px; gap: 10px; font-size: 15px; }
+  .kt-pal-btn .kt-pal-ico { flex: 0 0 42px; height: 42px; font-size: 28px; }
+  .kt-pal-ico .kt-ico-img { width: 42px; height: 42px; }
+  .kt-tile-head { font-size: 13.5px; }
+  .kt-tiles { gap: 8px; }
+  .kt-pal-btn.kt-tile { min-height: 98px; min-width: 86px; padding: 8px 4px; gap: 6px; }
+  .kt-tile-ico { width: 50px; height: 50px; font-size: 31px; border-radius: 14px; }
+  .kt-tile-ico .kt-ico-img { width: 46px; height: 46px; }
+  .kt-tile-name { font-size: 15px; }
+  .kd-more-tiles { min-height: 52px; font-size: 15px; }
+  .kd-empty { font-size: 14.5px; }
+  .kt-list-head { font-size: 13.5px; }
+  .kt-drag-hint { font-size: 13px; }
+  .kt-row { min-height: 58px; padding: 10px; }
+  .kt-num { font-size: 13.5px; padding: 2px 7px; }
+  .kt-name { font-size: 15px; }
+  .kt-drag { font-size: 16px; }
+  .kt-row-ctrl { gap: 6px; }
+  .kt-row-ctrl button { min-width: 46px; min-height: 46px; font-size: 19px; border-radius: 9px; }
+  .kt-row-ctrl .kt-w { width: 88px; min-height: 46px; font-size: 17px; }
+  .kt-row-ctrl .kt-unit { font-size: 13.5px; }
+  .kd-field { font-size: 14px; }
+  .kd-field input, .kd-field select { min-height: 48px; font-size: 16px; }
+  .kd-check { min-height: 48px; font-size: 15px; }
+  .kd-check input { width: 22px; height: 22px; }
+  .kd-prop-head { font-size: 17px; }
+  .kd-btn-row button { min-height: 48px; font-size: 15px; }
+  .kd-note { font-size: 13.5px; }
+  .kd-sheet-name { font-size: 16px; }
+  .kd-sheet-sum { font-size: 14.5px; }
+  .kd-sheet-label { font-size: 13px; }
+  .kd-sheet-fold { font-size: 15px; min-height: 50px; }
+  .kd-steprow-lbl { font-size: 13px; }
+  .kd-chip { font-size: 15px; min-height: 50px; }
+  .kd-big { min-height: 56px; font-size: 15px; }
+  .kd-width-row .kd-big { font-size: 34px; }
+  .kd-wval input { font-size: 24px; height: 54px; min-height: 54px; }
+  .kd-wval span { font-size: 14px; }
+  .kd-delbtn { min-height: 56px; font-size: 17px; }
+  .kd-sheet-minbtn { font-size: 15px; min-height: 54px; }
+  .kd-mpal-foot button { min-height: 50px; font-size: 15px; }
+  .kd-added-banner { font-size: 14px; }
+  .kd-added-banner button { font-size: 15px; min-height: 44px; }
+  .kd-adv > summary { font-size: 15px; }
+  .kd-hud b { font-size: 15px; }
+  .kd-hud span { font-size: 13px; }
+  .kd-chips button { min-height: 44px; font-size: 14px; padding: 6px 10px; }
+}
+
+/* === S556: przycisk „dodaj kolejną” w kreatorze kuchni — sam plus (ikona), pelna nazwa w aria-label/title === */
+@media all {
+  #kt-add-another { min-width: 44px; min-height: 44px; padding: 0 12px; font-size: 22px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+}
+
+/* === S564: poprawki po audycie T1 (desktop) === */
+@media all {
+  /* 2. Okno Jezyk: czytelny aktywny kafel + etykiety PL/GB zamiast emoji flag */
+  .lang-card .lang-flag { width: 52px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255,255,255,.08); border: 1px solid var(--border); font-size: 18px; font-weight: 800; letter-spacing: .06em; line-height: 1; }
+  .lang-card b { font-size: 16px; }
+  .lang-card.active { background: var(--accent); color: #1e1f24; border-color: var(--accent); }
+  .lang-card.active .lang-flag { background: rgba(0,0,0,.18); border-color: rgba(0,0,0,.25); color: #1e1f24; }
+  /* 3. Kuchnia 2D: paleta nie ucina nazw (zawijanie w kolumnach) */
+  .kd-left { overflow-x: hidden; }
+  .kd-palette { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kt-pal-btn { min-width: 0; max-width: 100%; white-space: normal; overflow: hidden; height: auto; align-items: flex-start; }
+  .kt-pal-btn b { min-width: 0; flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.2; text-align: left; }
+  .kt-pal-btn .kt-pal-ico { flex: 0 0 auto; }
+  .kt-pal-search { width: 100%; max-width: 100%; box-sizing: border-box; }
+  /* 4. Start: jeden modal na raz (intro chowa hub pustego pokoju) */
+  body:has(#overlay-intro:not(.hidden)) #empty-hint { display: none !important; }
+  /* 5. Linia komend: X + czytelny placeholder */
+  #cmd-bar .cmd-close { flex: none; width: 36px; height: 36px; min-width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 16px; line-height: 1; }
+  #cmd-bar .cmd-close:hover { border-color: var(--accent); color: #fff; }
+  #cmd-input { min-width: 0; }
+  /* 6. Elewacje: empty-state */
+  .elev-empty { flex: none; margin: 8px 12px 0; padding: 9px 12px; border-radius: 8px; background: rgba(224,163,59,.12); border: 1px solid rgba(224,163,59,.45); color: #ffe08a; font-size: 13px; line-height: 1.35; }
+  .elev-empty.hidden { display: none !important; }
+  /* 8. BOM: ikonowe przyciski z widoczna etykieta */
+  .bom-icon-btn { min-width: 44px; min-height: 36px; padding: 0 10px !important; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+  /* 9. Toast paczki ZIP takze nad otwartym oknem */
+  body.pkg-toast #toast:not(.hidden) { display: block !important; z-index: 4000 !important; }
+  /* 10. AI mebel: przewijany dialog na niskim ekranie */
+  #overlay-ai-furniture .dialog { max-height: calc(100vh - 24px); display: flex; flex-direction: column; }
+  #overlay-ai-furniture .dialog-body { overflow-y: auto; min-height: 0; }
+  /* 11. Szablony: ukryty natywny file input (label otwiera wybor, bez polskiego „Wybierz plik”) */
+  .tpl-user-import { position: relative; }
+  .tpl-user-import input[type="file"] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; pointer-events: none !important; }
+  .tpl-user-import:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #cmd-bar .cmd-close { width: 44px; height: 44px; min-width: 44px; font-size: 18px; }
+  .bom-icon-btn { min-height: 44px; }
+}
+/* === S567: poprawki po audycie T2 (telefon) === */
+@media all {
+  /* 10. Wiecej: krotkie opisy pod przyciskami (Pelny ekran vs Tryb kinowy) */
+  .mm-desc { display: none; }
+  #mobile-more-body .mm-desc { display: block; flex-basis: 100%; margin-left: 34px; font-size: 12px; font-weight: 400; line-height: 1.25; color: var(--muted); white-space: normal; text-align: left; }
+  /* 3. Kuchnia 2D: tytul kroku zawija zamiast byc ucinany */
+  .kd-mflow-ttl b { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.12; }
+  /* 11. Welcome: tresc wysrodkowana w pionie (bez pustego dolu) */
+  #overlay-intro { align-items: center !important; }
+}
+@media (max-width: 860px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  /* 3. Kuchnia 2D krok 2: etykiety elewacji czytelne — rysunek przewijany w poziomie */
+  .kd-canvas { overflow: auto !important; align-items: flex-start !important; justify-content: flex-start !important; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+  .kd-canvas svg { min-width: 980px; width: auto !important; height: 100% !important; max-width: none; }
+  .kd-mflow-ttl b { font-size: 17px; }
+  /* 8. BOM mobile: X 44 px + ostatni wiersz nad paskiem akcji */
+  #overlay-bom .dialog-head .close { width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; }
+  #overlay-bom .dialog-body { padding-bottom: calc(18px + env(safe-area-inset-bottom)) !important; }
+  #overlay-bom .bom-actions-s189 { position: static !important; background: transparent !important; padding: 10px 0 calc(6px + env(safe-area-inset-bottom)) !important; margin-top: 10px !important; }
+  /* 9. Szablony mobile: zapis/eksport/import biblioteki widoczne i dotykalne */
+  .tpl-user-tools > button, .tpl-user-tools > .tpl-user-import { display: inline-flex !important; align-items: center; white-space: normal; text-align: left; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  /* 4. Orbita/Chodzenie >= 44 px */
+  .pres-nav-btn { height: 44px !important; min-height: 44px; min-width: 44px; padding: 0 16px; font-size: 14px; }
+  .pres-nav { padding: 4px; }
+  /* 5. Rzut: podpowiedz nad FAB-ami (Cofnij po lewej, + Dodaj po prawej) */
+  #plan-full .plan-hint { left: 10px; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); }
+  /* 10. Wiecej: przyciski z opisem ukladaja sie w 2 linie */
+  #mobile-more-body > .mm-extra-btn, #mobile-more-body > button.tb-toggle { flex-wrap: wrap; row-gap: 1px; height: auto !important; }
+  /* 11. Welcome: czytelne karty startowe */
+  #overlay-intro .dialog { margin: auto 0; }
+  #overlay-intro .intro-start-3 .start-card { min-height: 64px; padding: 10px 12px; }
+}
+
+/* === S567b: Prezentacja na telefonie — wejscie „Swiatlo i ujecia” w arkuszu Wiecej (tylko Prezentacja) === */
+@media all {
+  #mm-pres-light { display: none !important; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  body.mode-presentation #mobile-more-body > #mm-pres-light { display: inline-flex !important; grid-column: 1 / -1; }
+}
+
+/* === S573: pasek operacji logicznych (CSG) przy >= 2 zaznaczonych bryłach + ukrycie ray-* bez wsparcia === */
+@media all {
+  .bool-bar { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 76; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; max-width: calc(100vw - 16px); padding: 6px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  .bool-bar.hidden { display: none !important; }
+  .bool-bar-hint { flex: 0 1 100%; order: -1; width: 100%; text-align: center; font-size: 11px; line-height: 1.25; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bool-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 4px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; border-radius: 8px; }
+  .bool-btn .bool-ico { font-size: 16px; line-height: 1; }
+  .bool-btn:hover { border-color: var(--accent); color: var(--accent); }
+  body.mode-presentation #bool-bar, body.cinema #bool-bar, body.readonly-mode #bool-bar, body.panel-open #bool-bar, body.tv-mode #bool-bar { display: none !important; }
+  /* S573: pozycje ray-* i podmenu Raytracing ukrywane przez JS na urzadzeniach bez wsparcia (Android / brak WebGL2 / slaby GPU) */
+  #render-ray-item.hidden, #render-ray-sub.hidden { display: none !important; }
+}
+@media (max-width: 820px) {
+  .bool-bar { bottom: calc(80px + env(safe-area-inset-bottom)); gap: 4px; padding: 6px; }
+  .bool-btn { min-height: var(--tap); min-width: 44px; font-size: 14px; }
+  .bool-bar-hint { font-size: 11px; }
+}
+/* === S577: Ołówek — duże uchwyty rogów (44 px), pola W×H/grubość, czytelny HUD na telefonie; Linia/Prowadnica UX === */
+@media all {
+  .pencil-handle { position: fixed; width: 26px; height: 26px; margin: 0; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid #ffc107; background: rgba(255,193,7,.28); box-shadow: 0 2px 8px rgba(0,0,0,.45); z-index: 10001; pointer-events: none; }
+  .pencil-handle-end { border-color: #00e5ff; background: rgba(0,229,255,.28); }
+  #pencil-hud { max-width: calc(100vw - 16px) !important; white-space: normal !important; box-sizing: border-box; }
+  #pencil-fields { flex-wrap: wrap; }
+  .pencil-field-input { box-sizing: border-box; }
+  #pencil-actions button:hover { border-color: #ffc107; color: #ffc107; }
+}
+@media (max-width: 820px), (pointer: coarse) {
+  .pencil-handle { width: 44px; height: 44px; border-width: 3px; }
+}
+@media (max-width: 820px) {
+  #pencil-hud { top: 64px !important; padding: 8px 10px !important; font-size: 15px !important; }
+  #pencil-hud button { min-height: var(--tap); padding: 6px 12px !important; font-size: 13px !important; }
+  .pencil-field-input { height: var(--tap) !important; width: 86px !important; font-size: 17px !important; }
+  #pencil-actions button { min-height: var(--tap); font-size: 14px; padding: 8px 14px; }
+}
+/* === S581: chodzenie w Pokoju (ukrycie paneli/FAB w walk-mode) + pole liczbowe przesunięcia strzałką === */
+@media all {
+  body.walk-mode #left, body.walk-mode #right, body.walk-mode #fab-add, body.walk-mode #sel-toolbar, body.walk-mode #empty-hint, body.walk-mode #mobile-more, body.walk-mode #btn-float-left, body.walk-mode #btn-float-right { display: none !important; }
+  .move-dist-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10050; width: min(320px, calc(100vw - 24px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+  .move-dist-panel.hidden { display: none !important; }
+  .move-dist-panel .md-title { font-weight: 700; font-size: 15px; }
+  .move-dist-panel .md-hint { font-size: 12px; color: var(--muted); }
+  .move-dist-panel .md-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .move-dist-panel input { flex: 1 1 120px; min-width: 100px; height: 44px; min-height: 44px; font-size: 17px; font-weight: 700; text-align: center; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: #14161c; color: #fff; box-sizing: border-box; }
+  .move-dist-panel button { min-height: 44px; min-width: 44px; padding: 8px 14px; font-size: 14px; border-radius: 8px; }
+  .move-dist-panel .md-ok { background: var(--accent); color: #1e1f24; font-weight: 700; }
+  #move-dist-host { display: none !important; }
+}
+/* === S589: walk-mode pełna szerokość (layout 1fr) + „Wszystkie przykłady…” w menu === */
+@media all {
+  body.walk-mode #layout,
+  body.walk-mode.mode-presentation #layout,
+  body.walk-mode.mode-plan #layout,
+  body.walk-mode.hide-left #layout,
+  body.walk-mode.hide-right #layout { grid-template-columns: 1fr !important; }
+  body.walk-mode #viewport-wrap { width: 100% !important; max-width: none !important; grid-column: 1 / -1; }
+  #file-menu .fm-example-all .fm-example-ico { width: 44px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 22px; background: #2b2f38; border-radius: 4px; flex: none; }
+  #file-menu .fm-example-all { border-bottom: 1px solid var(--border); border-radius: 5px 5px 0 0; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  #file-menu .fm-example-all .fm-example-ico { width: 52px; height: 36px; font-size: 24px; }
+}
+/* === S612: filtry/tagi + wyszukiwarka w Przykładach (overlay-rooms); 44 px i zawijanie na telefonie === */
+@media all {
+  .rooms-filter { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+  .rooms-filter-row { display: flex; align-items: center; gap: 8px; position: relative; }
+  .rooms-filter-row .rfs-ico { font-size: 16px; line-height: 1; flex: none; opacity: .8; }
+  #rooms-search { flex: 1 1 auto; min-width: 0; min-height: 40px; height: 40px; padding: 6px 40px 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2, #22252d); color: var(--text); font-size: 15px; box-sizing: border-box; }
+  #rooms-search::-webkit-search-cancel-button { display: none; }
+  .rfs-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; min-height: 36px; min-width: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px; border-radius: 6px; }
+  .rfs-clear.hidden { display: none !important; }
+  .rooms-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rooms-tag { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel2, #22252d); color: var(--text); font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .rooms-tag .rt-count { font-size: 11px; color: var(--muted); }
+  .rooms-tag:hover { border-color: var(--accent); }
+  .rooms-tag.active { background: var(--accent); color: #1e1f24; border-color: var(--accent); font-weight: 700; }
+  .rooms-tag.active .rt-count { color: #1e1f24; opacity: .8; }
+  .rooms-meta { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .rooms-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 12px; text-align: center; color: var(--muted); font-size: 14px; }
+  .rooms-empty.hidden { display: none !important; }
+  .rooms-empty button { min-height: 40px; padding: 8px 14px; border-radius: 8px; }
+  #rooms-grid .room-card.filtered-out, #rooms-grid .rooms-group.filtered-out, #rooms-grid .rooms-new-row.filtered-out { display: none !important; }
+}
+@media (max-width: 820px) {
+  #rooms-search { font-size: 16px; min-height: var(--tap); height: var(--tap); }
+  .rfs-clear { width: var(--tap); height: var(--tap); min-height: var(--tap); min-width: var(--tap); right: 0; }
+  .rooms-tag { min-height: var(--tap); padding: 8px 12px; font-size: 14px; }
+  .rooms-empty button { min-height: var(--tap); }
+}
+/* === S617: katalog dekorów (Kronospan/Egger) — kod producenta przy nazwie + szukajka po kodzie === */
+@media all {
+  .mp-search-wrap { position: relative; display: flex; align-items: center; gap: 6px; margin: 0 0 8px; }
+  .mp-search-ico { font-size: 15px; opacity: .75; flex: none; }
+  #mp-search { flex: 1 1 auto; min-width: 0; min-height: 40px; height: 40px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); font-size: 15px; box-sizing: border-box; }
+  #mp-search::-webkit-search-cancel-button { display: none; }
+  .mp-code { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); font-size: 10.5px; font-weight: 600; color: var(--muted); white-space: nowrap; vertical-align: middle; }
+  .material-row .mat-tag { font-size: 10.5px; color: var(--muted); white-space: nowrap; flex: 0 0 auto; }
+}
+@media (max-width: 820px) {
+  #mp-search { min-height: var(--tap); height: var(--tap); font-size: 16px; }
+  .mp-code { font-size: 11px; }
+}
+
+/* === S630: snapshoty szkicu — limit 24, kompresja/dedupe, ręczne zachowane, ostrzeżenie o pamięci === */
+@media all {
+  .draft-hist-stats { margin: 0 0 6px; font-size: 11.5px; color: var(--muted); }
+  .snap-warn { margin: 0 0 8px; padding: 6px 9px; border-radius: 6px; font-size: 12px; background: rgba(217, 158, 54, .16); border: 1px solid rgba(217, 158, 54, .55); color: var(--text); }
+  .snap-warn.critical { background: rgba(214, 74, 74, .18); border-color: rgba(214, 74, 74, .65); }
+  .snap-warn.hidden { display: none !important; }
+  .draft-hist-row.manual { border-color: rgba(217, 158, 54, .55); }
+  .draft-hist-lab { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .draft-hist-kind { flex: 0 0 auto; font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; padding: 2px 6px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); }
+  .draft-hist-kind.manual { color: #e2b65e; border-color: rgba(217, 158, 54, .55); }
+  .draft-hist-btns { display: inline-flex; gap: 4px; flex: 0 0 auto; }
+  .draft-hist-del { background: rgba(214, 74, 74, .16); border-color: rgba(214, 74, 74, .5); }
+}
+@media (max-width: 820px) {
+  .draft-hist-row .draft-hist-btns { width: 100%; }
+  .draft-hist-row .draft-hist-btns button { flex: 1 1 0; min-height: 44px; }
+}
+
+/* === S649: desktop — zamiast stałego menu po lewej FAB „+ Dodaj” (ten sam hub co telefon); panel boczny jako szuflada === */
+@media all {
+  .ah-panel-btn { flex: none; min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .ah-panel-btn:hover { border-color: var(--accent); }
+  #help-controls { margin: 0 0 12px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; }
+  #help-controls p { margin: 4px 0; }
+}
+@media (min-width: 821px) {
+  body:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left { position: fixed; top: 0; bottom: 0; left: 0; z-index: 60; display: block; width: 320px; max-width: 86vw; transform: translateX(-105%); transition: transform .22s ease; box-shadow: 0 0 24px rgba(0,0,0,.5); padding-top: calc(12px + env(safe-area-inset-top)); }
+  body:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left.open { transform: translateX(0); }
+  body:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode):not(.mode-presentation):not(.mode-plan):not(.hide-right) #layout { grid-template-columns: 1fr 300px; }
+  body.mode-presentation:not(.walk-mode):not(.cinema) #layout,
+  body.mode-plan:not(.walk-mode):not(.cinema) #layout,
+  body.hide-right:not(.walk-mode):not(.cinema) #layout { grid-template-columns: 1fr !important; }
+  body.panel-open:not(.walk-mode):not(.cinema) #panel-backdrop { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.5); touch-action: manipulation; }
+  body:not(.cinema):not(.readonly-mode):not(.icon-mode):not(.walk-mode):not(.tv-mode):not(.panel-open):not(.add-hub-open) #fab-add { display: inline-flex !important; position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 50; height: 56px; min-width: 56px; padding: 0 16px 0 12px; align-items: center; justify-content: center; gap: 4px; border-radius: 28px; border: 0; background: var(--accent); color: #1e1f24; font-size: 14px; font-weight: 800; box-shadow: 0 6px 18px rgba(0,0,0,.45); cursor: pointer; }
+  body.add-hub-open #fab-add { display: none !important; }
+  #add-hub { align-items: stretch; justify-content: flex-start; }
+  #add-hub .add-hub-sheet { width: 380px; max-width: 92vw; max-height: none; height: 100%; border-radius: 0 16px 16px 0; padding: 14px 14px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 0 32px rgba(0,0,0,.55); }
+}
+
+/* === S654: edytory szaf — „Dodaj (+)” z listą elementów (panel po prawej) i podświetlenie elementu w liście === */
+@media all {
+  .wd-add-wrap { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .wd-add-toggle { min-height: 40px; padding: 8px 14px; border-radius: 8px; border: 0; background: var(--accent); color: #1e1f24; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+  .wd-add-toggle .wd-add-plus { font-size: 18px; line-height: 1; }
+  .wd-add-menu { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); box-shadow: 0 8px 20px rgba(0,0,0,.35); }
+  .wd-add-menu.hidden { display: none !important; }
+  .wd-add-menu .kt-pal-btn.wd-add-opt { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: flex-start; gap: 8px; text-align: left; }
+  .asm-members .member-btn { min-height: 32px; text-align: left; }
+  .asm-members .member-btn.active { border-color: var(--accent) !important; background: rgba(217, 158, 54, .16); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+}
+@media (max-width: 820px) {
+  .wd-add-toggle { min-height: var(--tap); width: 100%; }
+  .wd-add-menu .kt-pal-btn.wd-add-opt { min-height: var(--tap); }
+  .asm-members .member-btn { min-height: var(--tap); }
+}
+
+/* === S655: drag & drop kolejności modułów na rysunku (SVG) — wskaźnik wstawienia, aktywny wiersz listy === */
+@media all {
+  .wd-mod-row { cursor: pointer; }
+  .wd-mod-row.wd-row-active { border-color: var(--accent) !important; background: rgba(217, 158, 54, .14); box-shadow: inset 3px 0 0 var(--accent); }
+  #wd-canvas svg { user-select: none; -webkit-user-select: none; }
+  #wd-canvas svg .wd-mod { touch-action: none; }
+}
+
+/* === S657: kuchnia — drag & drop kolejności szafek na rysunku (SVG): aktywny wiersz, cel mini-planu === */
+@media all {
+  .kt-row.kt-row-active { border-color: var(--accent) !important; background: rgba(217, 158, 54, .14); box-shadow: inset 3px 0 0 var(--accent); }
+  .kt-ov-run.kt-ov-drop .kt-ov-top, .kt-ov-run.kt-ov-drop .kt-ov-body { stroke: #2563eb !important; }
+  #kd-canvas svg { user-select: none; -webkit-user-select: none; }
+  #kd-canvas svg .kt-item { touch-action: none; }
+}
+
+/* === S667: dostęp do paneli po S649 — Mebel/Rzut z panelem statycznym; sekcje (Pomieszczenie, Światło, Elementy) w każdym trybie === */
+@media (min-width: 821px) {
+  body[data-mode="construction"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left,
+  body[data-mode="plan"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left { position: static; top: auto; bottom: auto; left: auto; z-index: auto; width: auto; max-width: none; transform: none; transition: none; box-shadow: none; padding-top: 12px; }
+  body[data-mode="construction"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left.open,
+  body[data-mode="plan"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left.open { transform: none; }
+  body[data-mode="construction"]:not(.walk-mode):not(.cinema) #layout { grid-template-columns: 275px 1fr 300px !important; }
+  body[data-mode="construction"].hide-right:not(.walk-mode):not(.cinema) #layout { grid-template-columns: 275px 1fr !important; }
+  body[data-mode="plan"]:not(.walk-mode):not(.cinema) #layout { grid-template-columns: 275px 1fr !important; }
+  body[data-mode="construction"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode):not(.panel-open):not(.add-hub-open) #fab-add,
+  body[data-mode="plan"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode):not(.panel-open):not(.add-hub-open) #fab-add { display: none !important; }
+}
+
+/* === S675: jedno wejście Przykłady (pokoje demo + pokazy share w jednej liście/galerii, tag „pokaz”) === */
+@media all {
+  .fm-share-list { display: contents; }
+  #file-menu .fm-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: rgba(224, 163, 59, .18); border: 1px solid rgba(224, 163, 59, .5); color: #e2b65e; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; vertical-align: middle; }
+  .room-card .fm-share-tag { top: 14px; left: 14px; }
+}
+
+/* S676: wskaźnik aktywnej lightmapy w ?demo */
+@media all {
+  .lightmap-badge { position: fixed; right: 14px; bottom: 14px; z-index: 60; padding: 6px 10px; border-radius: 999px; background: rgba(20,22,27,.86); color: #ffe9bf; border: 1px solid rgba(224,163,59,.5); font: 600 12px/1.25 system-ui, Arial, sans-serif; pointer-events: none; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.32); }
+  .lightmap-badge::before { content: '\25C6'; color: #e0a33b; font-size: 10px; line-height: 1; }
+  .lightmap-badge.hidden { display: none; }
+}
+
+/* === S677: każdy tryb ma własne sekcje — Mebel: tylko Elementy/Okucia/Materiały; Rzut: Pomieszczenie/Ujęcia; Prezentacja: Światło/Ujęcia; Pokój: wszystkie === */
+@media all {
+  /* Mebel: ukryte Pomieszczenie (W×H×G/Ściany/Otwory) i Światło/ujęcia; w hubie ah-room/ah-light ukryte, ah-elements zostaje */
+  body[data-mode="construction"] #sec-templates,
+  body[data-mode="construction"] #sec-room,
+  body[data-mode="construction"] #sec-sun,
+  body[data-mode="construction"] #sec-lamps,
+  body[data-mode="construction"] #sec-shots,
+  body[data-mode="construction"] #sec-materials,
+  body[data-mode="construction"] #ah-light { display: none !important; }
+  /* S690/S692: w Meblu hub Dodaj pokazuje tylko kafel Elementy mebla (bez Mebla/AI/importu/kreatorów) */
+  body[data-mode="construction"] #ah-template,
+  body[data-mode="construction"] #ah-ai,
+  body[data-mode="construction"] #ah-import,
+  body[data-mode="construction"] #ah-closet,
+  body[data-mode="construction"] #ah-wardrobe-wizard,
+  body[data-mode="construction"] #ah-wardrobe-2d,
+  body[data-mode="construction"] #ah-kitchen,
+  body[data-mode="construction"] #ah-kitchen-resume { display: none !important; }
+  /* Rzut: tylko Pomieszczenie (i Ujęcia) — kafle ah-elements/ah-light ukryte */
+  body[data-mode="plan"] #ah-elements,
+  body[data-mode="plan"] #ah-light { display: none !important; }
+  /* Prezentacja: tylko Światło/ujęcia — kafle ah-room/ah-elements ukryte */
+  body[data-mode="presentation"] #ah-elements { display: none !important; }
+}
+
+/* S684: przycisk Przykłady w menu burgera nie ma chevrona — przy justify-content: space-between napis uciekał do prawej */
+@media all {
+  #file-menu #btn-examples-menu,
+  #file-menu #btn-workshop-root { justify-content: flex-start; }
+}
+
+/* === S685: edycja wymiaru pomieszczenia z rzutu 2D === */
+@media all {
+  .plan-dim-editor { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+  .plan-dim-input { position: absolute; left: 12px; top: 12px; width: 104px; padding: 7px 8px; font-size: 16px; font-weight: 600; text-align: center; border-radius: 8px; border: 2px solid var(--accent); background: #fff; color: #111; box-shadow: 0 6px 18px rgba(0,0,0,.35); pointer-events: auto; }
+  .plan-dim-input.hidden { display: none !important; }
+  .plan-dim-input.invalid { border-color: #e5484d; }
+}
+
+/* === S691: mikrofon dyktowania w linii komend (tinyasr) === */
+@media all {
+  #cmd-bar .cmd-mic { flex: none; width: 36px; height: 36px; min-width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-size: 16px; }
+  #cmd-bar .cmd-mic:hover { border-color: var(--accent); }
+  #cmd-bar .cmd-mic.hidden { display: none !important; }
+  #cmd-bar .cmd-mic.listening { border-color: #e5484d; background: rgba(229,72,77,.18); }
+  #cmd-bar .cmd-mic:disabled { opacity: .55; cursor: default; }
+  #cmd-bar .cmd-voice-note { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+  #cmd-bar .cmd-voice-note.hidden { display: none !important; }
+}
+@media (max-width: 820px) {
+  #cmd-bar .cmd-mic { width: 44px; height: 44px; min-width: 44px; }
+  #cmd-bar .cmd-voice-note { flex: 1 0 100%; max-width: 100%; white-space: normal; }
+}
+/* === S695: sekcja Wycięcia (blat) — czytelne karty pól, siatka 2 kol. / 1 kol. na wąskim, bez spin-buttonów === */
+@media all {
+  .cutouts-editor, .cutouts-editor * { box-sizing: border-box; }
+  .cutouts-editor { margin: 6px 0 10px; padding: 8px; max-width: 100%; overflow-x: hidden; border-radius: 8px; }
+  .cutouts-head { font-size: 13px; margin-bottom: 3px; }
+  .cutouts-hint { margin: 0 0 6px; font-size: 11px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+  .cutouts-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; min-width: 0; }
+  .cutout-row { padding: 8px; border-radius: 8px; min-width: 0; overflow: hidden; }
+  .cutout-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 7px; min-width: 0; }
+  .cutout-nr { flex: 1 1 auto; min-width: 72px; font-size: 12.5px; font-weight: 600; color: var(--text); white-space: normal; }
+  .cutout-row-head select { flex: 1 1 110px; min-width: 0; max-width: none; width: auto; font-size: 12.5px; padding: 5px 6px; }
+  .cut-del { flex: none; width: 32px !important; height: 32px !important; min-width: 32px; min-height: 32px; padding: 0; line-height: 1; font-size: 16px; border-radius: 8px; }
+  .cutout-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 8px; min-width: 0; }
+  .cutout-f { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; margin: 0; font-size: 11.5px; color: var(--muted); }
+  .cutout-f > span { display: block; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+  .cutout-f input { display: block; width: 100%; min-width: 0; max-width: 100%; font-size: 13px; padding: 6px 8px; text-align: left; }
+  .cutout-f input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+  .cutout-f input[type="number"]::-webkit-outer-spin-button,
+  .cutout-f input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
+  .cutouts-editor .cut-add { display: block; width: 100%; min-height: 36px; margin: 0; box-sizing: border-box; }
+  .cutouts-editor .cut-err-hint { margin: 0 0 6px; white-space: normal; }
+  #asm-params-details .props-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; align-items: start; }
+  #asm-params-details .props-row .props-field { min-width: 0; margin-bottom: 0; }
+  #asm-params-details .props-field { min-width: 0; }
+  #asm-params-details .props-field label { display: block; font-size: 11.5px; line-height: 1.25; margin-bottom: 3px; white-space: normal; overflow-wrap: anywhere; }
+  #asm-params-details .props-field input, #asm-params-details .props-field select { width: 100%; box-sizing: border-box; min-width: 0; max-width: 100%; }
+  #asm-params-details .props-row:has(#as-fartuch) .props-field:has(#as-fartuch) { grid-column: 1 / -1; }
+  #asm-params-details .props-row:has(#as-ox) { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px 8px; }
+  #asm-params-details .props-field:has(#as-fartuch) label, #asm-params-details .props-field:has(#as-fartuch) input[type="checkbox"] { display: inline-flex; align-items: center; gap: 6px; }
+}
+@media (max-width: 820px) {
+  .cutout-grid { grid-template-columns: 1fr; }
+  .cutout-row-head select { flex: 1 1 100%; }
+  .cutouts-editor .cut-add { min-height: 44px; }
+  #asm-params-details .props-row { grid-template-columns: 1fr; }
+}
+
+/* === S700: gdy otwarta jest linia komend, FAB "+ Dodaj" przesuwa się nad pasek (nie zasłania/nie klei się) === */
+@media all {
+  #fab-add { transition: bottom .18s ease; }
+  body.cmd-open #fab-add { bottom: calc(16px + env(safe-area-inset-bottom) + 64px) !important; }
+}
+@media (max-width: 820px) {
+  body.cmd-open #fab-add { bottom: calc(10px + env(safe-area-inset-bottom) + 72px) !important; }
+}
+/* === S701/S718/S728: X-ray, Krawędzie, Linie pomocnicze, Wymiary mebli — główne menu renderu (styl wierszy: S728) === */
+@media all {
+  #render-menu #dims-label.on { background: transparent; color: var(--accent); font-weight: 600; }
+  #render-menu .xray-conn-filter { margin: 2px 0 6px; padding: 0 10px; display: flex; flex-direction: column; gap: 4px; }
+}
+/* === S703: mikrofon dyktowania w formularzu uwag (ten sam silnik tinyasr co linia komend) === */
+@media all {
+  .fb-text-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; }
+  .fb-text-row .fb-text { flex: 1 1 auto; min-width: 0; }
+  .fb-mic { flex: none; width: 44px; height: 44px; min-width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-size: 18px; }
+  .fb-mic:hover { border-color: var(--accent); }
+  .fb-mic.hidden { display: none !important; }
+  .fb-mic.listening { border-color: #e5484d; background: rgba(229,72,77,.18); }
+  .fb-mic:disabled { opacity: .55; cursor: default; }
+  .fb-voice-note { display: block; margin: 4px 0 2px; font-size: 12px; color: var(--muted); }
+  .fb-voice-note.hidden { display: none !important; }
+}
+
+/* === S706: ikona mikrofonu (SVG) w linii komend i formularzu uwag === */
+@media all {
+  #cmd-bar .cmd-mic .mic-ico, .fb-mic .mic-ico { width: 20px; height: 20px; display: block; flex: none; }
+}
+
+/* === S708: podgląd nieudanych komend nl w oknie Uwagi (patterny) === */
+@media all {
+  .fb-nl-fails { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; }
+  .fb-nl-fails.hidden { display: none !important; }
+  .fb-nl-fails-title { font-weight: 600; color: var(--text); margin-bottom: 4px; }
+  .fb-nl-fails-list { display: flex; flex-direction: column; gap: 4px; }
+  .fb-nl-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 6px; border-radius: 5px; background: var(--panel2); }
+  .fb-nl-text { min-width: 0; overflow-wrap: anywhere; }
+  .fb-nl-count { flex: none; color: var(--accent); font-weight: 700; }
+}
+
+/* === S710: komendy nl w Pomocy === */
+@media all {
+  #help-nl { margin: 10px 0 12px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; }
+  #help-nl p { margin: 4px 0; }
+  #help-nl .help-row { margin: 3px 0; font-size: 12.5px; }
+  #help-nl .hint { font-size: 12px; color: var(--muted); }
+}
+/* === S728: menu Tryb renderowania — Raytracing jak zwykły wiersz, X-ray z podmenu łączników, ujednolicone Krawędzie/Linie/Wymiary === */
+@media all {
+  /* 1. Raytracing i Jakość obrazu: ta sama wysokość/typografia co Auto/Szybki/Normalny/Foto; chevron po prawej */
+  #render-menu:not(.palette) #render-ray-item,
+  #render-menu:not(.palette) #render-quality-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; position: relative; min-height: 46px; padding: 8px 10px; font-size: 13px; line-height: 1.2; white-space: normal; }
+  #render-menu:not(.palette) #render-ray-item .fm-chevron { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); margin: 0; font-size: 16px; line-height: 1; color: var(--muted); opacity: .8; }
+  #render-menu:not(.palette) #render-ray-item[aria-expanded="true"] { border-color: transparent; color: inherit; }
+  #render-menu:not(.palette) #render-ray-item[aria-expanded="true"] .fm-chevron { color: var(--accent); }
+  /* 2. X-ray: wiersz jak inne opcje + osobny chevron otwierający podmenu łączników */
+  #render-menu:not(.palette) #xray-row { display: flex; align-items: stretch; gap: 2px; }
+  #render-menu:not(.palette) #xray-row > #btn-xray { flex: 1 1 auto; min-width: 0; }
+  #render-menu:not(.palette) #xray-row > #xray-more { flex: none; width: 36px; min-height: 46px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 5px; }
+  #render-menu:not(.palette) #xray-row > #xray-more:hover { background: var(--panel2); }
+  #render-menu:not(.palette) #render-xray-sub { margin-top: 2px; }
+  #render-menu:not(.palette) #render-xray-sub .xray-conn-filter { flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 8px 6px; font-size: 12px; }
+  #render-menu:not(.palette) #render-xray-sub select { width: 100%; max-width: none; min-width: 0; }
+  #render-menu #xray-more .render-row-caret { display: inline-block; font-size: 16px; line-height: 1; color: var(--muted); opacity: .8; }
+  #render-menu #xray-more[aria-expanded="true"] .render-row-caret { color: var(--accent); transform: rotate(90deg); }
+  /* 3. Krawędzie / Linie pomocnicze / Wymiary mebli — jeden styl wiersza menu */
+  #render-menu:not(.palette) .menu-row-toggle,
+  #render-menu:not(.palette) .menu-row-check { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 46px; padding: 8px 10px; text-align: left; white-space: normal; font-size: 13px; line-height: 1.2; background: transparent; border: none; border-radius: 5px; }
+  #render-menu:not(.palette) .menu-row-check { cursor: pointer; }
+  #render-menu:not(.palette) .menu-row-toggle:hover,
+  #render-menu:not(.palette) .menu-row-check:hover { background: var(--panel2); }
+  #render-menu:not(.palette) .menu-row-toggle .menu-main,
+  #render-menu:not(.palette) .menu-row-check .menu-main { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  #render-menu:not(.palette) .menu-row-toggle .menu-ico,
+  #render-menu:not(.palette) .menu-row-check .menu-ico { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; font-size: 16px; line-height: 1; text-align: center; }
+  #render-menu:not(.palette) .menu-row-toggle .menu-sub,
+  #render-menu:not(.palette) .menu-row-check .menu-sub { font-size: 12px; font-weight: 400; line-height: 1.1; color: var(--muted); }
+  #render-menu:not(.palette) .menu-row-toggle.active .menu-main,
+  #render-menu:not(.palette) .menu-row-toggle.on .menu-main,
+  #render-menu:not(.palette) #dims-label.on .menu-main { color: var(--accent); }
+  #render-menu:not(.palette) .menu-row-toggle.active .menu-sub,
+  #render-menu:not(.palette) .menu-row-toggle.on .menu-sub { color: var(--accent); opacity: .75; }
+  #render-menu:not(.palette) .menu-row-check input#chk-guides { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  /* paleta (odczepione okno) — X-ray jako pełny wiersz z chevronem */
+  #render-menu.float-dialog.palette > #xray-row { grid-column: 1 / -1; display: flex; align-items: stretch; gap: 4px; }
+  #render-menu.float-dialog.palette > #xray-row > #btn-xray { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 64px; padding: 6px 3px; border: 1px solid #3c4048; border-radius: 2px; background: #23252b; color: #d7d9de; font-size: 10px; font-weight: 600; }
+  #render-menu.float-dialog.palette > #xray-row > #xray-more { flex: none; width: 40px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #3c4048; border-radius: 2px; background: #23252b; color: #d7d9de; }
+  #render-menu.float-dialog.palette > #render-xray-sub { grid-column: 1 / -1; margin-left: 0; padding-left: 0; border-left: none; }
+}
+/* === S736: Prezentacja — lewy panel ze światłem (Słońce/Godzina/Data/Lampki/Ujęcia) na desktopie; telefon: Więcej → Światło i ujęcia === */
+@media all {
+  /* S736: w Prezentacji sekcje światła i lampek są domyślnie rozwinięte (HTML open + applyWorkMode) */
+  body.mode-presentation #sec-sun > summary,
+  body.mode-presentation #sec-lamps > summary { color: var(--text); }
+}
+@media (min-width: 821px) {
+  body[data-mode="presentation"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left { position: static; top: auto; bottom: auto; left: auto; z-index: auto; width: auto; max-width: none; transform: none; transition: none; box-shadow: none; padding-top: 12px; }
+  body[data-mode="presentation"]:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left.open { transform: none; }
+  body[data-mode="presentation"]:not(.walk-mode):not(.cinema) #layout { grid-template-columns: 275px 1fr !important; }
+  body[data-mode="presentation"].hide-left:not(.walk-mode):not(.cinema):not(.icon-mode):not(.tv-mode) #left { display: none; }
+  body[data-mode="presentation"].hide-left:not(.walk-mode):not(.cinema) #layout { grid-template-columns: 1fr !important; }
+}
+/* === S740: Pokój — lewy panel statyczny 275 px (sekcje Pokoju) także przy domyślnym Chodzeniu; hide-left zwija === */
+@media (min-width: 821px) {
+  body[data-mode="furniture"]:not(.cinema):not(.icon-mode):not(.tv-mode) #left { position: static; top: auto; bottom: auto; left: auto; z-index: auto; width: auto; max-width: none; transform: none; transition: none; box-shadow: none; padding-top: 12px; display: block !important; }
+  body[data-mode="furniture"]:not(.cinema):not(.icon-mode):not(.tv-mode) #left.open { transform: none; }
+  body[data-mode="furniture"].hide-left:not(.cinema):not(.icon-mode):not(.tv-mode) #left,
+  body[data-mode="furniture"].walk-mode.hide-left #left { display: none !important; }
+  body[data-mode="furniture"]:not(.cinema) #layout { grid-template-columns: 275px 1fr 300px !important; }
+  body[data-mode="furniture"].hide-left:not(.cinema) #layout { grid-template-columns: 1fr 300px !important; }
+  body[data-mode="furniture"].hide-right:not(.cinema) #layout { grid-template-columns: 275px 1fr !important; }
+  body[data-mode="furniture"].hide-left.hide-right:not(.cinema) #layout { grid-template-columns: 1fr !important; }
+  /* S581 walk-mode ukrywał panele — w Pokoju (domyślne Chodzenie) lewy i prawy panel zostają */
+  body[data-mode="furniture"].walk-mode #left,
+  body[data-mode="furniture"].walk-mode #right { display: block !important; }
+  body[data-mode="furniture"].walk-mode.hide-left #left { display: none !important; }
+  body[data-mode="furniture"].walk-mode.hide-right #right { display: none !important; }
+  body[data-mode="furniture"].walk-mode #viewport-wrap { grid-column: auto !important; width: auto !important; max-width: none !important; }
+}
+@media (min-width: 821px) {
+  body[data-mode="presentation"].walk-mode:not(.cinema):not(.icon-mode):not(.tv-mode) #left { position: static; top: auto; bottom: auto; left: auto; z-index: auto; width: auto; max-width: none; transform: none; transition: none; box-shadow: none; padding-top: 12px; display: block !important; }
+  body[data-mode="presentation"].walk-mode:not(.cinema) #layout { grid-template-columns: 275px 1fr !important; }
+  body[data-mode="presentation"].walk-mode.hide-left #left { display: none !important; }
+  body[data-mode="presentation"].walk-mode.hide-left #layout { grid-template-columns: 1fr !important; }
+  body[data-mode="presentation"].walk-mode #viewport-wrap { grid-column: auto !important; width: auto !important; max-width: none !important; }
+  body[data-mode="furniture"].walk-mode.hide-left #btn-float-left,
+  body[data-mode="presentation"].walk-mode.hide-left #btn-float-left { display: inline-flex !important; }
+}
+@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  body[data-mode="presentation"] #topbar #btn-panel-left,
+  body[data-mode="furniture"] #topbar #btn-panel-left { display: inline-flex !important; }
+}
+/* === S741: FAB "+ Dodaj" zostaje widoczny i klikalny nad otwartym hubem na desktopie (ponowne kliknięcie zamyka menu) === */
+@media (min-width: 821px) {
+  body.add-hub-open #fab-add { display: inline-flex !important; position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 86; height: 56px; min-width: 56px; padding: 0 16px 0 12px; align-items: center; justify-content: center; gap: 4px; border-radius: 28px; border: 0; background: var(--accent); color: #1e1f24; font-size: 14px; font-weight: 800; box-shadow: 0 6px 18px rgba(0,0,0,.45); cursor: pointer; }
 }

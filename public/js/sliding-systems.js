@@ -73,6 +73,16 @@ export function slidingLeafTravel(xL, doorW, front, wantDir, innerW, leaves) {
   return { slideDir: dir, slideTravel: Math.round(travel * 10) / 10 };
 }
 
+// S407: skrzydlo sciete pod skosem nie moze przesuwac sie w strone nizszego sufitu (wchodziloby w skos/sciane).
+// lowLeft = nizsza strona po lewej; bezpieczny kierunek to w strone wyzszego sufitu.
+export function slopeSafeSlidingTravel(door, lowLeft) {
+  if (!door) return 0;
+  const travel = Number(door.slideTravel) || 0;
+  if (!door.cutDoor || travel <= 0) return travel;
+  const towardLow = lowLeft ? (door.slideDir < 0) : (door.slideDir > 0);
+  return towardLow ? 0 : travel;
+}
+
 export function slidingDims(p) {
   const sys = slidingSystemFor(p);
   const w = Number(p.width) || 2000, h = Number(p.height) || 2200, d = Number(p.depth) || 600;

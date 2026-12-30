@@ -3,14 +3,16 @@
 // UI: duze kafle (Przyklady / Nowy projekt / Wczytaj), galeria z duzym podgladem,
 // podglad 3D z opisem (strzalki lewo/prawo zmieniaja pokoj, OK wchodzi w Prezentacje),
 // w Prezentacji: lewo/prawo = obrot kamery, gora/dol = zoom, Powrot = menu TV.
+import { escHtml as escapeHtml } from './util.js';
+import { exampleRenderPhoto } from './example-renders.js'; // S346: rendery offline jako duzy podglad
 
 export const TV_EXAMPLES = Object.freeze([
-  { slug: 'kuchnia', name: 'Kuchnia', image: 'icons/rooms/kuchnia.png', meta: '4,0 × 3,5 m · kuchnia z okapem i stołem', desc: 'Przestronna kuchnia z ciągiem szafek, okapem i stołem. Dobry początek, żeby zobaczyć wszystkie elementy w 3D.' },
-  { slug: 'kuchnia-z-wyspa', name: 'Kuchnia z wyspą', image: 'icons/rooms/kuchnia-z-wyspa.png', meta: '5,4 × 4,4 m · wyspa z hokerami', desc: 'Kuchnia z wyspą, hokerami i strefą gotowania. Sprawdź układy blatów, proporcje i światło w Prezentacji.' },
+  { slug: 'kuchnia', name: 'Kuchnia', image: 'icons/rooms/kuchnia.png', render: exampleRenderPhoto('kuchnia'), meta: '4,0 × 3,5 m · kuchnia z okapem i stołem', desc: 'Przestronna kuchnia z ciągiem szafek, okapem i stołem. Dobry początek, żeby zobaczyć wszystkie elementy w 3D.' },
+  { slug: 'kuchnia-z-wyspa', name: 'Kuchnia z wyspą', image: 'icons/rooms/kuchnia-z-wyspa.png', render: exampleRenderPhoto('kuchnia-z-wyspa'), meta: '5,4 × 4,4 m · wyspa z hokerami', desc: 'Kuchnia z wyspą, hokerami i strefą gotowania. Sprawdź układy blatów, proporcje i światło w Prezentacji.' },
   { slug: 'salon', name: 'Salon', image: 'icons/rooms/salon.png', meta: '5,0 × 4,0 m · sofa, stolik, strefa RTV', desc: 'Salon z sofą, stolikiem kawowym i strefą RTV. Pokaż klientowi gotową aranżację na dużym ekranie.' },
   { slug: 'sypialnia', name: 'Sypialnia', image: 'icons/rooms/sypialnia.png', meta: '3,5 × 4,0 m · łóżko i szafy', desc: 'Sypialnia z dużym łóżkiem, szafami i lampkami nocnymi. Ciepłe, spokojne wnętrze do prezentacji.' },
   { slug: 'lazienka', name: 'Łazienka', image: 'icons/rooms/lazienka.png', meta: '2,5 × 3,0 m · umywalka, lustro, prysznic', desc: 'Łazienka z umywalką, lustrem i prysznicem. Płytki, podłoga i zabudowa w jednym stylu.' },
-  { slug: 'biuro', name: 'Biuro', image: 'icons/rooms/biuro.png', meta: '3,0 × 3,0 m · biurko i regał', desc: 'Gabinet z biurkiem, regałem i miejscem do pracy. Zobacz, jak rozplanować małe pomieszczenie.' },
+  { slug: 'biuro', name: 'Biuro', image: 'icons/rooms/biuro.png', render: exampleRenderPhoto('biuro'), meta: '3,0 × 3,0 m · biurko i regał', desc: 'Gabinet z biurkiem, regałem i miejscem do pracy. Zobacz, jak rozplanować małe pomieszczenie.' },
   { slug: 'mieszkanie-blok', name: 'Mieszkanie w bloku', image: 'icons/rooms/mieszkanie.png', meta: '2 pokoje · ok. 45 m²', desc: 'Małe mieszkanie z dwoma pokojami, kuchnią i przedpokojem. Cały układ mieszkańca w jednej scenie.' },
   { slug: 'pokoj-nastolatka', name: 'Pokój nastolatka', image: 'icons/rooms/nastolatek.png', meta: '3,6 × 3,2 m · łóżko, biurko, regał', desc: 'Pokój nastolatka z łóżkiem, biurkiem i regałem. Wnętrze, które łatwo pokazać na telewizorze.' }
 ]);
@@ -25,6 +27,9 @@ export function detectTvMode(input) {
     const telewizor = q.get('telewizor');
     if (tv === '1' || tv === 'true' || telewizor === '1' || telewizor === 'true') return true;
     if (tv === '0' || telewizor === '0') return false;
+    // S347: ?tvdiag=1 wlacza tryb TV + nakladke diagnostyczna (test pilota/zdarzen) takze na desktopie.
+    const tvdiag = q.get('tvdiag');
+    if (tvdiag === '1' || tvdiag === 'true') return true;
   }
   const ua = String(opts.userAgent || '');
   const hoverNone = opts.hoverNone !== false;
@@ -35,6 +40,42 @@ export function detectTvMode(input) {
   if (!hoverNone) return false;
   if (samsung && !mobile) return true;
   return false;
+}
+
+// S528: tryb TV — domyslnie BEZ 3D/WebGL na starcie (Samsung TV zawieszal sie / wyczerpywal pamiec).
+// 3D tylko po swiadomym ?tv3d=1 (przycisk "Wlacz 3D"). Jawne ?tv=1 / ?telewizor=1 / ?tvdiag=1 = podglad/debug (pelny 3D).
+export function tv3dEnabled(search) {
+  return /[?&]tv3d=(1|true)\b/.test(String(search == null ? '' : search));
+}
+export function tvLiteRequired(search, opts) {
+  const o = opts || {};
+  const s = String(search == null ? '' : search);
+  if (!detectTvMode({ search: s, userAgent: o.userAgent, hoverNone: o.hoverNone })) return false;
+  if (tv3dEnabled(s)) return false;
+  // jawne ?tv=1 / ?tvdiag=1 na desktopie = podglad/diagnostyka z 3D; na prawdziwym TV (UA SmartTV/Tizen) nadal lekki
+  const realTv = /(SmartTV|SMART-TV|Tizen|SmartHub)/i.test(String(o.userAgent || ''));
+  if (!realTv && /[?&](tv|telewizor|tvdiag)=(1|true)\b/.test(s)) return false;
+  return true;
+}
+export function tvEnable3dUrl(href, slug) {
+  const sl = String(slug == null ? '' : slug).trim().toLowerCase();
+  try {
+    const u = new URL(String(href));
+    u.searchParams.set('tv3d', '1');
+    if (sl) u.searchParams.set('demo', sl); // S534: wybrany pokój jedzie w URL (np. demo=biuro)
+    return u.toString();
+  } catch (e) {
+    const s = String(href || '');
+    return s + (s.indexOf('?') >= 0 ? '&' : '?') + 'tv3d=1' + (sl ? '&demo=' + encodeURIComponent(sl) : '');
+  }
+}
+// S528: watchdog rozmiaru sceny na TV — nie ladujemy scen zbyt ciezkich (liczba elementow).
+export const TV_MAX_ELEMENTS = 150;
+export function tvSceneAllowed(count, limit) {
+  const n = Number(count);
+  const lim = limit == null ? TV_MAX_ELEMENTS : Number(limit);
+  if (!isFinite(n) || !isFinite(lim)) return false;
+  return n >= 0 && n <= lim;
 }
 
 const TIZEN_BACK_CODES = [10009, 461, 27];
@@ -73,6 +114,44 @@ export function pointerNavAction(dx, dy, threshold) {
   if (Math.max(ax, ay) < th) return null;
   if (ax >= ay) return { action: (Number(dx) || 0) > 0 ? 'right' : 'left', dx: ax, dy: ay };
   return { action: (Number(dy) || 0) > 0 ? 'down' : 'up', dx: ax, dy: ay };
+}
+
+// S347: po "przejeciu myszki" w Prezentacji zdarzenia ruchu nie musza trafiac w #canvas
+// (pointer capture, pointer lock, nakladki HUD) — blokujemy tylko elementy interaktywne.
+const POINTER_NAV_BLOCK_TAGS = { button: 1, a: 1, input: 1, select: 1, textarea: 1, label: 1, option: 1 };
+const POINTER_NAV_BLOCK_SEL = 'button, a, input, select, textarea, label, [role="button"], [role="menuitem"], dialog, .tv-act, .tv-btn, .tv-tile, .tv-thumb, #tv-dock';
+export function isPointerNavBlockedTarget(target) {
+  if (!target) return false;
+  const tag = String(target.tagName || '').toLowerCase();
+  if (POINTER_NAV_BLOCK_TAGS[tag]) return true;
+  if (typeof target.closest === 'function') {
+    try {
+      if (target.closest(POINTER_NAV_BLOCK_SEL)) return true;
+      if (target.closest('.overlay:not(.hidden), [role="dialog"], dialog[open]')) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+export function isPointerNavTarget(target, doc) {
+  if (!target) return true;
+  if (doc && (target === doc || target === doc.body || target === doc.documentElement)) return true;
+  const tag = String(target.tagName || '').toLowerCase();
+  if (tag === 'body' || tag === 'html' || tag === 'canvas') return true;
+  if (isPointerNavBlockedTarget(target)) return false;
+  return true; // zwykle div/span nakladek z pointer-events:none — strzalki nadal nawiguja
+}
+
+// S347: przy pointer lock / captured pointer clientX stoi w miejscu, a ruch jest w movementX/Y.
+export function pointerNavDelta(e, prev) {
+  const out = { dx: 0, dy: 0, usedMovement: false, first: false };
+  if (!e) return out;
+  const mx = Number(e.movementX), my = Number(e.movementY);
+  if (isFinite(mx) && isFinite(my) && (mx !== 0 || my !== 0)) { out.dx = mx; out.dy = my; out.usedMovement = true; return out; }
+  const cx = Number(e.clientX), cy = Number(e.clientY);
+  if (!isFinite(cx) || !isFinite(cy)) { out.first = true; return out; }
+  if (!prev || prev.x == null || prev.y == null || !isFinite(Number(prev.x)) || !isFinite(Number(prev.y))) { out.first = true; return out; }
+  out.dx = cx - Number(prev.x); out.dy = cy - Number(prev.y);
+  return out;
 }
 
 export function isBackKey(e) {
@@ -174,10 +253,6 @@ const MENU_TRIGGERS = {
   'plan-opts-menu': 'plan-opts-btn', 'mobile-more': 'btn-more'
 };
 
-function escapeHtml(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-}
-
 function buildTvDom(doc, examples) {
   const thumbs = examples.map((ex, i) =>
     '<button type="button" class="tv-thumb" data-tv-thumb="' + i + '" aria-label="' + escapeHtml(ex.name) + '">' +
@@ -216,6 +291,7 @@ function buildTvDom(doc, examples) {
     '    </button>',
     '  </div>',
     '  <div class="tv-home-foot">',
+    '    <button type="button" class="tv-home-diag" data-tv-action="diag">Diagnostyka pilota</button>',
     '    <span><kbd>◀</kbd><kbd>▶</kbd><kbd>▲</kbd><kbd>▼</kbd> wybór</span>',
     '    <span><kbd>OK</kbd> otwórz</span>',
     '    <span><kbd>Powrót</kbd> wstecz</span>',
@@ -226,7 +302,7 @@ function buildTvDom(doc, examples) {
     '  <div class="tv-gallery-kicker">PRZYKŁADY</div>',
     '  <div class="tv-gallery-head"><h2>Wybierz wnętrze</h2><span id="tv-gallery-count" class="tv-gallery-count"></span></div>',
     '  <div class="tv-gallery-main">',
-    '    <div class="tv-gallery-preview"><img id="tv-gallery-img" src="" alt=""></div>',
+    '    <div class="tv-gallery-preview"><img id="tv-gallery-img" src="" alt=""><span id="tv-gallery-badge" class="tv-render-badge hidden">Render 3D</span></div>',
     '    <aside class="tv-gallery-info">',
     '      <h3 id="tv-gallery-title"></h3>',
     '      <div id="tv-gallery-meta" class="tv-gallery-meta"></div>',
@@ -268,6 +344,109 @@ function buildTvDom(doc, examples) {
   return wrap;
 }
 
+// S528: lekki ekran startowy TV (bez 3D/WebGL): lista projektow/szablonow 2D + przycisk wlaczenia 3D.
+export function buildTvLiteDom(doc, examples, opts) {
+  const o = opts || {};
+  const items = (examples || []).slice(0, 8).map((ex, i) =>
+    '<li style="border-bottom:1px solid #2a2f3a;">' +
+    '<button type="button" class="tv-lite-btn tv-lite-room" data-tv-lite="room" data-slug="' + escapeHtml(ex.slug || '') + '" data-idx="' + i + '" style="display:block;width:100%;text-align:left;padding:10px 8px;border:0;border-radius:10px;background:transparent;color:#cfd6e4;font-size:18px;cursor:pointer;">' +
+    '<b style="color:#fff;">' + escapeHtml(ex.name) + '</b> <span style="color:#8f9bb0;font-size:15px;">' + escapeHtml(ex.meta || '') + '</span></button></li>'
+  ).join('');
+  const wrap = doc.createElement('div');
+  wrap.id = 'tv-lite';
+  wrap.setAttribute('aria-label', 'Stolarz TV — tryb lekki');
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 30% 20%,#1d2430,#0a0c10 70%);color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:4vh 4vw;box-sizing:border-box;';
+  wrap.innerHTML =
+    '<div style="width:min(1400px,94vw);">' +
+    '<div style="font-size:16px;letter-spacing:2px;color:#ffd54a;">STOLARZ · TRYB TELEWIZORA</div>' +
+    '<h1 style="margin:8px 0 4px;font-size:44px;">Stolarz TV</h1>' +
+    '<p style="margin:0 0 26px;font-size:20px;color:#b9c2d0;">Tryb lekki (bez 3D) — bezpieczny dla pamięci telewizora. 3D włączysz świadomie poniżej.</p>' +
+    '<div style="display:flex;gap:26px;flex-wrap:wrap;align-items:flex-start;">' +
+    '<div style="flex:1 1 420px;min-width:320px;">' +
+    '<button type="button" class="tv-lite-btn" data-tv-lite="enable3d" style="display:block;width:100%;padding:26px 24px;border-radius:16px;border:3px solid #ffd54a;background:#2a2410;color:#fff;font-size:26px;font-weight:700;cursor:pointer;text-align:left;">▶ Włącz 3D (eksperymentalne, może być wolne)</button>' +
+    '<div style="margin-top:14px;font-size:16px;color:#9aa6b8;">3D na TV działa w trybie ultra-light: bez PBR, bez HDRI, DPR 1, bez wygładzania. Sceny powyżej ' + TV_MAX_ELEMENTS + ' elementów są blokowane.</div>' +
+    '<button type="button" class="tv-lite-btn" data-tv-lite="dismiss" style="margin-top:18px;padding:14px 20px;border-radius:12px;border:2px solid #3a4252;background:#151a22;color:#cfd6e4;font-size:18px;cursor:pointer;">Zostań w trybie lekkim (2D)</button>' +
+    '</div>' +
+    '<div style="flex:1 1 420px;min-width:320px;background:#11151c;border:1px solid #2a2f3a;border-radius:16px;padding:18px 22px;">' +
+    '<div style="font-size:15px;letter-spacing:1.5px;color:#8f9bb0;margin-bottom:6px;">PROJEKTY I SZABLONY (2D)</div>' +
+    '<ul style="list-style:none;margin:0;padding:0;">' + (items || '<li style="color:#8f9bb0;font-size:18px;">Brak zapisanych projektów.</li>') + '</ul>' +
+    (o.draftName ? '<div style="margin-top:12px;font-size:16px;color:#b9c2d0;">Szkic roboczy: <b>' + escapeHtml(o.draftName) + '</b></div>' : '') +
+    '</div></div></div>';
+  return wrap;
+}
+export function initTvLite(opts) {
+  const o = opts || {};
+  const doc = o.document || (typeof document !== 'undefined' ? document : null);
+  const win = o.window || (typeof window !== 'undefined' ? window : null);
+  if (!doc || !doc.body) return null;
+  const old = doc.getElementById('tv-lite');
+  if (old && old.parentNode) old.parentNode.removeChild(old);
+  const examples = Array.isArray(o.examples) && o.examples.length ? o.examples : TV_EXAMPLES;
+  const root = buildTvLiteDom(doc, examples, o);
+  doc.body.appendChild(root);
+  doc.body.classList.add('tv-mode', 'tv-lite-mode');
+  const buttons = Array.prototype.slice.call(root.querySelectorAll('.tv-lite-btn'));
+  let destroyed = false;
+  let focusIdx = 0;
+  const focus = (i) => {
+    if (!buttons.length) return;
+    focusIdx = ((i % buttons.length) + buttons.length) % buttons.length;
+    for (let k = 0; k < buttons.length; k++) buttons[k].style.outline = k === focusIdx ? '4px solid #ffd54a' : 'none';
+    try { buttons[focusIdx].focus({ preventScroll: true }); } catch (e) {}
+  };
+  let selectedSlug = '';
+  const enable3d = (slug) => {
+    if (destroyed) return;
+    const sl = String(slug || selectedSlug || '').trim();
+    try {
+      if (typeof o.onEnable3D === 'function') o.onEnable3D(sl);
+    } catch (err) { console.warn('[tv-lite] enable3d:', err); }
+  };
+  const onClick = (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('.tv-lite-btn') : null;
+    if (!b) return;
+    const act = b.getAttribute('data-tv-lite');
+    if (act === 'room') {
+      // S534: wybor pokoju z listy 2D → 3D z tym pokojem (data-slug z TV_EXAMPLES, nie indeks)
+      selectedSlug = String(b.getAttribute('data-slug') || '').trim();
+      enable3d(selectedSlug);
+      return;
+    }
+    if (act === 'enable3d') enable3d('');
+    else if (act === 'dismiss') { /* zostaje na ekranie lekkim */ focus(0); }
+  };
+  const onKey = (e) => {
+    if (destroyed) return;
+    const act = keyAction(e);
+    if (!act) return;
+    const media = mediaKeyAction(e);
+    if (media === 'play' || media === 'playpause') { if (e.preventDefault) e.preventDefault(); enable3d(); return; }
+    if (act === 'enter') { if (e.preventDefault) e.preventDefault(); if (buttons[focusIdx] && typeof buttons[focusIdx].click === 'function') buttons[focusIdx].click(); return; }
+    if (act === 'left' || act === 'up') { if (e.preventDefault) e.preventDefault(); focus(focusIdx - 1); return; }
+    if (act === 'right' || act === 'down') { if (e.preventDefault) e.preventDefault(); focus(focusIdx + 1); return; }
+  };
+  root.addEventListener('click', onClick);
+  doc.addEventListener('keydown', onKey, true);
+  if (win && typeof win.addEventListener === 'function') win.addEventListener('keydown', onKey, true);
+  setTimeout(() => { try { focus(0); } catch (e) {} }, 0);
+  const controller = {
+    isLite: true,
+    getScreen: () => 'lite',
+    enable3d,
+    destroy: () => {
+      destroyed = true;
+      root.removeEventListener('click', onClick);
+      doc.removeEventListener('keydown', onKey, true);
+      if (win && typeof win.removeEventListener === 'function') win.removeEventListener('keydown', onKey, true);
+      if (root.parentNode) root.parentNode.removeChild(root);
+      doc.body.classList.remove('tv-lite-mode');
+    }
+  };
+  if (win) win.__tvLite = controller;
+  if (typeof o.onReady === 'function') { try { o.onReady(controller); } catch (e) {} }
+  return controller;
+}
+
 export function initTvMode(opts) {
   const o = opts || {};
   const doc = o.document || (typeof document !== 'undefined' ? document : null);
@@ -284,6 +463,7 @@ export function initTvMode(opts) {
   const previewEl = $id('tv-preview');
   const hudEl = $id('tv-hud');
   const galleryImg = $id('tv-gallery-img');
+  const galleryBadge = $id('tv-gallery-badge');
   const galleryTitle = $id('tv-gallery-title');
   const galleryMeta = $id('tv-gallery-meta');
   const galleryDesc = $id('tv-gallery-desc');
@@ -308,7 +488,7 @@ export function initTvMode(opts) {
   const state = {
     screen: 'home', previousScreen: null, galleryIndex: 0, previewIndex: 0,
     busy: false, lastFocus: null, destroyed: false, slideParam: String(o.slideParam || ''),
-    shotName: 'Całość', night: false, walking: false
+    shotName: 'Całość', night: false, walking: false, diagOpen: false
   };
   doc.body.classList.add('tv-mode');
   doc.body.classList.add('tv-nav-active');
@@ -483,6 +663,15 @@ export function initTvMode(opts) {
     return list.length ? list[list.length - 1] : null;
   }
 
+  // S526: karta „Zacznij od pierwszej rzeczy” (#empty-hint) nie jest .overlay — na TV traktujemy ją jak okno (D-pad/OK/Powrót).
+  function topEmptyHint() {
+    const eh = $id('empty-hint');
+    if (!eh || !isVisible(eh)) return null;
+    if (typeof eh.closest === 'function' && eh.closest('.hidden')) return null;
+    return eh;
+  }
+  function topCard() { return topOverlay() || topEmptyHint(); }
+
   function topMenu() {
     for (let i = MENU_SELECTORS.length - 1; i >= 0; i--) {
       const el = doc.querySelector(MENU_SELECTORS[i]);
@@ -524,11 +713,13 @@ export function initTvMode(opts) {
   function restoreFocusSoon() {
     setTimeout(() => {
       if (state.destroyed) return;
-      const ov = topOverlay();
+      const ov = topCard();
       if (ov) { focusFirst(ov); return; }
       if (state.screen === 'home') focusFirst(homeEl);
       else if (state.screen === 'editor') focusFirst(doc.body);
       else if (state.screen === 'gallery') focusEl(thumbs[state.galleryIndex] || galleryOpen);
+      else if (state.screen === 'preview') focusEl(previewEnter || previewFocusables()[0] || null);
+      else if (state.screen === 'presenting') { if (!isDockFocus()) focusDock(0); }
     }, 30);
   }
 
@@ -546,6 +737,18 @@ export function initTvMode(opts) {
     const cands = items.map((el) => ({ el, rect: el.getBoundingClientRect() }));
     const next = pickSpatialCandidate(curRect, cands, dir);
     if (next && next.el && next.el !== active) return focusEl(next.el);
+    // S526: pilot góra/dół — gdy w oknie/karcie nie ma już elementu w tym kierunku, przewiń treść (stronicowanie ~60% wysokości).
+    if (dir === 'up' || dir === 'down') {
+      try {
+        const box = (scope && scope.querySelector && scope.querySelector('.dialog-body, .dialog, [data-tv-scroll]')) || scope;
+        if (box && typeof box.scrollTop === 'number') {
+          const step = Math.max(80, Math.round((box.clientHeight || 120) * 0.6));
+          const before = box.scrollTop;
+          box.scrollTop = Math.max(0, before + (dir === 'down' ? step : -step));
+          if (box.scrollTop !== before) return true;
+        }
+      } catch (e) {}
+    }
     return false;
   }
 
@@ -623,7 +826,8 @@ export function initTvMode(opts) {
   function updateGallery() {
     const ex = examples[state.galleryIndex] || examples[0];
     if (!ex) return;
-    if (galleryImg) { galleryImg.src = ex.image; galleryImg.alt = ex.name; }
+    if (galleryImg) { galleryImg.src = ex.render || ex.image; galleryImg.alt = ex.name; } // S346: render offline, fallback ikona 3D
+    if (galleryBadge) galleryBadge.classList.toggle('hidden', !ex.render);
     if (galleryTitle) galleryTitle.textContent = ex.name;
     if (galleryMeta) galleryMeta.textContent = ex.meta || '';
     if (galleryDesc) galleryDesc.textContent = ex.desc || '';
@@ -765,8 +969,14 @@ export function initTvMode(opts) {
     if (state.screen === 'gallery') { showHome(); return; }
   }
 
+  const seenKeyEvents = typeof WeakSet === 'function' ? new WeakSet() : null;
   function handleKey(e) {
     if (state.destroyed) return;
+    if (state.diagOpen) return; // S347: nakladka diagnostyczna przejmuje klawisze
+    if (seenKeyEvents && e && typeof e === 'object') {
+      if (seenKeyEvents.has(e)) return;
+      seenKeyEvents.add(e);
+    }
     const media = mediaKeyAction(e);
     if (media) {
       if (isFieldTarget(e.target)) return;
@@ -783,8 +993,9 @@ export function initTvMode(opts) {
     if (dialogWithFieldsOpen()) return;
     if (state.busy) { consume(e); return; }
 
-    const overlay = topOverlay();
+    const overlay = topCard();
     if (overlay) {
+      if (action === 'back' && !(overlay.classList && overlay.classList.contains('overlay'))) { consume(e); const cb = overlay.querySelector ? overlay.querySelector('#btn-empty-close, .empty-close') : null; if (cb && typeof cb.click === 'function') cb.click(); else overlay.classList.add('hidden'); restoreFocusSoon(); return; } // S526: Powrót zamyka kartę #empty-hint przez jej Zamknij
       if (action === 'back') { consume(e); overlay.classList.add('hidden'); restoreFocusSoon(); return; }
       if (isDir(action)) { consume(e); moveFocus(action, overlay); return; }
       if (action === 'enter') { consume(e); activateFocused(overlay); return; }
@@ -870,6 +1081,7 @@ export function initTvMode(opts) {
     const tile = e.target && e.target.closest ? e.target.closest('[data-tv-action]') : null;
     if (tile) {
       const action = tile.getAttribute('data-tv-action');
+      if (action === 'diag') { try { if (typeof o.onDiag === 'function') o.onDiag(); } catch (err) {} return; } // S347
       if (action === 'examples') { showGallery(state.galleryIndex); return; }
       if (action === 'new') {
         state.screen = 'editor';
@@ -911,8 +1123,10 @@ export function initTvMode(opts) {
   });
 
   doc.addEventListener('keydown', handleKey, true);
+  // S347: nasluch na window capture — klawisze dochodza takze, gdy fokus utknal poza dokumentem/canvas.
+  if (win && typeof win.addEventListener === 'function') win.addEventListener('keydown', handleKey, true);
   doc.addEventListener('focusin', (e) => {
-    if (state.destroyed) return;
+    if (state.destroyed || state.diagOpen) return;
     // S301: klikniecie modelu wskaznikiem (body/canvas) nie kasuje ostatniego przycisku doku — D-pad wraca do niego.
     if (e.target && e.target.nodeType === 1 && e.target !== doc.body && e.target.id !== 'canvas' && !isFieldTarget(e.target)) markFocus(e.target);
   });
@@ -920,20 +1134,27 @@ export function initTvMode(opts) {
   // S301: awaryjna sciezka dla wskaznika myszy Samsunga (tryb "mouse" po kliknieciu modelu):
   // gdy strzalki pilota przesuwaja kursor zamiast wysylac keydown, ruch kursora po scenie
   // zamieniamy na te same akcje nawigacji (prog + cooldown = repeat).
-  const pointerNav = { accX: 0, accY: 0, last: 0, lastX: null, lastY: null };
+  const pointerNav = { accX: 0, accY: 0, last: 0, lastX: null, lastY: null, lastRawTs: 0, lastPointerTs: 0 };
   function resetPointerNav() { pointerNav.accX = 0; pointerNav.accY = 0; pointerNav.lastX = null; pointerNav.lastY = null; }
   function onPointerNav(e) {
-    if (state.destroyed || state.screen !== 'presenting') { resetPointerNav(); return; }
+    if (state.destroyed || state.diagOpen || state.screen !== 'presenting') { resetPointerNav(); return; }
     if (!e) return;
     const pt = String(e.pointerType || 'mouse');
     if (pt !== 'mouse') { resetPointerNav(); return; }
     if (e.buttons) { resetPointerNav(); return; } // przytrzymany przycisk = pan/orbit sceny, nie nawigacja
-    if (!e.target || e.target.id !== 'canvas') { resetPointerNav(); return; }
-    if (pointerNav.lastX == null || pointerNav.lastY == null) { pointerNav.lastX = e.clientX; pointerNav.lastY = e.clientY; return; }
-    const dx = e.clientX - pointerNav.lastX, dy = e.clientY - pointerNav.lastY;
-    pointerNav.lastX = e.clientX; pointerNav.lastY = e.clientY;
-    pointerNav.accX += dx; pointerNav.accY += dy;
+    if (!isPointerNavTarget(e.target, doc)) { resetPointerNav(); return; }
     const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    // S347: pointerrawupdate + pointermove + mousemove leca dla tego samego ruchu — liczymy go raz.
+    if (e.type === 'mousemove' && pointerNav.lastPointerTs && now - pointerNav.lastPointerTs < 120) return;
+    if (e.type === 'pointermove' && pointerNav.lastRawTs && now - pointerNav.lastRawTs < 60) return;
+    if (e.type === 'pointerrawupdate') pointerNav.lastRawTs = now;
+    pointerNav.lastPointerTs = now;
+    const cx = Number(e.clientX), cy = Number(e.clientY);
+    const hasPrev = pointerNav.lastX != null && pointerNav.lastY != null;
+    const d = pointerNavDelta(e, hasPrev ? { x: pointerNav.lastX, y: pointerNav.lastY } : null);
+    if (isFinite(cx) && isFinite(cy)) { pointerNav.lastX = cx; pointerNav.lastY = cy; }
+    if (d.first && !d.usedMovement) return;
+    pointerNav.accX += d.dx; pointerNav.accY += d.dy;
     if (pointerNav.last && now - pointerNav.last < 260) return;
     const nav = pointerNavAction(pointerNav.accX, pointerNav.accY, o.pointerThreshold || TV_POINTER_THRESHOLD);
     if (!nav) return;
@@ -946,6 +1167,9 @@ export function initTvMode(opts) {
     handleKey({ key: keyName, repeat: false, target: doc.body, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
   }
   doc.addEventListener('pointermove', onPointerNav, true);
+  // S347: gdy pointermove nie leci (TV/starszy Tizen) nasluchujemy tez mousemove i pointerrawupdate.
+  doc.addEventListener('pointerrawupdate', onPointerNav, true);
+  doc.addEventListener('mousemove', onPointerNav, true);
   doc.addEventListener('pointercancel', resetPointerNav, true);
 
   // Start: pokaz ekran startowy TV (albo Prezentacje, gdy przyszlismy z linku ?demo=).
@@ -963,14 +1187,16 @@ export function initTvMode(opts) {
   state.previousScreen = null;
   syncScreenClasses();
   updateWalkUi();
-  if (initial === 'home') setTimeout(() => { if (state.screen === 'home' && !topOverlay()) focusFirst(homeEl); }, 0);
+  if (initial === 'home') setTimeout(() => { if (state.screen === 'home' && !topCard()) focusFirst(homeEl); }, 0);
   else if (initial === 'editor') setTimeout(() => { if (state.screen === 'editor') focusFirst(doc.body); }, 150);
-  else if (initial === 'presenting') setTimeout(() => { if (state.screen === 'presenting' && !topOverlay()) focusDock(0); }, 80);
+  else if (initial === 'presenting') setTimeout(() => { if (state.screen === 'presenting' && !topCard()) focusDock(0); }, 80);
 
   const controller = {
     state,
     getScreen: () => state.screen,
     isWalking: () => state.walking,
+    isDiagOpen: () => state.diagOpen,
+    setDiagOpen: (on) => { state.diagOpen = !!on; if (state.diagOpen) resetPointerNav(); },
     setWalking,
     toggleWalk,
     showHome,
@@ -978,11 +1204,15 @@ export function initTvMode(opts) {
     openPreview,
     enterPresentation,
     focusFirst,
+    restoreFocus: () => restoreFocusSoon(),
     refresh: () => { updateGallery(); updatePreview(); },
     destroy: () => {
       state.destroyed = true;
       doc.removeEventListener('keydown', handleKey, true);
+      if (win && typeof win.removeEventListener === 'function') win.removeEventListener('keydown', handleKey, true);
       doc.removeEventListener('pointermove', onPointerNav, true);
+      doc.removeEventListener('pointerrawupdate', onPointerNav, true);
+      doc.removeEventListener('mousemove', onPointerNav, true);
       doc.removeEventListener('pointercancel', resetPointerNav, true);
       if (root.parentNode) root.parentNode.removeChild(root);
       doc.body.classList.remove('tv-home-open', 'tv-gallery-open', 'tv-preview-open', 'tv-presenting', 'tv-nav-active');

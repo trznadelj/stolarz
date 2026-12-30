@@ -124,13 +124,13 @@ test('S270: otwory pod półki (Ø5) nie kolidują z otworami zawiasów — min.
   }
 });
 
-test('S270: szafka z zawiasami i półkami — dokładnie 39 otworów Ø5 na boku (41 przed strefą zawiasu)', () => {
+test('S566: szafka z zawiasami i półkami — 37 otworów Ø5 na boku (półka na 460: spód 451, bolec pokrywa się z otworem system32 448)', () => {
   const { els, dm } = drillingFor('szafka-kuchenna', { width: 600, height: 720, depth: 560, doors: 2, drawers: 0, shelfCount: 1 });
   const sides = els.filter((e) => e.type === 'panel' && /^(Bok lewy|Bok prawy)$/i.test(String(e.name || '').trim()));
   for (const side of sides) {
     const holes = dm[side.id].whole;
     const sys = holes.filter((h) => h.type === 'system32');
-    assert.equal(sys.length, 39, side.name + ': system32=' + sys.length);
+    assert.equal(sys.length, 37, side.name + ': system32=' + sys.length + ' (S566: 37 zamiast 39 — K-16 wyśrodkował półkę, 2 bolce pokrywają się z otworami system32)');
     const hinge = holes.filter((h) => /^hinge/i.test(h.type));
     assert.ok(hinge.some((h) => h.type === 'hinge-plate-10' && h.dia === 10), 'płytki Ø10');
     for (const s of sys) assert.ok(s.dia === 5);

@@ -3,6 +3,10 @@
 import * as store from './store.js';
 import { windowDims, windowLayout } from './window-types.js';
 import { tileSpecFor, lamelSlatsFor, bandWallSelection } from './element-catalog.js';
+import { r2, esc, clamp } from './util.js';
+import { fmt0 as fmt } from './format.js';
+import { openingLen } from './nlp-geometry.js';
+export { openingLen };
 
 export const PLAN = {
   paper: '#fbfaf6', floor: '#ffffff', wall: '#465161', wallLine: '#111827',
@@ -17,18 +21,13 @@ export const PLAN_PRINT = Object.assign({}, PLAN, {
   paper: '#ffffff', floor: '#ffffff', wall: '#e5e7eb', wallLine: '#111827',
   grid: '#c2c8d0', furnFill: 'rgba(148,163,184,0.14)'
 });
+// S651: paleta podkładu renderowanego (rzut na wierzchu renderu 3D) — bez wypełnienia podłogi.
+export const PLAN_OVERLAY = Object.assign({}, PLAN, { floor: 'none' });
 export const WALL_T = 120;
 export const PLAN_MARGIN = 1000;
 export const DIM_OFF_CHAIN = 190;
 export const DIM_OFF_TOTAL = 410;
 export const PLAN_FONT = "'Segoe UI', Arial, sans-serif";
-
-function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
-function fmt(n) { return String(Math.round(Number(n) || 0)); }
-function esc(s) {
-  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
 // Obrót punktu wg kolejności XYZ (jak THREE.Euler 'XYZ').
 function rotXYZ(x, y, z, rx, ry, rz) {
@@ -79,6 +78,34 @@ export function elementBox(el) {
   return { minX, maxX, minY, maxY, minZ, maxZ };
 }
 
+// S608: 8 naroznikow bryly elementu w swiecie (obrocone rx/ry/rz) — dokladny rzut prostopadly na dowolna sciane.
+export function elementCorners(el) {
+  if (!el || el.light) return null;
+  const t = el.transform || {};
+  const w = Number(el.width) || 0, h = Number(el.height) || 0;
+  let x0, x1, y0, y1, z0, z1;
+  if (el.type === 'panel' || el.type === 'door') {
+    const th = Number(el.thickness) || 18;
+    x0 = -w / 2; x1 = w / 2; y0 = -h / 2; y1 = h / 2; z0 = -th / 2; z1 = th / 2;
+  } else if (el.type === 'drawer') {
+    const dp = Number(el.depth) || 400, ft = Number(el.frontThickness) || 18;
+    x0 = -w / 2; x1 = w / 2; y0 = -h / 2; y1 = h / 2;
+    if (el.dimsV === 2) { z0 = -dp; z1 = ft; } else { z0 = -dp / 2; z1 = dp / 2 + ft; }
+  } else if (el.type === 'frame') {
+    const dp = Number(el.depth) || 18;
+    x0 = -w / 2; x1 = w / 2; y0 = -h / 2; y1 = h / 2; z0 = -dp / 2; z1 = dp / 2;
+  } else return null;
+  if (!(x1 > x0) || !(y1 > y0) || !(z1 > z0)) return null;
+  const rx = Number(t.rx) || 0, ry = Number(t.ry) || 0, rz = Number(t.rz) || 0;
+  const tx = Number(t.x) || 0, ty = Number(t.y) || 0, tz = Number(t.z) || 0;
+  const pts = [];
+  for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) {
+    const p = rotXYZ(x, y, z, rx, ry, rz);
+    pts.push({ x: p[0] + tx, y: p[1] + ty, z: p[2] + tz });
+  }
+  return pts;
+}
+
 function unionBox(a, b) {
   a.minX = Math.min(a.minX, b.minX); a.maxX = Math.max(a.maxX, b.maxX);
   a.minY = Math.min(a.minY, b.minY); a.maxY = Math.max(a.maxY, b.maxY);
@@ -118,13 +145,6 @@ export function collectFurniture() {
   for (const [id, g] of gmap) out.push({ id, name: names.get(id) || '', box: g.box });
   for (const l of loose) out.push(l);
   return out.filter((f) => f.box.maxX - f.box.minX > 20 && f.box.maxZ - f.box.minZ > 20);
-}
-
-export function openingLen(o) {
-  if (o && o.w) return Number(o.w) || 900;
-  if (o && o.type === 'garage') return 2600;
-  if (o && o.type === 'window') return windowDims(o).w;
-  return 900;
 }
 
 export function openingHeights(o, roomH) {
@@ -189,7 +209,7 @@ export function collectInternalDoors(w, d, openings) {
     const ww = Number(el.width) || 0;
     if (ww < 200) continue;
     if (matchesExteriorDoorOpening(openings, w, d, WALL_T, x, z)) continue;
-    out.push({ id: el.id || '', x, z, w: ww, ry: Number(t.ry) || 0, th: Number(el.thickness) || 40 });
+    out.push({ id: el.id || '', x, z, w: ww, ry: Number(t.ry) || 0, th: Number(el.thickness) || 40, hingeSide: el.hingeSide === 'right' ? 'right' : 'left' });
   }
   return out;
 }
@@ -325,7 +345,7 @@ export function buildPlanPrimitives(opts) {
   const model = opts.model || computePlanModel();
   const { w, d, h, wallT, openings, walls, labels, stairs, furniture, slope } = model;
   const doors = model.doors || [];
-  const pal = opts.print ? PLAN_PRINT : PLAN;
+  const pal = opts.overlay ? PLAN_OVERLAY : (opts.print ? PLAN_PRINT : PLAN);
   const P = [];
   const push = (p) => P.push(p);
   const rect = (x, y, ww, hh, o) => push(Object.assign({ t: 'rect', x, y, w: ww, h: hh }, o || {}));
@@ -334,10 +354,10 @@ export function buildPlanPrimitives(opts) {
   const text = (x, y, str, size, o) => push(Object.assign({ t: 'text', x, y, text: String(str), size, fill: '#111827', weight: 400, anchor: 'middle', rot: 0 }, o || {}));
 
   // Podłoga pomieszczenia (papier wokół rysuje canvas / tło SVG).
-  rect(-w / 2, -d / 2, w, d, { fill: pal.floor, stroke: 'none' });
+  if (!opts.overlay) rect(-w / 2, -d / 2, w, d, { fill: pal.floor, stroke: 'none' });
 
   // Tło rysunku (import) pod siatką i ścianami.
-  const bg = opts.bg;
+  const bg = opts.overlay ? null : opts.bg;
   if (!opts.print && bg && bg.visible !== false && bg.image) {
     const sc = Number(bg.scale) || 1;
     const iw = (Number(bg.w) || 0) * sc, ih = (Number(bg.h) || 0) * sc;
@@ -604,11 +624,14 @@ export function buildPlanPrimitives(opts) {
     const sNeg = rayClearance([dr.x, dr.z], [-nx, -nz], w, d, walls);
     const side = sNeg > sPos ? -1 : 1;
     const ox = nx * side, oz = nz * side;
-    const hx = dr.x - dxv * half, hz = dr.z - dzv * half;
+    const hs = dr.hingeSide === 'right' ? 1 : -1; // S460: zawias po stronie hingeSide
+    const hx = dr.x + dxv * half * hs, hz = dr.z + dzv * half * hs;
     const tipX = hx + ox * dr.w, tipZ = hz + oz * dr.w;
     const ga = { 'data-type': 'door', 'data-wall': 'internal', 'data-w': fmt(dr.w) };
     push({ t: 'line', x1: hx, y1: hz, x2: tipX, y2: tipZ, stroke: pal.doorLine, w: 18, cap: 'round', g: 'plan-door', ga });
-    const arc = arcPts(hx, hz, dr.w, [dxv, dzv], [ox, oz]);
+    // S665: przy zawiasie prawym zamknięte skrzydło biegnie od zawiasu w stronę -dir (nie przez ścianę) — łuk w prawą stronę otworu
+    const cdx = hs > 0 ? -dxv : dxv, cdz = hs > 0 ? -dzv : dzv;
+    const arc = arcPts(hx, hz, dr.w, [cdx, cdz], [ox, oz]);
     push({ t: 'poly', pts: arc, closed: false, stroke: pal.doorLine, w: 7, opacity: 0.85, g: 'plan-door', ga });
   }
 

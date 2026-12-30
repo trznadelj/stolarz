@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const HTML = read('public/index.html');
 
 const s168Start = CSS.indexOf('S168: dopracowanie interfejsu pod telefon');

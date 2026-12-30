@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import './helpers.mjs';
 import * as navBack from '../../public/js/nav-back.js';
 import * as i18n from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const MANIFEST = JSON.parse(read('public/manifest.json'));
 const s251Start = CSS.indexOf('S251: pelny ekran');
 const S251 = s251Start >= 0 ? CSS.slice(s251Start) : '';

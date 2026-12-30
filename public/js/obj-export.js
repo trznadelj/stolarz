@@ -2,12 +2,10 @@
 // (starsze CAD, SketchUp, kokpity, strony klientów). Jednostki = mm sceny, osie bez zmian.
 // Geometrie i materiały pochodzą z gltf-export.sceneToMeshes (transformacje świata wplecione).
 import { sceneToMeshes } from './gltf-export.js';
+import { fmt4 } from './format.js';
 
-function fmt(n) {
-  const v = Number(n);
-  if (!Number.isFinite(v)) return '0';
-  return String(Math.round(v * 10000) / 10000);
-}
+// Nie-liczba → '0'; liczby z 4 miejscami po przecinku (wspólny fmt4 z format.js).
+const fmt = (n) => (Number.isFinite(Number(n)) ? fmt4(n) : '0');
 
 function safeIdent(s, fallback) {
   const t = String(s == null ? '' : s).trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_.-]/g, '_');

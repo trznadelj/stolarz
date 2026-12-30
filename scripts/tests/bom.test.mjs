@@ -154,8 +154,8 @@ test('BOM: stara niestandardowa długość prowadnicy — normalizacja w BOM, wy
   assert.equal(normalizeRunnerLength(sys, 900), 600);
   const boxSys = drawerSystemById('blum-legrabox');
   assert.equal(normalizeRunnerLength(boxSys, 500), 500);
-  assert.equal(normalizeRunnerLength(boxSys, 600), 550);
-  assert.equal(normalizeRunnerLength(boxSys, 640), 550);
+  assert.equal(normalizeRunnerLength(boxSys, 600), 600); // S570: LEGRABOX ma 600
+  assert.equal(normalizeRunnerLength(boxSys, 640), 600);
   assert.equal(runnerLengthOf({ depth: 400 }), 400);
   assert.equal(runnerLengthOf({}, 500), 500);
 });

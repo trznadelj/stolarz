@@ -28,7 +28,7 @@ function drillSides(opts) {
   });
 }
 
-test('drilling: szafka-kuchenna - bok ma 37 otworow systemu 32 + 2 Ø5 bolców podpółkowych (39) + 4 x Ø10', () => {
+test('drilling: szafka-kuchenna - bok ma 37 otworow systemu 32 (S566 K-16: bolce podpółkowe pokrywają się z rzędem 32) + 4 x Ø10', () => {
   resetStore(store);
   templates.applyTemplate('szafka-kuchenna', { width: 600, height: 720, depth: 560, doors: 2, drawers: 0, shelfCount: 1 });
   const sides = drillSides();
@@ -38,13 +38,14 @@ test('drilling: szafka-kuchenna - bok ma 37 otworow systemu 32 + 2 Ø5 bolców p
   for (const s of sides) {
     // S178: 37 otworów systemu 32 + 2 otwory pod bolce podpółkowe na wysokości spodu półki (Ø5)
     // S270: otwory Ø5 omijają strefę zawiasu (min. 25 mm od otworu zawiasu) — 39 zamiast 41
-    assert.equal(s.sys.length, 39, s.el.name + ': system32=' + s.sys.length);
+    // S566 K-16: półka wyśrodkowana (460), spód 451 -> w układzie lokalnym 352 = otwór system32 (dedupe) — 37
+    assert.equal(s.sys.length, 37, s.el.name + ': system32=' + s.sys.length);
     const shelfUnder = (shelf.transform.y - shelf.thickness / 2) - s.el.transform.y + s.el.height / 2;
     const pins = s.sys.filter((h) => Math.abs(h.y - shelfUnder) < 1.1);
     assert.equal(pins.length, 2, s.el.name + ': 2 otwory Ø5 pod bolce podpółkowe na wysokości spodu półki (' + shelfUnder + ')');
     assert.equal(s.d10.length, 4, s.el.name + ': Ø10=' + s.d10.length);
     assert.equal(s.dxf10, 4, s.el.name + ': DXF DRILL_10=' + s.dxf10);
-    assert.ok(s.dxf5 >= 39, s.el.name + ': DXF DRILL_5=' + s.dxf5);
+    assert.ok(s.dxf5 >= 37, s.el.name + ': DXF DRILL_5=' + s.dxf5);
     for (const h of s.sys) {
       assert.equal(h.dia, 5);
       assert.ok(h.x === 37 || Math.abs(h.x - (s.el.width - 37)) < 0.01, 'x systemu 32: ' + h.x);
@@ -53,13 +54,13 @@ test('drilling: szafka-kuchenna - bok ma 37 otworow systemu 32 + 2 Ø5 bolców p
   }
 });
 
-test('drilling: szafka-pod-zlew - bok ma 35 otworow systemu 32 (S270: strefa zawiasu)', () => {
+test('drilling: szafka-pod-zlew - bok 720 ma 37 otworow systemu 32 (S270: strefa zawiasu; S566 K-01 boki pełne 720)', () => {
   resetStore(store);
   templates.applyTemplate('szafka-pod-zlew', { width: 800, height: 720, depth: 560 });
   const sides = drillSides();
   assert.equal(sides.length, 2);
   for (const s of sides) {
-    assert.equal(s.sys.length, 35, s.el.name + ': system32=' + s.sys.length);
+    assert.equal(s.sys.length, 37, s.el.name + ': system32=' + s.sys.length);
     assert.equal(s.d10.length, 4, s.el.name + ': Ø10=' + s.d10.length);
   }
 });

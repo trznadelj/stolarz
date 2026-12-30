@@ -1,9 +1,23 @@
 // S237: styl frontu (rama shaker / MDF frezowany / płaska płyta) + wykończenie lakier mat / połysk.
 // Czysty moduł (bez DOM i three.js) — wspólny dla cabinet-model, presets, szablonów, BOM, kreatora kuchni i sceny 3D.
 
-export const FRONT_STYLES = ['flat', 'shaker', 'milled'];
+export const FRONT_STYLES = ['flat', 'shaker', 'milled', 'ramiak'];
 export const FRONT_PROFILES = ['rect', 'diamond', 'arch'];
 export const FRONT_FINISHES = ['mat', 'gloss'];
+// S620: profile krawędzi frontu (fazowanie 45° / zaokrąglenie R2 / R5) — obróbka krawędzi płyty frontu.
+export const FRONT_EDGES = ['straight', 'chamfer45', 'round2', 'round5'];
+export const FRONT_EDGE_SPEC = {
+  straight: { kind: 'straight', size: 0, segments: 1 },
+  chamfer45: { kind: 'chamfer', size: 2.5, segments: 1 },
+  round2: { kind: 'round', size: 2, segments: 3 },
+  round5: { kind: 'round', size: 5, segments: 5 }
+};
+// S620: ramiak — rama z 4 listew (jak shaker 55 mm) + płycina MDF 6 mm (3-6 mm wg materiału m-mdf6).
+export const RAMIAK_FRAME = 55;
+export const RAMIAK_PANEL_T = 6;
+export const RAMIAK_RECESS = 6;
+export const RAMIAK_BEVEL = 1.6;
+export const RAMIAK_PANEL_MAT = 'm-mdf6';
 
 // Shaker: rama 55–60 mm (przyjęto 57 mm) + płyta wpuszczona 6 mm z fazowanym wewnętrznym rantem.
 export const SHAKER_FRAME = 57;
@@ -28,6 +42,15 @@ export function normalizeFrontStyle(v) {
 }
 export function normalizeFrontProfile(v) {
   return FRONT_PROFILES.indexOf(v) >= 0 ? v : 'rect';
+}
+export function normalizeFrontEdge(v) {
+  return FRONT_EDGES.indexOf(v) >= 0 ? v : 'straight';
+}
+export function frontEdgeSpec(v) {
+  return FRONT_EDGE_SPEC[normalizeFrontEdge(v)];
+}
+export function frontEdgeMachiningLabelKey(v) {
+  return 'front.edge.' + normalizeFrontEdge(v);
 }
 // '' = brak wykończenia lakierem (wygląd wg nazwy materiału — stare projekty bez zmian).
 export function normalizeFinish(v) {
@@ -66,6 +89,30 @@ export function shakerParts(w, h, t) {
 }
 
 // ── MDF frezowany: ścieżka profilu w mm (współrzędne względem środka frontu) ──
+// —— S620: ramiak — 4 listwy ramy + płycina MDF 6 mm (wymiary w mm, lokalnie x∈[-w/2,w/2], y∈[-h/2,h/2]) ——
+export function ramiakFrameWidth(w, h) {
+  const lim = Math.min(RAMIAK_FRAME, Math.max(20, (Number(w) || 0) * 0.32), Math.max(20, (Number(h) || 0) * 0.32));
+  return Math.round(Math.min(SHAKER_FRAME_MAX, Math.max(20, lim)));
+}
+export function ramiakParts(w, h, t) {
+  const W = Number(w) || 0, H = Number(h) || 0, T = Number(t) || 18;
+  const fr = ramiakFrameWidth(W, H);
+  const halfW = W / 2, halfH = H / 2;
+  const bars = [
+    { id: 'left', x: -halfW + fr / 2, y: 0, w: fr, h: H },
+    { id: 'right', x: halfW - fr / 2, y: 0, w: fr, h: H },
+    { id: 'top', x: 0, y: halfH - fr / 2, w: Math.max(0, W - 2 * fr), h: fr },
+    { id: 'bottom', x: 0, y: -halfH + fr / 2, w: Math.max(0, W - 2 * fr), h: fr }
+  ];
+  const pw = Math.max(0, W - 2 * fr), ph = Math.max(0, H - 2 * fr);
+  const pt = Math.min(RAMIAK_PANEL_T, Math.max(3, T - 4));
+  return {
+    frame: fr, recess: RAMIAK_RECESS, bevel: RAMIAK_BEVEL, panelT: pt, material: RAMIAK_PANEL_MAT,
+    bars,
+    panel: { w: pw, h: ph, t: pt, z: (T / 2 - RAMIAK_RECESS) - pt / 2 }
+  };
+}
+
 export function milledMargin(w, h) {
   const m = Math.min(MILLED_MARGIN_MAX, Math.max(MILLED_MARGIN_MIN, Math.min(Number(w) || 0, Number(h) || 0) * 0.12));
   return Math.min(m, Math.min(w, h) * 0.3);

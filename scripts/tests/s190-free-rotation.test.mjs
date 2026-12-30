@@ -5,12 +5,13 @@ import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
 import * as store from '../../public/js/store.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 const PROPS = read('public/js/props.js');
 const HTML = read('public/index.html');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 
 function freshState() {
   store.setState(store.emptyState('test'));
@@ -68,8 +69,8 @@ test('S190: panel właściwości — pole "Obrót" w stopniach 0–359, krok 1, 
   assert.ok(iL > 0 && iR > iL, 'kolejność lewo/prawo');
   const between = PROPS.slice(PROPS.indexOf('⟲ −90°</button>', iL) + 1, iR);
   assert.ok(!between.includes('<input') && !between.includes('id="') && !between.includes('p-rot-y'), 'przyciski obrotu sąsiadują bezpośrednio');
-  // Pole widoczne od razu w panelu (poza zwijanymi "Zaawansowanymi").
-  assert.ok(PROPS.indexOf('scopeHint +\n    freeRotHtml +') > 0, 'pole obrotu w głównej części panelu');
+  // Pole w głównej części panelu (poza zwijanymi "Zaawansowanymi"); S398: w trybie Prosto ukryte klasą props-adv (widoczne w „Więcej”).
+  assert.ok(PROPS.indexOf("'<div class=\"props-adv\">' + freeRotHtml + '</div>' +") > 0, 'pole obrotu w głównej części panelu (props-adv)');
 });
 
 test('S190: pasek narzędzi — obrót w lewo i w prawo obok siebie, obsługa w app.js', () => {

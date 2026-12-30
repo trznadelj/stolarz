@@ -3,6 +3,10 @@ import * as store from './store.js';
 import * as scene from './scene.js';
 import { t } from './i18n.js';
 import { updateXrCameraUnion as updateXrCameraUnionShared } from './xr-camera.js';
+import {
+  isXrSupported, showUnsupported as showXrUnsupported,
+  setupXrRig, cleanupXrRig, restoreXrSaved, finishXrSession
+} from './xr-session.js';
 
 // WebXR (Meta Quest / Oculus): chodzenie po pomieszczeniu w skali 1:1.
 // Scena jest w milimetrach, więc rig gracza ma skalę 1000 (1 m XR = 1000 mm).
@@ -43,14 +47,11 @@ const tmpMat = new THREE.Matrix4();
 export function isActive() { return active; }
 
 async function checkSupported() {
-  try {
-    if (!navigator.xr || !navigator.xr.isSessionSupported) return false;
-    return await navigator.xr.isSessionSupported('immersive-vr');
-  } catch (e) { return false; }
+  return isXrSupported('immersive-vr');
 }
 
 function showUnsupported() {
-  try { alert(t('vr.unsupported')); } catch (e) {}
+  showXrUnsupported('vr.unsupported');
 }
 
 function rr(ctx, x, y, w, h, r) {
@@ -462,14 +463,10 @@ function vrFrame(time) {
 
 function setupRig() {
   const R = scene.renderer;
-  rig = new THREE.Group();
-  rig.name = 'vr-rig';
-  rig.scale.setScalar(1000); // 1 m XR = 1000 mm sceny
-  scene.scene.add(rig);
-
-  vrCam = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
-  vrCam.position.set(0, 1.6, 0);
-  rig.add(vrCam);
+  const r = setupXrRig(scene, 'vr-rig');
+  rig = r.rig;
+  vrCam = r.cam;
+  rig.scale.setScalar(1000); // 1 m XR = 1000 mm sceny (skala 1:1)
 
   panelCanvas = document.createElement('canvas');
   panelCanvas.width = 512;
@@ -513,73 +510,75 @@ function setupRig() {
 }
 
 function cleanupRig() {
-  for (const c of controllers) {
-    if (c.userData._vrOnSelect) c.removeEventListener('select', c.userData._vrOnSelect);
-    if (c.userData._vrLine) {
-      c.remove(c.userData._vrLine);
-      if (c.userData._vrLine.geometry) c.userData._vrLine.geometry.dispose();
-      if (c.userData._vrLine.material) c.userData._vrLine.material.dispose();
+  cleanupXrRig(rig, () => {
+    for (const c of controllers) {
+      if (c.userData._vrOnSelect) c.removeEventListener('select', c.userData._vrOnSelect);
+      if (c.userData._vrLine) {
+        c.remove(c.userData._vrLine);
+        if (c.userData._vrLine.geometry) c.userData._vrLine.geometry.dispose();
+        if (c.userData._vrLine.material) c.userData._vrLine.material.dispose();
+      }
+      if (c.parent) c.parent.remove(c);
     }
-    if (c.parent) c.parent.remove(c);
-  }
-  controllers = [];
-  if (rig && rig.parent) rig.parent.remove(rig);
+    controllers = [];
+  }, () => {
+    vrCam = null;
+    panel = null;
+    panelCanvas = null;
+    panelCtx = null;
+    panelTexture = null;
+    panelButtons = [];
+    if (marker) {
+      if (marker.parent) marker.parent.remove(marker);
+      if (marker.geometry) marker.geometry.dispose();
+      if (marker.material) marker.material.dispose();
+      marker = null;
+    }
+  });
   rig = null;
-  vrCam = null;
-  panel = null;
-  panelCanvas = null;
-  panelCtx = null;
-  panelTexture = null;
-  panelButtons = [];
-  if (marker) {
-    if (marker.parent) marker.parent.remove(marker);
-    if (marker.geometry) marker.geometry.dispose();
-    if (marker.material) marker.material.dispose();
-    marker = null;
-  }
 }
 
 function restoreSaved() {
   if (!saved) return;
-  const R = scene.renderer;
-  const C = scene.controls;
   const s = saved;
   saved = null;
-  try { R.shadowMap.type = s.shadowType; } catch (e) {}
-  for (const sh of s.shadows) {
-    try {
-      sh.light.shadow.mapSize.set(sh.w, sh.h);
-      if (sh.light.shadow.map) { sh.light.shadow.map.dispose(); sh.light.shadow.map = null; }
-    } catch (e) {}
-  }
-  try { if (scene.setVrMode) scene.setVrMode(false); } catch (e) {}
-  try { if (scene.setPhotoreal) scene.setPhotoreal(s.photoreal); } catch (e) {}
-  try { if (scene.buildScene) scene.buildScene(); } catch (e) {} // przywróć oznaczenia diagnostyczne edytora
-  try { R.setPixelRatio(s.pixelRatio); } catch (e) {}
-  try { if (C) C.enabled = s.controlsEnabled; } catch (e) {}
-  try { if (s.camState && scene.setCamState) scene.setCamState(s.camState); } catch (e) {}
-  try { R.xr.cameraAutoUpdate = true; } catch (e) {}
-  try { R.xr.enabled = s.xrEnabled; } catch (e) {}
-  // S145: po przywróceniu sceny tryb Mebel może ponownie nałożyć izolację mebla.
-  try { window.dispatchEvent(new Event('stolarz-xr-restored')); } catch (e) {}
+  restoreXrSaved(s, scene, {
+    restoredEvent: 'stolarz-xr-restored',
+    restoreLook: (s) => {
+      try { if (scene.setVrMode) scene.setVrMode(false); } catch (e) {}
+      try { if (s.fastRender && scene.setFastRender) scene.setFastRender(true); } catch (e) {} // S462: przywróć tryb Szybki, jeśli był przed VR
+      try { if (scene.setPhotoreal) scene.setPhotoreal(s.photoreal); } catch (e) {}
+      try { if (scene.buildScene) scene.buildScene(); } catch (e) {} // przywróć oznaczenia diagnostyczne edytora
+    },
+    restoreFlags: (s, R) => {
+      try { R.xr.cameraAutoUpdate = true; } catch (e) {}
+      try { R.xr.enabled = s.xrEnabled; } catch (e) {}
+    }
+  });
 }
 
 function finishSession() {
-  if (!active && !session && !saved) return;
-  active = false;
-  lastTime = 0;
-  frameCount = 0;
-  turnLocked = false;
-  markerCooldownUntil = 0;
-  try { scene.renderer.setAnimationLoop(null); } catch (e) {}
-  cleanupRig();
-  restoreSaved();
-  session = null;
-  refFallback = false;
-  floorOffsetY = 0;
-  document.body.classList.remove('vr-active');
-  try { scene.updateSize(); } catch (e) {}
-  window.dispatchEvent(new Event('resize'));
+  finishXrSession({
+    scene,
+    isActive: active,
+    session,
+    saved,
+    reset() {
+      active = false;
+      lastTime = 0;
+      frameCount = 0;
+      turnLocked = false;
+      markerCooldownUntil = 0;
+    },
+    cleanupRig() { cleanupRig(); },
+    restoreSaved() { restoreSaved(); },
+    afterRestore() {
+      session = null;
+      refFallback = false;
+      floorOffsetY = 0;
+    },
+    bodyClass: 'vr-active'
+  });
 }
 
 function onSessionEnd() {
@@ -601,6 +600,7 @@ export async function enterVR() {
     controlsEnabled: scene.controls ? scene.controls.enabled : true,
     camState: scene.getCamState ? scene.getCamState() : null,
     photoreal: scene.isPhotoreal ? scene.isPhotoreal() : false,
+    fastRender: scene.isFastRender ? scene.isFastRender() : false,
     shadowType: R.shadowMap.type,
     shadows: [],
     xrEnabled: R.xr.enabled
@@ -613,6 +613,8 @@ export async function enterVR() {
     }
   });
   R.shadowMap.type = THREE.PCFShadowMap;
+  // S462: VR zawsze ma wygląd prezentacji (AgX/studio env) — wyłącz tymczasowo tryb Szybki (auto na słabym GPU), przywróć po wyjściu
+  try { if (saved.fastRender && scene.setFastRender) scene.setFastRender(false); } catch (e) {}
   // VR: tryb Foto bez panoramy HDRI w tle (inaczej w goglach widac tylko nabrzeze zamiast pokoju)
   try { if (scene.setVrMode) scene.setVrMode(true); } catch (e) {}
   try { if (scene.setPhotoreal) scene.setPhotoreal(true); } catch (e) {}

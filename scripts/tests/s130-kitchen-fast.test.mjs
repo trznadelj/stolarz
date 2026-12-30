@@ -2,6 +2,7 @@
 // Sprawdza: (1) leniwe otwory CSG w płytach (panelHolesGeometry defer), (2) insertFromUI pokazuje busy
 // od razu i woła buildScene tylko raz (po odłożeniu do kolejnej klatki).
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
@@ -14,6 +15,7 @@ import * as scene from './stubs/scene-stub.mjs';
 import * as kitchen from '../../public/js/kitchen.js';
 import { ROOM_KITCHEN_RUN } from '../../public/js/rooms-data.js';
 import { resetStore } from './helpers.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 test('S130: panelHolesGeometry z defer zwraca geometrię bazową i odkłada CSG', () => {
   resetStore(store);
@@ -57,7 +59,11 @@ test('S130: insertFromUI pokazuje busy od razu, odkłada budowę i woła buildSc
     kitchen.insertFromUI();
     assert.equal(window.__busy && window.__busy.visible, true, 'spinner widoczny od razu po kliknięciu');
     assert.equal(store.state.elements.length, before, 'ciężka budowa odłożona do następnej klatki');
-    await new Promise((r) => setTimeout(r, 80));
+    // S461: czekamy na faktyczne zakończenie odkładanej budowy (na wolnym/obciążonym CI 80 ms bywało za mało)
+    const t0 = Date.now();
+    while (Date.now() - t0 < 5000 && !(store.state.elements.length > before && window.__busy && window.__busy.visible === false)) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     assert.ok(store.state.elements.length > before, 'kuchnia wstawiona po odłożeniu');
     assert.equal(window.__busy && window.__busy.visible, false, 'spinner schowany po zakończeniu');
     assert.equal(hookCalls, 1, 'afterStateChange wołane raz');
@@ -72,10 +78,10 @@ test('S130: insertFromUI pokazuje busy od razu, odkłada budowę i woła buildSc
 });
 
 test('S130: źródła — „Wczytaj przykład (Kuchnia)" i kafelki kuchni używają busy', () => {
-  const appSrc = fs.readFileSync(new URL('../../public/app.js', import.meta.url), 'utf8');
+  const appSrc = readAppSrc();
   assert.match(appSrc, /btn-intro-sample[^\n]*withBusySync\(i18n\.t\('busy\.kitchen\.add'\)/, 'intro sample z busy');
   assert.match(appSrc, /busy\.kitchen\.add/, 'kafelki kuchni z busy.kitchen.add');
-  const ktSrc = fs.readFileSync(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
+  const ktSrc = kitchenSource();
   const m = ktSrc.match(/export function insertFromUI\(\)[\s\S]*?\n}/);
   assert.ok(m, 'insertFromUI istnieje');
   assert.match(m[0], /showBusy\(/, 'insertFromUI pokazuje busy');

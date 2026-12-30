@@ -1,5 +1,5 @@
 // S185: poprawki UI z feedbacku — Plik/Widok w górnym pasku Rzutu, jedno cofanie,
-// Pomieszczenie w podsekcjach, Esc w Meblu (odznaczenie + koniec izolacji), krawędzie domyślnie w Meblu,
+// Pomieszczenie w podsekcjach, Esc w Meblu (odznaczenie elementu; S342: bez izolacji), krawędzie domyślnie w Meblu,
 // jedna sekcja "Dodaj element" bez zakładek.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
 import * as store from '../../public/js/store.js';
+import { readInteractionSrc } from './interaction-src.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 const HTML = read('public/index.html');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const PLAN_UI = read('public/js/plan-ui.js');
 
 test('S185: Rzut — Plik i Widok w górnym pasku, opcje siatka/wymiary/tło w rozwijanym Widoku', () => {
@@ -83,10 +85,10 @@ test('S185/S215: Pomieszczenie — kolejność Wymiary / Otwory (z Dodawaniem) /
   assert.ok(i18n.checkI18nParity().ok, 'parytet PL/EN');
 });
 
-test('S185: Esc w trybie Mebel odznacza i kończy izolację, ale najpierw kończy narzędzia (Metr/Ołówek)', () => {
+test('S185: Esc w trybie Mebel odznacza element, ale najpierw kończy narzędzia (Metr/Ołówek)', () => {
   const i = APP.indexOf("if (store.tool === 'measure' || store.tool === 'pencil')");
   assert.ok(i > 0, 'Esc kończy Metr i Ołówek');
-  const esc = APP.slice(i - 120, i + 1100);
+  const esc = APP.slice(i - 120, i + 1800); // S415: blok Esc zawiera też zamykanie #empty-hint
   assert.match(esc, /setToolUI\('move'\)/, 'narzędzie wraca do Przesuń');
   const toolPos = esc.indexOf("store.tool === 'measure' || store.tool === 'pencil'");
   const dePos = esc.indexOf("store.workMode === 'construction'");
@@ -94,7 +96,7 @@ test('S185: Esc w trybie Mebel odznacza i kończy izolację, ale najpierw kończ
   assert.match(esc, /store\.workMode === 'construction'[\s\S]*?store\.setSelectedId\(null\)/, 'Esc czyści selectedId');
   assert.match(esc, /store\.setMultiSelect\(\[\]\)/, 'Esc czyści multiSelect');
   assert.match(esc, /scene\.setSelected\(null\)/, 'Esc zdejmuje podświetlenie');
-  assert.match(esc, /mebelIsolation\.leaveMode\(\)/, 'Esc przywraca widoczność wszystkich mebli');
+  assert.match(esc, /mebelView\.leaveMode\(\)/, 'Esc czyści zaznaczenie (wszystkie płyty zostają widoczne)');
   assert.match(esc, /store\.hooks\.refreshProps/, 'Esc odświeża panel właściwości');
 });
 
@@ -137,7 +139,7 @@ test('S185: app.js przełącza wyświetlanie per tryb (remember/load) i synchron
   assert.match(APP, /btn-xray'\);\s*if \(bx\) bx\.classList\.toggle\('active', !!store\.xray\)/);
   assert.match(APP, /btn-bw'\);\s*if \(bb\) bb\.classList\.toggle\('active', !!store\.bwMode\)/);
   assert.ok(APP.includes("$('btn-edges').onclick = () => {"), 'przełącznik Krawędzie nadal działa');
-  assert.ok(APP.indexOf('store.loadDisplaySettings(mode)') < APP.indexOf('mebelIsolation.enterMode'), 'ustawienia i scena przed izolacją mebla');
+  assert.ok(APP.indexOf('store.loadDisplaySettings(mode)') < APP.indexOf('mebelView.enterMode'), 'ustawienia i scena przed trybem Mebel');
 });
 
 test('S185: jedna sekcja Dodaj element z widocznymi przyciskami (bez zakładek, krótkie etykiety)', () => {
@@ -189,25 +191,29 @@ test('S185: Raytracing jako osobne podmenu w menu trybu renderowania', () => {
   assert.equal(i18n.t('render.raytracing'), 'Raytracing');
 });
 
-test('S185: Ołówek w trybie Mebel — nowa płyta nie jest auto-zaznaczana i nie izoluje widoku', () => {
-  const src = read('public/js/interaction.js');
+test('S420: Ołówek — nowa płyta od razu zaznaczona i narzędzie wraca na Przesuń (zaktualizowane S185)', () => {
+  const src = readInteractionSrc();
   const a = src.indexOf('function finishPencil()');
   const b = src.indexOf('export function onPointerDown');
   assert.ok(a > 0 && b > a);
   const fp = src.slice(a, b);
-  assert.match(fp, /const inMebel = store\.workMode === 'construction'/, 'rozpoznaje tryb Mebel');
-  assert.match(fp, /if \(inMebel\) \{[\s\S]*?store\.setSelectedId\(null\)/, 'brak auto-select nowej płyty w Meblu');
-  assert.match(fp, /if \(inMebel\) \{[\s\S]*?setSelected\(null\)[\s\S]*?store\.hooks\.refreshProps\(\)/, 'czyści zaznaczenie i izolację S150');
-  assert.match(fp, /\} else \{[\s\S]*?store\.setSelectedId\(el\.id\)/, 'poza Meblem nadal zaznacza nową płytę');
+  assert.ok(fp.includes('store.setMultiSelect([el.id])'), 'nowa płyta w multiSelect');
+  assert.ok(fp.includes('store.setSelectedId(el.id)'), 'nowa płyta zaznaczona');
+  assert.ok(fp.includes('setSelected(el.id)'), 'podświetlenie i uchwyty nowej płyty');
+  assert.ok(fp.includes("switchTool('move')"), 'powrót narzędzia na Przesuń');
+  assert.ok(!/setSelected(null)/.test(fp), 'brak czyszczenia zaznaczenia po narysowaniu');
 });
 
 test('S185: wszystkie pozycje menu burgerowego mają spójne ikony (data-icon)', () => {
   const fm = HTML.slice(HTML.indexOf('id="file-menu"'), HTML.indexOf('<div class="tb-group" id="undo-group">'));
-  const groups = ['project', 'examples', 'export', 'workshop', 'help', 'account', 'ai'];
+  const fmAll = fm + HTML.slice(HTML.indexOf('id="legacy-triggers"'), HTML.indexOf('<div id="layout">'));
+  const groups = ['project', 'export', 'help', 'account']; // S689: AI w podmenu Projekt
   for (const g of groups) assert.match(fm, new RegExp('data-fm-group="' + g + '"[^>]*data-icon='), 'grupa ' + g);
+  assert.match(fm, /id="btn-examples-menu"[^>]*data-icon=/, 'S679: przycisk Przykłady z ikoną (bez podmenu)');
+  assert.match(fm, /id="btn-workshop-root"[^>]*data-icon=/, 'S688: przycisk Warsztat z ikoną');
   assert.match(fm, /id="btn-ai-toggle"[^>]*data-icon=/, 'Asystent AI');
-  const items = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'btn-gltf', 'btn-obj', 'btn-render', 'file-import-label', 'btn-elevations', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-order-quote', 'btn-help', 'btn-analytics-optout', 'btn-demo-link', 'btn-room-presets', 'btn-ai-designer', 'btn-photo-quote', 'btn-install-pwa', 'btn-login', 'btn-register', 'btn-logout'];
-  for (const id of items) assert.match(fm, new RegExp('<(?:button|label)(?=[^>]*id="' + id + '")(?=[^>]*data-icon=)[^>]*>'), id + ' ma ikonę');
+  const items = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'btn-gltf', 'btn-obj', 'btn-render', 'file-import-label', 'btn-elevations', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-order-quote', 'btn-help', 'btn-analytics-optout', 'btn-ai-designer', 'btn-photo-quote', 'btn-install-pwa', 'btn-login', 'btn-register', 'btn-logout'];
+  for (const id of items) assert.match(fmAll, new RegExp('<(?:button|label)(?=[^>]*id="' + id + '")(?=[^>]*data-icon=)[^>]*>'), id + ' ma ikonę');
   const css = read('public/style.css');
   assert.match(css, /#file-menu \.file-menu-group > button::before[^{]*\{[^}]*content:\s*attr\(data-icon\)/, 'ikona z data-icon w CSS');
   // S272: VR/AR zniknely z menu Pomoc (ikony #btn-ar / #btn-ar-assembly usuniete)

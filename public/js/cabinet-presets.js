@@ -8,7 +8,7 @@ import { newModuleId } from './cabinet-model.js';
 import { normalizeConnType } from './connectors.js';
 import { normalizeLift } from './aventos.js';
 import { GLASS_DOOR_T } from './cabinet-core.js';
-import { normalizeFrontStyle, normalizeFrontProfile, normalizeFinish } from './front-style.js';
+import { normalizeFrontStyle, normalizeFrontProfile, normalizeFrontEdge, normalizeFinish } from './front-style.js';
 
 const num = (v, d) => { const x = Number(v); return Number.isFinite(x) ? x : d; };
 const mk = (type, extra) => Object.assign({ id: newModuleId(), type, height: 0 }, extra || {});
@@ -99,7 +99,7 @@ function classicConfig(kind, p, opts) {
     const bottomOff = mix ? (drawersBottom ? drawerZone : 0) : 0;
     for (let i = 0; i < shelfCount; i++) {
       if (opts.shelfInner) centers.push(legH + t + ((i + 1) * (h - 2 * t)) / (shelfCount + 1));
-      else centers.push(legH + bottomOff + t + ((i + 1) * usable) / (shelfCount + 1));
+      else centers.push(legH + bottomOff + t + ((i + 1) * (usable - 2 * t)) / (shelfCount + 1));
     }
   }
   if (mix) centers.push(drawersBottom ? legH + drawerZone + t / 2 : legH + doorZone - t / 2);
@@ -133,6 +133,7 @@ function classicConfig(kind, p, opts) {
     topMaterialId: p.topMaterialId || opts.topMaterialId || null,
     frontStyle: normalizeFrontStyle(p.frontStyle),
     frontProfile: normalizeFrontProfile(p.frontProfile),
+    frontEdge: normalizeFrontEdge(p.frontEdge), // S620
     finish: normalizeFinish(p.finish),
     topOverlap, noTop,
     doorMount: p.doorMount === 'internal' ? 'internal' : 'external',
@@ -140,6 +141,7 @@ function classicConfig(kind, p, opts) {
     connections: opts.connections !== false,
     connectionTop: normalizeConnType(p.connectionTop),
     connectionBottom: normalizeConnType(p.connectionBottom),
+    topRails: noTop && opts.topRails !== false, // S582/S592 (K-10): listwy gornej (trawersy 80 mm pod blatem) takze w szafkach z szufladami
     runner: p.runner || opts.runner || null,
     drawerThickness: Number(p.drawerThickness) || 16,
     drawerConnector: p.drawerConnector === 'eccentric' ? 'eccentric' : 'confirmat',
@@ -176,13 +178,30 @@ function classicConfig(kind, p, opts) {
   return cfg;
 }
 
+// S566 (K-02): wspólny układ szafki pod piekarnik (3D/2D/BOM): piekarnik 595 mm na półce nośnej, nad szufladą;
+// bez kolizji i bez listwy nad piekarnikiem (mieści się w 720 mm).
+export function podPiekarnikLayout(p) {
+  const h = num(p && p.height, 720), t = num(p && p.thickness, 18);
+  const legH = kitchenLegH(p || {});
+  const ovenH = 595, gap = 3, topGap = 3;
+  const ovenTop = legH + h - topGap;
+  const ovenBottom = ovenTop - ovenH;
+  const shelfY1 = ovenBottom;
+  const shelfY0 = shelfY1 - t;
+  const req = num(p && p.drawerHeight, 115);
+  const drawerMax = Math.max(0, shelfY0 - gap - (legH + gap));
+  const drawerH = Math.max(0, Math.min(req > 0 ? req : 115, drawerMax));
+  return { legH, h, t, ovenH, gap, drawerH, drawerY0: legH + gap, drawerY1: legH + gap + drawerH, shelfY0, shelfY1, ovenBottom, ovenTop, railH: Math.max(0, legH + h - ovenTop - topGap) };
+}
+
 function buildPodPiekarnik(p) {
   const w = num(p.width, 600), h = num(p.height, 720), d = num(p.depth, 560), t = num(p.thickness, 18);
   const legH = kitchenLegH(p);
   const H = h + legH;
-  const drH = Math.max(60, num(p.drawerHeight, 115));
+  const podL = podPiekarnikLayout(p);
+  const drH = Math.max(0, podL.drawerH);
   const modules = [mk('drawer', {
-    count: 1, height: 0, zone: { y0: legH, y1: legH + 3 + drH + 3 },
+    count: 1, height: 0, zone: { y0: podL.legH, y1: podL.legH + drH + 6 },
     depth: 350, runnerLength: 350, runner: p.runner || 'lm-rolkowa',
     boardThickness: 16, bottomThickness: 16, connector: 'confirmat', name: tr('n.drawer')
   })];
@@ -193,7 +212,8 @@ function buildPodPiekarnik(p) {
     noTop: p.noTop != null ? !!p.noTop : true,
     doorMount: p.doorMount === 'internal' ? 'internal' : 'external',
     doorOpenDir: p.doorOpenDir === 'right' ? 'right' : 'left',
-    connections: false,
+    connections: true,
+    topRails: true, // S582 (K-10): listwy gornej w szafce pod piekarnik (noTop)
     plinth: legH > 0 ? { enabled: true, height: legH, type: 'legs' } : { enabled: false, height: 0, type: 'board' },
     back: { type: p.backType === 'board' ? 'board' : 'mdf', mount: p.backMount === 'groove' ? 'groove' : 'rear' },
     sections: [{ width: Math.max(60, w - 2 * t), modules }],
@@ -201,11 +221,28 @@ function buildPodPiekarnik(p) {
   };
 }
 
+// S566 (K-02): półka nośna pod piekarnikiem (między szufladą a AGD) — panel wewnątrz korpusu.
+function postPodPiekarnik(p, els) {
+  const w = num(p.width, 600), d = num(p.depth, 560), t = num(p.thickness, 18);
+  const matId = p.materialId || (store.state.materials[0] && store.state.materials[0].id) || null;
+  const L = podPiekarnikLayout(p);
+  els.push({
+    id: store.newId(), type: 'panel', name: tr('n.shelf') + ' (AGD)', width: w - 2 * t, height: d - 2 * t, thickness: t,
+    materialId: matId, grain: 0, edgeBanding: { top: true, bottom: true, left: false, right: false },
+    ovenShelf: true,
+    transform: { x: 0, y: (L.shelfY0 + L.shelfY1) / 2, z: 0, rx: -Math.PI / 2, ry: 0, rz: 0 }
+  });
+  // S582 (K-14): otwor wentylacyjny w plecach szafki pod piekarnik (wlot powietrza pod AGD).
+  const backP = els.find((e) => e && e.type === 'panel' && /^(tył|plecy|back)/i.test(String(e.name || '').trim()));
+  if (backP && backP.width >= 200 && backP.height >= 300) backP.cutouts = [{ type: 'vent', w: Math.min(500, Math.round(backP.width - 80)), d: 80, r: 5, x: Math.round(backP.width / 2), front: 40 }];
+  return els;
+}
+
 function buildCargo(kind, p) {
   const w = num(p.width, 300), h = num(p.height, 720), d = num(p.depth, 560), t = num(p.thickness, 18);
   const tall = h >= 1400;
   const maxima = p.cargoMaxima === true || p.maxima === true; // S157: Belmeb Maxima - 2 kosze, 2 poziomy
-  const legH = kind === 'szafka-cargo' ? kitchenLegH(p) : 0;
+  const legH = (kind === 'szafka-cargo' || kind === 'szafka-cargo-wysoka') ? kitchenLegH(p) : 0; // S582 (K-08): wysokie cargo na nozkach/cokole
   const H = h + legH;
   const innerH = h - 2 * t;
   const n = Math.max(1, Math.round(Number(p.shelfCount) || (maxima ? 2 : (tall ? 5 : 3))));
@@ -223,7 +260,7 @@ function buildCargo(kind, p) {
     noTop: !tall,
     doorMount: p.doorMount === 'internal' ? 'internal' : 'external',
     doorOpenDir: p.doorOpenDir === 'right' ? 'right' : 'left',
-    connections: false,
+    connections: true,
     plinth: legH > 0 ? { enabled: true, height: legH, type: 'legs' } : { enabled: false, height: 0, type: 'board' },
     back: { type: p.backType === 'board' ? 'board' : 'mdf', mount: p.backMount === 'groove' ? 'groove' : 'rear' },
     sections: [{ width: Math.max(60, w - 2 * t), modules }],
@@ -296,10 +333,12 @@ function buildObudowa(p) {
   const nicheB = Math.max(0, Math.min(300, num(p.nicheBottom, 100)));
   const nicheH = Math.max(1000, Math.min(h - 2 * t - nicheB - 80, num(p.nicheHeight, 1780)));
   const topZone = h - nicheB - nicheH;
-  const yB = nicheB + t / 2;
-  const yT = nicheB + nicheH - t / 2;
+  // S566 (K-03): półki poza niszą (pod 100 i nad 1880) — światło niszy = pełne 1780 mm (lodówka 1770 wchodzi).
+  const shelfCenters = [];
+  if (nicheB >= t) shelfCenters.push(nicheB - t / 2);
+  if (nicheB + nicheH + t <= h - t) shelfCenters.push(nicheB + nicheH + t / 2);
   const yBot = t, yTop = h - t;
-  const modules = shelfModules([yB, yT], yBot, yTop, t);
+  const modules = shelfModules(shelfCenters, yBot, yTop, t);
   const zones = [];
   if (nicheB >= 60) zones.push({ count: 1, y0: 3, y1: nicheB - 3, name: tr('n.door') + ' (d\u00f3\u0142)' });
   if (topZone >= 60) zones.push({ count: 1, y0: h - topZone + 3, y1: h - 3, name: tr('n.door') + ' (g\u00f3ra)' });
@@ -310,7 +349,7 @@ function buildObudowa(p) {
     doorMount: p.doorMount === 'internal' ? 'internal' : 'external',
     // S295: strona zawiasów obudowy lodówki (front nad lodówką) — z parametru hingeSide (jak skrzydła lodówki)
     doorOpenDir: (p.hingeSide === 'left' || p.hingeSide === 'right') ? p.hingeSide : (p.doorOpenDir === 'right' ? 'right' : 'left'),
-    connections: false,
+    connections: true,
     plinth: { enabled: false, height: 0, type: 'board' },
     back: { type: p.backType === 'board' ? 'board' : 'mdf', mount: p.backMount === 'groove' ? 'groove' : 'rear' },
     sections: [{ width: Math.max(60, w - 2 * t), modules }],
@@ -321,6 +360,15 @@ function buildObudowa(p) {
 // S295: dolny pas obudowy lodówki to kratka wentylacyjna (wlot powietrza pod lodówkę do zabudowy),
 // a nie skrzydło z uchwytem — obudowa czyta się wtedy jak lodówka, nie zwykła szafka.
 function postObudowa(p, els) {
+  // S582 (K-14): wentylacja niszy lodowki do zabudowy — wlot (dol) i wylot (gora) w plecach.
+  const backF = els.find((e) => e && e.type === 'panel' && /^(tył|plecy|back)/i.test(String(e.name || '').trim()));
+  if (backF && backF.width >= 200 && backF.height >= 500) {
+    const vw = Math.min(500, Math.round(backF.width - 80));
+    backF.cutouts = [
+      { type: 'vent', w: vw, d: 80, r: 5, x: Math.round(backF.width / 2), front: 40 },
+      { type: 'vent', w: vw, d: 80, r: 5, x: Math.round(backF.width / 2), front: Math.round(backF.height - 120) }
+    ];
+  }
   const lowerName = tr('n.door') + ' (dół)';
   const i = (els || []).findIndex((e) => e && e.type === 'door' && e.name === lowerName);
   if (i < 0) return els;
@@ -342,7 +390,9 @@ function postOkap(p, els) {
   const w = Math.max(300, num(p.width, 600)), d = Math.max(150, num(p.depth, 300));
   const matId = p.materialId || (store.state.materials[0] && store.state.materials[0].id) || null;
   const hh = HOOD_BUILT_H, hw = Math.max(360, w - 40), hd = Math.max(220, d - 30); // S199/S206: smukły okap podszafkowy ~62 mm
-  els.push({ id: store.newId(), type: 'appliance', appliance: 'hoodbuilt', name: tr('n.hoodBuilt'), width: hw, height: hh, depth: hd, materialId: matId, grain: 0, kitchenRun: true, transform: { x: 0, y: -(hh + HOOD_FLUSH_GAP), z: 15, rx: 0, ry: 0, rz: 0 } });
+  // S610: okap do zabudowy — wpuszczany pod szafkę (front szafki zasłania korpus, widać tylko spód z pochłaniaczem/filtrem).
+  // Usunięty widoczny komin „tunel" (S432: appliance 'hood' przed frontami) — kanał jest ukryty w szafce.
+  els.push({ id: store.newId(), type: 'appliance', appliance: 'hoodbuilt', name: tr('n.hoodBuilt'), width: hw, height: hh, depth: hd, materialId: matId, grain: 0, kitchenRun: true, transform: { x: 0, y: -(hh + HOOD_FLUSH_GAP), z: 0, rx: 0, ry: 0, rz: 0 } });
   return els;
 }
 
@@ -367,6 +417,12 @@ function postZlew(p, els) {
   const w = num(p.width, 800), h = num(p.height, 720), d = num(p.depth, 560), t = num(p.thickness, 18);
   const legH = kitchenLegH(p);
   const matId = p.materialId || (store.state.materials[0] && store.state.materials[0].id) || null;
+  const innerW = w - 2 * t;
+  // S582 (K-09): wzmocnienie pod blatem przy wycieciu zlewu — 2 listwy gornej (przod/tyl) + wyciecie na rury w plecach.
+  const backP = els.find((e) => e && e.type === 'panel' && /^(tył|plecy|back)/i.test(String(e.name || '').trim()));
+  if (backP && backP.width >= 160 && backP.height >= 260) {
+    backP.cutouts = [{ type: 'pipe', w: 100, d: 100, r: 10, x: Math.round(backP.width / 2), front: 40 }];
+  }
   if (p.pipes) {
     els.push({
       id: store.newId(), type: 'appliance', appliance: 'sink-pipes', name: tr('n.sinkPipes'),
@@ -392,9 +448,12 @@ function postZlew(p, els) {
 const PRESETS = {
   'szafka': { build: (p) => classicConfig('szafka', p, { panelLegs: true, topOverlap: 'top', defW: 600, defH: 720, defD: 300, doorsDefault: 1, shelfDefault: 1 }) },
   'szafka-kuchenna': { build: (p) => classicConfig('szafka-kuchenna', p, { kitchenLegs: true, topOverlap: 'sides', noTop: true, defW: 600, defH: 720, defD: 560, doorsDefault: 2, shelfDefault: 1 }) },
-  'szafka-pod-zlew': { build: (p) => classicConfig('szafka-pod-zlew', p, { kitchenLegs: true, topOverlap: 'top', noTop: true, defW: 800, defH: 720, defD: 560, doorsDefault: 2 }), post: postZlew },
+  // S566 (K-01): noTop + sides → boki pełne 720 mm (bez 18 mm pustki pod blatem).
+  'szafka-pod-zlew': { build: (p) => classicConfig('szafka-pod-zlew', p, { kitchenLegs: true, topOverlap: 'sides', noTop: true, defW: 800, defH: 720, defD: 560, doorsDefault: 2 }), post: postZlew },
   'szuflady-kuchnia': { build: (p) => classicConfig('szuflady-kuchnia', p, { kitchenLegs: true, topOverlap: 'sides', noTop: true, defW: 600, defH: 720, defD: 560 }) },
-  'szafka-wiszaca': { build: (p) => classicConfig('szafka-wiszaca', p, { topOverlap: 'top', defW: 600, defH: 700, defD: 320, doorsDefault: 2, shelfDefault: 1, lift: true }) },
+  'szafka-wiszaca': { build: (p) => classicConfig('szafka-wiszaca', p, { topOverlap: 'top', defW: 600, defH: 700, defD: 332, doorsDefault: 2, shelfDefault: 1, lift: true }) },
+  // S629: witryna szklana (szafka górna ze szklanymi drzwiami) — preset szafki wiszącej z szybą m-glass4.
+  'szafka-wiszaca-szklana': { build: (p) => classicConfig('szafka-wiszaca', Object.assign({}, p, { doorMaterialId: p.doorMaterialId || 'm-glass4' }), { topOverlap: 'top', defW: 600, defH: 700, defD: 330, doorsDefault: 2, shelfDefault: 2 }) },
   'komoda': { build: (p) => classicConfig('komoda', p, { panelLegs: true, topOverlap: 'sides', defW: 1000, defH: 800, defD: 420 }) },
   'komoda-d': { build: (p) => classicConfig('komoda-d', p, { panelLegs: true, topOverlap: 'sides', defW: 1000, defH: 800, defD: 420, doorsDefault: 2, shelfDefault: 2 }) },
   'komoda-mix': { build: (p) => classicConfig('komoda-mix', p, { panelLegs: true, topOverlap: 'sides', defW: 1200, defH: 850, defD: 420, doorsDefault: 2, shelfDefault: 1 }) },
@@ -420,7 +479,7 @@ const PRESETS = {
   },
   'szafka-cargo': { build: (p) => buildCargo('szafka-cargo', p) },
   'szafka-cargo-wysoka': { build: (p) => buildCargo('szafka-cargo-wysoka', p) },
-  'szafka-pod-piekarnik': { build: buildPodPiekarnik },
+  'szafka-pod-piekarnik': { build: buildPodPiekarnik, post: postPodPiekarnik },
   'szafka-kosz': { build: buildKosz, post: postKosz },
   'obudowa-lodowki': { build: buildObudowa, post: postObudowa }
 };

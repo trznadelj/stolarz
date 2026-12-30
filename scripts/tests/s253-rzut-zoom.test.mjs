@@ -175,16 +175,15 @@ test('S253: zoomPlanBy (przyciski +/-) i resetPlanView', () => {
   assert.equal(st.panned, false, 'reset wraca do srodka');
 });
 
-test('S253: UI ma przyciski +/- i reset 44px w rogu oraz touch-action na kontenerze', () => {
+test('S253/S686: UI ma reset 44px w rogu (bez +/- od S686) oraz touch-action na kontenerze', () => {
   const html = readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   const css = readFileSync(path.join(ROOT, 'public/style.css'), 'utf8');
   const ui = readFileSync(path.join(ROOT, 'public/js/plan-ui.js'), 'utf8');
   assert.match(html, /id="plan-zoom-ctl"/);
-  assert.match(html, /id="plan-zoom-in"/);
-  assert.match(html, /id="plan-zoom-out"/);
+  assert.ok(!html.includes('id="plan-zoom-in"') && !html.includes('id="plan-zoom-out"'), 'S686: przyciski +/- usunięte');
   assert.match(html, /id="plan-zoom-reset"/);
-  assert.match(ui, /plan\.zoomPlanBy\(1\.25\)/);
-  assert.match(ui, /plan\.zoomPlanBy\(0\.8\)/);
+  assert.ok(!ui.includes('zoomPlanBy(1.25)') && !ui.includes('zoomPlanBy(0.8)'), 'S686: brak handlerów +/-');
+  assert.match(ui, /plan\.resetPlanView\(\)/);
   assert.match(ui, /plan\.resetPlanView\(\)/);
   assert.match(css, /#plan-full\s*\{[^}]*touch-action:\s*none/);
   assert.match(css, /\.plan-zoom-ctl button\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px/);

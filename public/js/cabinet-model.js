@@ -3,7 +3,8 @@
 import { slidingSystemById, slidingLeafTravel, DEFAULT_SLIDING_SYSTEM } from './sliding-systems.js';
 import { normalizeConnType } from './connectors.js';
 import { normalizeLift } from './aventos.js';
-import { normalizeFrontStyle, normalizeFrontProfile, normalizeFinish } from './front-style.js';
+import { normalizeFrontStyle, normalizeFrontProfile, normalizeFrontEdge, normalizeFinish } from './front-style.js';
+import { clampNum } from './util.js';
 
 export const CABINET_KIND_KEY = 'mebel-generyczny';
 export const CABINET_TYPES = ['skrzydlowa', 'przesuwna', 'wiszaca', 'dolna', 'regal', 'slupek', 'witryna', 'nocna', 'rtv'];
@@ -31,12 +32,6 @@ export function newModuleId() {
   return 'm' + Date.now().toString(36) + '-' + uidSeq.toString(36);
 }
 
-function clampNum(v, def, a, b) {
-  const x = Number(v);
-  const n = Number.isFinite(x) ? x : def;
-  return Math.max(a, Math.min(b, n));
-}
-
 export function cloneConfig(cfg) {
   try { return JSON.parse(JSON.stringify(cfg)); } catch (e) { return cfg; }
 }
@@ -55,7 +50,7 @@ export function sampleConfig(type) {
     sections: [],
     doors: { perSection: [] },
     sliding: { leaves: d.leaves, system: DEFAULT_SLIDING_SYSTEM, mirrorLeaf: 0 },
-    wall: 'back', offset: 0, mountY: d.mountY
+    wall: 'back', wallOrder: 'ltr', offset: 0, mountY: d.mountY
   };
   const mk = (type2, extra) => Object.assign({ id: newModuleId(), type: type2, height: 0 }, extra || {});
   if (ty === 'skrzydlowa') {
@@ -172,6 +167,145 @@ export function fitCabinetSections(cfg) {
   return cfg;
 }
 
+// S464: walidacja wpisanej szerokości pionu (inline w Kreatorze mebla) zamiast cichego nadpisywania wyliczoną.
+// Ostatni pion przejmuje różnicę (patrz fitCabinetSections): wpis inny niż wynikający z szerokości mebla = poza zakresem.
+// Zwraca { ok, reason, width (wartość do ustawienia), expected, min, max }.
+export function validateSectionWidth(cfg, si, value) {
+  const sections = cfg && Array.isArray(cfg.sections) ? cfg.sections : [];
+  const n = sections.length;
+  const t = Number(cfg && cfg.thickness) || DEFAULT_T;
+  const target = Math.max(n * 60, Math.round(Number(cfg && cfg.width) - 2 * t - (n - 1) * t));
+  const minW = Math.min(SECTION_MIN_W, target / n);
+  const minInt = Math.ceil(minW);
+  const maxAll = Math.max(minInt, Math.floor(target - (n - 1) * minW));
+  const w = Math.round(Number(value));
+  const cur = sections.map((s) => Math.max(minW, Number(s.width) || 0));
+  if (!(si >= 0 && si < n) || !Number.isFinite(w) || w <= 0) {
+    return { ok: false, reason: 'invalid', width: null, expected: null, min: minInt, max: maxAll };
+  }
+  if (si === n - 1) {
+    const expected = Math.round(target - cur.slice(0, n - 1).reduce((a, b) => a + b, 0));
+    if (w === expected) return { ok: true, reason: null, width: w, expected, min: expected, max: expected };
+    return { ok: false, reason: 'lastAuto', width: expected, expected, min: expected, max: expected };
+  }
+  const others = cur.reduce((acc, v, i) => (i === si || i === n - 1 ? acc : acc + v), 0);
+  const maxW = Math.max(minInt, Math.round(target - others - minW));
+  if (w > maxW) return { ok: false, reason: 'tooWide', width: maxW, expected: maxW, min: minInt, max: maxW };
+  if (w < minInt) return { ok: false, reason: 'tooNarrow', width: minInt, expected: minInt, min: minInt, max: maxW };
+  return { ok: true, reason: null, width: w, expected: null, min: minInt, max: maxW };
+}
+
+// S484: walidacja wnętrza pionu w Kreatorze (inline, wzorem validateSectionWidth po S464).
+// (a) minimalna/maksymalna wysokość modułu, (b) overflow — suma wysokości > wnęka pionu, (c) konflikt szuflady frontowej z drzwiami.
+export const MODULE_MIN_HEIGHT = Object.freeze({ space: 0, shelf: 0, 'shelf-half': 0, 'drawer-inner': 60, drawer: 90, rod: 30, cargo: 160 });
+export const MODULE_MAX_HEIGHT = Object.freeze({ space: 4500, shelf: 0, 'shelf-half': 0, 'drawer-inner': 600, drawer: 2000, rod: 200, cargo: 1600 });
+
+export function moduleHeightBounds(mod) {
+  const type = mod && mod.type;
+  const min = MODULE_MIN_HEIGHT[type] != null ? MODULE_MIN_HEIGHT[type] : 0;
+  const max = MODULE_MAX_HEIGHT[type] != null ? MODULE_MAX_HEIGHT[type] : 4500;
+  const autoZero = (type === 'space' || type === 'drawer');
+  return { type: type || '', min, max, autoZero };
+}
+
+// Walidacja pojedynczej wysokości modułu (wpisanej w pole). Zwraca { ok, reason, height, min, max }.
+// reason: 'tooLow' | 'tooHigh' | 'invalid' | null; height = wartość do zapisania (gdy ok) lub najbliższa poprawna.
+export function validateModuleHeight(mod, value) {
+  const bounds = moduleHeightBounds(mod);
+  const raw = String(value == null ? '' : value).trim();
+  const v = raw === '' ? NaN : Math.round(Number(raw));
+  if (!Number.isFinite(v)) {
+    return { ok: false, reason: 'invalid', height: bounds.autoZero ? 0 : bounds.min, min: bounds.min, max: bounds.max };
+  }
+  if (bounds.autoZero && v === 0) return { ok: true, reason: null, height: 0, min: bounds.min, max: bounds.max };
+  if (bounds.min === 0 && bounds.max === 0) return { ok: true, reason: null, height: 0, min: 0, max: 0 };
+  if (v < bounds.min) return { ok: false, reason: 'tooLow', height: bounds.min, min: bounds.min, max: bounds.max };
+  if (v > bounds.max) return { ok: false, reason: 'tooHigh', height: bounds.max, min: bounds.min, max: bounds.max };
+  return { ok: true, reason: null, height: v, min: bounds.min, max: bounds.max };
+}
+
+// Wnęka pionu (wewnętrzna wysokość korpusu) — jak w computeCabinetLayout (carcassH − 2×grubość).
+export function sectionInnerHeight(cfg) {
+  const t = Number(cfg && cfg.thickness) || DEFAULT_T;
+  const H = Number(cfg && cfg.height) || 800;
+  const isSliding = (cfg && cfg.type) === 'przesuwna';
+  let plinthH = (cfg && cfg.plinth && cfg.plinth.enabled && cfg.type !== 'wiszaca') ? Number(cfg.plinth.height) || 0 : 0;
+  plinthH = Math.max(0, Math.min(plinthH, H - 250));
+  const carcassH = H - plinthH - (isSliding ? 0 : 0);
+  return Math.max(10, carcassH - 2 * t);
+}
+
+// Efektywna wysokość pasma modułu — te same zasady co computeModuleBands (do sumy overflow).
+function interiorBandHeight(mod, t) {
+  const m = mod || {};
+  const type = m.type;
+  const h = Number(m.height) || 0;
+  if (type === 'space') return h > 0 ? h : 0;
+  if (type === 'shelf' || type === 'shelf-half') return t;
+  if (type === 'drawer-inner') return Math.max(60, h || 150);
+  if (type === 'drawer') return m.zone ? 0 : (h > 0 ? h : Math.max(90, (Number(m.count) || 1) * 150 + ((Number(m.count) || 1) + 1) * 3));
+  if (type === 'rod') return Math.max(30, h || 60);
+  if (type === 'cargo') return Math.max(160, h || 500);
+  return 0;
+}
+
+// Walidacja wnętrza pionu: minimalne/maksymalne wysokości modułów, overflow (suma > wnęka),
+// konflikt szuflady frontowej ('drawer') z drzwiami w tym pionie (lub drzwiami przesuwnymi w całym meblu).
+// Zwraca { ok, si, innerH, total, overflow, overBy, moduleErrors: { [mid]: { code, min, max, height, type } }, errors: [...], conflicts: [...] }.
+export function validateSectionInterior(cfg, si) {
+  const c = cfg || {};
+  const t = Number(c.thickness) || DEFAULT_T;
+  const sections = Array.isArray(c.sections) ? c.sections : [];
+  const index = Math.max(0, Math.min(sections.length - 1, Number(si) || 0));
+  const sec = sections[index] || { modules: [] };
+  const mods = Array.isArray(sec.modules) ? sec.modules : [];
+  const innerH = sectionInnerHeight(c);
+  const moduleErrors = {};
+  const errors = [];
+  let total = 0;
+  mods.forEach((mod) => {
+    if (!mod) return;
+    const mid = mod.id || '';
+    const type = mod.type || '';
+    total += interiorBandHeight(mod, t);
+    const bounds = moduleHeightBounds(mod);
+    const raw = Number(mod.height);
+    const explicit = Number.isFinite(raw) ? raw : 0;
+    // Wartości 0 = auto dla space/drawer; dla pozostałych typów 0 oznacza wartość domyślną (150/60/500) — nie błąd.
+    if (bounds.min > 0 && explicit > 0 && (explicit < bounds.min || explicit > bounds.max)) {
+      const code = explicit < bounds.min ? 'tooLow' : 'tooHigh';
+      const e = { code, mid, type, min: bounds.min, max: bounds.max, height: explicit };
+      if (mid) moduleErrors[mid] = e;
+      errors.push(e);
+    }
+  });
+  const overflow = total > innerH + 0.5;
+  const overBy = overflow ? Math.round((total - innerH) * 10) / 10 : 0;
+  // Konflikt: szuflada frontowa (drawer) + drzwi w pionie (count > 0 / strefy drzwi) albo drzwi przesuwne.
+  const ds = c.doors && Array.isArray(c.doors.perSection) ? c.doors.perSection[index] : null;
+  const hasSectionDoors = !!ds && ((Number(ds.count) || 0) > 0 || (Array.isArray(ds.zones) && ds.zones.length > 0));
+  const hasSlidingDoors = c.type === 'przesuwna';
+  const conflicts = [];
+  mods.forEach((mod) => {
+    if (!mod || mod.type !== 'drawer') return;
+    if (hasSectionDoors || hasSlidingDoors) {
+      conflicts.push({ code: 'drawerDoorConflict', si: index, mid: mod.id || '', type: 'drawer', doors: hasSectionDoors ? (Number(ds.count) || 0) : 0, sliding: hasSlidingDoors });
+    }
+  });
+  return {
+    ok: !overflow && errors.length === 0 && conflicts.length === 0,
+    si: index, innerH, total: Math.round(total * 10) / 10, overflow, overBy,
+    moduleErrors, errors, conflicts,
+    hasSectionDoors, hasSlidingDoors, doorCount: ds ? (Number(ds.count) || 0) : 0
+  };
+}
+
+export function validateCabinetInterior(cfg) {
+  const c = cfg || {};
+  const sections = Array.isArray(c.sections) ? c.sections : [];
+  return sections.map((_, i) => validateSectionInterior(c, i));
+}
+
 export function normalizeCabinetConfig(input) {
   const src = input && typeof input === 'object' ? input : {};
   const type = CABINET_TYPES.indexOf(src.type) >= 0 ? src.type : 'skrzydlowa';
@@ -190,14 +324,17 @@ export function normalizeCabinetConfig(input) {
     // S237: styl frontu (flat / shaker / milled), profil frezu (rect / diamond / arch) i wykończenie (mat / gloss)
     frontStyle: normalizeFrontStyle(src.frontStyle),
     frontProfile: normalizeFrontProfile(src.frontProfile),
+    frontEdge: normalizeFrontEdge(src.frontEdge), // S620
     finish: normalizeFinish(src.finish),
     topOverlap: src.topOverlap === 'top' ? 'top' : 'sides',
     noTop: !!src.noTop,
+    topRails: src.topRails === true, // S582 (K-10): listwy gornej w szafkach noTop
     doorMount: src.doorMount === 'internal' ? 'internal' : 'external',
     drawerMount: (src.drawerMount === 'inset' || src.drawerMount === 'internal') ? 'inset' : 'external',
     doorOpenDir: src.doorOpenDir === 'right' ? 'right' : 'left',
     lift: normalizeLift(src.lift),
     connections: src.connections === false ? false : true,
+    partitionConnectors: src.partitionConnectors === true, // S615: złącza przegród (2× góra + 2× dół na przegrodę)
     connectionTop: normalizeConnType(src.connectionTop),
     connectionBottom: normalizeConnType(src.connectionBottom),
     runner: src.runner || null,
@@ -226,6 +363,7 @@ export function normalizeCabinetConfig(input) {
       mirrorLeaf: Math.round(clampNum(src.sliding && src.sliding.mirrorLeaf, 0, 0, 4))
     },
     wall: ['back', 'front', 'left', 'right'].indexOf(src.wall) >= 0 ? src.wall : 'back',
+    wallOrder: (src.wallOrder === 'legacy' || src.wallOrder === 'ltr') ? src.wallOrder : 'ltr',
     offset: Math.max(0, Number(src.offset) || 0),
     mountY: clampNum(src.mountY, def.mountY, 0, 4000)
   };
@@ -421,7 +559,11 @@ export function computeCabinetLayout(input) {
     sliding = { leafCount, doorW, doorH, overlap, topClear, bottomClear, yc, zFront, zBack, system: sys.id, systemName: sys.name, maxLeafW: sys.maxLeafW, maxWeightKg: sys.maxWeightKg, mirrorLeaf: cfg.sliding.mirrorLeaf };
   } else {
     const gap = cfg.doors.gap;
-    const overlay = !!cfg.doors.overlay && sections.length === 1;
+    // S373: nakladane fronty takze dla mebli z wieloma pionami (np. szafka wiszaca w Biurze) —
+    // drzwi zachodza na wspolny słupek, zamiast go pokazywać między skrzydłami. Wyjątek: ciągi z witrynami/zonami
+    // (kuchnia) zostaja w starym ukladzie.
+    const hasComplexFronts = sections.some((s, si) => { const d = cfg.doors.perSection[si]; return !!(d && (d.pullout || (d.zones && d.zones.length))); });
+    const overlay = !!cfg.doors.overlay && (sections.length === 1 || !hasComplexFronts);
     const zDoor = cfg.doorMount === 'internal' ? D / 2 - t / 2 : D / 2 + t / 2;
     const pushRow = (si, ds, cnt, xList, w1, y0, y1, row, rowsN, nameOverride, pullout) => {
       const hh = y1 - y0;
@@ -455,10 +597,22 @@ export function computeCabinetLayout(input) {
     const sizesFor = (si, cnt) => {
       const sec = sections[si];
       if (overlay) {
-        const dw = cfg.doorMount === 'internal' ? innerW - 6 : W - 6;
-        if (cnt === 1) return { xList: [sec.cx], w1: dw };
-        const half = (dw - 12) / 2;
-        return { xList: [sec.cx - half / 2 - 3, sec.cx + half / 2 + 3], w1: half };
+        if (sections.length === 1) {
+          const dw = cfg.doorMount === 'internal' ? innerW - 6 : W - 6;
+          if (cnt === 1) return { xList: [sec.cx], w1: dw };
+          const half = (dw - 12) / 2;
+          return { xList: [sec.cx - half / 2 - 3, sec.cx + half / 2 + 3], w1: half };
+        }
+        // S373: wielopionowy uklad nakladany — każde skrzydlo obejmuje pol słupka z każdej strony;
+        // skrzydla dwoch sasiadujacych pionow spotykaja sie w polowie slupka z 4 mm szczelina.
+        const isFirst = si === 0, isLast = si === sections.length - 1;
+        const spanX0 = isFirst ? -W / 2 : sec.x0 - t / 2;
+        const spanX1 = isLast ? W / 2 : sec.x1 + t / 2;
+        const span = spanX1 - spanX0;
+        const margin = cfg.doorMount === 'internal' ? 3 : 3;
+        if (cnt === 1) return { xList: [(spanX0 + spanX1) / 2], w1: Math.max(40, span - 2 * margin) };
+        const w1 = Math.max(40, (span - 2 * margin - gap) / 2);
+        return { xList: [spanX0 + margin + w1 / 2, spanX1 - margin - w1 / 2], w1 };
       }
       const w1 = cnt === 1 ? (sec.w - 2 * gap) : (sec.w - 3 * gap) / 2;
       const xList = cnt === 1 ? [sec.cx] : [sec.cx - w1 / 2 - gap / 2, sec.cx + w1 / 2 + gap / 2];

@@ -82,10 +82,10 @@ test('s205-share-hdri: scene.js piecze intensywnosc HDRI przed PMREM (three r160
   const setIdx = SCENE_SRC.indexOf('export function setEnvironmentTexture');
   assert.ok(setIdx > 0);
   const block = SCENE_SRC.slice(setIdx, setIdx + 1400);
-  const bake = block.indexOf('scaleEquirectTexture(tex, intensity)');
+  const scaled = block.indexOf('scaleEquirectTexture(tex, intensity)');
   const pmremCall = block.indexOf('pmrem.fromEquirectangular(tex)');
-  assert.ok(bake > 0 && pmremCall > 0, 'brak skalowania lub PMREM');
-  assert.ok(bake < pmremCall, 'skalowanie HDRI musi byc PRZED PMREM');
+  assert.ok(scaled > 0 && pmremCall > 0, 'brak skalowania lub PMREM');
+  assert.ok(scaled < pmremCall, 'skalowanie HDRI musi byc PRZED PMREM');
   assert.match(block, /shareEnvIntensity = HAS_SCENE_ENV_INTENSITY \? intensity : 1\.0/);
   assert.match(block, /scene\.environment = shareEnvTexture/);
   assert.match(SCENE_SRC, /scene\.environment = shareEnvTexture;\n\s*scene\.environmentIntensity = shareEnvIntensity;/);

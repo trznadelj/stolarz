@@ -1,23 +1,95 @@
 import * as store from './store.js';
 import * as pricing from './pricing.js';
-import { t } from './i18n.js';
+import { t, getLang } from './i18n.js';
 import { drawerSystemFor, drawerDims, runnerSpec } from './drawer-systems.js';
 import { slidingSystemById } from './sliding-systems.js';
-import { handleById, handleEntryFor } from './handles.js';
+import { handleById, handleEntryFor, handleCutLength } from './handles.js';
 import { normalizeGrille, grilleTypeById, normalizeDoorLock, lockTypeById, BUMPER_PER_DOOR } from './hardware-small.js';
 import { computeDrilling, isShelfPanel } from './drilling.js';
-import { isConnType, eccentricVariant, throughVariant } from './connectors.js';
+import { isConnType, eccentricVariant, throughVariant, throughLabel } from './connectors.js';
 import { confirmatSku, eccentricSku, throughSku, hingeSku, runnerSku, handleSku, slidingSku, hardwareSku } from './fitting-skus.js';
+import { metalFramePlan } from './metal-frame.js';
+const isMetalMbKey = (k) => /^metal(Profile|AngleL|Flat)/.test(String(k));
 import * as cut from './cut.js';
 import { normalizeLift, liftPriceKey, liftStrutCount } from './aventos.js';
 import { LIGHT_BOM_ITEMS, lightingCounts } from './light-kit.js';
-import { normalizeFrontStyle, normalizeFrontProfile, SHAKER_FRAME, SHAKER_RECESS } from './front-style.js';
+import { normalizeFrontStyle, normalizeFrontProfile, normalizeFrontEdge, SHAKER_FRAME, SHAKER_RECESS, RAMIAK_FRAME, RAMIAK_PANEL_T, RAMIAK_PANEL_MAT, ramiakParts } from './front-style.js';
+import { panelCode } from './panel-ids.js';
+import { resolveEdgeColor, resolveEdgeWidth, hasEdgeText } from './edge-banding.js';
+import { drillAudit, drillAuditSummary, throughClippedFor, throughSummaryText } from './drill-audit.js';
+import { furnitureCards } from './furniture-card.js';
+import { isDecorFurniture } from './decor-furniture.js';
+// S493 (C9): wspólny nagłówek dokumentów eksportowych — firma (z danych oferty), data, wersja,
+// „Dokument informacyjny — lista elementów do wyceny” i przeznaczenie (klient/warsztat; klient = terminy tłumaczone, bez marży).
+export const DOC_MODES = Object.freeze(['client', 'workshop']);
+export const DOC_VERSION_DEFAULT = '1';
+function docSavedParty() {
+  try { return (typeof localStorage !== 'undefined' && localStorage.getItem('stolarz_offer_party')) ? (JSON.parse(localStorage.getItem('stolarz_offer_party')) || {}) : {}; } catch (e) { return {}; }
+}
+export function documentMeta(scope, opts) {
+  const o = opts || {};
+  const party = Object.assign({}, docSavedParty(), o.party || {});
+  const d = offerParseDate(o.date) || new Date();
+  const company = String(o.company || o.contractor || party.company || party.contractor || '').trim();
+  const client = String(o.client || party.client || '').trim();
+  const rawMode = o.mode || o.audience || party.mode || party.audience || 'client';
+  const mode = rawMode === 'workshop' ? 'workshop' : 'client';
+  const version = String(o.version != null ? o.version : (party.version != null ? party.version : DOC_VERSION_DEFAULT)).trim() || DOC_VERSION_DEFAULT;
+  const number = String(o.number != null ? o.number : (party.number || '')).trim();
+  const project = String(o.project != null ? o.project : ((store.state && store.state.name) || 'Projekt')).trim() || 'Projekt';
+  return { company, client, date: offerDateDisplay(d), dateIso: offerIso(d), version, mode, number, project, note: t('doc.infoNote') };
+}
+export function docHeaderCSV(scope, opts) {
+  const m = documentMeta(scope, opts);
+  const c = (v) => String(v == null ? '' : v).replace(/;/g, ',');
+  const out = [];
+  out.push([t('doc.document'), m.note].map(c).join(';'));
+  if (m.company) out.push([t('doc.company'), m.company].map(c).join(';'));
+  if (m.number) out.push([t('offer.number'), m.number].map(c).join(';'));
+  out.push([t('doc.date'), m.date].map(c).join(';'));
+  out.push([t('doc.version'), m.version].map(c).join(';'));
+  out.push([t('doc.audience'), t(m.mode === 'workshop' ? 'doc.mode.workshop' : 'doc.mode.client')].map(c).join(';'));
+  out.push([t('doc.project'), m.project].map(c).join(';'));
+  return out;
+}
+export function docHeaderHTML(scope, opts) {
+  const m = documentMeta(scope, opts);
+  const esc = store.escapeHtml;
+  let h = '<div class="doc-head" data-doc-mode="' + esc(m.mode) + '" data-doc-version="' + esc(m.version) + '" style="border-bottom:2px solid #222;padding-bottom:8px;margin:0 0 14px;font-size:12px;color:#444">';
+  h += '<div class="doc-company" style="font-size:14px;color:#222">' + esc(t('doc.company')) + ': <b>' + esc(m.company || t('doc.noCompany')) + '</b></div>';
+  h += '<div class="doc-note" style="margin:2px 0">' + esc(m.note) + '</div>';
+  h += '<div class="doc-meta">' + esc(t('doc.date')) + ': <b>' + esc(m.date) + '</b> &nbsp;|&nbsp; ' + esc(t('doc.version')) + ': <b>' + esc(m.version) + '</b> &nbsp;|&nbsp; ' + esc(t('doc.audience')) + ': <b>' + esc(t(m.mode === 'workshop' ? 'doc.mode.workshop' : 'doc.mode.client')) + '</b>';
+  if (m.number) h += ' &nbsp;|&nbsp; ' + esc(t('offer.number')) + ': <b>' + esc(m.number) + '</b>';
+  h += ' &nbsp;|&nbsp; ' + esc(t('doc.project')) + ': <b>' + esc(m.project) + '</b></div></div>';
+  return h;
+}
+function boardCsvHeader(grp, meta) {
+  const legacy = 'Ilosc;Element;Nazwa;Mebel;Szerokosc;Wysokosc;Grubosc;Material;Uslojenie;Okleina;Wielokat;Wierzcholki;Pole_m2;Masa_kg;Kod;Okleina_kolor;Okleina_szerokosc_mm' + (grp ? ';ElIds;Nr_pozycji;Kody' : '');
+  if (!meta || meta.mode === 'workshop') return legacy;
+  const cols = ['qty', 'element', 'name', 'furniture', 'width', 'height', 'thickness', 'material', 'grain', 'edges', 'poly', 'polyVerts', 'area', 'mass', 'code', 'edgeColor', 'edgeWidth'];
+  if (grp) cols.push('elIds', 'itemNos', 'codes');
+  return cols.map((k) => t('doc.col.' + k)).join(';');
+}
+
 
 function cutoutDesc(cut) {
   if (!cut) return '';
   const list = Array.isArray(cut) ? cut : [cut];
   return list.filter(Boolean).map((c) => t(c.type === 'sink' ? 'bom.cutSink' : (c.type === 'hob' ? 'bom.cutHob' : 'bom.cutCustom'))).join(', ');
 }
+
+// S427: płyty poly — pole rzeczywistego obrysu (nie obwiednia), masa wg pola x grubości, liczba wierzchołków.
+export const BOARD_DENSITY_KG_M3 = 680; // orientacyjna gęstość płyty meblowej (kg/m³)
+export function polyOutline(el) { return (el && Array.isArray(el.poly) && el.poly.length >= 3) ? el.poly : null; }
+export function polyAreaMm2(poly) {
+  let a = 0; const pts = Array.isArray(poly) ? poly : [];
+  for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += (Number(p[0]) || 0) * (Number(q[1]) || 0) - (Number(q[0]) || 0) * (Number(p[1]) || 0); }
+  return Math.abs(a) / 2;
+}
+export function elAreaMm2(el) { const poly = polyOutline(el); if (poly) return polyAreaMm2(poly); return Math.max(0, Number(el && el.width) || 0) * Math.max(0, Number(el && el.height) || 0); }
+export function elAreaM2(el) { return elAreaMm2(el) / 1000000; }
+export function elMassKg(el) { const t = Number(el && (el.thickness != null ? el.thickness : el.depth)) || 0; return elAreaM2(el) * (t / 1000) * BOARD_DENSITY_KG_M3; }
+function polyInfoText(r) { return t('bom.polyInfo').replace('{n}', String(r.polyVerts || 0)).replace('{a}', String(store.round(Number(r.area) || 0, 3))).replace('{m}', String(store.round(Number(r.massKg) || 0, 2))); }
 
 function runnerLabel(r) {
   return drawerSystemFor({ runner: r.id }).name + ' ' + r.length + ' mm';
@@ -37,6 +109,7 @@ function furnitureLabel(el) {
 const CARGO_HW_WIDTHS = [150, 200, 250, 300, 400, 500, 600];
 function cargoHardwareKey(gid, info) {
   const inf = (info && info.get(gid)) || {};
+  if (inf.tall) return 'cargoTall'; // S671: cargo pełnej wysokości (mebel pod schody)
   if (inf.maxima) return 'cargoMaxima';
   let w = Math.round(Number(inf.width) || 0);
   if (!w) {
@@ -68,14 +141,34 @@ function frontSuffix(el) {
   const st = normalizeFrontStyle(el.frontStyle);
   if (st === 'shaker') parts.push(hwVars('front.bom.shaker', { frame: SHAKER_FRAME, recess: SHAKER_RECESS }));
   else if (st === 'milled') parts.push(hwVars('front.bom.milled', { profile: t('front.profile.' + normalizeFrontProfile(el.frontProfile)) }));
+  else if (st === 'ramiak') parts.push(hwVars('front.bom.ramiak', { frame: RAMIAK_FRAME, panel: RAMIAK_PANEL_T }));
+  const edge = normalizeFrontEdge(el.frontEdge);
+  if (edge !== 'straight') parts.push(hwVars('front.bom.machine', { edge: t('front.edge.' + edge) }));
   if (el.finish === 'mat' || el.finish === 'gloss') parts.push(t(el.finish === 'gloss' ? 'front.finish.gloss' : 'front.finish.mat'));
   return parts.length ? ' — ' + parts.join(', ') : '';
+}
+// S620: orientacyjny koszt obróbki frontu (frezowanie krawędzi 45°/R2/R5, pole MDF, rama ramiaka).
+function frontMachiningCost(el) {
+  if (!el || el.glassFront) return 0;
+  if (el.type !== 'door' && el.type !== 'panel' && el.type !== 'drawer') return 0;
+  const st = normalizeFrontStyle(el.frontStyle), edge = normalizeFrontEdge(el.frontEdge);
+  const w = Number(el.width) || 0, h = Number(el.height) || 0;
+  const perimM = (2 * (w + h)) / 1000, areaM2 = (w * h) / 1e6;
+  let c = 0;
+  if (edge === 'chamfer45') c += perimM * 24;
+  else if (edge === 'round2') c += perimM * 18;
+  else if (edge === 'round5') c += perimM * 32;
+  if (st === 'milled') c += areaM2 * 140 + perimM * 10;
+  else if (st === 'ramiak') c += areaM2 * 90;
+  else if (st === 'shaker') c += areaM2 * 70;
+  return Math.round(c * 100) / 100;
 }
 
 export function computeBOM(scope) {
   const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
+  const handleMode = store.getEffectiveHandleMode ? store.getEffectiveHandleMode() : (store.state && store.state.handleMode); // S387 + S603
   const rows = [];
-  const hardware = { confirmat: 0, eccentric: 0, through: 0, hinge: 0, flapHinge: 0, suspension: 0, legs: 0, gasLift: 0, liftStrut: 0, aventosHk: 0, aventosHl: 0, aventosHf: 0, ociekacz: 0, reling: 0, grilleK1: 0, grilleK2: 0, grilleK3: 0, lockSiso: 0, lockGtv: 0, lockMaster: 0, latch: 0, bumper: 0, runnerScrew: 0, dowel: 0, shelfPin: 0 };
+  const hardware = { confirmat: 0, eccentric: 0, through: 0, hinge: 0, flapHinge: 0, suspension: 0, suspensionRail: 0, wallPlug: 0, wallScrew: 0, legs: 0, gasLift: 0, liftStrut: 0, aventosHk: 0, aventosHl: 0, aventosHf: 0, ociekacz: 0, reling: 0, grilleK1: 0, grilleK2: 0, grilleK3: 0, lockSiso: 0, lockGtv: 0, lockMaster: 0, latch: 0, bumper: 0, runnerScrew: 0, dowel: 0, shelfPin: 0 };
   const liftGroups = new Set();
   const eccVariants = new Map();
   const addEccVariant = (vid, cnt) => { const id = eccentricVariant(vid).id; eccVariants.set(id, (eccVariants.get(id) || 0) + cnt); };
@@ -93,20 +186,37 @@ export function computeBOM(scope) {
   const cargoInfo = new Map();
   const wasteInfo = new Map();
   const handleMap = new Map();
+  const handleCutMap = new Map(); // S561: suma długości odcinków UKW-5 (rozliczenie wg mb)
   const hingeMap = new Map();
   let nr = 0;
   let nAgd = 0;
   let nInst = 0;
+  const mechRowGroups = new Set(); const MECH_APP = { carousel: 'karuzela34', lemans: 'lemans', lemans2: 'lemans', 'magic-corner': 'magicCorner', 'magic2-rear': 'magicCorner', 'magic-front': 'magicCorner', 'magic2-front': 'magicCorner' };
+  // S582 (K-12): osobne SKU/ceny mechanizmow 128x60 zamiast mylacego '900'
+  const mechSizeMap = new Map();
+  const mechSizeForGroup = (gid, el) => {
+    if (mechSizeMap.has(gid)) return mechSizeMap.get(gid);
+    const g = (store.state.groups || []).find((x) => x && x.id === gid);
+    const kind = g ? ((g.assembly && g.assembly.kind) || g.kitchenKind || '') : '';
+    let sz;
+    if (/^szafka-narozna-128/.test(kind)) sz = '128';
+    else if (/^szafka-narozna$/.test(kind)) sz = '900';
+    else sz = (el && Math.max(Number(el.width) || 0, Number(el.depth) || 0) <= 600) ? '128' : '900';
+    mechSizeMap.set(gid, sz);
+    return sz;
+  };
   store.state.elements.forEach((el) => {
     if (scopeSet && !scopeSet.has(el.id)) return;
+    if (isDecorFurniture(el)) return; // S599: stół/krzesła/dekoracje ruchome — bez BOM, okuć i wyceny materiału
     const md = store.materialDef(el.materialId);
     const matName = md ? md.name : '?';
     const furn = furnitureLabel(el);
-    if ((el.type === 'panel' || el.type === 'door') && !el.light) {
+    if ((el.type === 'panel' || el.type === 'door') && !el.light && !el.softPanel) { // S416: tkaniny (materac/kołdra/poduszka) poza listą cięcia
       // S178: półka na bolcach podpółkowych — 4 szt. (2 na każdy bok) na półkę
       if (isShelfPanel(el)) hardware.shelfPin += 4;
       const edges = [];
-      const eb = el.edgeBanding || {};
+      // S566 (K-13): blat z profilem kamienia/faza/R (noEdgeBands) — bez okleiny w BOM i wycenie.
+      const eb = el.noEdgeBands ? {} : (el.edgeBanding || {});
       if (eb.top) edges.push(t('p.edge.top'));
       if (eb.bottom) edges.push(t('p.edge.bottom'));
       if (eb.left) edges.push(t('p.edge.left'));
@@ -129,7 +239,41 @@ export function computeBOM(scope) {
         }
       }
       const edgeProfile = el.edgeProfile || null;
-      rows.push({ nr: 'P' + (++nr), kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name + cutSuffix + monoName + frontSuffix(el), w: el.width, h: el.height, t: el.thickness, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'panel', partIndex: 0, grainDir: store.materialHasGrain(md) ? (el.grain === 90 ? 90 : 0) : null, edgeBanding: el.edgeBanding || {}, monolith: mono, shape: mono ? (el.countertopShape || null) : null, section, joints: monojoints, jointCount: monojoints.length, edgeProfile, edgeProfileLabel: edgeProfile ? t('kt.blat.edge.' + edgeProfile) : null, backGroove: !!el.backGroove });
+      // S469: Nr/Kod spójne z etykietą i DXF (panelCode) + kolor i szerokość taśmy okleiny.
+      const rowNr = 'P' + (++nr);
+      const ebColor = resolveEdgeColor(eb, matName);
+      const ebWidth = resolveEdgeWidth(eb, el.thickness);
+      const rowCode = panelCode({ nr: rowNr, w: store.round(el.width, 1), h: store.round(el.height, 1), t: store.round(el.thickness, 1) }, { project: store.state && store.state.name });
+      // S620: ramiak = 4 listwy ramy (18 mm) + płycina MDF 6 mm — osobne pozycje BOM/rozkroju zamiast pełnej płyty.
+      const fStyleB = normalizeFrontStyle(el.frontStyle);
+      const fEdgeB = normalizeFrontEdge(el.frontEdge);
+      const machLabel = fEdgeB !== 'straight' ? t('front.edge.' + fEdgeB) : '';
+      const isRamiakFront = (el.type === 'door' || el.type === 'panel') && fStyleB === 'ramiak' && !el.glassFront;
+      if (isRamiakFront) {
+        const sp = ramiakParts(el.width, el.height, el.thickness || 18);
+        const barKeys = { left: 'front.part.frame.left', right: 'front.part.frame.right', top: 'front.part.frame.top', bottom: 'front.part.frame.bottom' };
+        const barEdges = edges.length ? edges.join(', ') : '—';
+        let firstBar = true;
+        sp.bars.forEach((b, bi) => {
+          const bNr = firstBar ? rowNr : 'P' + (++nr); firstBar = false;
+          const bCode = panelCode({ nr: bNr, w: store.round(b.w, 1), h: store.round(b.h, 1), t: store.round(el.thickness || 18, 1) }, { project: store.state && store.state.name });
+          rows.push({ nr: bNr, code: bCode, edgeColor: '', edgeWidth: '', kind: t('n.panel'), name: el.name + ' — ' + t(barKeys[b.id] || 'front.part.frame.left') + (machLabel ? ' — ' + hwVars('front.bom.machine', { edge: machLabel }) : '') + finishSuffix(el), w: store.round(b.w, 1), h: store.round(b.h, 1), t: store.round(el.thickness || 18, 1), hingeType: null, mat: matName, matId: el.materialId, grain, edges: barEdges, furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'frame', partIndex: bi, grainDir: null, edgeBanding: eb, machining: machLabel, frontEdge: fEdgeB });
+        });
+        const mdfMd = store.materialDef(RAMIAK_PANEL_MAT) || { name: 'MDF 6 mm' };
+        const pNr = 'P' + (++nr);
+        const pCode = panelCode({ nr: pNr, w: store.round(sp.panel.w, 1), h: store.round(sp.panel.h, 1), t: sp.panel.t }, { project: store.state && store.state.name });
+        rows.push({ nr: pNr, code: pCode, edgeColor: '', edgeWidth: '', kind: t('n.panel'), name: el.name + ' — ' + hwVars('front.part.mdfPanel', { t: sp.panel.t }) + finishSuffix(el), w: store.round(sp.panel.w, 1), h: store.round(sp.panel.h, 1), t: sp.panel.t, hingeType: null, mat: mdfMd.name, matId: RAMIAK_PANEL_MAT, grain: '—', edges: '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'panel', partIndex: 0, grainDir: null, edgeBanding: {}, machining: machLabel, frontEdge: fEdgeB });
+        if (md) {
+          let barArea = 0; sp.bars.forEach((b) => { barArea += (b.w * b.h) / 1e6; });
+          const bKey = md.id + '|' + (Number(el.thickness) || md.thickness);
+          if (!matMap.has(bKey)) matMap.set(bKey, { name: md.name, thickness: Number(el.thickness) || md.thickness, kind: md.kind, count: 0, area: 0, mass: 0 });
+          const bm = matMap.get(bKey); bm.count += 4; bm.area += barArea;
+          const pKey = (mdfMd.id || RAMIAK_PANEL_MAT) + '|' + sp.panel.t;
+          if (!matMap.has(pKey)) matMap.set(pKey, { name: mdfMd.name, thickness: sp.panel.t, kind: 'plain', count: 0, area: 0, mass: 0 });
+          const pm = matMap.get(pKey); pm.count += 1; pm.area += (sp.panel.w * sp.panel.h) / 1e6;
+        }
+      }
+      if (!isRamiakFront) rows.push({ nr: rowNr, code: rowCode, edgeColor: edges.length ? ebColor : '', edgeWidth: edges.length ? ebWidth : '', kind: el.type === 'door' ? (t('n.door') + ' (' + t('n.panel') + ')') : t('n.panel'), name: el.name + cutSuffix + monoName + frontSuffix(el), w: store.round(el.width, 1), h: store.round(el.height, 1), t: store.round(el.thickness, 1), hingeType: el.type === 'door' ? (el.hingeType || null) : null, mat: matName, matId: el.materialId, grain, edges: edges.length ? edges.join(', ') : '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'panel', partIndex: 0, grainDir: store.materialHasGrain(md) ? (el.grain === 90 ? 90 : 0) : null, edgeBanding: el.edgeBanding || {}, monolith: mono, shape: mono ? (el.countertopShape || null) : null, section, joints: monojoints, jointCount: monojoints.length, edgeProfile, edgeProfileLabel: edgeProfile ? t('kt.blat.edge.' + edgeProfile) : null, frontEdge: fEdgeB, frontMachining: machLabel, backGroove: !!el.backGroove, poly: !!el.poly, polyVerts: (el.poly && el.poly.length >= 3 ? el.poly.length : 0), polyKey: (Array.isArray(el.poly) && el.poly.length >= 3) ? el.poly.map((p) => Math.round((Number(p[0]) || 0) * 10) + ',' + Math.round((Number(p[1]) || 0) * 10)).join(';') : '', area: store.round(elAreaM2(el), 4), massKg: store.round(elMassKg(el), 2) });
       if (el.type === 'door') {
         const isFlap = el.doorType === 'flap' || el.hingeType === 'flap';
         if (isFlap) {
@@ -163,14 +307,17 @@ export function computeBOM(scope) {
         if (el.bumpers) hardware.bumper = (hardware.bumper || 0) + BUMPER_PER_DOOR;
         if (el.latch) hardware.latch = (hardware.latch || 0) + 1;
       }
-      if (md) {
-        const customTopT = el.isCountertop && Number(el.thickness) > 0;
-        const mKey = customTopT ? (md.id + '|' + el.thickness) : md.id;
-        const mTh = customTopT ? Number(el.thickness) : md.thickness;
-        if (!matMap.has(mKey)) matMap.set(mKey, { name: md.name, thickness: mTh, kind: md.kind, count: 0, area: 0 });
+      if (md && !isRamiakFront) {
+        // S427: grubość z elementu także dla płyt poly (np. 300 mm) — materiał 'Biała (300 mm)', nie z definicji materiału (18 mm).
+        const elT = Number(el.thickness) > 0 ? Number(el.thickness) : md.thickness;
+        const customT = (el.isCountertop || el.tableTop || !!polyOutline(el)) && elT !== Number(md.thickness);
+        const mKey = customT ? (md.id + '|' + elT) : md.id;
+        const mTh = customT ? elT : md.thickness;
+        if (!matMap.has(mKey)) matMap.set(mKey, { name: md.name, thickness: mTh, kind: md.kind, count: 0, area: 0, mass: 0 });
         const m = matMap.get(mKey);
         m.count++;
-        m.area += (el.width * el.height) / 1000000;
+        m.area += elAreaM2(el); // S427: pole rzeczywistego obrysu (poly), nie obwiedni
+        m.mass = (Number(m.mass) || 0) + elMassKg(el);
       }
     } else if (el.type === 'drawer') {
       const spec = runnerSpec(el);
@@ -184,13 +331,24 @@ export function computeBOM(scope) {
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
         let sideIdx = 0;
+        // S457: front szuflady może mieć materiał frontów (frontMaterial), a skrzynia zostaje na materiale korpusu.
+        const frontMatId = el.frontMaterial || el.materialId;
+        const frontMd = frontMatId !== el.materialId ? store.materialDef(frontMatId) : md;
         const pushPart = (kind, suffix, w, h, th, edges, part, partIndex, grainDir) => {
-          const gd = (grainDir === 0 || grainDir === 90) ? grainDir : null;
+          const isFront = part === 'front';
+          const partMd = isFront ? frontMd : md;
+          const partMatId = partMd ? partMd.id : (isFront ? frontMatId : el.materialId);
+          const partMatName = partMd ? partMd.name : matName;
+          const partGrainDir = isFront ? (store.materialHasGrain(partMd) ? store.drawerFrontGrain(el) : null) : grainDir;
+          const gd = (partGrainDir === 0 || partGrainDir === 90) ? partGrainDir : null;
           const grainLabel = gd == null ? '' : (gd === 90 ? t('p.grain.v') : t('p.grain.h'));
-          rows.push({ nr: 'P' + (++nr), kind, name: el.name + ' — ' + suffix + (suffix === 'front' ? finishSuffix(el) : ''), w: store.round(w, 1), h: store.round(h, 1), t: th, mat: matName, matId: el.materialId, grain: grainLabel, edges, runner: dsys.id, runnerLength: rLen, furniture: furn, elType: 'drawer', transform: el.transform, elId: el.id, part: part || suffix, partIndex: partIndex || 0, grainDir: gd });
-          if (md) {
-            const key = md.id + '|' + th;
-            if (!matMap.has(key)) matMap.set(key, { name: md.name, thickness: th, kind: md.kind, count: 0, area: 0 });
+          const rowNr = 'P' + (++nr);
+          const pCode = panelCode({ nr: rowNr, w: store.round(w, 1), h: store.round(h, 1), t: th }, { project: store.state && store.state.name });
+          const hasEb = hasEdgeText(edges);
+          rows.push({ nr: rowNr, code: pCode, edgeColor: hasEb ? resolveEdgeColor(el.edgeBanding || {}, partMatName) : '', edgeWidth: hasEb ? resolveEdgeWidth(el.edgeBanding || {}, th) : '', kind, name: el.name + ' — ' + suffix + (suffix === 'front' ? finishSuffix(el) : ''), w: store.round(w, 1), h: store.round(h, 1), t: th, mat: partMatName, matId: partMatId, grain: grainLabel, edges, runner: dsys.id, runnerLength: rLen, furniture: furn, elType: 'drawer', transform: el.transform, elId: el.id, part: part || suffix, partIndex: partIndex || 0, grainDir: gd });
+          if (partMd) {
+            const key = partMd.id + '|' + th;
+            if (!matMap.has(key)) matMap.set(key, { name: partMd.name, thickness: th, kind: partMd.kind, count: 0, area: 0 });
             const m = matMap.get(key);
             m.count++; m.area += (w * h) / 1000000;
           }
@@ -203,10 +361,12 @@ export function computeBOM(scope) {
         }
         pushPart(t('n.drawerBottom'), 'dno', dv.bottomW, dv.bottomD, dv.bottomT, '—', 'dno', 0);
       } else {
-        rows.push({ nr: 'P' + (++nr), kind: t('n.drawer'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: 'korpus + front · ' + dsys.name, runner: dsys.id, runnerLength: rLen, furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'whole', partIndex: 0, grainDir: null });
+        const rowNr = 'P' + (++nr);
+        rows.push({ nr: rowNr, code: panelCode({ nr: rowNr, w: store.round(el.width, 1), h: store.round(el.height, 1), t: el.depth }, { project: store.state && store.state.name }), edgeColor: resolveEdgeColor(el.edgeBanding || {}, matName), edgeWidth: resolveEdgeWidth(el.edgeBanding || {}, el.frontThickness || 18), kind: t('n.drawer'), name: el.name, w: store.round(el.width, 1), h: store.round(el.height, 1), t: el.depth, mat: (el.frontMaterial && store.materialDef(el.frontMaterial) ? store.materialDef(el.frontMaterial).name : matName), matId: (el.frontMaterial || el.materialId), grain: '', edges: 'korpus + front · ' + dsys.name, runner: dsys.id, runnerLength: rLen, furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'whole', partIndex: 0, grainDir: null });
       }
     } else if (el.type === 'frame') {
-      rows.push({ nr: 'P' + (++nr), kind: t('n.frame'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn, elType: el.type, transform: el.transform });
+      const rowNr = 'P' + (++nr);
+      rows.push({ nr: rowNr, code: panelCode({ nr: rowNr, w: store.round(el.width, 1), h: store.round(el.height, 1), t: el.depth }, { project: store.state && store.state.name }), edgeColor: '', edgeWidth: '', kind: t('n.frame'), name: el.name, w: store.round(el.width, 1), h: store.round(el.height, 1), t: el.depth, mat: matName, matId: el.materialId, grain: '', edges: '', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'frame', partIndex: 0, grainDir: null });
     } else if (isConnType(el.type)) {
       hardware[el.type] += 1;
       if (el.type === 'eccentric') addEccVariant(el.variant, 1);
@@ -214,17 +374,37 @@ export function computeBOM(scope) {
     } else if (el.type === 'leg') {
       hardware.legs += 1;
     }
-    if (el.type === 'appliance' && el.appliance === 'sink-pipes') {
+    if (el.type === 'appliance' && el.appliance === 'hanger') {
+      // S458: wieszaki szafy (akcesoria w 3D) trafiają do BOM i instrukcji — wcześniej ich tam nie było.
+      rows.push({ nr: 'I' + (++nInst), kind: t('n.hanger'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: '—', matId: el.materialId, grain: '—', edges: '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'install', partIndex: 0, grainDir: null });
+    } else if (el.type === 'appliance' && el.appliance === 'metal-frame') {
+      const mf = metalFramePlan(el);
+      const metalMeta = { variant: mf.variant, color: mf.color, profile: mf.profile, profileLabel: mf.profileLabel, profileKind: mf.profileKind, width: mf.width, depth: mf.depth, height: mf.height, size: mf.size, wall: mf.wall, meters: mf.meters, kg: mf.kg, sku: mf.sku, topThickness: mf.topThickness, frameHeight: mf.frameHeight, inset: mf.inset, railLong: mf.railLong, railShort: mf.railShort, legLen: mf.legLen, topScrews: mf.topScrews, cuts: mf.cuts, sections: mf.sections };
+      // S725: BOM jako lista cięć (90°) — belka długa / krótka / noga + przekrój; bez zbiorczego „stelaż X mb”. Punkt 0 (pierwsza pozycja) niesie plan ramy dla rysunku/instrukcji.
+      mf.cuts.forEach((cutIt, ci) => {
+        rows.push({ nr: 'I' + (++nInst), kind: t('bom.fittings'), name: t('metal.cut.' + cutIt.kind) + ' — ' + cutIt.len + ' mm (' + cutIt.angle + '°), ' + cutIt.qty + ' ' + t('bom.pieces') + ' — ' + mf.profileLabel, w: cutIt.len, h: mf.size, t: mf.size, depth: mf.size, mat: '—', matId: el.materialId, grain: '—', edges: '—', furniture: furn, elType: 'metalCut', transform: el.transform, elId: el.id, part: 'metal', partIndex: ci, grainDir: null, mechanism: ci === 0 ? 'metal-frame' : 'metal-frame-cut', metal: ci === 0 ? metalMeta : undefined, metalCut: { kind: cutIt.kind, len: cutIt.len, qty: cutIt.qty, angle: cutIt.angle } });
+      });
+      Object.keys(mf.hardware).forEach((k) => { hardware[k] = (hardware[k] || 0) + mf.hardware[k]; });
+    } else if (el.type === 'appliance' && el.appliance === 'sink-pipes') {
       rows.push({ nr: 'I' + (++nInst), kind: t('bom.install'), name: t('kt.pipesBom'), w: el.width, h: el.height, t: el.depth, mat: '—', matId: el.materialId, grain: '—', edges: '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'install', partIndex: 0, grainDir: null, install: 'sink-pipes' });
-    } else if ((el.type === 'appliance' || el.type === 'model') && el.kitchenRun && el.appliance !== 'hoker') {
-      rows.push({ nr: 'A' + (++nAgd), kind: t('bom.agd'), name: el.name, w: el.width, h: el.height, t: el.depth, mat: '—', matId: el.materialId, grain: '—', edges: '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'agd', partIndex: 0, grainDir: null });
+    } else if (el.type === 'appliance' && MECH_APP[el.appliance]) {
+      // S569: mechanizmy narozne (karuzela/LeMans/Magic) jako pozycja BOM - dawniej tylko w okuciach.
+      const mgk = el.groupId || ('el:' + el.id);
+      if (!mechRowGroups.has(mgk)) {
+        mechRowGroups.add(mgk);
+        rows.push({ nr: 'I' + (++nInst), kind: t('bom.fittings'), name: el.name, w: el.width, h: el.height, t: 0, depth: el.depth, mat: '—', matId: el.materialId, grain: '—', edges: '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'install', partIndex: 0, grainDir: null, mechanism: el.appliance });
+      }
+    } else if ((el.type === 'appliance' || el.type === 'model') && (el.kitchenRun || el.appliance === 'fridge-vent') && el.appliance !== 'hoker') {
+      rows.push({ nr: 'A' + (++nAgd), kind: t('bom.agd'), name: el.name, w: el.width, h: el.height, t: 0, depth: el.depth, mat: '—', matId: el.materialId, grain: '—', edges: '—', furniture: furn, elType: el.type, transform: el.transform, elId: el.id, part: 'agd', partIndex: 0, grainDir: null });
     }
     if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) {
-      cargoGroups.add(el.groupId);
-      const ci = cargoInfo.get(el.groupId) || {};
+      const ck = el.cargoUnit ? (el.groupId + '#' + el.cargoUnit) : el.groupId; // S671: osobny komplet cargo na każdą szafkę
+      cargoGroups.add(ck);
+      const ci = cargoInfo.get(ck) || {};
       if (el.cargoMaxima) ci.maxima = true;
+      if (el.cargoTall) ci.tall = true;
       if (Number(el.cargoWidth) > 0) ci.width = Number(el.cargoWidth);
-      cargoInfo.set(el.groupId, ci);
+      cargoInfo.set(ck, ci);
     }
     if (el.type === 'appliance' && el.appliance === 'waste-bin' && el.groupId) {
       wasteGroups.add(el.groupId);
@@ -232,33 +412,38 @@ export function computeBOM(scope) {
       if (el.wasteConfig === '2x15' || el.wasteConfig === '3x15') wi.config = el.wasteConfig;
       wasteInfo.set(el.groupId, wi);
     }
-    if (el.type === 'appliance' && el.groupId) {
-      if (el.appliance === 'carousel') carouselGroups.add(el.groupId);
-      else if (el.appliance === 'lemans' || el.appliance === 'lemans2') lemansGroups.add(el.groupId);
-      else if (el.appliance === 'magic-corner' || el.appliance === 'magic2-rear') magicGroups.add(el.groupId);
+    if (el.type === 'appliance') {
+      const mgid = el.groupId || ('el:' + el.id);
+      if (el.appliance === 'carousel' || el.appliance === 'lemans' || el.appliance === 'lemans2' || el.appliance === 'magic-corner' || el.appliance === 'magic2-rear') mechSizeForGroup(mgid, el);
+      if (el.appliance === 'carousel') carouselGroups.add(mgid);
+      else if (el.appliance === 'lemans' || el.appliance === 'lemans2') lemansGroups.add(mgid);
+      else if (el.appliance === 'magic-corner' || el.appliance === 'magic2-rear') magicGroups.add(mgid);
     }
     if (el.type === 'appliance' && el.appliance === 'dish-drainer') hardware.ociekacz += 1;
     if (el.type === 'appliance' && el.appliance === 'reling') hardware.reling += 1;
     if (el.type === 'appliance' && el.appliance === 'hoker') hardware.hoker = (hardware.hoker || 0) + 1; // S236: hokery barowe (akcesoria)
     if (el.type === 'appliance' && el.appliance === 'gas-lift') hardware.gasLift += 1; // siłownik gazowy stelaża podnoszonego (łóżko)
     if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) {
-      const hs = handleEntryFor(el);
-      if (hs.type !== 'none') handleMap.set(hs.id, (handleMap.get(hs.id) || 0) + 1);
+      const hs = handleEntryFor(el, handleMode);
+      if (hs.type !== 'none') {
+        handleMap.set(hs.id, (handleMap.get(hs.id) || 0) + 1);
+        if (hs.precise && hs.precise.cut) handleCutMap.set(hs.id, (handleCutMap.get(hs.id) || 0) + handleCutLength(hs, el));
+      }
     }
   });
   if (cargoGroups.size) cargoGroups.forEach((gid) => { const key = cargoHardwareKey(gid, cargoInfo); hardware[key] = (hardware[key] || 0) + 1; });
   if (wasteGroups.size) wasteGroups.forEach((gid) => { const key = wasteHardwareKey(gid, wasteInfo); hardware[key] = (hardware[key] || 0) + 1; });
-  // S233: mechanizmy narożne w okuciowych pozycjach BOM (Karuzela 3/4 900 / LeMans 900 / Magic corner 900)
-  if (carouselGroups.size) hardware.karuzela34 = (hardware.karuzela34 || 0) + carouselGroups.size;
-  if (lemansGroups.size) hardware.lemans = (hardware.lemans || 0) + lemansGroups.size;
-  if (magicGroups.size) hardware.magicCorner = (hardware.magicCorner || 0) + magicGroups.size;
+  // S233/S582 (K-12): mechanizmy narożne — 900x900 i osobno 128x60 (wlasne SKU i ceny)
+  if (carouselGroups.size) carouselGroups.forEach((gid) => { const k = mechSizeMap.get(gid) === '128' ? 'karuzela34_128' : 'karuzela34'; hardware[k] = (hardware[k] || 0) + 1; });
+  if (lemansGroups.size) lemansGroups.forEach((gid) => { const k = mechSizeMap.get(gid) === '128' ? 'lemans_128' : 'lemans'; hardware[k] = (hardware[k] || 0) + 1; });
+  if (magicGroups.size) magicGroups.forEach((gid) => { const k = mechSizeMap.get(gid) === '128' ? 'magicCorner_128' : 'magicCorner'; hardware[k] = (hardware[k] || 0) + 1; });
   Object.assign(hardware, lightingCounts(store.state.elements, scopeSet));
   if (!scopeSet) store.state.hardware.forEach((h) => { hardware[h.type] = (hardware[h.type] || 0) + h.count; });
   // S169: 2 kołki meblowe Ø8×30 do każdego mimośrodu (do pary z mimośrodem)
   hardware.dowel = 2 * (Number(hardware.eccentric) || 0) + (Number(hardware.dowel) || 0);
   // mapy wierceń per płyta (te same pozycje co otwory CSG w scenie 3D)
   let drillMap = {};
-  try { drillMap = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups }); } catch (e) { console.warn('drilling:', e); }
+  try { drillMap = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups, handleMode }); } catch (e) { console.warn('drilling:', e); }
   // S162: wkręty do prowadnic 4×16 — liczba 1:1 z otworami typu runner (Ø5)
   hardware.runnerScrew = countRunnerHoles(drillMap);
   rows.forEach((r) => {
@@ -273,30 +458,72 @@ export function computeBOM(scope) {
       else r.holes = d.whole || [];
     } else r.holes = d.whole || [];
   });
-  return { rows, hardware, eccentricVariants: Array.from(eccVariants.entries()), throughVariants: Array.from(throughVariants.entries()), materials: Array.from(matMap.values()), runners: sortRunners(Array.from(runnerMap.values())), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()), hinges: Array.from(hingeMap.entries()) };
+  return { rows, hardware, eccentricVariants: Array.from(eccVariants.entries()), throughVariants: Array.from(throughVariants.entries()), materials: Array.from(matMap.values()), runners: sortRunners(Array.from(runnerMap.values())), sliding: Array.from(slidingMap.entries()), handles: Array.from(handleMap.entries()), handleCuts: Array.from(handleCutMap.entries()), hinges: Array.from(hingeMap.entries()) };
 }
 
+// S431/S480: grupuje identyczne formatki (wymiary + materiał + okleina + usłojenie + kształt/łączenia) w wiersz ×N.
+// S480: scala również jednakowe formatki z różnych mebli (bez nazwy mebla w kluczu), ale zachowuje listę elIds
+// i pełne rozwinięcie pozycji (Nr + Kod z panel-ids) — spójne z rozkrojem i etykietami cięcia.
 export function groupRows(rows) {
   const map = new Map();
   rows.forEach((r) => {
-    const key = [r.kind, r.w, r.h, r.t, r.mat, r.grain, r.edges, r.furniture].join('|');
-    if (map.has(key)) map.get(key).qty++;
-    else map.set(key, Object.assign({}, r, { qty: 1 }));
+    const key = [
+      r.w, r.h, r.t, r.mat, r.matId || '', r.grain, r.grainDir == null ? '' : r.grainDir,
+      r.edges || '', r.edgeColor || '', r.edgeWidth || '', r.edgeProfile || '', r.backGroove ? 1 : 0,
+      r.elType || '', r.part || '', r.shape || '', r.section || '', (r.joints || []).join(','), r.jointCount || 0,
+      r.polyKey || '', r.monolith ? 1 : 0
+    ].join('|');
+    const piece = { nr: r.nr || '', code: r.code || '', elId: r.elId || '', name: r.name || '' };
+    const hit = map.get(key);
+    if (hit) {
+      hit.qty++;
+      if (hit.names.indexOf(r.name) < 0) { hit.names.push(r.name); hit.name = hit.names.join(' / '); }
+      if (r.code && hit.codes.indexOf(r.code) < 0) hit.codes.push(r.code);
+      if (r.nr) hit.nrs.push(r.nr);
+      if (r.elId && hit.elIds.indexOf(r.elId) < 0) hit.elIds.push(r.elId);
+      hit.items.push(piece);
+    } else {
+      map.set(key, Object.assign({}, r, {
+        qty: 1, names: [r.name],
+        codes: r.code ? [r.code] : [],
+        nrs: r.nr ? [r.nr] : [],
+        elIds: r.elId ? [r.elId] : [],
+        items: [piece]
+      }));
+    }
   });
-  return Array.from(map.values());
+  return Array.from(map.values()).map((r) => {
+    delete r.names;
+    if (r.codes && r.codes.length) r.code = r.codes.length > 1 ? (r.codes[0] + ' …') : r.codes[0];
+    return r;
+  });
+}
+// S431: domyślnie grupuj identyczne płyty (×N) w liście/HTML/tekście/CSV; false = widok per-sztuka.
+function rowsGrouped(r, grouped) { return grouped === false ? r.rows : groupRows(r.rows); }
+
+// S467: audyt wierceń dla zakresu BOM (wszystko albo zaznaczenie).
+function drillAuditForScope(scope) {
+  const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
+  const els = (store.state.elements || []).filter((e) => e && (!scopeSet || scopeSet.has(e.id)));
+  try { return drillAudit(els); } catch (e) { return { issues: [], holes: 0, warnings: 0, counts: { holes: 0, warnings: 0, dowelMissing: 0, dowelConnectors: 0, throughClipped: 0, nearEdge: 0 } }; }
 }
 
-export function bomHTML(grouped, scope) {
+export function bomHTML(grouped, scope, opts) {
+  const grp = grouped !== false;
   const r = computeBOM(scope);
-  const rows = grouped ? groupRows(r.rows) : r.rows;
+  const rows = rowsGrouped(r, grouped);
   if (!rows.length) return '<p>' + t('bom.empty') + '</p>';
-  let html = '<table class="bom"><thead><tr><th>Nr</th>';
-  if (grouped) html += '<th>' + t('bom.qty') + '</th>';
+  let html = docHeaderHTML(scope, opts) + '<p class="bom-audit" style="margin:0 0 8px;opacity:.85">🔎 ' + store.escapeHtml(drillAuditSummary(drillAuditForScope(scope))) + '</p>';
+  html += '<table class="bom"><thead><tr><th>Nr</th>';
+  if (grp) html += '<th>' + t('bom.qty') + '</th>';
   html += '<th>' + t('bom.element') + '</th><th>' + t('bom.name') + '</th><th>' + t('bom.furniture') + '</th><th>' + t('bom.width') + '</th><th>' + t('bom.height') + '</th><th>' + t('bom.thickness') + '</th><th>' + t('bom.material') + '</th><th>' + t('bom.grain') + '</th><th>' + t('bom.edges') + '</th></tr></thead><tbody>';
   rows.forEach((x) => {
-    html += '<tr><td>' + (x.nr || '—') + '</td>';
-    if (grouped) html += '<td>' + (x.qty || 1) + '</td>';
-    html += '<td>' + store.escapeHtml(x.kind) + '</td><td>' + store.escapeHtml(x.name) + '</td><td>' + store.escapeHtml(x.furniture) + '</td><td>' + x.w + '</td><td>' + x.h + '</td><td>' + x.t + '</td><td>' + store.escapeHtml(x.mat) + '</td><td>' + (x.grain || '—') + '</td><td>' + store.escapeHtml(x.edges || '') + '</td></tr>';
+    const gi = (grp && (x.qty || 1) > 1 && Array.isArray(x.items)) ? x.items : [];
+    const eids = Array.isArray(x.elIds) ? x.elIds : (x.elId ? [x.elId] : []);
+    const mtxt = gi.map((it) => (it.nr || '') + ' · ' + (it.elId || '') + (it.code ? ' · ' + it.code : '')).join(' | ');
+    html += '<tr' + (eids.length > 1 ? ' data-el-ids="' + store.escapeHtml(eids.join(',')) + '" title="' + store.escapeHtml(mtxt) + '"' : '') + '><td>' + (x.nr || '—') + (x.code ? ' <small class="bom-code">' + store.escapeHtml(x.code) + '</small>' : '') + '</td>';
+    if (grp) html += '<td>' + (x.qty || 1) + '</td>';
+    html += '<td>' + store.escapeHtml(x.kind) + '</td><td>' + store.escapeHtml(x.name) + (gi.length ? ' <small class="bom-elids">' + store.escapeHtml(gi.map((it) => (it.nr || '') + ':' + (it.elId || '') + (it.code ? ':' + it.code : '')).join(', ')) + '</small>' : '') + (x.poly ? ' <small>' + store.escapeHtml(polyInfoText(x)) + '</small>' : '') + '</td><td>' + store.escapeHtml(x.furniture) + '</td><td>' + x.w + '</td><td>' + x.h + '</td><td>' + rowDimT(x) + '</td><td>' + store.escapeHtml(x.mat) + '</td><td>' + (x.grain || '—') + '</td><td>' + store.escapeHtml(x.edges || '') + (x.edgeColor ? ' · ' + store.escapeHtml(x.edgeColor) + ' ' + x.edgeWidth + ' mm' : '') + '</td></tr>';
   });
   html += '</tbody></table>';
 
@@ -305,7 +532,7 @@ export function bomHTML(grouped, scope) {
   Object.keys(r.hardware).forEach((k) => {
     if (!(r.hardware[k] > 0)) return;
     const sku = hardwareSku(k);
-    hw.push(t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces') + skuTag(sku));
+    hw.push(t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t(isMetalMbKey(k) ? 'bom.unit.mb' : 'bom.pieces') + skuTag(sku));
   });
   if (r.eccentricVariants && r.eccentricVariants.length) hw.push(t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt + ' ' + t('bom.pieces') + skuTag(eccentricSku(id)); }).join(', '));
   if (r.throughVariants && r.throughVariants.length) hw.push(t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt + ' ' + t('bom.pieces') + skuTag(throughSku(id)); }).join(', '));
@@ -316,27 +543,30 @@ export function bomHTML(grouped, scope) {
   html += '<h3 style="margin-top:16px">' + t('bom.fittings') + '</h3><p>' + (hw.length ? hw.join(' &nbsp;•&nbsp; ') : t('bom.none')) + '</p>';
 
   if (r.materials.length) {
-    html += '<h3>' + t('bom.materials') + '</h3><table class="bom"><thead><tr><th>' + t('bom.material') + '</th><th>' + t('bom.type') + '</th><th>' + t('bom.thickness') + '</th><th>' + t('bom.boardCount') + '</th><th>' + t('bom.area') + '</th></tr></thead><tbody>';
+    html += '<h3>' + t('bom.materials') + '</h3><table class="bom"><thead><tr><th>' + t('bom.material') + '</th><th>' + t('bom.type') + '</th><th>' + t('bom.thickness') + '</th><th>' + t('bom.boardCount') + '</th><th>' + t('bom.area') + '</th><th>' + t('bom.mass') + '</th></tr></thead><tbody>';
     r.materials.forEach((m) => {
-      html += '<tr><td>' + store.escapeHtml(m.name) + '</td><td>' + (m.kind === 'wood' ? t('bom.wood') : t('bom.plain')) + '</td><td>' + m.thickness + '</td><td>' + m.count + '</td><td>' + store.round(m.area, 3) + '</td></tr>';
+      html += '<tr><td>' + store.escapeHtml(m.name) + '</td><td>' + (m.kind === 'wood' ? t('bom.wood') : t('bom.plain')) + '</td><td>' + m.thickness + '</td><td>' + m.count + '</td><td>' + store.round(m.area, 3) + '</td><td>' + store.round(m.mass || 0, 2) + '</td></tr>';
     });
     html += '</tbody></table>';
   }
   return html;
 }
 
-export function bomText(grouped, scope) {
+export function bomText(grouped, scope, opts) {
+  const grp = grouped !== false;
   const r = computeBOM(scope);
-  const rows = grouped ? groupRows(r.rows) : r.rows;
-  const L = [t('bom.titleText') + store.state.name, ''];
+  const rows = rowsGrouped(r, grouped);
+  const dm = documentMeta(scope, opts);
+  const L = [t('doc.document') + ': ' + dm.note, (dm.company ? t('doc.company') + ': ' + dm.company : ''), t('doc.date') + ': ' + dm.date + ' | ' + t('doc.version') + ': ' + dm.version + ' | ' + t('doc.audience') + ': ' + t(dm.mode === 'workshop' ? 'doc.mode.workshop' : 'doc.mode.client'), t('bom.titleText') + store.state.name, drillAuditSummary(drillAuditForScope(scope)), ''];
   rows.forEach((x) => {
-    const q = grouped ? ' [' + (x.qty || 1) + '×]' : '';
-    L.push(x.kind + ': ' + x.name + ' — ' + x.w + ' x ' + x.h + ' x ' + x.t + ' mm | ' + x.mat + ' | ' + x.furniture + ' | ' + t('bom.grainLabel') + ': ' + (x.grain || '—') + ' | ' + t('bom.edgesLabel') + ': ' + (x.edges || '—') + q);
+    const q = grp && (x.qty || 1) > 1 ? ' ×' + x.qty : '';
+    const xInfo = grp && (x.qty || 1) > 1 && Array.isArray(x.items) && x.items.length ? ' | ' + t('bom.elIds') + ': ' + x.items.map((it) => (it.nr || '') + '=' + (it.elId || '') + (it.code ? ' (' + it.code + ')' : '')).join(', ') : '';
+    L.push(x.kind + ': ' + x.name + q + ' — ' + x.w + ' x ' + x.h + ' x ' + rowDimT(x) + ' mm | ' + x.mat + ' | ' + x.furniture + ' | ' + t('bom.grainLabel') + ': ' + (x.grain || '—') + ' | ' + t('bom.edgesLabel') + ': ' + (x.edges || '—') + (x.edgeColor ? ' (' + x.edgeColor + ' ' + x.edgeWidth + ' mm)' : '') + (x.code ? ' | ' + t('bom.code') + ': ' + x.code : '') + (x.poly ? ' | ' + polyInfoText(x) : '') + xInfo);
   });
   L.push('');
   L.push(t('bom.fittings') + ':');
   const skuTxt = (sku) => (sku ? ' [SKU: ' + sku + ']' : '');
-  Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push('  ' + t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t('bom.pieces') + skuTxt(hardwareSku(k))); });
+  Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push('  ' + t('hw.' + k) + ': ' + r.hardware[k] + ' ' + t(isMetalMbKey(k) ? 'bom.unit.mb' : 'bom.pieces') + skuTxt(hardwareSku(k))); });
   if (r.eccentricVariants && r.eccentricVariants.length) L.push('  ' + t('bom.eccVariants') + ': ' + r.eccentricVariants.map(([id, cnt]) => { const v = eccentricVariant(id); return 'Ø' + v.camDia + '×' + v.boltLen + ' mm: ' + cnt + skuTxt(eccentricSku(id)); }).join(', '));
   if (r.throughVariants && r.throughVariants.length) L.push('  ' + t('bom.throughVariants') + ': ' + r.throughVariants.map(([id, cnt]) => { const v = throughVariant(id); return 'M' + v.boltDia + '×' + v.length + ' mm: ' + cnt + skuTxt(throughSku(id)); }).join(', '));
   if (r.hinges && r.hinges.length) (r.hinges).forEach(([id, cnt]) => { const m = pricing.hingeModel(id); L.push('  ' + t('bom.hinges') + ': ' + cnt + ' ' + t('bom.pieces') + ' ' + m.name + skuTxt(hingeSku(m))); });
@@ -346,18 +576,25 @@ export function bomText(grouped, scope) {
   if (r.materials.length) {
     L.push('');
     L.push(t('bom.materials') + ':');
-    r.materials.forEach((m) => L.push('  ' + m.name + ' (' + m.thickness + ' mm): ' + m.count + ' ' + t('bom.boardCount').toLowerCase() + ', ' + store.round(m.area, 3) + ' m²'));
+    r.materials.forEach((m) => L.push('  ' + m.name + ' (' + m.thickness + ' mm): ' + m.count + ' ' + t('bom.boardCount').toLowerCase() + ', ' + store.round(m.area, 3) + ' m², ' + store.round(m.mass || 0, 2) + ' kg'));
   }
   return L.join('\n');
 }
 
-export function bomCSV(grouped, scope) {
+export function bomCSV(grouped, scope, opts) {
+  const grp = grouped !== false;
   const r = computeBOM(scope);
-  const rows = grouped ? groupRows(r.rows) : r.rows;
-  const L = ['Ilosc;Element;Nazwa;Mebel;Szerokosc;Wysokosc;Grubosc;Material;Uslojenie;Okleina'];
-  rows.forEach((x) => { L.push([grouped ? (x.qty || 1) : 1, x.kind, x.name, x.furniture, x.w, x.h, x.t, x.mat, x.grain, x.edges].join(';')); });
+  const rows = rowsGrouped(r, grouped);
+  const dm = documentMeta(scope, opts);
+  const L = docHeaderCSV(scope, opts).concat(['', boardCsvHeader(grp, dm)]);
+  rows.forEach((x) => {
+    const ids = Array.isArray(x.elIds) ? x.elIds : (x.elId ? [x.elId] : []);
+    const nrs = Array.isArray(x.nrs) ? x.nrs : (x.nr ? [x.nr] : []);
+    const codes = Array.isArray(x.codes) ? x.codes : (x.code ? [x.code] : []);
+    L.push([grp ? (x.qty || 1) : 1, x.kind, x.name, x.furniture, x.w, x.h, rowDimT(x), x.mat, x.grain, x.edges, x.poly ? 'tak' : '', x.poly ? x.polyVerts : '', x.poly ? store.round(x.area, 4) : '', x.poly ? store.round(x.massKg, 2) : '', x.code || '', x.edgeColor || '', x.edgeWidth || ''].concat(grp ? [ids.join(', '), nrs.join(', '), codes.join(', ')] : []).join(';'));
+  });
   L.push('');
-  L.push('Okucia;Ilosc;SKU');
+  L.push(dm.mode === 'client' ? t('doc.csv.fittings') : 'Okucia;Ilosc;SKU');
   Object.keys(r.hardware).forEach((k) => { if (r.hardware[k] > 0) L.push(store.HW_NAMES[k] + ';' + r.hardware[k] + ';' + hardwareSku(k)); });
   (r.eccentricVariants || []).forEach(([id, cnt]) => { const v = eccentricVariant(id); L.push(t('bom.eccVariants') + ' Ø' + v.camDia + '×' + v.boltLen + ' mm;' + cnt + ';' + eccentricSku(id)); });
   (r.throughVariants || []).forEach(([id, cnt]) => { const v = throughVariant(id); L.push(t('bom.throughVariants') + ' M' + v.boltDia + '×' + v.length + ' mm;' + cnt + ';' + throughSku(id)); });
@@ -365,10 +602,18 @@ export function bomCSV(grouped, scope) {
   (r.runners || []).forEach((x) => L.push(runnerLabel(x) + ';' + x.count + ';' + runnerSku(x.id, x.length)));
   (r.sliding || []).forEach(([id, cnt]) => L.push(slidingSystemById(id).name + ';' + cnt + ';' + slidingSku(id)));
   (r.handles || []).forEach(([id, cnt]) => L.push(handleById(id).name + ';' + cnt + ';' + handleSku(id)));
+  // S467: nagłówek + wiersz audytu wierceń (licznik otworów i ostrzeżeń: kołki / przelotowe / krawędź).
+  const da = drillAuditForScope(scope);
+  const dc = da.counts || {};
+  L.push('');
+  L.push(dm.mode === 'client' ? t('doc.csv.audit') : 'Audyt wiercen;Otwory;Ostrzezenia;Kolek mimosrodu;Przelotowe przyciete;Otwory przy krawedzi');
+  L.push(['', da.holes || 0, da.warnings || 0, dc.dowelMissing || 0, dc.throughClipped || 0, dc.nearEdge || 0].join(';'));
   return L.join('\n');
 }
 
+function rowDimT(x) { return x && x.depth != null ? x.depth : x.t; }
 function edgeLenMm(el) {
+  if (el.noEdgeBands) return 0;
   if ((el.type === 'panel' || el.type === 'door') && !el.light) {
     const eb = el.edgeBanding || {};
     const w = Number(el.width) || 0, h = Number(el.height) || 0;
@@ -419,14 +664,19 @@ function countRunnerHoles(drillMap) {
   return n;
 }
 
-export function pricingTotals(scope) {
+// S349: opts.labor === false liczy wycenę bez robocizny (DIY) — domyślnie robocizna włączona.
+export function pricingTotals(scope, opts) {
+  const o = opts || {};
+  const laborOff = o.labor === false;
   const scopeSet = store.scopeIds ? store.scopeIds(scope) : null;
+  const handleMode = store.getEffectiveHandleMode ? store.getEffectiveHandleMode() : (store.state && store.state.handleMode); // S387 + S603
   let matCost = 0;
   let hingeCost = 0;
   let runnerCost = 0;
   let slidingCost = 0;
   let handleCost = 0;
-  const hw = { confirmat: 0, eccentric: 0, through: 0, flapHinge: 0, suspension: 0, legs: 0, gasLift: 0, liftStrut: 0, aventosHk: 0, aventosHl: 0, aventosHf: 0, ociekacz: 0, reling: 0, grilleK1: 0, grilleK2: 0, grilleK3: 0, lockSiso: 0, lockGtv: 0, lockMaster: 0, latch: 0, bumper: 0, runnerScrew: 0, dowel: 0, shelfPin: 0 };
+  let machiningCost = 0; // S620: obróbka frontów (fazowanie/zaokrąglenie krawędzi, frezowanie pola, rama ramiaka)
+  const hw = { confirmat: 0, eccentric: 0, through: 0, flapHinge: 0, suspension: 0, suspensionRail: 0, wallPlug: 0, wallScrew: 0, legs: 0, gasLift: 0, liftStrut: 0, aventosHk: 0, aventosHl: 0, aventosHf: 0, ociekacz: 0, reling: 0, grilleK1: 0, grilleK2: 0, grilleK3: 0, lockSiso: 0, lockGtv: 0, lockMaster: 0, latch: 0, bumper: 0, runnerScrew: 0, dowel: 0, shelfPin: 0 };
   const liftGroupsP = new Set();
   const lightCountsP = lightingCounts(store.state.elements, scopeSet);
   Object.assign(hw, lightCountsP);
@@ -467,12 +717,25 @@ export function pricingTotals(scope) {
   const runnerCnt = new Map();
   const slidingCnt = new Map();
   const handleCnt = new Map();
+  const handleCutCnt = new Map();
   const runnerMapP = new Map();
   const cargoGroupsP = new Set();
   const wasteGroupsP = new Set();
   const carouselGroupsP = new Set();
   const lemansGroupsP = new Set();
   const magicGroupsP = new Set();
+  const mechSizeMapP = new Map();
+  const mechSizeForGroupP = (gid, el) => {
+    if (mechSizeMapP.has(gid)) return mechSizeMapP.get(gid);
+    const g = (store.state.groups || []).find((x) => x && x.id === gid);
+    const kind = g ? ((g.assembly && g.assembly.kind) || g.kitchenKind || '') : '';
+    let sz;
+    if (/^szafka-narozna-128/.test(kind)) sz = '128';
+    else if (/^szafka-narozna$/.test(kind)) sz = '900';
+    else sz = (el && Math.max(Number(el.width) || 0, Number(el.depth) || 0) <= 600) ? '128' : '900';
+    mechSizeMapP.set(gid, sz);
+    return sz;
+  };
   const cargoInfoP = new Map();
   const wasteInfoP = new Map();
   // Koszt bezpośredni per mebel (klucz: groupId; '' = luźne elementy/wspólne).
@@ -499,30 +762,57 @@ export function pricingTotals(scope) {
   let edgeMm = 0;
   store.state.elements.forEach((el) => {
     if (scopeSet && !scopeSet.has(el.id)) return;
+    if (isDecorFurniture(el)) return; // S599: dekoracje ruchome poza wyceną materiału/okuć
     const md = store.materialDef(el.materialId);
     if (md && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0 && !el.light) {
-      const area = ((el.width || 0) * (el.height || 0)) / 1e6;
-      const matAmt = area * pricing.boardPriceM2(md);
-      matCost += matAmt;
-      addGroupCost(el.groupId, matAmt);
-      addMatItem(md, el.type === 'drawer' ? (el.frontThickness || md.thickness) : (el.thickness || md.thickness), area);
-      panelCount++;
-      addPanel(el.groupId, 1);
-      const elEdge = edgeLenMm(el);
-      edgeMm += elEdge;
-      addEdge(el.groupId, elEdge);
-      // S178: 4 bolce podpółkowe na półkę (koszt w cenie okuć)
-      if (isShelfPanel(el)) {
-        hw.shelfPin += 4;
-        addGroupCost(el.groupId, 4 * (pricing.PRICES.hardware.shelfPin || 0));
+      const isRamiakP = (el.type === 'door' || el.type === 'panel') && normalizeFrontStyle(el.frontStyle) === 'ramiak' && !el.glassFront;
+      if (isRamiakP) {
+        // S620: ramiak — materiał ramy (4 listwy z płyty frontu) + płycina MDF 6 mm osobno.
+        const sp = ramiakParts(el.width, el.height, el.thickness || 18);
+        let barArea = 0; sp.bars.forEach((b) => { barArea += (b.w * b.h) / 1e6; });
+        const paneArea = (sp.panel.w * sp.panel.h) / 1e6;
+        const barAmt = barArea * pricing.boardPriceM2(md);
+        const mdfMd = store.materialDef(RAMIAK_PANEL_MAT);
+        const panAmt = mdfMd ? paneArea * pricing.boardPriceM2(mdfMd) : 0;
+        matCost += barAmt + panAmt;
+        addGroupCost(el.groupId, barAmt + panAmt);
+        addMatItem(md, el.thickness || md.thickness, barArea);
+        if (mdfMd) addMatItem(mdfMd, sp.panel.t, paneArea);
+        panelCount += 5;
+        addPanel(el.groupId, 5);
+        const elEdge = edgeLenMm(el);
+        edgeMm += elEdge;
+        addEdge(el.groupId, elEdge);
+      } else {
+        const area = elAreaM2(el); // S427: poly liczy pole obrysu, nie obwiedni
+        const matAmt = area * pricing.boardPriceM2(md);
+        matCost += matAmt;
+        addGroupCost(el.groupId, matAmt);
+        addMatItem(md, el.type === 'drawer' ? (el.frontThickness || md.thickness) : (el.thickness || md.thickness), area);
+        panelCount++;
+        addPanel(el.groupId, 1);
+        const elEdge = edgeLenMm(el);
+        edgeMm += elEdge;
+        addEdge(el.groupId, elEdge);
+        // S178: 4 bolce podpółkowe na półkę (koszt w cenie okuć)
+        if (isShelfPanel(el)) {
+          hw.shelfPin += 4;
+          addGroupCost(el.groupId, 4 * (pricing.PRICES.hardware.shelfPin || 0));
+        }
       }
     }
+    {
+      const machAmt = frontMachiningCost(el);
+      if (machAmt > 0) { machiningCost += machAmt; addGroupCost(el.groupId, machAmt); }
+    }
     if (el.type === 'appliance' && el.appliance === 'cargo-basket' && el.groupId) {
-      cargoGroupsP.add(el.groupId);
-      const ci = cargoInfoP.get(el.groupId) || {};
+      const ckP = el.cargoUnit ? (el.groupId + '#' + el.cargoUnit) : el.groupId; // S671
+      cargoGroupsP.add(ckP);
+      const ci = cargoInfoP.get(ckP) || {};
       if (el.cargoMaxima) ci.maxima = true;
+      if (el.cargoTall) ci.tall = true;
       if (Number(el.cargoWidth) > 0) ci.width = Number(el.cargoWidth);
-      cargoInfoP.set(el.groupId, ci);
+      cargoInfoP.set(ckP, ci);
     }
     if (el.type === 'appliance' && el.appliance === 'waste-bin' && el.groupId) {
       wasteGroupsP.add(el.groupId);
@@ -530,21 +820,30 @@ export function pricingTotals(scope) {
       if (el.wasteConfig === '2x15' || el.wasteConfig === '3x15') wi.config = el.wasteConfig;
       wasteInfoP.set(el.groupId, wi);
     }
-    if (el.type === 'appliance' && el.groupId) {
-      if (el.appliance === 'carousel') carouselGroupsP.add(el.groupId);
-      else if (el.appliance === 'lemans' || el.appliance === 'lemans2') lemansGroupsP.add(el.groupId);
-      else if (el.appliance === 'magic-corner' || el.appliance === 'magic2-rear') magicGroupsP.add(el.groupId);
+    if (el.type === 'appliance' && el.appliance === 'metal-frame') {
+      const mfP = metalFramePlan(el);
+      Object.keys(mfP.hardware).forEach((k) => { const qty = mfP.hardware[k]; hw[k] = (hw[k] || 0) + qty; addGroupCost(el.groupId, qty * (pricing.PRICES.hardware[k] || 0)); });
+    }
+    if (el.type === 'appliance') {
+      const mgid = el.groupId || ('el:' + el.id);
+      if (el.appliance === 'carousel' || el.appliance === 'lemans' || el.appliance === 'lemans2' || el.appliance === 'magic-corner' || el.appliance === 'magic2-rear') mechSizeForGroupP(mgid, el);
+      if (el.appliance === 'carousel') carouselGroupsP.add(mgid);
+      else if (el.appliance === 'lemans' || el.appliance === 'lemans2') lemansGroupsP.add(mgid);
+      else if (el.appliance === 'magic-corner' || el.appliance === 'magic2-rear') magicGroupsP.add(mgid);
     }
     if (el.type === 'appliance' && el.appliance === 'dish-drainer') { hw.ociekacz += 1; addGroupCost(el.groupId, pricing.PRICES.hardware.ociekacz || 0); }
     if (el.type === 'appliance' && el.appliance === 'reling') { hw.reling += 1; addGroupCost(el.groupId, pricing.PRICES.hardware.reling || 0); }
     if (el.type === 'appliance' && el.appliance === 'hoker') { hw.hoker = (hw.hoker || 0) + 1; addGroupCost(el.groupId, pricing.PRICES.hardware.hoker || 0); } // S236: hokery barowe
     if (el.type === 'appliance' && el.appliance === 'gas-lift') { hw.gasLift += 1; addGroupCost(el.groupId, pricing.PRICES.hardware.gasLift || 0); } // siłownik gazowy stelaża podnoszonego (łóżko)
     if (el.handle !== false && ((el.type === 'door' && el.doorType !== 'sliding') || el.type === 'drawer')) {
-      const hs = handleEntryFor(el);
-      const handleAmt = pricing.handlePrice(hs) || 0;
-      handleCost += handleAmt;
-      addGroupCost(el.groupId, handleAmt);
-      handleCnt.set(hs.id, (handleCnt.get(hs.id) || 0) + 1);
+      const hs = handleEntryFor(el, handleMode);
+      if (hs.type !== 'none') {
+        const handleAmt = pricing.handlePrice(hs, el) || 0;
+        handleCost += handleAmt;
+        addGroupCost(el.groupId, handleAmt);
+        handleCnt.set(hs.id, (handleCnt.get(hs.id) || 0) + 1);
+        if (hs.precise && hs.precise.cut) handleCutCnt.set(hs.id, (handleCutCnt.get(hs.id) || 0) + handleCutLength(hs, el));
+      }
     }
     if (el.type === 'confirmat') { hw.confirmat++; addGroupCost(el.groupId, pricing.PRICES.hardware.confirmat || 0); }
     else if (el.type === 'eccentric') addEcc(1, el.variant, el.groupId);
@@ -648,12 +947,15 @@ export function pricingTotals(scope) {
   // S233: mechanizmy narożne — 1 kpl. na grupę
   [[carouselGroupsP, 'karuzela34'], [lemansGroupsP, 'lemans'], [magicGroupsP, 'magicCorner']].forEach(([grp, key]) => {
     if (!grp.size) return;
-    hw[key] = (hw[key] || 0) + grp.size;
-    grp.forEach((gid) => addGroupCost(gid, pricing.PRICES.hardware[key] || 0));
+    grp.forEach((gid) => {
+      const k = mechSizeMapP.get(gid) === '128' ? key + '_128' : key;
+      hw[k] = (hw[k] || 0) + 1;
+      addGroupCost(gid, pricing.PRICES.hardware[k] || 0);
+    });
   });
   // S162: wkręty do prowadnic — 1:1 z otworami typu runner (Ø5), koszt wg PRICES.hardware.runnerScrew
   let drillMapP = null;
-  try { drillMapP = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups }); } catch (e) {}
+  try { drillMapP = computeDrilling(store.state.elements, scopeSet, { groups: store.state.groups, handleMode }); } catch (e) {}
   hw.runnerScrew = countRunnerHoles(drillMapP);
   const runnerScrewPrice = Number(pricing.PRICES.hardware.runnerScrew) || 0;
   if (hw.runnerScrew > 0 && runnerScrewPrice > 0) {
@@ -704,7 +1006,9 @@ export function pricingTotals(scope) {
   });
   handleCnt.forEach((cnt, id) => {
     const hs = handleById(id);
-    addFit('handle', t('shop.item.handle') + ': ' + hs.name, cnt, t('shop.unit.pcs'), pricing.handlePrice(hs));
+    let unit = pricing.handlePrice(hs);
+    if (hs.precise && hs.precise.cut) { const sum = handleCutCnt.get(id) || 0; if (sum > 0 && cnt > 0) unit = Math.round(unit * (sum / cnt) / (hs.precise.total || 3500) * 100) / 100; }
+    addFit('handle', t('shop.item.handle') + ': ' + hs.name, cnt, t('shop.unit.pcs'), unit);
   });
   if (hw.aventosHk > 0) addFit('aventosHk', t('shop.item.aventosHk'), hw.aventosHk, t('shop.unit.set'), pricing.PRICES.hardware.aventosHk);
   if (hw.aventosHl > 0) addFit('aventosHl', t('shop.item.aventosHl'), hw.aventosHl, t('shop.unit.set'), pricing.PRICES.hardware.aventosHl);
@@ -717,23 +1021,32 @@ export function pricingTotals(scope) {
     if (q > 0) addFit(it.key, t(it.nameKey), q, t(it.unit === 'mb' ? 'shop.unit.mb' : 'shop.unit.pcs'), pricing.PRICES.hardware[it.key]);
   });
   if (hw.suspension > 0) addFit('suspension', t('shop.item.suspension'), hw.suspension, t('shop.unit.pcs'), pricing.PRICES.hardware.suspension);
+  // S471: komplet zawieszenia szafki wiszącej — szyna montażowa, kołki rozporowe, wkręty do ściany
+  if (hw.suspensionRail > 0) addFit('suspensionRail', t('shop.item.suspensionRail'), hw.suspensionRail, t('shop.unit.pcs'), pricing.PRICES.hardware.suspensionRail);
+  if (hw.wallPlug > 0) addFit('wallPlug', t('shop.item.wallPlug'), hw.wallPlug, t('shop.unit.pcs'), pricing.PRICES.hardware.wallPlug);
+  if (hw.wallScrew > 0) addFit('wallScrew', t('shop.item.wallScrew'), hw.wallScrew, t('shop.unit.pcs'), pricing.PRICES.hardware.wallScrew);
   CARGO_HW_WIDTHS.forEach((w) => {
     const key = 'cargo' + w;
     if (hw[key] > 0) addFit(key, hwVars('shop.item.cargoW', { w: w }), hw[key], t('shop.unit.set'), pricing.PRICES.hardware[key]);
   });
   if (hw.cargoMaxima > 0) addFit('cargoMaxima', t('shop.item.cargoMaxima'), hw.cargoMaxima, t('shop.unit.set'), pricing.PRICES.hardware.cargoMaxima);
+  if (hw.cargoTall > 0) addFit('cargoTall', t('shop.item.cargoTall'), hw.cargoTall, t('shop.unit.set'), pricing.PRICES.hardware.cargoTall);
   if (hw.cargo > 0) addFit('cargo', t('shop.item.cargo'), hw.cargo, t('shop.unit.set'), pricing.PRICES.hardware.cargo);
   if (hw.waste > 0) addFit('waste', t('shop.item.waste'), hw.waste, t('shop.unit.set'), pricing.PRICES.hardware.waste);
   if (hw.waste2x15 > 0) addFit('waste2x15', t('shop.item.waste2x15'), hw.waste2x15, t('shop.unit.set'), pricing.PRICES.hardware.waste2x15);
   if (hw.waste3x15 > 0) addFit('waste3x15', t('shop.item.waste3x15'), hw.waste3x15, t('shop.unit.set'), pricing.PRICES.hardware.waste3x15);
   if (hw.ociekacz > 0) addFit('ociekacz', t('shop.item.ociekacz'), hw.ociekacz, t('shop.unit.set'), pricing.PRICES.hardware.ociekacz);
   if (hw.reling > 0) addFit('reling', t('shop.item.reling'), hw.reling, t('shop.unit.pcs'), pricing.PRICES.hardware.reling);
-  // S233: mechanizmy narożne (Karuzela 3/4 900, LeMans 900, Magic corner 900)
-  if (hw.karuzela34 > 0) addFit('karuzela34', t('shop.item.karuzela34'), hw.karuzela34, t('shop.unit.set'), pricing.PRICES.hardware.karuzela34);
-  if (hw.lemans > 0) addFit('lemans', t('shop.item.lemans'), hw.lemans, t('shop.unit.set'), pricing.PRICES.hardware.lemans);
-  if (hw.magicCorner > 0) addFit('magicCorner', t('shop.item.magicCorner'), hw.magicCorner, t('shop.unit.set'), pricing.PRICES.hardware.magicCorner);
+  // S233/S582: mechanizmy narożne — 900 i 128×60 (osobne SKU/ceny)
+  [['karuzela34', 'shop.item.karuzela34'], ['karuzela34_128', 'shop.item.karuzela34_128'], ['lemans', 'shop.item.lemans'], ['lemans_128', 'shop.item.lemans_128'], ['magicCorner', 'shop.item.magicCorner'], ['magicCorner_128', 'shop.item.magicCorner_128']].forEach(([k, labelKey]) => {
+    if (hw[k] > 0) addFit(k, t(labelKey), hw[k], t('shop.unit.set'), pricing.PRICES.hardware[k]);
+  });
   if (hw.gasLift > 0) addFit('gasLift', t('shop.item.gasLift'), hw.gasLift, t('shop.unit.pcs'), pricing.PRICES.hardware.gasLift);
   if (hw.legs > 0) addFit('legs', t('shop.item.adjustableLeg'), hw.legs, t('shop.unit.pcs'), pricing.PRICES.hardware.legs);
+  [['metalProfile40', 'shop.item.metalProfile40', 'mb'], ['metalProfile50', 'shop.item.metalProfile50', 'mb'], ['metalAngleL40', 'shop.item.metalAngleL40', 'mb'], ['metalFlat30x5', 'shop.item.metalFlat30x5', 'mb'], ['metalFoot', 'shop.item.metalFoot', 'pcs'], ['metalTopScrew', 'shop.item.metalTopScrew', 'pcs']].forEach(([key, labelKey, unit]) => {
+    if (hw[key] > 0) addFit(key, t(labelKey), hw[key], t(unit === 'mb' ? 'shop.unit.mb' : 'shop.unit.pcs'), pricing.PRICES.hardware[key] || 0);
+  });
+
   [['grilleK1', 'shop.item.grilleK1'], ['grilleK2', 'shop.item.grilleK2'], ['grilleK3', 'shop.item.grilleK3'], ['lockSiso', 'shop.item.lockSiso'], ['lockGtv', 'shop.item.lockGtv'], ['lockMaster', 'shop.item.lockMaster'], ['latch', 'shop.item.latch'], ['bumper', 'shop.item.bumper']].forEach(([key, labelKey]) => {
     if (hw[key] > 0) addFit(key, t(labelKey), hw[key], t('shop.unit.pcs'), pricing.PRICES.hardware[key]);
   });
@@ -749,7 +1062,7 @@ export function pricingTotals(scope) {
   if (!sheets && panelCount) {
     const areaM2 = store.state.elements.reduce((s, el) => {
       if (scopeSet && !scopeSet.has(el.id)) return s;
-      return s + ((el.width || 0) * (el.height || 0)) / 1e6;
+      return s + elAreaM2(el); // S427: poly wg obrysu
     }, 0);
     sheets = Math.max(1, Math.ceil(areaM2 / ((cut.DEFAULT_BOARD_W * cut.DEFAULT_BOARD_H) / 1e6)));
   }
@@ -781,7 +1094,10 @@ export function pricingTotals(scope) {
   const laborItems = [];
   let hours = 0.5;
   let laborCost = 0;
-  if (lab && pricing.PRICES.laborEnabled !== false) {
+  if (laborOff) {
+    // S349: wycena bez robocizny (roboty własne) — brak godzin, pozycji i kosztu robocizny.
+    hours = 0;
+  } else if (lab && pricing.PRICES.laborEnabled !== false) {
     const addItem = (key, qty, unit, rate, hPerUnit) => {
       const amount = Math.round(qty * rate * 100) / 100;
       const hh = qty * hPerUnit;
@@ -806,7 +1122,7 @@ export function pricingTotals(scope) {
     laborCost = hours * pricing.PRICES.laborRate;
     allocate(panelByGroup, laborCost);
   }
-  const direct = matCost + fittingCost + laborCost;
+  const direct = matCost + fittingCost + laborCost + machiningCost;
   const marginPct = Number(pricing.PRICES.marginPct) || 0;
   const discountPct = Math.max(0, Math.min(100, Number(pricing.PRICES.discountPct) || 0));
   const vatPct = Number(pricing.PRICES.vatPct) || 0;
@@ -818,7 +1134,7 @@ export function pricingTotals(scope) {
   const gross = net + vat;
   const matItems = Array.from(matItemsMap.values()).map((it) => ({ key: it.key, name: it.name, thickness: it.thickness, qty: it.qty, unit: it.unit, unitPrice: it.unitPrice, amount: Math.round(it.amount * 100) / 100 }));
   const runners = sortRunners(Array.from(runnerMapP.values())).map((x) => Object.assign({}, x, { total: Math.round(x.count * x.unitPrice * 100) / 100 }));
-  return { matCost, fittingCost, laborCost, hours, direct, marginPct, discountPct, vatPct, margin, netBeforeDiscount, discount, net, vat, gross, panelCount, laborItems, matItems, fitItems, runners, edgeM, sheets, holes, laborRate: pricing.PRICES.laborRate, laborPerPanel: pricing.PRICES.laborPerPanel, byGroup: groupCost };
+  return { matCost, fittingCost, laborCost, machiningCost, hours, direct, marginPct, discountPct, vatPct, margin, netBeforeDiscount, discount, net, vat, gross, panelCount, laborItems, matItems, fitItems, runners, edgeM, sheets, holes, laborRate: pricing.PRICES.laborRate, laborPerPanel: pricing.PRICES.laborPerPanel, byGroup: groupCost };
 }
 
 // Koszt bezpośredni per mebel/grupa (bez marży, rabatu i VAT).
@@ -889,10 +1205,114 @@ export function pricingHTML(scope) {
     '<tr><td><b>' + t('price.gross') + '</b></td><td style="text-align:right"><b>' + zl(p.gross) + '</b></td></tr>' +
     '</tbody></table>';
 }
+// S477: kompletna oferta do druku — domyślnie TRYB KLIENTA (bez marży, stawki h i rozbicia kosztów),
+// pełna struktura tylko z opcją mode:'workshop' (przełącznik „Dla warsztatu”).
+export const OFFER_VALID_DAYS = 14;
+export const OFFER_DEFAULT_DEPOSIT = 30;
+const OFFER_SLUG_RE = /[^0-9A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+/g;
+
+function offerParseDate(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
+  const s = String(v).trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function offerIso(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+function offerAddDays(d, n) {
+  const x = new Date(d.getTime());
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+function offerDateDisplay(d) {
+  if (!d) return '';
+  return d.toLocaleDateString(getLang() === 'en' ? 'en-GB' : 'pl-PL');
+}
+
+// S477: numer oferty = projekt + data (np. OF-20261228-Zabudowa-kuchenna).
+export function offerNumber(projectName, date) {
+  const d = offerParseDate(date) || new Date();
+  const slug = String(projectName || '').trim().replace(OFFER_SLUG_RE, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'Projekt';
+  return 'OF-' + offerIso(d).replace(/-/g, '') + '-' + slug;
+}
+
+// S477: zakres oferty — czy obejmuje cały projekt i ile mebli (unikalne nazwy z BOM).
+export function offerScopeInfo(scope, opts) {
+  const o = opts || {};
+  const laborOn = o.labor !== false;
+  const r = computeBOM(scope);
+  const furn = [];
+  const seen = new Set();
+  (r.rows || []).forEach((x) => {
+    if (x.furniture && x.furniture !== '-' && !seen.has(x.furniture)) { seen.add(x.furniture); furn.push(x.furniture); }
+  });
+  const ids = store.scopeIds ? store.scopeIds(scope) : null;
+  let whole = true;
+  if (ids) {
+    const all = (store.state && Array.isArray(store.state.elements)) ? store.state.elements : [];
+    whole = all.length ? all.every((e) => ids.has(e.id)) : ids.size > 0;
+  }
+  return { whole, furniture: furn, furnitureCount: furn.length, laborOn };
+}
+
+function offerFurnitureWord(n) {
+  if (getLang() === 'en') return t(n === 1 ? 'offer.furnOne' : 'offer.furnMany');
+  if (n === 1) return t('offer.furnOne');
+  const d = n % 10, h = n % 100;
+  if (d >= 2 && d <= 4 && (h < 12 || h > 14)) return t('offer.furnTwo');
+  return t('offer.furnMany');
+}
+
+// S477: „Zakres: cały projekt — N mebli” / „Zakres: zaznaczenie — N mebli” (+ „Bez robocizny (DIY)”).
+export function offerScopeText(info) {
+  const i = info || {};
+  const n = Number(i.furnitureCount) || 0;
+  const base = t(i.whole === false ? 'offer.scopeSelection' : 'offer.scopeWhole')
+    .split('{n}').join(String(n)).split('{furn}').join(offerFurnitureWord(n));
+  return i.laborOn === false ? (base + ' · ' + t('offer.scopeNoLabor')) : base;
+}
+
+// S477: pozycje oferty per mebel: „Nazwa — 1 kpl — cena brutto” (podział brutto wg udziału kosztu bezpośredniego).
+export function offerItems(scope, totals) {
+  const p = totals || pricingTotals(scope);
+  const gross = Number(p && p.gross) || 0;
+  const direct = Number(p && p.direct) || 0;
+  const factor = direct > 0 ? gross / direct : 0;
+  let fb;
+  try { fb = furnitureBreakdown(scope, p); } catch (e) { fb = { rows: [], common: 0 }; }
+  const cents = (v) => Math.round((Number(v) || 0) * 100);
+  const rows = (fb.rows || []).map((r) => ({ name: r.name, cents: cents((Number(r.direct) || 0) * factor), common: false }));
+  const commonCents = cents((Number(fb.common) || 0) * factor);
+  if (commonCents !== 0) rows.push({ name: t('offer.common'), cents: commonCents, common: true });
+  if (!rows.length) rows.push({ name: t('offer.general'), cents: cents(gross), common: true });
+  const totalCents = cents(gross);
+  const sum = rows.reduce((s, r) => s + r.cents, 0);
+  const delta = totalCents - sum;
+  if (delta && rows.length) {
+    let idx = 0;
+    for (let i = 1; i < rows.length; i++) if (rows[i].cents > rows[idx].cents) idx = i;
+    rows[idx].cents += delta;
+  }
+  return rows.map((r) => ({ name: r.name, qty: 1, unit: t('offer.unitSet'), amount: r.cents / 100, common: !!r.common }));
+}
+
 export function offerHTML(opts) {
   const o = opts || {};
   const scope = o.scope || null;
-  const p = pricingTotals(scope);
+  const laborOn = o.labor !== false;
+  const workshop = o.mode === 'workshop';
+  const p = pricingTotals(scope, { labor: laborOn });
   const r = computeBOM(scope);
   const furn = [];
   const seen = new Set();
@@ -900,34 +1320,94 @@ export function offerHTML(opts) {
   const zl = (n) => (Math.round(n * 100) / 100).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł';
   const esc = store.escapeHtml;
   const pname = (store.state && store.state.name) || 'Projekt';
-  const date = new Date().toLocaleDateString('pl-PL');
-  let html = '<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>Oferta — ' + esc(pname) + '</title>';
-  html += '<style>body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:36px;max-width:820px}h1{font-size:22px;margin:0 0 4px}.meta{color:#666;font-size:12px;margin-bottom:24px}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #ccc;padding-bottom:4px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 8px;border-bottom:1px solid #e2e2e2;text-align:left}td.r,th.r{text-align:right}tr.tot td{font-weight:700;font-size:15px;border-top:2px solid #222}.foot{margin-top:34px;font-size:11px;color:#777}ul{margin:4px 0 0 18px;padding:0;font-size:13px;line-height:1.6}</style></head><body>';
-  html += '<h1>' + t('offer.title') + '</h1><div class="meta">' + t('offer.project') + ': ' + esc(pname) + ' &nbsp;|&nbsp; ' + t('offer.date') + ': ' + date + '</div>';
-  if (o.contractor || o.client) {
-    html += '<div class="meta">';
-    if (o.contractor) html += t('offer.contractor') + ': <b>' + esc(o.contractor) + '</b>';
-    if (o.contractor && o.client) html += ' &nbsp;|&nbsp; ';
-    if (o.client) html += t('offer.client') + ': <b>' + esc(o.client) + '</b>';
+  const offerDate = offerParseDate(o.date) || new Date();
+  const validUntil = offerParseDate(o.validUntil) || offerAddDays(offerDate, OFFER_VALID_DAYS);
+  const deliveryDate = offerParseDate(o.deliveryDate);
+  const number = (o.number != null && String(o.number).trim()) ? String(o.number).trim() : offerNumber(pname, offerDate);
+  const depositPct = Math.max(0, Math.min(100, Number(o.depositPct != null ? o.depositPct : OFFER_DEFAULT_DEPOSIT) || 0));
+  const depositAmt = Math.round(p.gross * depositPct / 100 * 100) / 100;
+  const withInstall = !!o.withInstall;
+  const contractor = o.contractor || o.company || '';
+  const info = offerScopeInfo(scope, { labor: laborOn });
+  const cards = furnitureCards(scope, o);
+  // S493 (C9): nagłówek eksportu — firma z danych oferty, data/wersja, „Dokument informacyjny…”, przeznaczenie klient/warsztat.
+  const dm = documentMeta(scope, Object.assign({}, o, { company: contractor, mode: workshop ? 'workshop' : 'client' }));
+  let html = '<!DOCTYPE html><html lang="' + (getLang() === 'en' ? 'en' : 'pl') + '"><head><meta charset="utf-8"><title>Oferta — ' + esc(pname) + '</title>';
+  html += '<style>body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:36px;max-width:820px}h1{font-size:22px;margin:0 0 4px}.meta{color:#666;font-size:12px;margin-bottom:8px}.meta b{color:#222}h2{font-size:15px;margin:22px 0 8px;border-bottom:1px solid #ccc;padding-bottom:4px}.fcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0 14px}.fcard{border:1px solid #ddd;border-radius:8px;padding:10px;display:flex;gap:10px;break-inside:avoid}.fcard-img{width:120px;height:92px;flex:0 0 120px;border:1px solid #e3e3e3;border-radius:6px;background:#f6f7f9;display:flex;align-items:center;justify-content:center;overflow:hidden}.fcard-img img{max-width:100%;max-height:100%;object-fit:contain}.fcard-ph{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:4px;text-align:center;color:#777;font-size:9px;line-height:1.2}.fcard-ico{font-size:26px;line-height:1}.fcard-body{font-size:12px;min-width:0}.fcard-title{font-weight:bold;font-size:13px;margin-bottom:2px}.fcard-desc{color:#333;margin-bottom:3px}.fcard-dims,.fcard-decor{color:#555;font-size:11px;margin-top:2px}table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 6px;border-bottom:1px solid #eee}.r{text-align:right}.tot td{font-weight:bold;border-top:2px solid #333;border-bottom:none}.foot{margin-top:28px;color:#666;font-size:11px}.scope-line{font-size:13px;margin:4px 0 12px}.accept{margin-top:36px;font-size:12px;display:flex;gap:24px;align-items:flex-end}.sig{display:inline-block;border-top:1px solid #333;min-width:170px;margin-left:8px;padding-top:2px;color:#666;font-size:11px;text-align:center}.sig-l{display:inline-block;min-width:170px;margin-left:8px}.block{font-size:13px;margin:2px 0}</style></head><body>';
+  html += '<h1>' + t('offer.title') + '</h1>';
+  html += '<div class="doc-head" data-doc-mode="' + esc(dm.mode) + '" data-doc-version="' + esc(dm.version) + '" style="border-bottom:1px solid #ccc;padding-bottom:6px;margin:0 0 10px;font-size:12px;color:#555">' +
+    '<div class="doc-company" style="font-size:13px;color:#222">' + esc(t('doc.company')) + ': <b>' + esc(dm.company || t('doc.noCompany')) + '</b></div>' +
+    '<div class="doc-note">' + esc(dm.note) + '</div>' +
+    '<div class="doc-meta">' + esc(t('doc.date')) + ': <b>' + esc(dm.date) + '</b> &nbsp;|&nbsp; ' + esc(t('doc.version')) + ': <b>' + esc(dm.version) + '</b> &nbsp;|&nbsp; ' + esc(t('doc.audience')) + ': <b>' + esc(t(dm.mode === 'workshop' ? 'doc.mode.workshop' : 'doc.mode.client')) + '</b></div></div>';
+  html += '<div class="meta">' + t('offer.number') + ': <b>' + esc(number) + '</b> &nbsp;|&nbsp; ' + t('offer.date') + ': <b>' + esc(offerDateDisplay(offerDate)) + '</b> &nbsp;|&nbsp; ' + t('offer.validUntil') + ': <b>' + esc(offerDateDisplay(validUntil)) + '</b></div>';
+  html += '<div class="meta">' + t('offer.project') + ': <b>' + esc(pname) + '</b></div>';
+  if (contractor || o.client || o.nip || o.phone) {
+    html += '<div class="block">';
+    if (contractor) html += t('offer.contractor') + ': <b>' + esc(contractor) + '</b>';
+    if (o.nip) html += (contractor ? ' &nbsp;|&nbsp; ' : '') + t('offer.nip') + ': <b>' + esc(o.nip) + '</b>';
+    if (o.phone) html += ((contractor || o.nip) ? ' &nbsp;|&nbsp; ' : '') + t('offer.phone') + ': <b>' + esc(o.phone) + '</b>';
+    if (o.client) html += '<br>' + t('offer.client') + ': <b>' + esc(o.client) + '</b>';
     html += '</div>';
   }
   html += '<h2>' + t('offer.scope') + '</h2>';
-  html += furn.length ? '<ul>' + furn.map((f) => '<li>' + esc(f) + '</li>').join('') + '</ul>' : '<p>—</p>';
-  html += '<h2>' + t('offer.costs') + '</h2><table><tbody>';
-  html += '<tr><td>' + t('offer.materials') + '</td><td class="r">' + zl(p.matCost) + '</td></tr>';
-  html += '<tr><td>' + t('offer.fittings') + '</td><td class="r">' + zl(p.fittingCost) + '</td></tr>';
-  html += '<tr><td>' + t('offer.labor') + ' (' + p.hours + ' h)</td><td class="r">' + zl(p.laborCost) + '</td></tr>';
-  html += laborBreakdownRows(p, ' class="r"', zl);
-  if (p.discount > 0) html += '<tr><td>' + t('offer.discount') + ' (' + p.discountPct + '%)</td><td class="r">−' + zl(p.discount) + '</td></tr>';
-  html += '<tr><td>' + t('offer.net') + '</td><td class="r">' + zl(p.net) + '</td></tr>';
-  html += '<tr><td>' + t('offer.vat') + ' (' + p.vatPct + '%)</td><td class="r">' + zl(p.vat) + '</td></tr>';
-  html += '<tr class="tot"><td>' + t('offer.gross') + '</td><td class="r">' + zl(p.gross) + '</td></tr>';
-  html += '</tbody></table>';
+  html += '<p class="scope-line">' + esc(offerScopeText(info)) + '</p>';
+  html += '<div class="block">' + t('offer.delivery') + ': <b>' + esc(deliveryDate ? offerDateDisplay(deliveryDate) : t('offer.toAgree')) + '</b> &nbsp;|&nbsp; ' + t('offer.withInstall') + ': <b>' + esc(t(withInstall ? 'offer.installYes' : 'offer.installNo')) + '</b></div>';
+  // S489 (C5+C7): karty mebli — miniatura/placeholder, wymiary W×H×G, dekor frontu/blatu i zdanie „co zamawiam”.
+  if (cards.length) {
+    html += '<h2>' + t('offer.cardsTitle') + '</h2><div class="fcards">';
+    cards.forEach((c) => {
+      const imgHtml = c.imageUrl
+        ? '<img src="' + esc(c.imageUrl) + '" alt="' + esc(c.name) + '">'
+        : '<div class="fcard-ph" title="' + esc(t('offer.noImage')) + '"><span class="fcard-ico" aria-hidden="true">' + esc(c.icon || '🛋') + '</span><span class="fcard-ph-tx">' + esc(t('offer.noImage')) + '</span></div>';
+      html += '<div class="fcard" data-furniture-id="' + esc(c.id || '') + '" data-furniture-name="' + esc(c.name) + '" data-dims="' + c.w + 'x' + c.h + 'x' + c.d + '">' +
+        '<div class="fcard-img' + (c.imageUrl ? ' has-img' : '') + '">' + imgHtml + '</div>' +
+        '<div class="fcard-body"><div class="fcard-title">' + esc(c.name) + '</div>' +
+        '<div class="fcard-desc" data-card-desc="1">' + esc(c.description) + '</div>' +
+        '<div class="fcard-dims">' + esc(t('offer.dims')) + ': <b>' + c.w + ' × ' + c.h + ' × ' + c.d + ' mm</b></div>' +
+        '<div class="fcard-decor"><span data-front-decor="1">' + esc(t('offer.frontDecor')) + ': <b>' + esc(c.frontDecor || '—') + '</b></span> · <span data-top-decor="1">' + esc(t('offer.topDecor')) + ': <b>' + esc(c.topDecor || '—') + (c.topThickness ? ' ' + c.topThickness + ' mm' : '') + '</b></span></div>' +
+        '</div></div>';
+    });
+    html += '</div>';
+  }
+  if (!workshop) {
+    // TRYB KLIENTA: pozycje jako „Nazwa — 1 kpl — cena” (brutto), bez marży, stawki h i rozbicia kosztów.
+    const items = offerItems(scope, p);
+    html += '<h2>' + t('offer.items') + '</h2><table><thead><tr><th style="text-align:left">' + t('quote.col.item') + '</th><th>' + t('quote.col.qty') + '</th><th>' + t('quote.col.unit') + '</th><th style="text-align:right">' + t('quote.col.amount') + '</th></tr></thead><tbody>';
+    items.forEach((it) => {
+      html += '<tr><td>' + esc(it.name) + '</td><td style="text-align:center">' + it.qty + '</td><td style="text-align:center">' + esc(it.unit) + '</td><td class="r">' + zl(it.amount) + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    html += '<h2>' + t('offer.costs') + '</h2><table><tbody>';
+    if (p.discount > 0) html += '<tr><td>' + t('offer.discount') + ' (' + p.discountPct + '%)</td><td class="r">−' + zl(p.discount) + '</td></tr>';
+    html += '<tr><td>' + t('offer.net') + '</td><td class="r">' + zl(p.net) + '</td></tr>';
+    html += '<tr><td>' + t('offer.vat') + ' (' + p.vatPct + '%)</td><td class="r">' + zl(p.vat) + '</td></tr>';
+    html += '<tr class="tot"><td>' + t('offer.gross') + '</td><td class="r">' + zl(p.gross) + '</td></tr>';
+    if (depositPct > 0) html += '<tr><td>' + t('offer.deposit') + ' (' + depositPct + '%)</td><td class="r">' + zl(depositAmt) + '</td></tr>';
+    html += '</tbody></table>';
+  } else {
+    // TRYB WARSZTATU (przełącznik „Dla warsztatu”): pełna struktura kosztów + pozycje.
+    html += '<h2>' + t('offer.items') + '</h2>';
+    html += furn.length ? '<ul>' + furn.map((f) => '<li>' + esc(f) + '</li>').join('') + '</ul>' : '<p>—</p>';
+    html += '<h2>' + t('offer.costs') + '</h2><table><tbody>';
+    html += '<tr><td>' + t('offer.materials') + '</td><td class="r">' + zl(p.matCost) + '</td></tr>';
+    html += '<tr><td>' + t('offer.fittings') + '</td><td class="r">' + zl(p.fittingCost) + '</td></tr>';
+    if (laborOn) {
+      html += '<tr><td>' + t('offer.labor') + ' (' + p.hours + ' h)</td><td class="r">' + zl(p.laborCost) + '</td></tr>';
+      html += laborBreakdownRows(p, ' class="r"', zl);
+    }
+    if (p.discount > 0) html += '<tr><td>' + t('offer.discount') + ' (' + p.discountPct + '%)</td><td class="r">−' + zl(p.discount) + '</td></tr>';
+    html += '<tr><td>' + t('price.margin') + ' (' + p.marginPct + '%)</td><td class="r">' + zl(p.margin) + '</td></tr>';
+    html += '<tr><td>' + t('offer.net') + '</td><td class="r">' + zl(p.net) + '</td></tr>';
+    html += '<tr><td>' + t('offer.vat') + ' (' + p.vatPct + '%)</td><td class="r">' + zl(p.vat) + '</td></tr>';
+    html += '<tr class="tot"><td>' + t('offer.gross') + '</td><td class="r">' + zl(p.gross) + '</td></tr>';
+    if (depositPct > 0) html += '<tr><td>' + t('offer.deposit') + ' (' + depositPct + '%)</td><td class="r">' + zl(depositAmt) + '</td></tr>';
+    html += '</tbody></table>';
+  }
+  html += '<div class="accept"><span>' + t('offer.accept') + ':</span><span class="sig">' + t('offer.acceptDate') + '</span><span class="sig">' + t('offer.acceptSign') + '</span></div>';
   html += '<div class="foot">' + t('offer.foot') + '</div></body></html>';
   return html;
 }
 
-// ---------------------------------------------------------------------------
 // S189: redesign paneli „Lista części" — KPI, zakładki, płyty/okucia/łączenia/wycena.
 // ---------------------------------------------------------------------------
 const escS = (v) => store.escapeHtml(String(v == null ? '' : v));
@@ -983,7 +1463,7 @@ function connectorMeta(el) {
   }
   if (el.type === 'through') {
     const v = throughVariant(el.variant);
-    return { key: 'through', cls: 'thr', icon: '⌾', name: t('hw.through') + ' M' + v.boltDia + ' × ' + v.length + ' mm', sku: throughSku(v.id), unitPrice: pricing.throughPrice(v.id) };
+    return { key: 'through', cls: 'thr', icon: '⌾', name: throughLabel(el), sku: throughSku(v.id), unitPrice: pricing.throughPrice(v.id) };
   }
   return { key: 'confirmat', cls: 'conf', icon: '✚', name: t('hw.confirmat'), sku: confirmatSku(), unitPrice: pricing.PRICES.hardware.confirmat || 0 };
 }
@@ -994,6 +1474,11 @@ export function connectionPairs(scope) {
   const all = (store.state && store.state.elements) || [];
   const inScope = (el) => !scopeSet || scopeSet.has(el.id);
   const parts = all.filter((el) => inScope(el) && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0);
+  // S487: przycięte przeloty — nota z typem, przeliczeniem śruba vs płyta i najkrótszą poprawną opcją.
+  const tInfoByConn = new Map();
+  if (all.some((el) => el && el.type === 'through')) {
+    throughClippedFor(all).forEach((inf) => { const arr = tInfoByConn.get(inf.connectorId) || []; arr.push(throughSummaryText(inf)); tInfoByConn.set(inf.connectorId, arr); });
+  }
   const map = new Map();
   const addPair = (a, b, meta, el, qty) => {
     const key = [a ? a.id : '?', b ? b.id : '?', meta.name, meta.sku].join('|');
@@ -1001,18 +1486,21 @@ export function connectionPairs(scope) {
       map.set(key, {
         a: a ? (a.name || '—') : '—', b: b ? (b.name || '—') : '—',
         name: meta.name, sku: meta.sku, key: meta.key, cls: meta.cls || '', icon: meta.icon || '✚',
-        qty: 0, unitPrice: meta.unitPrice || 0, total: 0, elId: el.id
+        qty: 0, unitPrice: meta.unitPrice || 0, total: 0, elId: el.id, notes: meta.notes ? meta.notes.slice() : []
       });
     }
     const row = map.get(key);
     row.qty += qty;
+    if (meta.notes && meta.notes.length) { if (!Array.isArray(row.notes)) row.notes = []; meta.notes.forEach((n) => { if (row.notes.indexOf(n) < 0) row.notes.push(n); }); }
     row.total = Math.round(row.qty * row.unitPrice * 100) / 100;
   };
   all.forEach((el) => {
     if (!inScope(el)) return;
     if (isConnType(el.type)) {
       const near = nearestParts(el, parts);
-      addPair(near[0], near[1], connectorMeta(el), el, 1);
+      const meta = connectorMeta(el);
+      if (el.type === 'through') { const ns = tInfoByConn.get(el.id); if (ns && ns.length) meta.notes = ns; }
+      addPair(near[0], near[1], meta, el, 1);
     } else if (el.type === 'door' && el.doorType !== 'slide' && el.doorType !== 'sliding' && (el.hingeCount || 0) > 0) {
       const near = nearestParts(el, parts.filter((p) => p.id !== el.id && !isShelfPanel(p)));
       const model = pricing.hingeModel(el.hingeModel);
@@ -1029,34 +1517,50 @@ export function bomSummary(scope) {
   const area = (b.materials || []).reduce((s, m) => s + (Number(m.area) || 0), 0);
   const fitQty = (p.fitItems || []).reduce((s, it) => s + (Number(it.qty) || 0), 0);
   const conn = connectionPairs(scope);
-  return { parts: b.rows.length, area, fitQty, fitCost: p.fittingCost, pairs: conn.pairs.length, jointQty: conn.qty, gross: p.gross, net: p.net };
+  const hingePairs = conn.pairs.filter((x) => x.key === 'hinge').length;
+  const connectorPairs = conn.pairs.length - hingePairs;
+  const drillAuditRes = drillAuditForScope(scope);
+  return { parts: b.rows.length, area, fitQty, fitCost: p.fittingCost, pairs: conn.pairs.length, connectorPairs, hingePairs, jointQty: conn.qty, gross: p.gross, net: p.net, drillHoles: drillAuditRes.holes, drillWarnings: drillAuditRes.warnings, drillAudit: drillAuditRes };
 }
 
 export function bomKpisHTML(scope) {
   const s = bomSummary(scope);
-  return '<div class="bom-kpi"><div class="bom-kpi-k">' + t('bom.kpi.parts') + '</div><div class="bom-kpi-v">' + s.parts + ' <small>· ' + fmtArea(s.area) + ' ' + t('bom.kpi.m2') + '</small></div></div>' +
-    '<div class="bom-kpi"><div class="bom-kpi-k">' + t('bom.kpi.fittings') + '</div><div class="bom-kpi-v">' + Math.round(s.fitQty) + ' <small>' + t('bom.kpi.pcs') + '</small></div></div>' +
-    '<div class="bom-kpi"><div class="bom-kpi-k">' + t('bom.kpi.joints') + '</div><div class="bom-kpi-v">' + s.pairs + ' <small>' + t('bom.kpi.pairs') + '</small></div></div>' +
+  const breakTxt = s.hingePairs > 0 ? t('bom.kpi.pairsBreak').replace('{conn}', String(s.connectorPairs)).replace('{hinge}', String(s.hingePairs)) : '';
+  // S467: licznik audytu wierceń (otwory + ostrzeżenia) w panelu BOM.
+  const da = s.drillAudit || { holes: 0, warnings: 0, counts: {} };
+  const drillKpi = (da.holes > 0 || da.warnings > 0)
+    ? '<div class="bom-kpi bom-kpi-drill"><div class="bom-kpi-k">' + t('bom.kpi.drillAudit') + '</div><div class="bom-kpi-v" title="' + escS(drillAuditSummary(da)) + '">' + (da.holes || 0) + ' <small>' + t('bom.kpi.holes') + '</small> · ' + (da.warnings || 0) + ' <small>' + t('bom.kpi.warn') + '</small></div></div>'
+    : '';
+  return '<div class="bom-kpi"><div class="bom-kpi-k">' + t('bom.kpi.parts') + '</div><div class="bom-kpi-v" title="' + escS(t('bom.kpi.partsTitle')) + '">' + s.parts + ' <small>· ' + fmtArea(s.area) + ' ' + t('bom.kpi.m2') + '</small></div></div>' +
+    '<div class="bom-kpi"><div class="bom-kpi-k">' + t('bom.kpi.fittings') + '</div><div class="bom-kpi-v" title="' + escS(t('bom.kpi.fittingsTitle')) + '">' + Math.round(s.fitQty) + ' <small>' + t('bom.kpi.pcs') + '</small></div></div>' +
+    '<div class="bom-kpi"><div class="bom-kpi-k">' + t('bom.kpi.joints') + '</div><div class="bom-kpi-v" title="' + escS(t('bom.kpi.jointsTitle') + (breakTxt ? ' — ' + breakTxt : '')) + '">' + s.pairs + ' <small>' + t('bom.kpi.pairs') + '</small>' + (breakTxt ? ' <small class="bom-kpi-break">(' + escS(breakTxt) + ')</small>' : '') + '</div></div>' +
+    drillKpi +
     '<div class="bom-kpi bom-kpi-total"><div class="bom-kpi-k">' + t('bom.kpi.gross') + '</div><div class="bom-kpi-v">' + zl0(s.gross) + '</div></div>';
 }
 
 export function bomPartsTableHTML(grouped, scope) {
+  const grp = grouped !== false;
   const b = computeBOM(scope);
-  const rows = grouped ? groupRows(b.rows) : b.rows;
+  const rows = rowsGrouped(b, grouped);
   if (!rows.length) return '<p class="bom-empty">' + escS(t('bom.empty')) + '</p>';
-  let html = '<table class="bom bom-redesign"><thead><tr><th>' + t('bom.nr') + '</th><th>' + t('bom.element') + '</th><th>' + t('bom.dims') + '</th><th>' + t('bom.material') + '</th><th>' + t('bom.edges') + '</th><th>' + t('bom.grain') + '</th></tr></thead><tbody>';
+  let html = '<div class="bom-audit-line" style="margin:0 0 6px;opacity:.85;font-size:12px">🔎 ' + escS(drillAuditSummary(drillAuditForScope(scope))) + '</div>';
+  html += '<table class="bom bom-redesign"><thead><tr><th>' + t('bom.nr') + '</th><th>' + t('bom.element') + '</th><th>' + t('bom.dims') + '</th><th>' + t('bom.material') + '</th><th>' + t('bom.edges') + '</th><th>' + t('bom.grain') + '</th></tr></thead><tbody>';
   rows.forEach((r) => {
     const md = store.materialDef ? store.materialDef(r.matId) : null;
     const col = (md && md.color) || '#8a8f9a';
     const edgeBits = [];
     const eb = r.edgeBanding || {};
     [['top', 'p.edge.top'], ['bottom', 'p.edge.bottom'], ['left', 'p.edge.left'], ['right', 'p.edge.right']].forEach(([k, lk]) => { if (eb[k]) edgeBits.push('<span class="bom-edge">' + escS(t(lk)) + '</span>'); });
-    const edgesHtml = edgeBits.length ? edgeBits.join('') : escS(r.edges || '—');
-    const qty = grouped && r.qty > 1 ? ' <span class="bom-qty">×' + r.qty + '</span>' : '';
-    html += '<tr class="bom-row" data-bom-row="' + escS(r.elId || '') + '"' + (r.elId ? ' data-el-id="' + escS(r.elId) + '"' : '') + '>' +
-      '<td data-label="' + escS(t('bom.nr')) + '"><span class="bom-nr">' + escS(r.nr || '—') + '</span></td>' +
-      '<td data-label="' + escS(t('bom.element')) + '"><b>' + escS(r.name) + '</b>' + qty + '<span class="bom-kind">' + escS(r.kind) + '</span></td>' +
-      '<td data-label="' + escS(t('bom.dims')) + '" class="bom-dims">' + r.w + ' × ' + r.h + ' <small>× ' + r.t + '</small></td>' +
+    const edgesHtml = (edgeBits.length ? edgeBits.join('') : escS(r.edges || '—')) + (r.edgeColor ? '<span class="bom-tape">' + escS(r.edgeColor) + ' · ' + escS(String(r.edgeWidth)) + ' mm</span>' : '');
+    const qty = grp && r.qty > 1 ? ' <span class="bom-qty">×' + r.qty + '</span>' : '';
+    const grpItems = (grp && r.qty > 1 && Array.isArray(r.items)) ? r.items : [];
+    const grpElIds = Array.isArray(r.elIds) ? r.elIds : (r.elId ? [r.elId] : []);
+    const grpTitle = grpItems.map((it) => (it.nr || '') + ' · ' + (it.elId || '') + (it.code ? ' · ' + it.code : '')).join(' | ');
+    const grpDetails = grpItems.length ? ' <details class="bom-grp-details"><summary>' + escS(t('bom.groupDetails').split('{n}').join(String(r.qty))) + '</summary><ul class="bom-grp-list">' + grpItems.map((it) => '<li data-el-id="' + escS(it.elId || '') + '" data-nr="' + escS(it.nr || '') + '">' + escS((it.nr || '—') + ' · ' + (it.elId || '—') + (it.code ? ' · ' + it.code : '')) + '</li>').join('') + '</ul></details>' : '';
+    html += '<tr class="bom-row" data-bom-row="' + escS(r.elId || '') + '"' + (r.elId ? ' data-el-id="' + escS(r.elId) + '"' : '') + (grpElIds.length > 1 ? ' data-el-ids="' + escS(grpElIds.join(',')) + '" title="' + escS(grpTitle) + '"' : '') + '>' +
+      '<td data-label="' + escS(t('bom.nr')) + '"><span class="bom-nr">' + escS(r.nr || '—') + '</span>' + (r.code ? '<small class="bom-code" style="display:block;font-size:10px;opacity:.65">' + escS(r.code) + '</small>' : '') + '</td>' +
+      '<td data-label="' + escS(t('bom.element')) + '"><b>' + escS(r.name) + '</b>' + qty + grpDetails + '<span class="bom-kind">' + escS(r.kind) + '</span></td>' +
+      '<td data-label="' + escS(t('bom.dims')) + '" class="bom-dims">' + r.w + ' × ' + r.h + ' <small>× ' + rowDimT(r) + '</small>' + (r.poly ? '<span class="bom-poly"> ' + escS(polyInfoText(r)) + '</span>' : '') + '</td>' +
       '<td data-label="' + escS(t('bom.material')) + '"><span class="bom-mat"><span class="bom-sw" style="background:' + escS(col) + '"></span>' + escS(r.mat) + '</span></td>' +
       '<td data-label="' + escS(t('bom.edges')) + '">' + edgesHtml + '</td>' +
       '<td data-label="' + escS(t('bom.grain')) + '">' + escS(r.grain || '—') + '</td></tr>';
@@ -1064,7 +1568,7 @@ export function bomPartsTableHTML(grouped, scope) {
   return html + '</tbody></table>';
 }
 
-const FIT_ICON = { confirmat: '✚', eccentric: '◎', through: '⌾', dowel: '⬡', shelfPin: '⇕', hinge: '⌐', flapHinge: '⌐', suspension: '⌂', handle: '⊂', runner: '⇉', sliding: '▥', legs: 'ㅗ', gasLift: '⇡', cargo: '▦' };
+const FIT_ICON = { confirmat: '✚', eccentric: '◎', through: '⌾', dowel: '⬡', shelfPin: '⇕', hinge: '⌐', flapHinge: '⌐', suspension: '⌂', suspensionRail: '═', wallPlug: '⚓', wallScrew: '⌁', handle: '⊂', runner: '⇉', sliding: '▥', legs: 'ㅗ', gasLift: '⇡', cargo: '▦' };
 
 export function fittingsList(scope) {
   const b = computeBOM(scope);
@@ -1077,12 +1581,12 @@ export function fittingsList(scope) {
   Object.keys(b.hardware || {}).forEach((k) => {
     if (!(b.hardware[k] > 0)) return;
     if (k === 'eccentric' || k === 'through' || k === 'hinge') return;
-    push(k, t('hw.' + k), hardwareSku(k), b.hardware[k], 'bom.fitGroup.unit', (pricing.PRICES.hardware[k]) || 0);
+    push(k, t('hw.' + k), hardwareSku(k), b.hardware[k], (isMetalMbKey(k) ? 'bom.unit.mb' : 'bom.fitGroup.unit'), (pricing.PRICES.hardware[k]) || 0);
   });
   (b.eccentricVariants || []).forEach(([id, cnt]) => { const v = eccentricVariant(id); push('eccentric', t('hw.eccentric') + ' Ø' + v.camDia + ' × ' + v.boltLen + ' mm', eccentricSku(v.id), cnt, 'bom.fitGroup.unit', pricing.eccentricPrice(v.id)); });
   (b.throughVariants || []).forEach(([id, cnt]) => { const v = throughVariant(id); push('through', t('hw.through') + ' M' + v.boltDia + ' × ' + v.length + ' mm', throughSku(v.id), cnt, 'bom.fitGroup.unit', pricing.throughPrice(v.id)); });
   (b.hinges || []).forEach(([id, cnt]) => { const m = pricing.hingeModel(id); push('hinge', t('hw.hinge') + ' ' + m.name, hingeSku(m), cnt, 'bom.fitGroup.unit', pricing.hingePrice(m)); });
-  (b.handles || []).forEach(([id, cnt]) => { const hs = handleById(id); push('handle', hs.name, handleSku(id), cnt, 'bom.fitGroup.unit', pricing.handlePrice(hs)); });
+  (b.handles || []).forEach(([id, cnt]) => { const hs = handleById(id); let unit = pricing.handlePrice(hs); if (hs.precise && hs.precise.cut) { const hc = (b.handleCuts || []).find((x) => x[0] === id); const avg = hc && cnt ? hc[1] / cnt : 0; if (avg > 0) unit = Math.round(unit * avg / (hs.precise.total || 3500) * 100) / 100; } push('handle', hs.name, handleSku(id), cnt, 'bom.fitGroup.unit', unit); });
   (b.runners || []).forEach((x) => { const sys = drawerSystemFor({ runner: x.id }); push('runner', runnerLabel(x), runnerSku(x.id, x.length), x.count, 'bom.fitGroup.unitSet', pricing.runnerPrice(sys, x.length)); });
   (b.sliding || []).forEach(([id, cnt]) => { const sys = slidingSystemById(id); push('sliding', sys.name, slidingSku(id), cnt, 'bom.fitGroup.unitSet', pricing.slidingPrice(sys) || 0); });
   return out;
@@ -1130,7 +1634,7 @@ export function bomConnectionsHTML(scope, filter) {
       '<div class="bom-joint-price">' + price + '<small>' + escS(sub) + '</small></div></div>' +
       '<div class="bom-joint-meta"><span class="bom-chip bom-chip-' + escS(p.cls || 'conf') + '">' + p.icon + ' ' + escS(p.name) + '</span>' +
       '<span class="bom-joint-qty">' + p.qty + ' ' + escS(t('bom.joint.pairPcs')) + '</span>' +
-      '<button type="button" class="bom-joint-3d" data-joint-el="' + escS(p.elId || '') + '">' + escS(t('bom.joint.show3d')) + '</button></div></div>';
+      '<button type="button" class="bom-joint-3d" data-joint-el="' + escS(p.elId || '') + '">' + escS(t('bom.joint.show3d')) + '</button></div>' + ((p.notes && p.notes.length) ? '<div class="bom-joint-notes">' + p.notes.map((n) => '<div class="bom-joint-note" data-through-note="1">⌾ ' + escS(n) + '</div>').join('') + '</div>' : '') + '</div>';
   }).join('') + '</div>';
 }
 

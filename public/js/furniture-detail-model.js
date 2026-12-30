@@ -5,6 +5,7 @@ import { confirmatSku, eccentricSku, throughSku } from './fitting-skus.js';
 import { holeTypeLabel } from './drilling.js';
 import { drawerDims } from './drawer-systems.js';
 import { t } from './i18n.js';
+import { r1 } from './util.js';
 
 // ---------- kwaterniony (zgodne z THREE.Euler 'XYZ') ----------
 function eulerQuat(rx, ry, rz) {
@@ -29,7 +30,6 @@ function trOf(el) { const tr = (el && el.transform) || {}; return { x: tr.x || 0
 
 // S209: domyślne ustawienia okna „Szczegóły mebla” (krawędzie ON niezależnie od trybu Mebel).
 export const DETAIL_DEFAULTS = { edges: true, xray: false, connectors: false, dimensions: false, drills: false, view: '3d' };
-function r1(v) { return Math.round(v * 10) / 10; }
 
 // Wymiary lokalne elementu: X = szerokość, Y = wysokość, Z = głębokość/grubość.
 export function elementDims(el) {

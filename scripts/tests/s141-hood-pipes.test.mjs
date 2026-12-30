@@ -32,7 +32,7 @@ test('S141/S193: szafka pod okap — standard 700 mm jak szafka wisząca, hoodFu
   let w = lay.wallItems[0];
   assert.equal(w.height, 700, 'wysokość 700 jak szafki wiszące');
   assert.equal(w.effH, 700);
-  assert.equal(w.hoodFull, false);
+  assert.equal(w.hoodFull, undefined, 'brak pola hoodFull w układzie (S491)');
   assert.equal(lay.run.items[0].hoodFull, undefined, 'dane bez pola hoodFull');
   let svg = kitchen.buildElevationSVG(lay);
   assert.match(svg, /data-type="hood"[^>]*data-height="700"/);
@@ -42,7 +42,7 @@ test('S141/S193: szafka pod okap — standard 700 mm jak szafka wisząca, hoodFu
   kitchen.getKitchenRun().items[0].hoodFull = true;
   lay = kitchen.computeLayout(kitchen.getKitchenRun());
   w = lay.wallItems[0];
-  assert.equal(w.hoodFull, false, 'hoodFull ignorowane');
+  assert.equal(w.hoodFull, undefined, 'brak pola hoodFull (S491)');
   assert.equal(w.height, 700, 'wysokość nadal 700');
   assert.equal(w.effH, 700);
   svg = kitchen.buildElevationSVG(lay);
@@ -61,7 +61,7 @@ test('S141/S193: szafka pod okap — standard 700 mm jak szafka wisząca, hoodFu
   lay = kitchen.computeLayout(kitchen.getKitchenRun());
   w = lay.wallItems[0];
   assert.equal(w.height, 700, 'stare 360 mm podniesione do standardu 700');
-  assert.equal(w.hoodFull, false);
+  assert.equal(w.hoodFull, undefined, 'brak pola hoodFull w układzie (S491)');
 });
 
 test('S141/S193: szafka pod okap — jeden rząd frontów, okap podszafkowy, BOM wg 700 mm', () => {
@@ -180,15 +180,13 @@ test('S141: rury pod zlewem — BOM jako pozycja instalacyjna, nie płyty; wzmia
 });
 
 test('S141: i18n PL/EN (hoodFull, sinkPipes, BOM, instrukcja) i geometria rur w 3D', async () => {
-  const keys = ['kt.hoodFull', 'kt.hint.hoodFull', 'kt.sinkPipes', 'kt.pipesBom', 'kt.pipesGroup', 'bom.install', 'n.sinkPipes', 'asm.step.pipes.title', 'asm.step.pipes.text'];
+  const keys = ['kt.sinkPipes', 'kt.pipesBom', 'kt.pipesGroup', 'bom.install', 'n.sinkPipes', 'asm.step.pipes.title', 'asm.step.pipes.text'];
   for (const k of keys) {
     const pl = i18n.tIn(k, 'pl'), en = i18n.tIn(k, 'en');
     assert.ok(pl && pl !== k, 'klucz PL: ' + k);
     assert.ok(en && en !== k, 'klucz EN: ' + k);
     assert.notEqual(pl, en, 'PL/EN różne: ' + k);
   }
-  assert.match(i18n.tIn('kt.hoodFull', 'pl'), /Pełna wysokość/i);
-  assert.match(i18n.tIn('kt.hoodFull', 'en'), /Full height/i);
   assert.match(i18n.tIn('kt.sinkPipes', 'pl'), /Rury/i);
   assert.match(i18n.tIn('kt.sinkPipes', 'en'), /Pipes/i);
   assert.match(i18n.tIn('asm.step.pipes.text', 'pl'), /wycięcia pod rury/i);

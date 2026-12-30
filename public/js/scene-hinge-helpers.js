@@ -20,7 +20,7 @@ export function refreshMirrorTextures(mirrorProbeRT, mirrorMeshes) {
     mats.forEach((m) => {
       if (!m || !m.userData || !m.userData.isMirror) return;
       m.envMap = mirrorProbeRT.texture;
-      m.envMapIntensity = 1.0;
+      m.envMapIntensity = 1.2; // S373: wyrazniejszy refleks wnetrza
       m.needsUpdate = true;
     });
   });

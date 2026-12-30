@@ -3,9 +3,10 @@
 // planer rozmieszczenia (snap do ściany/osiatki, korekta kolizji, unikanie otworów) i klient API (BYOK).
 // Warstwa UI: ai-designer-ui.js. Testy: scripts/tests/ai-designer.test.mjs.
 import { parseJsonLoose } from './nlp.js';
-import { chatCompletionsUrl, extractAssistantText } from './photo-quote.js';
+import { positive, toNum, clamp, chatCompletionsUrl, chatHeaders, postChatCompletion, hasLocalAi, isLocalRequest, localAiUrl, localChatHeaders } from './ai-http.js';
 import { windowDims } from './window-types.js';
 import { wallDockLimit } from './wall-geometry.js';
+import { r1Zero } from './util.js';
 
 export const DESIGNER_MAX_ITEMS = 40;
 export const DEFAULT_GRID_MM = 50;
@@ -140,29 +141,6 @@ export function lookupDecoration(raw) {
 }
 
 export function catalogId(e) { return e ? (e.kind || e.dec) : ''; }
-
-function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
-function positive(v) {
-  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? v : null;
-  if (typeof v === 'string') {
-    const s = v.trim().replace(',', '.');
-    if (!s) return null;
-    const n = Number(s);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  }
-  return null;
-}
-function toNum(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string') {
-    const s = v.trim().replace(',', '.');
-    if (!s) return null;
-    const n = Number(s);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
-function round(n, d) { const m = Math.pow(10, d == null ? 0 : d); const v = Math.round((Number(n) || 0) * m) / m; return Object.is(v, -0) ? 0 : v; }
 
 export function normalizeAngle(deg) {
   let a = Number(deg) || 0;
@@ -452,8 +430,8 @@ function normalizeDesignerItem(raw, index, warnings) {
     namePl: entry.name,
     nameEn: entry.nameEn,
     cat: entry.cat,
-    x: xRaw != null ? round(xRaw, 1) : null,
-    z: zRaw != null ? round(zRaw, 1) : null,
+    x: xRaw != null ? r1Zero(xRaw) : null,
+    z: zRaw != null ? r1Zero(zRaw) : null,
     ry: ryRaw != null ? normalizeAngle(ryRaw) : 0,
     width, height, depth,
     y: entry.mount === 'wall' ? entry.y : 0,
@@ -499,7 +477,7 @@ export function parseDesignerResponse(text) {
   return { ok: true, data };
 }
 
-// ── Zapytanie do API (BYOK, te same ustawienia co „Wycena ze zdjęcia”) ─────────────────────
+// ── Zapytanie do API (BYOK, te same ustawienia co „Szacunek ze zdjęcia”) ─────────────────────
 export function buildDesignRequest(opts) {
   const o = opts || {};
   const baseUrl = o.baseUrl || 'https://api.deepseek.com';
@@ -521,9 +499,10 @@ export function buildDesignRequest(opts) {
     max_tokens: o.maxTokens != null ? Number(o.maxTokens) : 3000,
     stream: false
   };
+  const local = isLocalRequest(o);
   return {
-    url: chatCompletionsUrl(baseUrl),
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+    url: local ? localAiUrl() : chatCompletionsUrl(baseUrl, 'https://api.deepseek.com'),
+    headers: local ? localChatHeaders() : chatHeaders(apiKey),
     body
   };
 }
@@ -531,36 +510,17 @@ export function buildDesignRequest(opts) {
 /** Wysyła prompt do API zgodnego z OpenAI chat/completions (BYOK). Klucz tylko z argumentów. */
 export async function requestDesign(opts) {
   const o = opts || {};
-  if (!String(o.apiKey || '').trim()) return { ok: false, error: 'no_api_key' };
+  const apiKey = String(o.apiKey || '').trim();
   const fetchImpl = o.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+  let local = false;
+  if (!apiKey) {
+    if (!fetchImpl) return { ok: false, error: 'no_api_key' };
+    local = await hasLocalAi(fetchImpl);
+    if (!local) return { ok: false, error: 'no_api_key' };
+  }
   if (!fetchImpl) return { ok: false, error: 'no_fetch' };
-  const req = buildDesignRequest(o);
-  let res;
-  try {
-    res = await fetchImpl(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body) });
-  } catch (e) {
-    return { ok: false, error: 'network', message: String((e && e.message) || e) };
-  }
-  let text = '';
-  try {
-    if (typeof res.text === 'function') text = await res.text();
-    else if (typeof res.json === 'function') text = JSON.stringify(await res.json());
-  } catch (e) { text = ''; }
-  if (!res.ok) {
-    let msg = '';
-    try {
-      const j = JSON.parse(text);
-      msg = (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message || '';
-    } catch (e) { msg = text; }
-    return { ok: false, error: 'http_' + res.status, status: res.status, message: String(msg || ('HTTP ' + res.status)).slice(0, 400) };
-  }
-  let json = null;
-  try { json = JSON.parse(text); } catch (e) { return { ok: false, error: 'bad_api_json', message: text.slice(0, 200) }; }
-  const content = extractAssistantText(json);
-  if (!content || !content.trim()) return { ok: false, error: 'empty_response' };
-  const parsed = parseDesignerResponse(content);
-  if (!parsed.ok) return { ok: false, error: parsed.error, raw: content.slice(0, 2000) };
-  return { ok: true, data: parsed.data, raw: content };
+  const req = buildDesignRequest(Object.assign({}, o, { localAi: local || isLocalRequest(o) }));
+  return postChatCompletion(req, fetchImpl, parseDesignerResponse);
 }
 
 // ── Planer rozmieszczenia ────────────────────────────────────────────────────────────────

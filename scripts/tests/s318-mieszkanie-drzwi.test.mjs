@@ -26,6 +26,7 @@ import {
   MIESZKANIE, MIESZKANIE_DOORS, MIESZKANIE_OPENINGS, MIESZKANIE_LABELS, MIESZKANIE_FURNISH, mieszkanieWallSegments
 } from '../../public/js/rooms-data.js';
 import { doorSwingLimit, doorSwingObstacles } from '../../public/js/door-swing.js';
+import { readInteractionSrc } from './interaction-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 
@@ -333,7 +334,7 @@ test('S318c: doorSwingObstacles nie wysuwa konca sciany dzialowej w glab otworu 
 });
 
 test('S318d: w Prezentacji klik w drzwi otwiera/zamyka skrzydlo (nie tylko zaznacza)', async () => {
-  const SRC = read('public/js/interaction.js');
+  const SRC = readInteractionSrc();
   assert.ok(/lel\.type === 'door'/.test(SRC), 'interaction.js: Prezentacja obsluguje klik w drzwi');
   const RECT = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
   const CANVAS = { getBoundingClientRect: () => RECT, style: {}, addEventListener() {} };
@@ -359,7 +360,7 @@ test('S318d: w Prezentacji klik w drzwi otwiera/zamyka skrzydlo (nie tylko zazna
     'pickOpening', 'toggleOpening', 'setHoverElement', 'toggleLamp', 'toggleCurtain', 'toggleCeilingLights', 'toggleLightsNearSwitch', 'pokeCat', 'isLampElement', 'isCurtainElement', 'isSwitchElement', 'isCatElement',
     'wallDockLimit', 'markShadowsDirty', 'elementWorldBox', 'positionElementGroup', 'threeScene', 'rotateAssembly', 'rotateGroup',
     'i18nText', 'findSupportTop', 'isSupportElement', 'shouldAutoHeight', 'SUPPORT_HYSTERESIS',
-    'isCoverElement', 'snapCoverToOpening', 'applyCoverFit',
+    'isCoverElement', 'snapCoverToOpening', 'applyCoverFit', 'collectSnapTargets', 'hideMagnetGuide',
     src + '\nreturn { onPointerDown, onPointerMove, onDoubleClick, isDblclickTarget };'
   )(
     THREE, store, new THREE.Raycaster(), new THREE.Vector2(), elementGroups, raycasterMeshes, [], [],
@@ -368,7 +369,8 @@ test('S318d: w Prezentacji klik w drzwi otwiera/zamyka skrzydlo (nie tylko zazna
     () => null, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => false, () => false, () => false, () => false,
     () => 0, () => {}, () => null, () => {}, scene3, () => {}, () => {},
     (k) => k, () => null, () => false, () => false, 0,
-    () => false, () => null, () => {}
+    () => false, () => null, () => {},
+    () => [], () => {}
   );
   const el = { id: 'd1', type: 'door', name: 'Drzwi', width: 780, height: 2050, thickness: 40, materialId: 'm-white18', grain: 0, hingeCount: 0, hingeSide: 'left', handle: false, open: 0, transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } };
   store.state.elements.push(el);

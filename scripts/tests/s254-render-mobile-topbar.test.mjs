@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const s254Start = CSS.indexOf('S254: tryb renderowania na telefonie');
 const s249Start = CSS.indexOf('/* S249: TRYB TELEWIZORA', s254Start);
 const S254 = s254Start >= 0 ? CSS.slice(s254Start, s249Start > s254Start ? s249Start : CSS.length) : '';
@@ -71,21 +72,21 @@ test('S254: menu trybow renderowania — duzy panel na dole ekranu, pozycje >= 4
   assert.match(S254, /#render-wrap \.file-menu-items \.menu-sub \{ font-size: 12px; \}/);
   assert.match(S254, /#render-wrap #render-ray-sub button \{ min-height: var\(--tap\); font-size: 14px; \}/);
   assert.match(S254, /#render-wrap \.file-menu-items \.float-head \.float-btn \{ width: var\(--tap\); height: var\(--tap\); font-size: 17px; \}/);
-  // 5 pozycji glownych w HTML (S265 + S259): Szybki / Normalny / HDRI / Foto / Raytracing — Szybki pierwszy
+  // S578: 4 pozycje glowne w HTML: Szybki / Normalny / Foto / Raytracing (tryb HDRI usuniety)
   const menu = HTML.slice(HTML.indexOf('id="render-menu"'), HTML.indexOf('id="btn-bw"'));
-  for (const k of ['render.normal', 'render.fast', 'render.hdri', 'render.photo', 'render.raytracing']) {
+  for (const k of ['render.normal', 'render.fast', 'render.photo', 'render.raytracing']) {
     assert.ok(HTML.includes('data-i18n="' + k + '"'), 'klucz ' + k);
   }
-  assert.equal((menu.match(/<button[^>]*(data-render="(normal|fast|hdri|photo)"|id="render-ray-item")/g) || []).length, 5, '5 glownych pozycji');
+  assert.equal((menu.match(/<button[^>]*(data-render="(normal|fast|photo)"|id="render-ray-item")/g) || []).length, 4, '4 glowne pozycje (S578: bez HDRI)');
   const pFast = menu.indexOf('data-render="fast"');
   const pNormal = menu.indexOf('data-render="normal"');
-  const pHdri = menu.indexOf('data-render="hdri"');
   const pPhoto = menu.indexOf('data-render="photo"');
   const pRay = menu.indexOf('id="render-ray-item"');
-  assert.ok(pFast >= 0 && pNormal >= 0 && pHdri >= 0 && pPhoto >= 0 && pRay >= 0, '5 trybow w HTML');
+  assert.ok(pFast >= 0 && pNormal >= 0 && pPhoto >= 0 && pRay >= 0, '4 tryby w HTML');
   assert.ok(pFast < pNormal, 'S265: Szybki (bez swiatel) pierwszy, przed Normalnym');
-  assert.ok(pNormal < pHdri && pHdri < pPhoto && pPhoto < pRay, 'kolejnosc: Normalny -> HDRI -> Foto -> Raytracing');
-  assert.ok((menu.match(/class="menu-ico"/g) || []).length >= 5, 'S265: ikonki przy pozycjach menu (min. 5 trybow)');
+  assert.ok(pNormal < pPhoto && pPhoto < pRay, 'kolejnosc: Normalny -> Foto -> Raytracing');
+  assert.equal(menu.indexOf('data-render="hdri"'), -1, 'S578: tryb HDRI usuniety z menu');
+  assert.ok((menu.match(/class="menu-ico"/g) || []).length >= 4, 'S265: ikonki przy pozycjach menu (min. 4 tryby)');
 });
 
 test('S254: render-wrap zostaje w topbarze takze na telefonie — JS nie przenosi go do arkusza Wiecej', () => {
@@ -106,7 +107,7 @@ test('S254: render-wrap zostaje w topbarze takze na telefonie — JS nie przenos
 
 test('S254: i18n PL/EN — tryby renderowania maja etykiety (S259: HDRI)', () => {
   assert.ok(i18n.checkI18nParity().ok, 'parytet PL/EN');
-  for (const k of ['render.normal', 'render.fast', 'render.hdri', 'render.photo', 'render.raytracing']) {
+  for (const k of ['render.normal', 'render.fast', 'render.photo', 'render.raytracing']) {
     i18n.setLang('pl'); const pl = i18n.t(k);
     i18n.setLang('en'); const en = i18n.t(k);
     assert.ok(pl && pl !== k, k + ' PL');

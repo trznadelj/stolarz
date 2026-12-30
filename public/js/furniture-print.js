@@ -4,12 +4,9 @@ import { furnitureDrawingSVG } from './detail-drawing.js';
 import { elementDims } from './furniture-detail-model.js';
 import { isConnType } from './connectors.js';
 import { t } from './i18n.js';
+import { esc } from './util.js';
 
 const FURN_TYPES = new Set(['panel', 'door', 'drawer', 'frame', 'leg']);
-
-function esc(s) {
-  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
 
 // Zwraca { members, name, groupId } gdy projekt to dokladnie jeden mebel (jedna grupa albo jeden luzny element meblowy).
 // W przeciwnym razie (wiele mebli, urzadzony pokoj, drzwi pokojowe itp.) zwraca null -> druk planu pomieszczenia.

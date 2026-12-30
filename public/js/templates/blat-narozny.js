@@ -5,7 +5,7 @@ export const kind = 'blat-narozny';
 export const icon = '⌐';
 export function label() { return tr('tpl.cornerTop'); }
 export const defaults = {
-  materialId: null, armA: 2400, armB: 1800, width: 2400, depth: 600, thickness: 38, height: 840
+  materialId: null, armA: 2400, armB: 1800, depth: 600, thickness: 38, height: 840
 };
 
 // Blat narożny w kształcie L: ramię A wzdłuż ściany tylnej (X), ramię B wzdłuż ściany lewej (Z),

@@ -2,6 +2,7 @@
 // otwory + ostrzeżenia kolizji, snap 50 mm + resize z type-to-set, HUD wymiaru przy kursorze,
 // wyszukiwarka palety (diakrytyki/synonimy), podgląd całej kuchni (L/U) w 2D, skróty klawiszowe.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
@@ -11,7 +12,7 @@ import * as kitchen from '../../public/js/kitchen.js';
 import * as i18n from '../../public/js/i18n.js';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
-const SRC = read('public/js/kitchen.js');
+const SRC = kitchenSource();
 const CSS = read('public/style.css');
 
 function mkRun(wall, wallLength, items, extra) {
@@ -141,7 +142,7 @@ test('S232: HUD wymiaru przy kursorze, uchwyt szerokości, type-to-set i skróty
   for (const frag of ["key === 'Delete'", "key === 'ArrowLeft'", "key === 'ArrowRight'", "key.toLowerCase() === 'd'", "key === '+'", "key === 'Escape'"]) {
     assert.ok(SRC.includes(frag), 'skrót: ' + frag);
   }
-  assert.ok(SRC.includes("typedWidth = (typedWidth + key)") && SRC.includes('commitTypedWidth'), 'wpisanie liczby = dokładna szerokość');
+  assert.ok(SRC.includes("typedWidth = (kState.typedWidth + key)") && SRC.includes('commitTypedWidth'), 'wpisanie liczby = dokładna szerokość');
   assert.ok(SRC.includes('kt-qwidth') && SRC.includes('data-act="qwidth"'), 'szybkie szerokości 300/450/600/800/900');
   assert.ok(SRC.includes("applyPaletteFilter") && SRC.includes("paletteMatch("), 'filtr palety przez paletteMatch');
 });

@@ -1,27 +1,20 @@
-// S311: kamera miniaturek pokoi — wspólny kadr 3/4 z góry (wzór: kuchnia szałwiowa).
-// Domyślnie: 20° w bok i 12° w górę od celu (sufit widoczny), odległość z półprzekątnej pokoju;
-// ściany bliższe kamerze ukrywa updateRoomVisibility -> przekrój wnętrza.
-// Nadpisania per slug: az/el (stopnie), zoom (mnożnik odległości), tx/ty/tz (cel);
-// az < 0 = kamera z lewej strony (ukryta ściana lewa); 'int' = kamera wewnątrz przy wejściu (px/py/pz, tx/ty/tz, fov).
+// S346: kamera miniaturek pokoi - widok WEWNATRZ pomieszczenia (wzorzec: kuchnia szawlowa).
+// Dane i rozwiazywanie parametrow: room-icon-cam-data.js (czyste, bez three).
 import * as THREE from 'three';
+import { ROOM_ICON_CAM, ROOM_ICON_CAM_DEFAULT, resolveRoomIconCam } from './room-icon-cam-data.js';
 
-export const ROOM_ICON_CAM = {
-  'sypialnia': { az: -22 },        // szafa przy prawej ścianie nie zasłania łóżka
-  'nastolatek': { az: -22 },       // szafa przy prawej ścianie nie zasłania pokoju
-  'lazienka': { az: -22 },         // prysznic przy prawej ścianie
-  'przedpokoj': { az: -22 },       // drzwi na prawej ścianie widoczne, nie w kadrze środkowym
-  'kuchnia-szawlowa': { int: 1, fov: 75, py: 0.76, pz: 0.43, ty: 0.45, tz: -0.25 } // kadr wnętrza kuchni szałwiowej
-};
+export { ROOM_ICON_CAM, ROOM_ICON_CAM_DEFAULT, resolveRoomIconCam };
 
 export function applyRoomIconCamera(scene, room, slug) {
   if (!scene || !scene.camera || !scene.controls || !room) return;
   const w = room.width || 3000, h = room.height || 2500, d = room.depth || 3000;
   const p = ROOM_ICON_CAM[slug] || {};
-  if (p.int) {
-    // S311: kadr wnętrza jak w kuchni szałwiowej — kamera w środku przy wejściu, na wysokości ~1,8 m, szeroki kąt.
-    const camPos = new THREE.Vector3(w * (p.px != null ? p.px : 0), h * (p.py != null ? p.py : 0.72), d * (p.pz != null ? p.pz : 0.46));
-    const aim = new THREE.Vector3(w * (p.tx != null ? p.tx : 0), h * (p.ty != null ? p.ty : 0.42), d * (p.tz != null ? p.tz : -0.15));
-    scene.camera.fov = p.fov != null ? p.fov : 58;
+  const res = resolveRoomIconCam(slug, room);
+  if (res.mode === 'int') {
+    // S346: kamera w srodku pomieszczenia (wysokosc oczu, szeroki kat) - jak w kuchni szawlowej.
+    const camPos = new THREE.Vector3(res.pos.x, res.pos.y, res.pos.z);
+    const aim = new THREE.Vector3(res.aim.x, res.aim.y, res.aim.z);
+    scene.camera.fov = res.fov;
     scene.camera.updateProjectionMatrix();
     scene.camera.position.copy(camPos);
     scene.controls.target.copy(aim);
@@ -29,8 +22,9 @@ export function applyRoomIconCamera(scene, room, slug) {
     scene.controls.update();
     return;
   }
+  // Wsteczna zgodnosc S311: zewnetrzny kadr 3/4 z gory (juz nie domyslny).
   const zoom = p.zoom != null ? p.zoom : 0.82;
-  const el = ((p.el != null ? p.el : 12) * Math.PI) / 180; // S311: 12° — sufit zostaje widoczny (kadr jak w kuchni szałwiowej)
+  const el = ((p.el != null ? p.el : 12) * Math.PI) / 180;
   let az = ((p.az != null ? p.az : 20) * Math.PI) / 180;
   const target = new THREE.Vector3(
     p.tx != null ? p.tx : 0,
@@ -42,7 +36,6 @@ export function applyRoomIconCamera(scene, room, slug) {
   const aspect = Math.max(0.35, (window.innerWidth || 900) / (window.innerHeight || 625));
   const fitH = radius / Math.tan(fov / 2);
   const dist = Math.max(fitH, fitH / aspect);
-  // ściana prawa (+x) i przednia (+z) mają być bliżej kamery niż ich płaszczyzny, żeby updateRoomVisibility je ukryło
   const cosEl = Math.cos(el), sinEl = Math.sin(el);
   const minAz = Math.asin(Math.min(0.95, (w / 2 + 80) / Math.max(1, dist * cosEl)));
   if (az >= 0) { if (minAz > az) az = minAz; } else if (-minAz < az) az = -minAz;

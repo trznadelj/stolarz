@@ -84,11 +84,12 @@ test('S255/S285 Łazienka: wieszak ręczników między umywalką a prysznicem, s
   const lBack = ln.z - (ln.d || ld.depth) / 2;
   assert.ok(lBack - backFace >= 0 && lBack - backFace <= 20, 'pasek LED przy tylnej ścianie (nad lustrem): ' + Math.round(lBack - backFace) + ' mm');
   assert.equal(byDec(laz, 'kinkiet').length, 0, 'kinkiet zastąpiony paskiem LED');
-  const sw = byDec(laz, 'wlacznik-swiatla');
-  assert.equal(sw.length, 1, 'włącznik lampy przy lustrze');
-  const swD = dec('wlacznik-swiatla');
-  assert.equal(swD.proc, 'wall-switch', 'włącznik ścienny (wall-switch)');
-  assert.ok(Math.abs(sw[0].x - mc.x) <= 500 && Math.abs(sw[0].z - ln.z) <= 80, 'włącznik przy lustrze/umywalce: ' + sw[0].x + ',' + sw[0].z);
+  // S373: włącznik paska LED i gniazdko w jednej ramce przy lustrze (uwaga: kontakty razem)
+  const sw = byDec(laz, 'ramka-gniazdo-wlacznik');
+  assert.equal(sw.length, 1, 'włącznik lampy + gniazdko w jednej ramce przy lustrze');
+  const swD = dec('ramka-gniazdo-wlacznik');
+  assert.equal(swD.proc, 'socket-switch', 'ramka łączona (socket-switch)');
+  assert.ok(Math.abs(sw[0].x - mc.x) <= 500 && Math.abs(sw[0].z - ln.z) <= 80, 'ramka przy lustrze/umywalce: ' + sw[0].x + ',' + sw[0].z);
 });
 
 test('S255/S255c Garaż: czarna szafka stoi na podłodze przy ścianie, bez zlewu (decyzja klienta)', () => {
@@ -115,7 +116,9 @@ function slidingDrawerGeometry(f) {
   const doors = els.filter((e) => e.type === 'door' && e.doorType === 'sliding');
   const drawers = els.filter((e) => e.type === 'drawer');
   const doorBack = Math.min.apply(null, doors.map((d) => d.transform.z - (d.thickness || 18) / 2));
-  const gaps = drawers.map((d) => doorBack - (d.transform.z + d.depth / 2 + (d.frontThickness || d.thickness || 18)));
+  // S416: szuflady mają dimsV 2 (części) — front na z + frontThickness; stare 'whole' miały środek bryły w z + depth/2
+  const frontPlane = (d) => (d.dimsV === 2 ? d.transform.z + (d.frontThickness || 18) : d.transform.z + d.depth / 2 + (d.frontThickness || d.thickness || 18));
+  const gaps = drawers.map((d) => doorBack - frontPlane(d));
   const openLeaves = doors.map((d, i) => ({ d, open: (f.openDoors && Number(f.openDoors[i])) || 0 }))
     .filter((x) => x.open > 0.5)
     .map((x) => {
@@ -204,7 +207,7 @@ test('S255 Pokój nastolatka: biurko pod prawą ścianą, droga do okna wolna, a
     const b = aabb(f, f.w || ds.w, f.d || ds.d);
     assert.ok(b.x0 >= db.x0 - 1 && b.x1 <= db.x1 + 1 && b.z0 >= db.z0 - 1 && b.z1 <= db.z1 + 1, 'akcesorium w obrysie blatu: ' + id);
   });
-  const chair = list.find((f) => f.dec === 'fotel-gamingowy');
+  const chair = list.find((f) => f.dec === 'fotel-nowoczesny');
   assert.ok(chair && chair.x < db.x0, 'fotel przed biurkiem (po stronie wnętrza)');
 });
 

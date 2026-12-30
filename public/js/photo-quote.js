@@ -1,11 +1,15 @@
-// photo-quote.js — logika prototypu „Wycena ze zdjęcia” (eksperymentalne), bez DOM.
+// photo-quote.js — logika prototypu „Szacunek ze zdjęcia” (eksperymentalne), bez DOM.
 // Czyste funkcje: prompt dla modelu vision, parsowanie/walidacja JSON (parseJsonLoose + walidator),
 // normalizacja szerokości do ściany, prowizoryczna wycena (pricing.js) i mapowanie na moduły kuchni.
 // Warstwa UI: photo-quote-ui.js. Testy: scripts/tests/photo-quote.test.mjs (bez sieci).
 import { parseJsonLoose } from './nlp.js';
+import * as aiHttp from './ai-http.js';
+import { positive, toNum as toNumber, clamp, chatHeaders, postChatCompletion, hasLocalAi, isLocalRequest, localAiUrl, localChatHeaders } from './ai-http.js';
 import * as pricing from './pricing.js';
 import { HANDLES } from './handles.js';
 import { DRAWER_SYSTEMS, drawerSystemById } from './drawer-systems.js';
+import { getStorage } from './storage.js';
+import { r2Zero as round2 } from './util.js';
 
 export const MODULE_TYPES = [
   'base_door', 'base_drawers', 'base_corner', 'sink', 'hob', 'oven', 'dishwasher', 'fridge',
@@ -135,11 +139,6 @@ export function findPresetByBaseUrl(baseUrl) {
   return API_PRESETS.find((p) => p.baseUrl.toLowerCase() === normalized) || null;
 }
 
-function getStorage(storage) {
-  if (storage) return storage;
-  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
-}
-
 export function loadSettings(storage) {
   const s = getStorage(storage);
   const out = Object.assign({}, DEFAULT_SETTINGS);
@@ -179,25 +178,6 @@ export function clearApiKey(storage) {
   if (s) { try { s.removeItem(STORAGE_KEYS.apiKey); } catch (e) {} }
   return true;
 }
-
-function toNumber(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string') {
-    const s = v.trim().replace(',', '.');
-    if (!s) return null;
-    const n = Number(s);
-    return Number.isFinite(n) ? n : null;
-  }
-  return null;
-}
-
-function positive(v) {
-  const n = toNumber(v);
-  return n != null && n > 0 ? n : null;
-}
-
-function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
-function round2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return Object.is(v, -0) ? 0 : v; }
 
 function normalizeType(raw) {
   if (typeof raw !== 'string') return { type: 'other', unknown: true };
@@ -404,10 +384,7 @@ export function buildPrompt(opts) {
 }
 
 export function chatCompletionsUrl(baseUrl) {
-  let b = String(baseUrl || '').trim() || DEFAULT_SETTINGS.baseUrl;
-  b = b.replace(/\/+$/, '');
-  if (/\/chat\/completions$/i.test(b)) return b;
-  return b + '/chat/completions';
+  return aiHttp.chatCompletionsUrl(baseUrl, DEFAULT_SETTINGS.baseUrl);
 }
 
 export function buildApiRequest(opts) {
@@ -433,58 +410,31 @@ export function buildApiRequest(opts) {
     max_tokens: o.maxTokens != null ? Number(o.maxTokens) : 2500,
     stream: false
   };
+  const local = isLocalRequest(o);
   return {
-    url: chatCompletionsUrl(baseUrl),
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+    url: local ? localAiUrl() : chatCompletionsUrl(baseUrl),
+    headers: local ? localChatHeaders() : chatHeaders(apiKey),
     body
   };
 }
 
-export function extractAssistantText(json) {
-  const msg = json && json.choices && json.choices[0] && json.choices[0].message;
-  if (!msg) return '';
-  const c = msg.content;
-  if (typeof c === 'string') return c;
-  if (Array.isArray(c)) {
-    return c.map((p) => (typeof p === 'string' ? p : (p && typeof p.text === 'string' ? p.text : ''))).join('');
-  }
-  return '';
-}
+export { extractAssistantText } from './ai-http.js';
 
 /** Wysyła zdjęcie do API zgodnego z OpenAI chat/completions (BYOK). Klucz tylko z argumentów. */
 export async function requestPhotoQuote(opts) {
   const o = opts || {};
   if (!String(o.photoDataUrl || '').startsWith('data:image/')) return { ok: false, error: 'no_photo' };
-  if (!String(o.apiKey || '').trim()) return { ok: false, error: 'no_api_key' };
+  const apiKey = String(o.apiKey || '').trim();
   const fetchImpl = o.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+  let local = false;
+  if (!apiKey) {
+    if (!fetchImpl) return { ok: false, error: 'no_api_key' };
+    local = await hasLocalAi(fetchImpl);
+    if (!local) return { ok: false, error: 'no_api_key' };
+  }
   if (!fetchImpl) return { ok: false, error: 'no_fetch' };
-  const req = buildApiRequest(o);
-  let res;
-  try {
-    res = await fetchImpl(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body) });
-  } catch (e) {
-    return { ok: false, error: 'network', message: String((e && e.message) || e) };
-  }
-  let text = '';
-  try {
-    if (typeof res.text === 'function') text = await res.text();
-    else if (typeof res.json === 'function') text = JSON.stringify(await res.json());
-  } catch (e) { text = ''; }
-  if (!res.ok) {
-    let msg = '';
-    try {
-      const j = JSON.parse(text);
-      msg = (j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || j.message || '';
-    } catch (e) { msg = text; }
-    return { ok: false, error: 'http_' + res.status, status: res.status, message: String(msg || ('HTTP ' + res.status)).slice(0, 400) };
-  }
-  let json = null;
-  try { json = JSON.parse(text); } catch (e) { return { ok: false, error: 'bad_api_json', message: text.slice(0, 200) }; }
-  const content = extractAssistantText(json);
-  if (!content || !content.trim()) return { ok: false, error: 'empty_response' };
-  const parsed = parsePhotoQuoteResponse(content, { wallWidthMm: o.widthMm });
-  if (!parsed.ok) return { ok: false, error: parsed.error, raw: content.slice(0, 2000) };
-  return { ok: true, data: parsed.data, raw: content };
+  const req = buildApiRequest(Object.assign({}, o, { localAi: local || isLocalRequest(o) }));
+  return postChatCompletion(req, fetchImpl, (content) => parsePhotoQuoteResponse(content, { wallWidthMm: o.widthMm }));
 }
 
 export function sumWidthsMm(modules) {

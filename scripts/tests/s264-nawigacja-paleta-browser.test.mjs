@@ -79,14 +79,14 @@ test('S264: paleta Nawigacja na belce - 375x812 i 1280x720, obrot i tryb chodzen
     page.on('pageerror', (e) => pageErrors.push(e.message));
     page.setDefaultNavigationTimeout(180000);
     await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 180000 });
-    await page.waitForFunction(() => !!(window.__presNavSet && window.__walkState && document.getElementById('btn-room-kuchnia-u')), { timeout: 90000 });
+    await page.waitForFunction(() => !!(window.__presNavSet && window.__walkState && document.getElementById('btn-room-kuchnia-szawlowa')), { timeout: 90000 });
     await sleep(600);
     await page.evaluate(async () => {
       const sc = await import('/js/scene.js');
       if (sc.setFastRender) sc.setFastRender(true);
       document.querySelectorAll('.overlay,.coach,.learn-panel,#intro').forEach((el) => el.classList.add('hidden'));
     });
-    await page.evaluate(() => { const b = document.getElementById('btn-room-kuchnia-u'); if (b) b.click(); });
+    await page.evaluate(() => { const b = document.getElementById('btn-room-kuchnia-szawlowa'); if (b) b.click(); });
     await page.waitForFunction(() => document.body.dataset.mode === 'presentation', { timeout: 60000 }).catch(() => {});
     await sleep(1200);
     const mode0 = await page.evaluate(() => document.body.dataset.mode);

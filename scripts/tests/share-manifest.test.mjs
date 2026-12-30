@@ -97,18 +97,20 @@ test('share-manifest: parseShareManifest odrzuca niepoprawne manifesty', () => {
   assert.equal(parseShareManifest({ ...GOOD, demo: 123 }), null);
 });
 
-test('share-manifest: opublikowane manifesty (kuchnia, biuro, kuchnia-z-wyspa noc) sa poprawne', () => {
+test('share-manifest: opublikowane manifesty (kuchnia, biuro, kuchnia-z-wyspa dzien, warianty LED noc) sa poprawne', () => {
   const cases = [
-    { id: 'kuchnia', night: false },
-    { id: 'biuro', night: false },
-    { id: 'kuchnia-z-wyspa', night: true }
+    { id: 'kuchnia', demo: 'kuchnia', night: false },
+    { id: 'biuro', demo: 'biuro', night: false },
+    { id: 'kuchnia-z-wyspa', demo: 'kuchnia-z-wyspa', night: false },
+    { id: 'kuchnia-z-wyspa-led', demo: 'kuchnia-z-wyspa', night: true },
+    { id: 'kuchnia-z-wyspa-led-perimeter', demo: 'kuchnia-z-wyspa', night: true }
   ];
   for (const c of cases) {
     const raw = readFileSync(new URL('../../public/share/' + c.id + '/manifest.json', import.meta.url), 'utf8');
     const m = parseShareManifest(raw);
     assert.ok(m, c.id + ': manifest powinien byc poprawny');
     assert.equal(m.id, c.id);
-    assert.equal(m.demo, c.id);
+    assert.equal(m.demo, c.demo);
     assert.equal(m.hdri, 'hdri.hdr');
     assert.equal(m.photos.length, 3);
     assert.equal(m.night, c.night, c.id + ': night');

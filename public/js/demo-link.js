@@ -17,15 +17,29 @@ const ALIASES = {
   nastolatek: 'pokoj-nastolatka',
   'poddasze-szafa': 'poddasze-szafa-pod-skos',
   salon2: 'salon-wariant-2',
-  lazienka: 'lazienka', przedpokoj: 'przedpokoj'
+  lazienka: 'lazienka', przedpokoj: 'przedpokoj',
+  wow: 'kuchnia-wow', // S372: skrót do Kuchni WOW (2026)
+  'kuchnia-u': 'kuchnia-szawlowa' // S549: usunięte tymczasowe demo S241 — stare linki ?demo=kuchnia-u idą do Kuchni szałwiowej (U)
 };
 const SPECIAL = {
   parter: { kind: 'parter', name: 'Parter' },
   'mieszkanie-blok': { kind: 'mieszkanie', name: 'Mieszkanie w bloku' },
   // S241 TYMCZASOWY PRZYKŁAD: kuchnia w U (3 ściany) — film 13 v4 (do usunięcia razem z demo w app.js).
-  'kuchnia-u': { kind: 'kuchnia-u', name: 'Kuchnia w U (3 ściany)' },
   // S244: NOWY PRZYKŁAD: kuchnia szałwiowa w U (fronty shaker m-sage18, blat dąb 40 mm, podłoga marmur 60×120).
-  'kuchnia-szawlowa': { kind: 'kuchnia-szawlowa', name: 'Kuchnia szałwiowa (U)' }
+  'kuchnia-szawlowa': { kind: 'kuchnia-szawlowa', name: 'Kuchnia szałwiowa (U)' },
+  // S372: NOWY PRZYKŁAD: kuchnia WOW (2026) — oliwka mat + dąb fluted + lastryko + zellige, fronty bezuchwytowe.
+  'kuchnia-wow': { kind: 'kuchnia-wow', name: 'Kuchnia WOW (2026)' },
+  // S442: kuchnie referencyjne — partia 1 (bialy minimalizm, oliwka z mosiadzem, mala kuchnia L, japandi).
+  'kuchnia-ref-01': { kind: 'kuchnia-ref-01', name: 'Biały minimalizm z wyspą' },
+  'kuchnia-ref-03': { kind: 'kuchnia-ref-03', name: 'Oliwka z mosiądzem' },
+  'kuchnia-ref-07': { kind: 'kuchnia-ref-07', name: 'Mała kuchnia L' },
+  'kuchnia-ref-09': { kind: 'kuchnia-ref-09', name: 'Japandi z trawertynem' },
+  'kuchnia-ref-02': { kind: 'kuchnia-ref-02', name: 'Dąb skandynawski' },
+  'kuchnia-ref-04': { kind: 'kuchnia-ref-04', name: 'Lastryko + fluted dąb' },
+  'kuchnia-ref-05': { kind: 'kuchnia-ref-05', name: 'Shaker ecru' },
+  'kuchnia-ref-06': { kind: 'kuchnia-ref-06', name: 'U z okapem' },
+  'kuchnia-ref-08': { kind: 'kuchnia-ref-08', name: 'Industrialny grafit' },
+  'kuchnia-ref-10': { kind: 'kuchnia-ref-10', name: 'Wyspa z jadalnią' }
 };
 
 export function slugifyDemo(name) {
@@ -39,8 +53,18 @@ export function demoSlugForName(name) {
   if (!name) return '';
   if (name === 'Parter' || name === 'Parter - dom') return 'parter';
   if (name === 'Mieszkanie w bloku') return 'mieszkanie-blok';
-  if (name === 'Kuchnia w U (3 ściany)') return 'kuchnia-u'; // S241 TYMCZASOWY PRZYKŁAD
   if (name === 'Kuchnia szałwiowa (U)') return 'kuchnia-szawlowa'; // S244
+  if (name === 'Kuchnia WOW (2026)') return 'kuchnia-wow'; // S372
+  if (name === 'Biały minimalizm z wyspą' || name === 'White minimalism with island') return 'kuchnia-ref-01';
+  if (name === 'Oliwka z mosiądzem' || name === 'Olive with brass') return 'kuchnia-ref-03';
+  if (name === 'Mała kuchnia L' || name === 'Small L kitchen') return 'kuchnia-ref-07';
+  if (name === 'Japandi z trawertynem' || name === 'Japandi with travertine') return 'kuchnia-ref-09';
+  if (name === 'Dąb skandynawski' || name === 'Scandinavian oak') return 'kuchnia-ref-02';
+  if (name === 'Lastryko + fluted dąb' || name === 'Terrazzo + fluted oak') return 'kuchnia-ref-04';
+  if (name === 'Shaker ecru' || name === 'Ecru shaker') return 'kuchnia-ref-05';
+  if (name === 'U z okapem' || name === 'U-shape with hood') return 'kuchnia-ref-06';
+  if (name === 'Industrialny grafit' || name === 'Graphite industrial') return 'kuchnia-ref-08';
+  if (name === 'Wyspa z jadalnią' || name === 'Island with dining area') return 'kuchnia-ref-10';
   return slugifyDemo(name);
 }
 

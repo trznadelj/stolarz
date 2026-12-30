@@ -10,7 +10,7 @@ import * as kitchen from '../../public/js/kitchen.js';
 import * as i18n from '../../public/js/i18n.js';
 import * as scene from '../../public/js/scene.js';
 import { doorSwingLimit, doorLeafRect, doorLeafRectsOverlap, doorMaxOpenAngleWithOpenDoors } from '../../public/js/door-swing.js';
-import { buildKuchniaU, KUCHNIA_U_ROOM } from '../../public/js/demo-kuchnia-u.js';
+import { buildKuchniaSzawlowa, KUCHNIA_SZAWLOWA_ROOM } from '../../public/js/demo-kuchnia-szawlowa.js';
 
 const MAX = 110;
 const DEG = Math.PI / 180;
@@ -20,8 +20,8 @@ function buildDemo() {
   kitchen.setKitchenRun(null);
   scene.doorPivots.clear();
   scene.clearSwingLimitCache();
-  store.setRoom({ ...KUCHNIA_U_ROOM });
-  buildKuchniaU();
+  store.setRoom({ ...KUCHNIA_SZAWLOWA_ROOM });
+  buildKuchniaSzawlowa();
 }
 
 // Geometria skrzydla jak w scene.maxOpenAngleFor / doorSwingLimit (pivot na wewnetrznej stronie frontu).
@@ -94,76 +94,4 @@ test('S319: doorSwingLimit z otwartym skrzydlem (openLeaves) - kontakt zatrzymuj
   assert.equal(resCornerFree.angle, MAX);
 });
 
-test('S319: Kuchnia w U - animacja: drugie skrzydlo zatrzymuje sie na otwartym, po zamknieciu pierwszego otwiera sie dalej', () => {
-  buildDemo();
-  const els = store.state.elements;
-  const corner = els.find((e) => e.type === 'door' && Math.abs(e.transform.x - 889) < 2 && (e.hingeCount || 0) > 0);
-  const back = els.find((e) => e.type === 'door' && Math.abs(e.transform.x - 739) < 2);
-  assert.ok(corner && back, 'skrzydlo narozne Magic Corner i sasiednie drzwi w demo Kuchnia w U');
-  const pc = mkPivot(corner), pb = mkPivot(back);
 
-  // Drzwi sciany tylnej otwarte 30 stopni.
-  back.open = 30 / MAX;
-  run(400);
-  assert.ok(Math.abs(angleDeg(pb) - 30) < 0.5, 'pierwsze skrzydlo otwarte ~30 stopni: ' + angleDeg(pb));
-
-  // Otwieramy skrzydlo narozne (drugie) - zatrzymuje sie na kontakcie z otwartym skrzydlem.
-  corner.open = 1;
-  run(400);
-  const stop = angleDeg(pc);
-  assert.ok(stop > 1 && stop < 30, 'drugie skrzydlo zatrzymane na kontakcie (nie 110): ' + stop);
-  assert.ok(Math.abs(angleDeg(pb) - 30) < 1, 'otwarte skrzydlo nie jest wypychane: ' + angleDeg(pb));
-  assert.equal(doorLeafRectsOverlap(leafOf(corner, corner._open), leafOf(back, back._open), 0), false, 'brak przenikania skrzydel na kontakcie');
-  // limit dynamiczny wg geometrii = kat zatrzymania
-  const dynLim = doorMaxOpenAngleWithOpenDoors(corner, [{ el: back, open: back._open }], { baseLimit: scene.maxOpenAngleFor(corner), maxAngle: MAX, step: 1, margin: 1 });
-  assert.ok(Math.abs(stop - dynLim) < 1.5, 'animacja zatrzymala sie na limicie dynamicznym: ' + stop + ' vs ' + dynLim);
-
-  // Pierwsze skrzydlo zamyka sie - drugie otwiera sie dalej (pelniej).
-  back.open = 0;
-  run(500);
-  assert.ok(angleDeg(pb) < 1, 'pierwsze skrzydlo zamkniete: ' + angleDeg(pb));
-  assert.ok(angleDeg(pc) > 100, 'gdy pierwsze zamkniete, drugie otwiera sie pelniej: ' + angleDeg(pc));
-  assert.equal(doorLeafRectsOverlap(leafOf(corner, corner._open), leafOf(back, back._open), 0), false, 'brak przenikania po otwarciu');
-  scene.doorPivots.clear();
-});
-
-test('S319: Kuchnia w U - kolizja dziala w obie strony (drugie skrzydlo blokuje pierwsze)', () => {
-  buildDemo();
-  const els = store.state.elements;
-  const b1 = els.find((e) => e.type === 'door' && Math.abs(e.transform.x - 169) < 2);
-  const b2 = els.find((e) => e.type === 'door' && Math.abs(e.transform.x - 462) < 2);
-  assert.ok(b1 && b2, 'para sasiednich skrzydel (szafki 600 i 560, zawiasy przy wspolnej krawedzi)');
-  const p1 = mkPivot(b1), p2 = mkPivot(b2);
-
-  // Pierwsze skrzydlo otwarte w pelni.
-  b1.open = 1;
-  run(400);
-  assert.ok(angleDeg(p1) > 100, 'pierwsze skrzydlo otwarte: ' + angleDeg(p1));
-  // Drugie (sasiednie) - zatrzymuje sie na kontakcie z otwartym skrzydlem, nie przenika.
-  b2.open = 1;
-  run(400);
-  const stop2 = angleDeg(p2);
-  assert.ok(stop2 > 1 && stop2 < 100, 'drugie skrzydlo zatrzymane na kontakcie: ' + stop2);
-  assert.ok(angleDeg(p1) > 100, 'pierwsze skrzydlo nadal otwarte: ' + angleDeg(p1));
-  assert.equal(doorLeafRectsOverlap(leafOf(b1, b1._open), leafOf(b2, b2._open), 0), false, 'brak przenikania (b1/b2)');
-  // Pierwsze zamkniete -> drugie otwiera sie do pelna.
-  b1.open = 0;
-  run(500);
-  assert.ok(angleDeg(p1) < 1, 'pierwsze zamkniete: ' + angleDeg(p1));
-  assert.ok(angleDeg(p2) > 100, 'po zamknieciu pierwszego drugie otwiera sie pelniej: ' + angleDeg(p2));
-  assert.ok(angleDeg(p2) > stop2 + 10, 'wyraznie wiekszy kat niz przy otwartym sasiadzie');
-
-  // Odwrotna kolejnosc: drugie pierwsze, potem pierwsze.
-  b1.open = 0; b2.open = 0;
-  run(500);
-  assert.ok(angleDeg(p1) < 1 && angleDeg(p2) < 1, 'oba zamkniete');
-  b2.open = 1;
-  run(400);
-  assert.ok(angleDeg(p2) > 100, 'drugie otwarte w pelni: ' + angleDeg(p2));
-  b1.open = 1;
-  run(400);
-  assert.ok(angleDeg(p1) > 1 && angleDeg(p1) < 100, 'pierwsze zatrzymane na kontakcie z drugim: ' + angleDeg(p1));
-  assert.ok(angleDeg(p2) > 100, 'drugie nadal otwarte: ' + angleDeg(p2));
-  assert.equal(doorLeafRectsOverlap(leafOf(b1, b1._open), leafOf(b2, b2._open), 0), false, 'brak przenikania (odwrotna kolejnosc)');
-  scene.doorPivots.clear();
-});

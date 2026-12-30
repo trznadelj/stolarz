@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as W from '../../public/js/walk-mode.js';
 import { checkI18nParity, tIn } from '../../public/js/i18n.js';
+import { readInteractionSrc } from './interaction-src.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const SCENE = read('public/js/scene.js');
-const INTERACTION = read('public/js/interaction.js');
+const INTERACTION = readInteractionSrc();
 
 const run = (w, seconds, dt = 1 / 60) => { let t = 0; while (t < seconds - 1e-9) { w.step(dt); t += dt; } return w; };
 
@@ -305,8 +307,10 @@ test('S250: przelacznik Orbita/Chodzenie — HTML, CSS, app.js, scene.js, i18n',
   assert.ok(SCENE.includes('perspCam.fov = WALK_FOV;') && SCENE.includes("perspCam.rotation.order = 'YXZ';"));
   assert.ok(SCENE.includes('walkSaved = {') && SCENE.includes('perspCam.position.copy(walkSaved.pos);'), 'powrot do orbity przywraca widok');
   assert.ok(SCENE.includes('controls.enabled = false;') && SCENE.includes('controls.enabled = true;'));
-  assert.ok(SCENE.includes('walker = createWalker({') && SCENE.includes('elementWorldBox(el.id)'), 'przeszkody z brył elementow');
-  assert.ok(SCENE.includes("ga.kitchenPart === 'countertop'"), 'blat monolitu U/L nie blokuje wneki kuchni');
+  // S460: budowa przeszkód w walk-doors.js (limit linii scene.js)
+  const WDJS = read('public/js/walk-doors.js');
+  assert.ok(SCENE.includes('walker = createWalker({') && WDJS.includes('elementWorldBox(el.id)'), 'przeszkody z brył elementow');
+  assert.ok(WDJS.includes("ga.kitchenPart === 'countertop'"), 'blat monolitu U/L nie blokuje wneki kuchni');
   assert.ok(SCENE.includes("walker.look(dx, dy, walkLookPointer.touch);"), 'swipe/mysz obraca kamere');
   assert.ok(SCENE.includes('walker.wheel(e.deltaY)') && SCENE.includes('walker.zoomByWheel(e.deltaY)'), 'kółko = ruch, Shift+kółko = lornetka');
   assert.ok(SCENE.includes('walkTouches') && SCENE.includes('walker.setFov(walkPinch.startFov * walkPinch.startDist'), 'pinch dwoma palcami = FOV 66->35');

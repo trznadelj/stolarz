@@ -67,7 +67,7 @@ test('S157: KITCHEN_TYPES — cargo 150-500, Maxima, segregacja 2×15/3×15 z et
   }
   assert.match(i18n.tIn('kt.type.cargo150', 'pl'), /Cargo 150/);
   assert.match(i18n.tIn('kt.type.cargo500', 'en'), /Cargo 500/);
-  assert.match(i18n.tIn('kt.type.cargo', 'pl'), /Cargo 300/);
+  assert.match(i18n.tIn('kt.type.cargo', 'pl'), /Cargo/); // S425: jeden typ Cargo (szerokość w panelu) — bez wariantów 150-500 w palecie
 
   const maxima = kitchen.KITCHEN_TYPES.find((t) => t.key === 'cargo-maxima');
   assert.ok(maxima, 'cargo-maxima w palecie');

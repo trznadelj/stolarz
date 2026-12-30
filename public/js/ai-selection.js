@@ -3,6 +3,7 @@ import * as scene from './scene.js';
 import * as THREE from 'three';
 import * as templates from './templates.js';
 import * as nlpGeometry from './nlp-geometry.js';
+import { kitchenRunMembersOf } from './selection-hierarchy.js'; // S693: zaznaczanie hierarchiczne
 
 // S283: pomocnicze zaznaczenia/przesuwania/obrotu dla komend i asystenta AI przeniesione 1:1 z public/app.js.
 
@@ -10,7 +11,16 @@ import * as nlpGeometry from './nlp-geometry.js';
 export function selectionMoveIds() {
   const el = store.getEl(store.selectedId);
   if (!el) return [];
-  if (el.groupId && store.pickedGroup) return store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id);
+  // S574: zaznaczenie jak przy przeciaganiu: multiSelect -> wszystkie zaznaczone; grupa (pickedGroup) -> cala grupa; inaczej pojedynczy.
+  const sel = [store.selectedId].concat(Array.isArray(store.multiSelect) ? store.multiSelect : []).filter(Boolean);
+  const uniq = [];
+  sel.forEach((id) => { if (uniq.indexOf(id) < 0 && store.getEl(id)) uniq.push(id); });
+  if (uniq.length > 1) return uniq;
+  if (store.selectionScope === 'kitchen' && el.groupId) { const rm = kitchenRunMembersOf(el, store.state.elements, store.state.groups).filter((x) => x && x.transform); if (rm.length > 1) return rm.map((x) => x.id); } // S693: cała kuchnia
+  if (el.groupId && store.pickedGroup) {
+    const gm = store.state.elements.filter((x) => x && x.groupId === el.groupId && x.transform);
+    if (gm.length > 1) return gm.map((x) => x.id);
+  }
   return [el.id];
 }
 
@@ -18,21 +28,23 @@ export function translateSelection(dx, dy, dz) {
   const el = store.getEl(store.selectedId);
   if (!el) return 0;
   const ids = selectionMoveIds();
+  const gids = new Set(); // S574: grupy ktorych czlonki sa przesuwane (grupa albo multiSelect)
   ids.forEach((id) => {
     const e = store.getEl(id);
     if (!e) return;
+    if (e.groupId) gids.add(e.groupId);
     e.transform.x = store.round((e.transform.x || 0) + dx, 1);
     e.transform.y = store.round((e.transform.y || 0) + dy, 1);
     e.transform.z = store.round((e.transform.z || 0) + dz, 1);
   });
-  if (el.groupId && store.pickedGroup) {
-    const g = store.getGroup(el.groupId);
+  gids.forEach((gid) => {
+    const g = store.getGroup(gid);
     if (g && g.assembly && g.assembly.origin) {
       g.assembly.origin.x = store.round((g.assembly.origin.x || 0) + dx, 1);
       g.assembly.origin.y = store.round((g.assembly.origin.y || 0) + dy, 1);
       g.assembly.origin.z = store.round((g.assembly.origin.z || 0) + dz, 1);
     }
-  }
+  });
   store.hooks.afterStateChange();
   return ids.length;
 }
@@ -40,7 +52,8 @@ export function translateSelection(dx, dy, dz) {
 export function rotateSelectionBy(axis, deg) {
   const el = store.getEl(store.selectedId);
   if (!el || !isFinite(deg) || !deg) return false;
-  const gid = (el.groupId && store.pickedGroup) ? el.groupId : null;
+  const kitchenOn = store.selectionScope === 'kitchen' && !!el.groupId; // S693: obrót całej kuchni
+  const gid = (!kitchenOn && el.groupId && store.pickedGroup) ? el.groupId : null;
   const grp = gid ? store.getGroup(gid) : null;
   const ax = ['x', 'y', 'z'].indexOf(String(axis || 'y').toLowerCase()) >= 0 ? String(axis || 'y').toLowerCase() : 'y';
   // Parametryczny zestaw: obrót wokół Y przez assembly.rotation (konwencja rotateElements jest odwrotna do transform.ry).
@@ -49,7 +62,7 @@ export function rotateSelectionBy(axis, deg) {
     templates.updateAssemblyParams(gid, {});
     return true;
   }
-  const ids = gid ? store.state.elements.filter((x) => x.groupId === gid).map((x) => x.id) : [el.id];
+  const ids = kitchenOn ? kitchenRunMembersOf(el, store.state.elements, store.state.groups).map((x) => x.id) : gid ? store.state.elements.filter((x) => x.groupId === gid).map((x) => x.id) : [el.id];
   const members = ids.map((id) => store.getEl(id)).filter(Boolean);
   if (!members.length) return false;
   store.pushUndo('Obrót');

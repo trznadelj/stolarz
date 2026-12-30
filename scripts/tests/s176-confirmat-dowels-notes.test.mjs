@@ -1,5 +1,5 @@
 // S176: konfirmat wpuszczony (nie wystaje), otwory kołków 12,5 mm w płycie 18 mm (kołki cofnięte),
-// śednik Ø35 zamiast wiertła Ø35, szablon do zawiasów, nota o ustawianiu sposobu montażu w parametrach szafki.
+// średnik Ø35 zamiast wiertła Ø35, szablon do zawiasów, nota o ustawianiu sposobu montażu w parametrach szafki.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -111,16 +111,16 @@ test('S176: otwory na kołki Ø8×12,5 (nie 15) w płycie 18 mm — lico A i kra
   }
 });
 
-test('S176: śednik Ø35 (nie wiertło Ø35) — narzędzia, tabela wierteł, i18n PL/EN', () => {
+test('S176: średnik Ø35 (nie wiertło Ø35) — narzędzia, tabela wierteł, i18n PL/EN', () => {
   i18n.setLang('pl');
   assert.equal(i18n.tIn('asm.s170.tool.bits', 'pl'), 'Wiertła kręte Ø5 · Ø8');
   assert.equal(i18n.tIn('asm.s170.tool.forstner15', 'pl'), 'Frez puszkowy (sernik) Ø15 — mimośród');
   assert.equal(i18n.tIn('asm.s170.tool.forstner35', 'pl'), 'Frez puszkowy (sernik) Ø35 — zawias');
   assert.equal(i18n.tIn('asm.s170.tool.bits', 'en'), 'Twist drill bits Ø5 · Ø8');
   assert.equal(i18n.tIn('asm.s170.tool.forstner35', 'en'), 'Forstner bit Ø35 — hinge');
-  assert.equal(i18n.tIn('drill.bits.forstner35', 'pl'), 'Śednik Ø35');
+  assert.equal(i18n.tIn('drill.bits.forstner35', 'pl'), 'Średnik Ø35');
   assert.equal(i18n.tIn('drill.bits.forstner35', 'en'), 'Forstner bit Ø35');
-  assert.ok(/śedniki/i.test(i18n.tIn('drill.bitsTitle', 'pl')), 'PL: tabela wierteł i śedników');
+  assert.ok(/średniki/i.test(i18n.tIn('drill.bitsTitle', 'pl')), 'PL: tabela wierteł i średników');
   assert.ok(/Forstner/i.test(i18n.tIn('drill.bitsTitle', 'en')), 'EN: forstner bits');
   const plTools = toolsHTML();
   assert.ok(plTools.includes('Frez puszkowy (sernik) Ø35 — zawias'), 'strona narzędzi PL: Frez puszkowy Ø35');
@@ -131,8 +131,8 @@ test('S176: śednik Ø35 (nie wiertło Ø35) — narzędzia, tabela wierteł, i1
   i18n.setLang('pl');
 
   const standalone = fs.readFileSync(new URL('public/js/assembly-standalone.js', ROOT), 'utf8');
-  assert.ok(standalone.includes("'hinge-cup': 'śednik Ø35 mm (zawias puszkowy)'"), 'narzędzia kroku: śednik Ø35');
-  assert.ok(standalone.includes("t('drill.bits.forstner35')"), 'tabela wierteł pokazuje Śednik Ø35');
+  assert.ok(standalone.includes("'hinge-cup': 'średnik Ø35 mm (zawias puszkowy)'"), 'narzędzia kroku: średnik Ø35');
+  assert.ok(standalone.includes("t('drill.bits.forstner35')"), 'tabela wierteł pokazuje Średnik Ø35');
   const i18nSrc = fs.readFileSync(new URL('public/js/i18n.js', ROOT), 'utf8');
   assert.ok(!/wiertł[a-ząćęłńóśźż]*[^'"]{0,20}Ø35/i.test(i18nSrc), 'brak „wiertło Ø35” w i18n');
 });

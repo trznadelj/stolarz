@@ -1,6 +1,7 @@
 // S237: fronty — ramiak shaker (rama 57 mm + płyta wpuszczona 6 mm), MDF frezowany (rect/diamond/arch),
 // wykończenie lakier mat / połysk (roughness + clearcoat), szklany front szafki wiszącej (wall-glass) + LED w środku.
 import test from "node:test";
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import "./helpers.mjs";
@@ -23,7 +24,7 @@ const bboxOf = (obj) => new THREE.Box3().setFromObject(obj);
 
 test("S237a: model frontu — style/profil/wykończenie, rama shaker 55-60 mm, płyta wpuszczona 6 mm, PBR mat/połysk", () => {
   resetStore(store); resetStorage(); i18n.setLang("pl");
-  assert.deepEqual(frontStyle.FRONT_STYLES, ["flat", "shaker", "milled"]);
+  assert.deepEqual(frontStyle.FRONT_STYLES, ["flat", "shaker", "milled", "ramiak"]); // S620: + ramiak
   assert.deepEqual(frontStyle.FRONT_PROFILES, ["rect", "diamond", "arch"]);
   assert.equal(frontStyle.normalizeFrontStyle("shaker"), "shaker");
   assert.equal(frontStyle.normalizeFrontStyle("bzdura"), "flat");
@@ -220,7 +221,7 @@ test("S237e: kreator kuchni — styl/profil/wykończenie w parametrach szafki, 2
   assert.ok(b.rows.some((r) => /MDF frezowany/.test(r.name) && /łuk/.test(r.name) && /lakier mat/.test(r.name)), "BOM: frez łuk + mat");
   assert.ok(bom.pricingTotals().direct > 0, "wycena liczona");
   // UI: pola wyboru stylu/profilu/wykończenia + i18n
-  const kSrc = read("public/js/kitchen.js");
+  const kSrc = kitchenSource();
   assert.ok(kSrc.includes("id=\"kt-front-style\""), "UI ciągu: styl frontów");
   assert.ok(kSrc.includes("id=\"kt-sel-frontstyle\""), "UI szafki: styl frontu");
   assert.ok(kSrc.includes("id=\"kt-finish\""), "UI ciągu: wykończenie lakierem");

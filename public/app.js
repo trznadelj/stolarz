@@ -1,22 +1,19 @@
+import { installTvBootDiag } from './js/tv-boot-diag.js'; // S529: licznik startu/limit fetch (tylko TV/?debug)
 import * as store from './js/store.js';
 import * as scene from './js/scene.js';
 import * as interaction from './js/interaction.js';
-import * as props from './js/props.js';
 import * as templates from './js/templates.js';
 import * as templatePicker from './js/template-picker.js';
 import * as moduleLibrary from './js/module-library.js';
 import * as decorations from './js/decorations.js';
 import * as windowTypes from './js/window-types.js';
 import * as planOpenings from './js/plan-openings.js';
-import * as planUI from './js/plan-ui.js';
+import * as planUI from './js/plan-ui.js'; import * as planDimEdit from './js/plan-dim-edit.js'; // S685: wymiar z rzutu
 import * as bom from './js/bom.js';
 import * as pricing from './js/pricing.js';
 import * as cut from './js/cut.js';
-import * as shopping from './js/shopping.js';
-import * as marketCard from './js/market-card.js';
 import * as quote from './js/quote.js';
 import * as production from './js/production.js';
-import * as productionPackage from './js/production-package.js';
 import * as measurement from './js/measurement.js';
 import * as versioning from './js/versioning.js';
 import * as api from './js/api.js';
@@ -24,30 +21,32 @@ import * as ui from './js/ui.js';
 import * as floatMenu from './js/float-menu.js';
 import * as materialPicker from './js/material-picker.js';
 import * as modePanels from './js/mode-panels.js';
-import * as drc from './js/drc.js';
 import * as i18n from './js/i18n.js';
 import * as floorLib from './js/floor-library.js';
 import * as analytics from './js/analytics.js';
 import * as xrModeBar from './js/xr-mode-bar.js';
 import * as tvMode from './js/tv-mode.js';
+import * as tvDiag from './js/tv-diag.js'; // S347: nakladka diagnostyczna pilota/zdarzen TV
 import { walkEventCode } from './js/walk-mode.js';
 import * as navBack from './js/nav-back.js';
 import * as orderForm from './js/order-form.js';
-import * as feedback from './js/feedback.js';
 import * as perfAuto from './js/perf-auto.js';
 import { parseDemoParams, demoSlugForName, buildDemoUrl } from './js/demo-link.js';
 import { parseShareId, parseShareManifest, shareManifestUrl, shareAssetUrl } from './js/share-manifest.js';
 import { showBusy, hideBusy } from './js/busy.js';
 import { withLightBusy, LIGHT_BUSY_DEBOUNCE } from './js/light-busy.js';
-import { preloadHingeModels } from './js/hinge.js';
 import { applyRoomIconCamera } from './js/room-icon-camera.js'; // S311: wspólny kadr miniaturek pokoi
+import { exampleRenderPhoto } from './js/example-renders.js'; // S346: offline rendery 3D dla wybranych przykładów
+import { parterPlanThumb } from './js/parter-plan-thumb.js'; // S421: miniatura planu parteru (SVG)
 import { normalizeTileBand, tileStyleById, BAND_WALL_KEYS, bandWallSelection, bandBottomMm, applyBandForm, normalizeBandType, DEFAULT_LAMEL_COLOR } from './js/element-catalog.js';
 import * as THREE from 'three';
 import * as hints from './js/hints.js';
 import { SLIDING_SYSTEMS } from './js/sliding-systems.js';
 import * as nlp from './js/nlp.js';
 import * as nlpGeometry from './js/nlp-geometry.js';
-import * as llmBrowser from './js/llm-browser.js';
+import { bindDemos } from './js/app-demos.js';
+import { bindRuntime } from './js/app-runtime.js';
+import { bindShare } from './js/app-share.js'; import * as bakedLight from './js/baked-light.js'; // S681: przełącznik oświetlenia wypieczonego
 // photo-quote i ai-designer ladowane leniwie w ./js/ai-designer-glue.js.
 let designerPresetLoader = null;
 let designerRestoreUi = null;
@@ -135,8 +134,9 @@ import { initWardrobeWizard } from './js/wardrobe-wizard.js';
 import * as profiles from './js/profiles.js';
 import * as kitchen from './js/kitchen.js';
 import { bindLongPressCtxMenu } from './js/mobile-long-press.js';
-import { buildKuchniaU } from './js/demo-kuchnia-u.js';
 import { buildKuchniaSzawlowa, KUCHNIA_SZAWLOWA_ROOM, kuchniaSzawlowaStyle } from './js/demo-kuchnia-szawlowa.js'; // S244 // S241 TYMCZASOWY PRZYKŁAD (kuchnia w U — do usunięcia)
+import { buildKuchniaWow, KUCHNIA_WOW_ROOM, kuchniaWowStyle } from './js/demo-kuchnia-wow.js'; // S372: Kuchnia WOW (2026)
+import * as refKitchens from './js/demo-kuchnie-ref.js'; // S442/S444: kuchnie referencyjne: 'kuchnia-ref-01', 'kuchnia-ref-02', 'kuchnia-ref-03', 'kuchnia-ref-04', 'kuchnia-ref-05', 'kuchnia-ref-06', 'kuchnia-ref-07', 'kuchnia-ref-08', 'kuchnia-ref-09', 'kuchnia-ref-10'
 import * as wardrobe from './js/wardrobe.js';
 import * as cabinet from './js/cabinet.js';
 import * as ctxMenu from './js/ctx-menu.js';
@@ -152,14 +152,37 @@ import { showHelp, parseKV, AXIS_MODES, applyAxisLockUI, applyViewUI, applyGridU
 import { createClipboard } from './js/clipboard.js';
 import { createConnections } from './js/connections.js';
 import { createElementActions } from './js/element-actions.js';
+import { openPanelAddDialog, addShelfNow } from './js/panel-add.js';
+import { showUndoToast as showUndoToastBar } from './js/undo-bar.js'; // S483: toast z akcją „Cofnij”
+import { initCoach } from './js/coach.js';
+import { authModalA11y } from './js/modal-a11y.js'; // S490: focus-trap + Esc + aria-label w głównych modalach // S486: dymki-coach „Pierwszy projekt w 4 dotknięciach”
+import { initBuildNext } from './js/build-next.js';
+import { initAddHub } from './js/add-hub.js'; // S478: jeden hub „+ Dodaj” (FAB)
+import { createAiFurniture } from './js/app-ai-furniture.js';
+import { applySampleCamera } from './js/sample-camera.js';
+import { applySampleShot, iconSceneName } from './js/shot-library.js'; // S476: kadry z biblioteki (hero 28–35 mm / detal / 3/4)
+import { applyStartCamera, roomDims } from './js/shot-library.js'; // S501: ?demo= startuje z hero (kuchnie demo)
+import { initS404UX } from './js/s404-ux.js';
+import { addAdjacentPanel, ADJACENT_MENU } from './js/panel-adjacent.js';
 import { createDraft } from './js/draft.js';
+import { draftHasContent, shouldAutoRestoreDraft } from './js/draft.js';
+import { bindImportMenu } from './js/import-menu.js'; // S413/S414: import CSV/DXF płyt
 import { syncLampBrightnessUI, syncCeilingLightUI, updateSideBadges } from './js/status-ui.js';
 import { updateSelToolbar } from './js/sel-toolbar.js';
+import { updateBoolBar, addToBoolSelection } from './js/bool-bar.js'; // S573: pasek Suma / Odejmij (A−B) / Przecięcie przy >= 2 bryłach
+import { showPkgToast } from './js/pkg-toast.js'; // S573: toast „Paczka ZIP pobrana” nad oknem
 import { selectionMoveIds, translateSelection, rotateSelectionBy, elementBoxFor, boxForIds, collectSceneBoxes, currentVisualFacingDeg, selectTargetByQuery } from './js/ai-selection.js';
-
+import { createRunCommand } from './js/app-command.js';
+import { createAiChat } from './js/app-ai-chat.js';
+import { createLibraryUI, selectAll } from './js/app-library.js';
+import * as userlibActions from './js/userlib-actions.js'; import { applyLeftPanelMode } from './js/panel-mode-state.js'; // S740: lewy panel w Prezentacji/Pokoju domyślnie zwinięty (wybór per tryb)
+import { initRenderXraySub } from './js/render-xray-sub.js'; import { installFpsCounter } from './js/fps-counter.js'; // S728 podmenu X-ray; S735 licznik FPS (#fps-toggle)
 const $ = store.$;
+initRenderXraySub(); installFpsCounter(); // S735: licznik FPS z localStorage (domyslnie OFF)
 const aiChat = { messages: [], lastTarget: null, lastMoveDir: null };
 const IS_ANDROID = /Android/i.test(navigator.userAgent || '');
+// S573: czy opcje ray-* maja byc widoczne (Android / brak WebGL2 / slaby GPU -> ukryte, bez alertu).
+function raytraceUiAvailable() { let w = false; try { w = !!(scene.raytraceSupported && scene.raytraceSupported()); } catch (e) {} let info = {}; try { info = perfAuto.collectDeviceInfo(typeof window !== 'undefined' ? window : null) || {}; } catch (e) {} return perfAuto.raytraceMenuAvailable({ android: IS_ANDROID, webgl2: w, userAgent: info.userAgent, gpuRenderer: info.gpuRenderer }); }
 // S249: tryb telewizora (Samsung Tizen) — UA SmartTV/Tizen/SamsungBrowser + brak hover albo ?tv=1 / ?telewizor=1.
 const TV_MODE = tvMode.detectTvMode({
   search: (typeof location !== 'undefined' ? location.search : ''),
@@ -168,25 +191,15 @@ const TV_MODE = tvMode.detectTvMode({
 });
 if (TV_MODE && document.body) document.body.classList.add('tv-mode');
 
-// S145: tryb Mebel — izolacja zaznaczonego mebla (ten sam mechanizm scene.isolateElements co w AR).
-let mebelHintTimer = null;
-function showMebelHint() {
-  const el = $('toast');
-  if (!el) return;
-  el.textContent = i18n.t('mebel.isolateHint');
-  el.classList.remove('hidden');
-  clearTimeout(mebelHintTimer);
-  mebelHintTimer = setTimeout(() => el.classList.add('hidden'), 2800);
-}
-const mebelIsolation = modePanels.createMebelIsolation({
+// S406: tryb Mebel izoluje zaznaczony mebel (cała grupa / luźne płyty); bez kadrowania kamery.
+const mebelView = modePanels.createMebelView({
   scene,
-  getSelection: () => ({ selectedId: store.selectedId, multiSelect: store.multiSelect, pickedGroup: store.pickedGroup }),
   getElements: () => (store.state && store.state.elements) || [],
   getMode: () => store.workMode,
-  onNoSelection: showMebelHint
+  getSelection: () => ({ selectedId: store.selectedId, multiSelect: store.multiSelect, pickedGroup: store.pickedGroup })
 });
 window.addEventListener('stolarz-xr-restored', () => {
-  if (store.workMode === 'construction') mebelIsolation.reapply();
+  if (store.workMode === 'construction') mebelView.reapply();
 });
 
 // Menu hamburgera — drill-down (root -> podmenu), max 8 pozycji widocznych naraz.
@@ -278,7 +291,6 @@ import { groupRoomPresets, groupForExtra } from './js/room-groups.js'; // S260: 
 
 // SAMPLE_STYLE (styl pomieszczeń przykładowych) jest w rooms-data.js (wspólny z testami).
 const ROOM_IMAGES = { 'Nowe pomieszczenie': 'nowe', 'Salon': 'salon', 'Sypialnia': 'sypialnia', 'Biuro': 'biuro', 'Przedpokój': 'przedpokoj', 'Łazienka': 'lazienka', 'Garaż': 'garaz', 'Poddasze': 'poddasze', 'Poddasze — szafa pod skos': 'poddasze-szafa', 'Kuchnia': 'kuchnia', 'Pralnia': 'pralnia', 'Pokój nastolatka': 'nastolatek', 'Salon — wariant 2': 'salon2', 'Salon boho': 'salon-boho', 'Sypialnia hotelowa': 'sypialnia-hotelowa', 'Kuchnia z wyspą': 'kuchnia-z-wyspa', 'Pokój niemowlaka': 'niemowlak', 'Pokój 5-latka': 'pieciolatek', 'Łazienka z wanną': 'lazienka-z-wanna' };
-
 function placeFurniture(kind, x, z, ry, material, y, overrides) {
   const tpl = templates.getTemplate(kind);
   if (!tpl) return;
@@ -303,14 +315,14 @@ function placeFurniture(kind, x, z, ry, material, y, overrides) {
   store.state.elements = store.state.elements.concat(els);
   store.state.groups.push({ id: gid, name: tpl.label(), memberIds: els.map((e) => e.id), assembly: { kind, params, origin: { x, y: y || 0, z }, rotation: ry || 0 } });
 }
-
 function placeDecoration(decId, x, z, ry, y, over) {
   const dec = decorations.decorationById(decId);
   if (!dec) return;
   const el = decorationElement(dec, x, z, ry, y);
   if (over) {
     if (over.w) el.width = over.w; if (over.h) el.height = over.h; if (over.d) el.depth = over.d;
-    ['art', 'frame', 'matte', 'color', 'image', 'imageAspect', 'lightOn', 'open', 'curtainOpen', 'sinkType', 'sinkColor', 'sinkDrainSide', 'faucetType', 'faucetColor', 'faucetMount', 'catWalk', 'catWalkArea', 'tvNews'].forEach((k) => { if (over[k] !== undefined) el[k] = over[k]; });
+    ['art', 'frame', 'matte', 'color', 'image', 'imageAspect', 'lightOn', 'open', 'flipX', 'curtainOpen', 'sinkType', 'sinkColor', 'sinkDrainSide', 'basinDepth', 'faucetType', 'faucetColor', 'faucetMount', 'hingeSide', 'catWalk', 'catWalkArea', 'tvNews'].forEach((k) => { if (over[k] !== undefined) el[k] = over[k]; });
+    if (over.tvStandby !== undefined) el.tvStandby = over.tvStandby; // S519: TV w trybie czuwania (hotel) — nocą ekran ciemny
   }
   store.state.elements.push(el);
 }
@@ -320,16 +332,18 @@ function decorationElement(dec, x, z, ry, y) {
   if (dec.proc) {
     const pel = {
       id: store.newId(), type: 'appliance', appliance: dec.proc, name: i18n.t(dec.labelKey),
-      materialId: dec.materialId || store.state.materials[0].id, width: dec.width || 600, height: dec.height || 200, depth: dec.depth || 500, grain: 0,
+      materialId: dec.materialId || (store.state.materials && store.state.materials[0] && store.state.materials[0].id) || 'm-white18', width: dec.width || 600, height: dec.height || 200, depth: dec.depth || 500, grain: 0, // S638: bezpieczny fallback materiału (ikony bez materiałów nie rzucają boot-error)
       transform: { x, y: dec.hanging ? ceilingYAt(x) : (y || 0), z, rx: 0, ry: ((ry || 0) * Math.PI) / 180, rz: 0 }
     };
     if (dec.art) pel.art = dec.art;
     if (dec.color) pel.color = dec.color;
+    if (dec.fill) pel.fill = dec.fill; // S402: misa z oliwkami
     if (dec.faucetType) { pel.faucetType = dec.faucetType; pel.faucetMount = dec.faucetMount || 'deck'; if (dec.faucetColor) pel.faucetColor = dec.faucetColor; }
     if (dec.grilleType) pel.grilleType = dec.grilleType;
     if (dec.frame) pel.frame = dec.frame;
     if (dec.matte !== undefined) pel.matte = dec.matte;
     if (dec.wallGap != null) pel.wallGap = dec.wallGap;
+    // S407: lampy w pokojach przykładowych domyślnie wg pory dnia (dzień OFF, noc ON) — bez wymuszania lightOn
     return pel;
   }
   return {
@@ -370,13 +384,14 @@ function furnishRoom(name) {
 
 let activeDemoSlug = null;
 const draftOps = createDraft({ afterStateChange: () => afterStateChange(), closeFileMenu: () => closeFileMenu() });
-const { refreshDraftButton, saveDraftSoon, renderDraftHistory } = draftOps;
+const { refreshDraftButton, saveDraftSoon, renderDraftHistory, markRestored } = draftOps;
+draftOps.setDemoCheck(() => !!activeDemoSlug); // S524: otwarty przykład/demo nie nadpisuje szkicu użytkownika (po F5 wraca szkic albo pusty pokój)
 
 function afterStateChange() {
   if (furnitureDetail.isOpen()) furnitureDetail.close();
   saveDraftSoon();
   $('project-name').value = store.state.name;
-  scene.buildScene();
+  scene.buildScene(); if (interaction.refreshGuideHud) interaction.refreshGuideHud();
   if (scene.updateNightLights) scene.updateNightLights();
   syncLampBrightnessUI();
   scene.applyHighlight();
@@ -387,9 +402,13 @@ function afterStateChange() {
   updateSideBadges();
   props.refreshProps();
   if ($('floor-lib')) syncFloorUI();
+  const hasKitchenRun = !!(store.state && store.state.kitchenRun && Array.isArray(store.state.kitchenRun.items) && store.state.kitchenRun.items.length);
   const kbr = $('btn-kitchen-resume');
-  if (kbr) kbr.classList.toggle('hidden', !(store.state && store.state.kitchenRun && Array.isArray(store.state.kitchenRun.items) && store.state.kitchenRun.items.length));
+  if (kbr) kbr.classList.toggle('hidden', !hasKitchenRun);
+  const kbrHub = $('ah-kitchen-resume'); // S559: kafel „Edytuj kuchnię (2D)" w hubie Dodaj (telefon)
+  if (kbrHub) kbrHub.classList.toggle('hidden', !hasKitchenRun);
   store.updateUndoButtons();
+  coach.projectChanged(store.state && store.state.elements ? store.state.elements.length : 0); // S486: pierwszy element → krok 2/4
   if (store.state && store.state.versioning && store.state.versioning.status === 'approved' && typeof store.hooks.checkVersionEdit === 'function') store.hooks.checkVersionEdit();
 }
 
@@ -447,6 +466,7 @@ function renderDecorations() {
 
 function addElement(type) {
   if (type === 'frame') { templates.addFrameGroup(); return; }
+  if (type === 'shelf') { addShelfNow({ afterStateChange, setSelected: scene.setSelected }); return; }
   store.pushUndo('Dodanie elementu');
   let el;
   if (type === 'confirmat' || type === 'eccentric' || type === 'through') {
@@ -461,12 +481,13 @@ function addElement(type) {
     scene.setSelected(el.id);
     return;
   }
-  if (type === 'panel') el = store.newPanel({ name: i18n.t('n.panel') + ' ' + (store.state.elements.length + 1) });
+  if (type === 'panel') { openPanelAddDialog({ afterStateChange, setSelected: scene.setSelected }); return; }
   else if (type === 'door') el = store.newDoor({ name: i18n.t('n.door') + ' ' + (store.state.elements.length + 1) });
   else el = store.newDrawer({ name: i18n.t('n.drawer') + ' ' + (store.state.elements.length + 1) });
   el.transform.x = (Math.random() * 400) - 200;
   el.transform.z = (Math.random() * 400) - 200;
   el.transform.y = (el.height || 100) / 2;
+  store.setMultiSelect([]);
   store.state.elements.push(el);
   afterStateChange();
   scene.setSelected(el.id);
@@ -587,8 +608,30 @@ async function renderBlender() {
   }
 }
 
-const elementActions = createElementActions({ afterStateChange: () => afterStateChange() });
+let appToast = null;
+// S543: leniwy import modulow potrzebnych dopiero po akcji uzytkownika (mniej JS na starcie, krotszy dlugi task).
+const _lazyMods = new Map();
+async function lazyLoad(rel, label) {
+  if (_lazyMods.has(rel)) return _lazyMods.get(rel);
+  let busyOn = false;
+  try { showBusy(label || i18n.t('busy.loading'), { delay: 150 }); busyOn = true; } catch (e) {}
+  try { const m = await import(rel); _lazyMods.set(rel, m); return m; }
+  catch (e) { console.warn('[lazy] ' + rel, e); try { if (appToast) appToast(i18n.t('lazy.loadError')); } catch (x) {} return null; }
+  finally { if (busyOn) { try { hideBusy(); } catch (e) {} } }
+}
+// props.js: synchroniczna nakladka — pierwsze uzycie laduje modul po pierwszej ramce (panel wypelnia sie chwile pozniej).
+let _propsMod = null, _propsLoading = false;
+function loadPropsMod() { if (_propsMod || _propsLoading) return; _propsLoading = true; import('./js/props.js').then((m) => { _propsMod = m; _propsLoading = false; try { m.refreshProps(); } catch (e) {} }).catch((e) => { _propsLoading = false; console.warn('[lazy] props.js', e); }); }
+// S543: props.js laduje sie dopiero gdy jest co pokazac (zaznaczenie/linie/twarz) — na starcie wystarczy statyczny #props-empty
+const props = { refreshProps() { if (_propsMod) { try { _propsMod.refreshProps(); } catch (e) {} return; } const hasSel = !!(store.selectedId || store.selectedFaceId || (store.selectedLineIds && store.selectedLineIds.length) || (store.selectedGuideIds && store.selectedGuideIds.length)); if (!hasSel) return; loadPropsMod(); } };
+// drc.js: nakladka sync dla istniejacych wywolan (ctx.runDRC) — po zaladowaniu prawdziwe wyniki, wczesniej puste + dociagniecie w tle.
+let _drcMod = null, _drcLoading = false;
+function ensureDrc() { if (_drcMod) return Promise.resolve(_drcMod); if (_drcLoading) return Promise.resolve(null); _drcLoading = true; return import('./js/drc.js').then((m) => { _drcMod = m; _drcLoading = false; return m; }).catch((e) => { _drcLoading = false; console.warn('[lazy] drc.js', e); return null; }); }
+const drc = { drcHTML() { return _drcMod ? _drcMod.drcHTML() : ''; }, autoFix() { return _drcMod ? _drcMod.autoFix() : 0; }, runDRC() { if (!_drcMod) { ensureDrc(); return []; } return _drcMod.runDRC(); } };
+const elementActions = createElementActions({ afterStateChange: () => afterStateChange(), onToast: (msg) => { if (appToast) appToast(msg); }, onUndoToast: (msg) => { try { showUndoToastBar(document, { message: msg, undoLabel: i18n.t('undo.undo'), onUndo: () => { const ub = document.getElementById('btn-undo'); if (ub && !ub.disabled) ub.click(); } }); } catch (e) { if (appToast) appToast(msg); } } });
 const { deleteSelected, removeConnectionsFor, ungroup, deleteAssembly, deleteGroupAll, detachAssembly, addHardware } = elementActions;
+const coach = initCoach({ $, doc: document, win: window });
+const a11y = authModalA11y({ doc: document, win: window, t: (k) => i18n.t(k) }); // S490: A11Y — focus-trap/Esc w głównych modalach, aria-label ikon // S486: dymki-coach po pierwszym dodaniu elementu (raz na przeglądarkę)
 
 
 
@@ -597,19 +640,19 @@ const { deleteSelected, removeConnectionsFor, ungroup, deleteAssembly, deleteGro
 let renderModeApply = null;
 let renderAutoChoice = false; // S261: true gdy tryb wybrany automatycznie (Auto)
 const RENDER_LABEL_KEY = {
-  'normal': 'render.normal', 'fast': 'render.fast', 'hdri': 'render.hdri', 'photo': 'render.photo',
+  'normal': 'render.normal', 'fast': 'render.fast', 'photo': 'render.photo',
   'ray-fast': 'render.rayFast', 'ray-fast-denoise': 'render.rayFastDenoise',
   'ray-smooth': 'render.raySmooth', 'ray-smooth-denoise': 'render.raySmoothDenoise',
   'ray-best': 'render.rayBest', 'ray-best-denoise': 'render.rayBestDenoise'
 };
-const RENDER_MODES = ['normal', 'fast', 'photo', 'hdri', 'ray-fast', 'ray-fast-denoise', 'ray-smooth', 'ray-smooth-denoise', 'ray-best', 'ray-best-denoise'];
+const RENDER_MODES = ['normal', 'fast', 'photo', 'ray-fast', 'ray-fast-denoise', 'ray-smooth', 'ray-smooth-denoise', 'ray-best', 'ray-best-denoise'];
 
 function applyRenderUI(mode, opts) {
   const m = RENDER_MODES.indexOf(mode) >= 0 ? mode : 'normal';
   const lb = $('render-label');
-  if (lb) lb.textContent = i18n.t(RENDER_LABEL_KEY[m] || 'render.normal');
+  if (lb) { lb.textContent = i18n.t(RENDER_LABEL_KEY[m] || 'render.normal'); lb.dataset.renderMode = m; } // S602: bez data-i18n (applyI18n resetowal etykiete na Normalny)
   const ic = $('render-icon');
-  if (ic) ic.textContent = m === 'fast' ? '⚡' : (m.indexOf('ray') === 0 ? '✦' : (m === 'photo' ? '◉' : (m === 'hdri' ? '🌅' : '◐')));
+  if (ic) ic.textContent = m === 'fast' ? '⚡' : (m.indexOf('ray') === 0 ? '✦' : (m === 'photo' ? '◉' : '◐'));
   const rb = $('render-btn');
   if (rb) rb.title = i18n.t('render.title') + ': ' + i18n.t(RENDER_LABEL_KEY[m] || 'render.normal');
   const menu = $('render-menu');
@@ -805,939 +848,22 @@ function executeMoveTo(intent, debug) {
   return out;
 }
 
-function appendAiMessage(role, text, opts) {
-  const entry = { role: role === 'assistant' ? 'assistant' : 'user', text: String(text == null ? '' : text), pending: !!(opts && opts.pending) };
-  const wrap = $('ai-messages');
-  if (wrap) {
-    const empty = $('ai-empty');
-    if (empty) empty.classList.add('hidden');
-    const row = document.createElement('div');
-    row.className = 'ai-msg ' + (entry.role === 'assistant' ? 'ai-msg-assistant' : 'ai-msg-user') + (entry.pending ? ' ai-msg-pending' : '');
-    const bubble = document.createElement('div');
-    bubble.className = 'ai-bubble';
-    bubble.textContent = entry.text;
-    row.appendChild(bubble);
-    wrap.appendChild(row);
-    entry.el = row;
-    entry.bubble = bubble;
-    wrap.scrollTop = wrap.scrollHeight;
-  }
-  aiChat.messages.push(entry);
-  return entry;
-}
-
-function buildAiDebugEl(trace, entry) {
-  const box = document.createElement('div');
-  box.className = 'ai-debug';
-  const addRow = (label, value, pre) => {
-    const row = document.createElement('div');
-    row.className = 'ai-debug-row';
-    const lab = document.createElement('span');
-    lab.className = 'ai-debug-label';
-    lab.textContent = label;
-    const val = document.createElement(pre ? 'pre' : 'div');
-    val.className = pre ? 'ai-debug-pre' : 'ai-debug-val';
-    val.textContent = value;
-    row.appendChild(lab);
-    row.appendChild(val);
-    box.appendChild(row);
-  };
-  let sourceLabel = i18n.t('ai.debug.sourceNone');
-  if (trace.source === 'rules') sourceLabel = i18n.t('ai.debug.sourceRules');
-  else if (trace.reason === 'model_not_ready') sourceLabel = i18n.t('ai.debug.sourceNotReady');
-  else if (trace.source && String(trace.source).indexOf('llm:') === 0) sourceLabel = tf('ai.debug.sourceModel', { name: trace.provider || String(trace.source).slice(4) });
-  addRow(i18n.t('ai.debug.source'), sourceLabel);
-  if (trace.model && trace.model.family) {
-    const bits = [trace.model.family];
-    if (trace.model.device) bits.push(trace.model.device);
-    if (trace.model.dtype) bits.push(trace.model.dtype);
-    addRow(i18n.t('ai.debug.model'), bits.join(' · '));
-  }
-  addRow(i18n.t('ai.debug.ms'), String(trace.ms != null ? trace.ms : 0) + ' ms');
-  const rawText = trace.rawOutput != null && String(trace.rawOutput).trim() !== '' ? String(trace.rawOutput) : (trace.rawOutput != null ? i18n.t('ai.debug.emptyOutput') : '—');
-  addRow(i18n.t('ai.debug.raw'), rawText, true);
-  if (trace.error) {
-    const errKey = trace.error === 'empty_output' ? 'ai.debug.err.emptyOutput'
-      : (trace.error === 'parse_error' ? 'ai.debug.err.parseError'
-        : (trace.error === 'invalid_intent' ? 'ai.debug.err.invalidIntent' : null));
-    addRow(i18n.t('ai.debug.error'), errKey ? (i18n.t(errKey) + ' (' + trace.error + ')') : String(trace.error));
-  }
-  addRow(i18n.t('ai.debug.intent'), trace.intent ? JSON.stringify(trace.intent, null, 2) : '—', true);
-  const cmds = Array.isArray(trace.commands) && trace.commands.length ? trace.commands.join('\n') : '—';
-  addRow(i18n.t('ai.debug.commands'), cmds, true);
-  const warns = Array.isArray(trace.warnings) && trace.warnings.length
-    ? trace.warnings.map((w) => (w && w.code ? (w.code + (w.message ? ': ' + w.message : '')) : String(w))).join('\n')
-    : '—';
-  addRow(i18n.t('ai.debug.warnings'), warns, true);
-  if (trace.placement) addRow(i18n.t('ai.debug.placement'), JSON.stringify(trace.placement), true);
-  const actions = document.createElement('div');
-  actions.className = 'ai-debug-actions';
-  const saveBtn = document.createElement('button');
-  saveBtn.type = 'button';
-  saveBtn.className = 'ai-debug-btn';
-  saveBtn.textContent = i18n.t('ai.debug.saveEval');
-  saveBtn.onclick = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const key = 'stolarz_ai_eval_failures';
-    let arr = [];
-    try { arr = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (err) { arr = []; }
-    arr.push({
-      text: (entry && entry.userText) || '',
-      context: (entry && entry.context) || undefined,
-      expect: null,
-      got: trace && trace.intent ? trace.intent : { error: trace && trace.error, reason: trace && trace.reason },
-      source: trace && trace.source || null,
-      error: trace && trace.error || null,
-      ts: new Date().toISOString()
-    });
-    try { localStorage.setItem(key, JSON.stringify(arr)); } catch (err) {}
-    saveBtn.textContent = tf('ai.debug.savedEval', { count: arr.length });
-  };
-  const dlBtn = document.createElement('button');
-  dlBtn.type = 'button';
-  dlBtn.className = 'ai-debug-btn';
-  dlBtn.textContent = i18n.t('ai.debug.downloadEval');
-  dlBtn.onclick = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const key = 'stolarz_ai_eval_failures';
-    let arr = [];
-    try { arr = JSON.parse(localStorage.getItem(key) || '[]') || []; } catch (err) { arr = []; }
-    const body = arr.map((r) => JSON.stringify(r)).join('\n') + (arr.length ? '\n' : '');
-    const blob = new Blob([body], { type: 'application/x-ndjson;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'eval-failures.jsonl';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (err) {} }, 1000);
-  };
-  actions.appendChild(saveBtn);
-  actions.appendChild(dlBtn);
-  box.appendChild(actions);
-  return box;
-}
-
-function renderAiDebug(entry) {
-  if (!entry || !entry.el || entry.role !== 'assistant') return;
-  const old = entry.el.querySelector('.ai-debug');
-  if (old) old.remove();
-  if (!entry.debug) return;
-  entry.el.appendChild(buildAiDebugEl(entry.debug, entry));
-}
-
-function updateAiMessage(entry, text, opts) {
-  if (!entry) return;
-  entry.text = String(text == null ? '' : text);
-  entry.pending = !!(opts && opts.pending);
-  if (opts && opts.debug !== undefined) entry.debug = opts.debug;
-  if (entry.bubble) entry.bubble.textContent = entry.text;
-  if (entry.el) entry.el.classList.toggle('ai-msg-pending', entry.pending);
-  renderAiDebug(entry);
-  const wrap = $('ai-messages');
-  if (wrap) wrap.scrollTop = wrap.scrollHeight;
-  const res = $('ai-result');
-  if (res) res.textContent = entry.pending ? '' : entry.text;
-}
-
-function aiHistoryForPrompt() {
-  return aiChat.messages
-    .filter((m) => !m.pending && m.text)
-    .slice(-8)
-    .map((m) => ({ role: m.role, content: m.text }));
-}
-
-function currentSelectionTargetQuery() {
-  const el = store.getEl(store.selectedId);
-  if (!el) return null;
-  if (el.groupId && store.pickedGroup) {
-    const g = store.getGroup(el.groupId);
-    if (g && g.assembly && g.assembly.kind) return g.assembly.kind;
-    if (g && g.name) return g.name;
-  }
-  return el.appliance || el.name || el.type || null;
-}
-
-function updateAiContextAfterIntent(intent) {
-  if (!intent) return;
-  if (intent.dir) aiChat.lastMoveDir = String(intent.dir);
-  if (intent.intent === 'move') {
-    const dx = Number(intent.dx) || 0, dy = Number(intent.dy) || 0, dz = Number(intent.dz) || 0;
-    if (dx || dy || dz) {
-      if (Math.abs(dx) >= Math.abs(dz) && Math.abs(dx) >= Math.abs(dy) && dx) aiChat.lastMoveDir = dx < 0 ? 'lewo' : 'prawo';
-      else if (Math.abs(dy) >= Math.abs(dz) && dy) aiChat.lastMoveDir = dy < 0 ? 'dol' : 'gore';
-      else if (dz) aiChat.lastMoveDir = dz < 0 ? 'tyl' : 'przod';
-    }
-  }
-  if (intent.target) { aiChat.lastTarget = String(intent.target); return; }
-  const cur = currentSelectionTargetQuery();
-  if (cur) aiChat.lastTarget = cur;
-  else if (intent.intent === 'delete') aiChat.lastTarget = null;
-}
-
-async function executeIntent(intent, debug) {
-  if (!intent || !intent.intent) return '';
-  const dbg = debug || null;
-  if (dbg) {
-    if (!Array.isArray(dbg.commands)) dbg.commands = [];
-    if (!Array.isArray(dbg.warnings)) dbg.warnings = [];
-    if (!dbg.intent) dbg.intent = Object.assign({}, intent);
-  }
-  if (intent.intent === 'answer') {
-    if (intent.faq) return i18n.t('ai.faq.' + intent.faq);
-    return String(intent.text || '').trim() || i18n.t('ai.unknown');
-  }
-  if (intent.intent === 'unknown') return i18n.t('ai.unknown');
-  if (intent.intent === 'greeting') return i18n.t(intent.kind === 'thanks' ? 'ai.greet.thanks' : 'ai.greet.hello');
-  if (intent.intent === 'toggle_open') {
-    if (dbg) { const cmd = nlp.toCommands(intent)[0]; if (cmd) dbg.commands.push(cmd); }
-    return runOpenClose(intent.action, intent.target, intent.opening);
-  }
-  if (intent.intent === 'set_shelves') {
-    if (intent.target) {
-      if (dbg) dbg.commands.push('select ' + intent.target);
-      const r = selectTargetByCommand(intent.target);
-      if (!r.ok) return tf('ai.targetNotFound', { q: intent.target });
-    } else if (!store.selectedId && aiChat.lastTarget) {
-      if (dbg) dbg.commands.push('select ' + aiChat.lastTarget);
-      selectTargetByCommand(aiChat.lastTarget);
-    }
-    const noTarget = Object.assign({}, intent);
-    delete noTarget.target;
-    const cmds = nlp.toCommands(noTarget);
-    if (dbg) cmds.forEach((c) => dbg.commands.push(c));
-    return cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n') || i18n.t('ai.shelvesNone');
-  }
-  if (intent.intent === 'add_template') {
-    const cmds = nlp.toCommands(intent);
-    if (dbg) cmds.forEach((c) => dbg.commands.push(c));
-    let outp = cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n');
-    if (intent.place) {
-      const moveIntent = Object.assign({ intent: 'move_to', target: intent.kind }, intent.place);
-      const moved = executeMoveTo(moveIntent, dbg);
-      outp = outp ? outp + '\n' + moved : moved;
-    }
-    return outp || i18n.t('cmd.nothing');
-  }
-  if (intent.intent === 'query') return intent.answer || i18n.t('ai.clarify');
-  if (intent.intent === 'move_to') return executeMoveTo(intent, dbg);
-  if (intent.intent === 'select') {
-    if (!intent.target) return i18n.t('cmd.nothing');
-    if (dbg) dbg.commands.push('select ' + intent.target);
-    const r = selectTargetByCommand(intent.target);
-    return r.ok ? tf('ai.selected', { name: r.name || intent.target }) : tf('ai.targetNotFound', { q: intent.target });
-  }
-  if (intent.intent === 'focus') {
-    if (intent.target) {
-      if (dbg) dbg.commands.push('select ' + intent.target);
-      const r = selectTargetByCommand(intent.target);
-      if (!r.ok) return tf('ai.targetNotFound', { q: intent.target });
-    }
-    if (dbg) dbg.commands.push('focus');
-    return runCommand('focus');
-  }
-  if (intent.intent === 'rotate' || intent.intent === 'delete' || intent.intent === 'move') {
-    if (intent.target) {
-      if (dbg) dbg.commands.push('select ' + intent.target);
-      const r = selectTargetByCommand(intent.target);
-      if (!r.ok) return tf('ai.targetNotFound', { q: intent.target });
-    } else if (intent.intent === 'delete' && !store.selectedId) {
-      const q = aiChat.lastTarget || currentSelectionTargetQuery();
-      if (q) {
-        if (dbg) dbg.commands.push('select ' + q);
-        const r = selectTargetByCommand(q);
-        if (!r.ok) return i18n.t('ai.nothingToDelete');
-      } else {
-        return i18n.t('ai.nothingToDelete');
-      }
-    }
-    if (intent.intent === 'delete' && !store.selectedId) return i18n.t('ai.nothingToDelete');
-    const noTarget = Object.assign({}, intent);
-    delete noTarget.target;
-    const cmds = nlp.toCommands(noTarget);
-    if (dbg) cmds.forEach((c) => dbg.commands.push(c));
-    let outp = cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n');
-    if (intent.intent === 'move') {
-      const box = boxForIds(selectionMoveIds());
-      if (box && !nlpGeometry.insideRoom(box, store.room, 15)) {
-        const warn = i18n.t('ai.warn.outOfRoom');
-        outp = outp ? outp + '\n' + warn : warn;
-        if (dbg) dbg.warnings.push({ code: 'out_of_room', message: warn });
-      }
-    }
-    return outp || i18n.t('cmd.nothing');
-  }
-  const cmds = nlp.toCommands(intent);
-  if (!cmds.length) return i18n.t('ai.noCommands');
-  if (dbg) cmds.forEach((c) => dbg.commands.push(c));
-  return cmds.map((c) => String(runCommand(c) || '')).filter(Boolean).join('\n');
-}
-
-async function runNlCommand(text, opts) {
-  const raw = stripQuotesLocal(text);
-  if (!raw) return i18n.t('cmd.nlNoMatch');
-  const started = Date.now();
-  const history = aiHistoryForPrompt();
-  const lastTarget = currentSelectionTargetQuery() || aiChat.lastTarget;
-  appendAiMessage('user', raw);
-  const pending = appendAiMessage('assistant', i18n.t('ai.thinking'), { pending: true });
-  pending.userText = raw;
-  pending.context = { lastTarget, lastMoveDir: aiChat.lastMoveDir || null };
-  let out = '';
-  const st = llmBrowser.getState();
-  const mInfo = llmBrowser.MODELS[st.modelKey] || llmBrowser.MODEL;
-  const providerInfo = {
-    family: mInfo.family,
-    id: mInfo.id,
-    device: st.device || st.preferredDevice || null,
-    dtype: st.dtype || st.preferredDtype || null
-  };
-  const trace = {
-    source: 'none', provider: null, model: providerInfo, rawOutput: null, attempts: [],
-    intent: null, commands: [], warnings: [], placement: null, error: null, reason: null, ms: 0
-  };
-  try {
-    const detail = await nlp.interpretDetailed(raw, { context: { lastTarget, lastMoveDir: aiChat.lastMoveDir }, history, providerInfo });
-    if (detail.debug) Object.assign(trace, detail.debug);
-    if (!Array.isArray(trace.commands)) trace.commands = [];
-    if (!Array.isArray(trace.warnings)) trace.warnings = [];
-    if (!Array.isArray(trace.attempts)) trace.attempts = [];
-    if (detail.ok) {
-      trace.intent = detail.debug && detail.debug.intent ? detail.debug.intent : detail.intent;
-      out = await executeIntent(detail.intent, trace);
-      if (!out) out = i18n.t('cmd.nlNoMatch');
-      updateAiContextAfterIntent(detail.intent);
-    } else {
-      trace.reason = detail.reason || null;
-      trace.error = detail.error || detail.reason || null;
-      if (detail.reason === 'no_provider') out = i18n.t('ai.needEnable');
-      else if (detail.reason === 'model_not_ready') out = i18n.t('ai.notReady');
-      else if (detail.reason === 'invalid_response') out = i18n.t('ai.invalidResponse');
-      else if (detail.reason === 'provider_error') out = tf('ai.providerError', { msg: detail.error || '' });
-      else out = i18n.t('cmd.nlNoMatch');
-    }
-  } catch (err) {
-    trace.error = (err && err.message) || String(err);
-    out = tf('ai.providerError', { msg: trace.error });
-  }
-  trace.ms = Date.now() - started;
-  updateAiMessage(pending, out || i18n.t('cmd.nlNoMatch'), { debug: trace });
-  if (opts && opts.source === 'cmd') { try { console.log('[AI] ' + raw, trace); } catch (e) {} }
-  return out;
-}
+const aiChatOps = createAiChat({ aiChat, runCommand: (t) => runCommand(t), selectTargetByCommand, executeMoveTo, runOpenClose, tf, stripQuotesLocal });
+const { runNlCommand } = aiChatOps;
 
 async function runCommandAsync(text) {
   const t = String(text || '').trim();
   if (!t) return '';
-  const parts = t.split(/\s+/);
-  const cmd = parts[0].toLowerCase();
-  const args = parts.slice(1);
-  if (cmd === 'nl' || cmd === 'powiedz') return await runNlCommand(args.join(' '), { source: 'cmd' });
+  // S709: nl/powiedz w linii komend idą do parsera nlp.run (app-command) — nie do asystenta AI
   return runCommand(t);
 }
 
-function runCommand(text) {
-  const t = String(text).trim();
-  if (!t) return '';
-  const parts = t.split(/\s+/);
-  const cmd = parts[0].toLowerCase();
-  const args = parts.slice(1);
+const runCommand = createRunCommand({
+  showHelp, stripQuotesLocal, parseKV, AXIS_MODES, applyAxisLockUI, applyViewUI, tf, addElement, deleteSelected, translateSelection, rotateSelectionBy, selectTargetByQuery, groupSelected, cloneInPlace, captureSelection, copySelection, pasteSelectionAction, toggleStats, appUndo: () => appUndo(), ungroup, detachAssembly, selectTargetByCommand, runSetShelves, runOpenClose, RENDER_MODES, applyRenderUI, syncCeilingLightUI, saveDraftSoon, withLightBusy, applyDecoration, applyWorkMode: (m) => applyWorkMode(m), openKitchen: () => kitchen.openKitchen() // S716: mode/kuchnia
+});
 
-  if (cmd === 'help' || cmd === '?') { showHelp(); return i18n.t('cmd.help'); }
-
-  // Język naturalny (parser regułowy; z podłączonym providerem LLM też model)
-  if (cmd === 'nl' || cmd === 'powiedz') {
-    const res = nlp.run(stripQuotesLocal(args.join(' ')), runCommand);
-    return res || i18n.t('cmd.nlNoMatch');
-  }
-  if (cmd === 'llm') {
-    const names = nlp.providerNames();
-    const st = llmBrowser.getState();
-    let ai;
-    if (st.ready) ai = i18n.t('ai.status.shortReady') + ' (' + st.device + ')';
-    else if (st.loading) ai = i18n.t('ai.status.loading') + ' ' + (st.progress || 0) + '%';
-    else ai = i18n.t('ai.status.notReady');
-    const base = names.length ? ('LLM: ' + names.join(', ') + (nlp.getProvider() ? ' (aktywny: ' + nlp.getProvider() + ')' : '')) : i18n.t('cmd.llmNone');
-    return base + ' | AI: ' + ai;
-  }
-
-  const elMap = { panel: 'panel', door: 'door', drawer: 'drawer', frame: 'frame', confirmat: 'confirmat', eccentric: 'eccentric', through: 'through' };
-  if (elMap[cmd] && args.length === 0) { addElement(elMap[cmd]); return i18n.t('cmd.added') + ': ' + elMap[cmd]; }
-
-  const tplMap = { cabinet: 'szafka', wardrobe: 'szafa', shelf: 'regal', chest: 'komoda', chestdrawer: 'komoda-d', chestmix: 'komoda-mix', tv: 'rtv', nightstand: 'nocna' };
-  if (tplMap[cmd] && args.length === 0) { templates.applyTemplate(tplMap[cmd]); return i18n.t('cmd.template') + ': ' + tplMap[cmd]; }
-
-  if (cmd === 'delete' || cmd === 'del') {
-    if (!store.selectedId) return i18n.t('cmd.nothing');
-    deleteSelected();
-    return i18n.t('cmd.deleted');
-  }
-
-  if (cmd === 'move' || cmd === 'mv') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    const dx = parseFloat(args[0]) || 0;
-    const dy = args.length > 1 ? (parseFloat(args[1]) || 0) : 0;
-    const dz = args.length > 2 ? (parseFloat(args[2]) || 0) : 0;
-    store.pushUndo('Przesunięcie');
-    translateSelection(dx, dy, dz);
-    return i18n.t('cmd.moved') + ' ' + dx + ', ' + dy + ', ' + dz;
-  }
-
-  if (cmd === 'size' || cmd === 'resize' || cmd === 'dim') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    const w = parseFloat(args[0]), h = parseFloat(args[1]), d = parseFloat(args[2]);
-    if (!isNaN(w)) el.width = w;
-    if (!isNaN(h)) el.height = h;
-    if (!isNaN(d)) { if (el.type === 'panel' || el.type === 'door') el.thickness = d; else if (el.type === 'drawer' || el.type === 'frame') el.depth = d; }
-    store.hooks.afterStateChange();
-    return i18n.t('cmd.resized');
-  }
-
-  if (cmd === 'rotate' || cmd === 'rot') {
-    if (!store.selectedId) return i18n.t('cmd.nothing');
-    const axis = ['x', 'y', 'z'].indexOf((args[0] || 'y').toLowerCase()) >= 0 ? args[0].toLowerCase() : 'y';
-    const deg = parseFloat(args[1]);
-    if (!isNaN(deg)) {
-      const el = store.getEl(store.selectedId);
-      if (!el) return i18n.t('cmd.nothing');
-      store.pushUndo();
-      el.transform['r' + axis] = (deg * Math.PI) / 180;
-      store.hooks.afterStateChange();
-      return 'obrót ' + axis + ' = ' + deg + '°';
-    }
-    interaction.rotateSelected(axis);
-    return i18n.t('cmd.rotated') + ' ' + axis;
-  }
-
-  if (cmd === 'turn') {
-    if (!store.selectedId) return i18n.t('cmd.nothing');
-    const axis = ['x', 'y', 'z'].indexOf((args[0] || 'y').toLowerCase()) >= 0 ? (args[0] || 'y').toLowerCase() : 'y';
-    const deg = args.length > 1 ? parseFloat(args[1]) : 90;
-    if (!isFinite(deg)) return 'turn <x|y|z> <stopnie>';
-    const ok = rotateSelectionBy(axis, deg);
-    return ok ? ('obrót ' + axis + ' o ' + deg + '°') : i18n.t('cmd.nothing');
-  }
-
-  if (cmd === 'group') { groupSelected(); return i18n.t('cmd.grouped'); }
-
-  if (cmd === 'clone' || cmd === 'duplicate') {
-    if (!store.selectedId) return i18n.t('cmd.nothing');
-    const n = cloneInPlace();
-    return n ? i18n.t('cmd.cloned') + ' ' + n : i18n.t('cmd.nothing');
-  }
-
-  if (cmd === 'floor') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    const ids = (el.groupId && store.pickedGroup)
-      ? store.state.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id)
-      : [el.id];
-    let minY = Infinity;
-    const anchors = [];
-    for (const id of ids) {
-      const a = scene.elementAnchor(id);
-      if (a) { anchors.push({ id }); minY = Math.min(minY, a.corner.y); }
-    }
-    if (!anchors.length || minY === Infinity) return i18n.t('cmd.nothing');
-    const shift = -minY;
-    anchors.forEach(({ id }) => {
-      const m = store.getEl(id);
-      if (m) m.transform.y = store.round(m.transform.y + shift, 1);
-    });
-    store.hooks.afterStateChange();
-    return i18n.t('cmd.floored') + ' ' + store.round(shift, 1);
-  }
-
-  // --- select / info / ls / pos / dim / material / edge / name ---
-  if (cmd === 'select' || cmd === 'sel' || cmd === 'none' || cmd === 'deselect') {
-    const list = store.state.elements || [];
-    const a0 = (args[0] || '').toLowerCase();
-    if (cmd === 'none' || cmd === 'deselect' || a0 === 'none' || a0 === 'clear') {
-      store.setMultiSelect([]);
-      store.setPickedGroup(true);
-      scene.setSelected(null);
-      return 'odznaczono';
-    }
-    if (!list.length) return 'brak elementów';
-    let el = null;
-    if (a0 === 'next' || a0 === 'prev') {
-      const n = list.length;
-      const cur = list.findIndex((x) => x.id === store.selectedId);
-      const step = a0 === 'next' ? 1 : -1;
-      const idx = cur < 0 ? (step > 0 ? 0 : n - 1) : (cur + step + n) % n;
-      el = list[idx];
-    } else if (a0) {
-      const byType = list.filter((x) => String(x.type).toLowerCase() === a0);
-      const num = args[1] ? Number(args[1]) : NaN;
-      if (byType.length) el = (Number.isFinite(num) && num >= 1 ? byType[Math.floor(num) - 1] : byType[0]) || null;
-      if (!el) el = list.find((x) => String(x.name || '').toLowerCase().includes(a0)) || null;
-    } else {
-      el = list[0];
-    }
-    if (!el) {
-      const q = args.join(' ').trim();
-      if (q) {
-        const res = selectTargetByQuery(q);
-        if (res && res.ok) return 'wybrano: ' + (res.name || res.elementId) + (res.groupId ? ' [grupa]' : '');
-      }
-      return 'nie znaleziono: ' + args.join(' ');
-    }
-    store.setMultiSelect([]);
-    store.setPickedGroup(false);
-    scene.setSelected(el.id);
-    return 'wybrano: ' + (el.name || el.type) + ' [' + el.type + ']';
-  }
-
-  if (cmd === 'find' || cmd === 'szukaj') {
-    const list = store.state.elements || [];
-    const q = args.join(' ').toLowerCase().trim();
-    if (!q) return 'find <tekst> | find type <typ>';
-    let hits;
-    if (args[0].toLowerCase() === 'type' && args[1]) {
-      const tp = args[1].toLowerCase();
-      hits = list.filter((x) => String(x.type).toLowerCase() === tp);
-    } else {
-      hits = list.filter((x) => {
-        if (String(x.name || '').toLowerCase().indexOf(q) >= 0) return true;
-        if (x.groupId) { const g = store.getGroup(x.groupId); if (g && String(g.name || '').toLowerCase().indexOf(q) >= 0) return true; }
-        return false;
-      });
-    }
-    if (!hits.length) return 'brak dopasowań: ' + q;
-    const ids = hits.map((x) => x.id);
-    store.setMultiSelect(ids);
-    store.setPickedGroup(false);
-    scene.setSelected(ids[0]);
-    return i18n.t('cmd.found') + ' ' + ids.length + ': ' + (hits[0].name || hits[0].type);
-  }
-
-  if (cmd === 'stats') return toggleStats();
-
-  if (cmd === 'info') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    const tr = el.transform || {};
-    const dims = [el.width, el.height, el.thickness != null ? el.thickness : el.depth].filter((v) => v != null).join('×');
-    const md = store.materialDef(el.materialId);
-    const rot = ['rx', 'ry', 'rz'].map((k) => Math.round(((tr[k] || 0) * 180) / Math.PI)).join('/');
-    return (el.name || el.type) + ' [' + el.type + '] ' + dims + ' mm @ ' +
-      Math.round(tr.x || 0) + ',' + Math.round(tr.y || 0) + ',' + Math.round(tr.z || 0) +
-      ' rot ' + rot + '°' + (md ? ' ' + (md.name || md.id) : '') + (el.groupId ? ' (grupa)' : '');
-  }
-
-  if (cmd === 'ls' || cmd === 'list') {
-    const list = store.state.elements || [];
-    if (args[0]) {
-      const f = args[0].toLowerCase();
-      const m = list.filter((x) => String(x.type).toLowerCase() === f || String(x.name || '').toLowerCase().includes(f));
-      if (!m.length) return 'brak';
-      return m.map((x, i) => (i + 1) + '.' + (x.name || x.type) + ' @' + Math.round(x.transform.x || 0) + ',' + Math.round(x.transform.y || 0) + ',' + Math.round(x.transform.z || 0)).join(' | ');
-    }
-    if (!list.length) return 'brak elementów';
-    const counts = {};
-    list.forEach((x) => { counts[x.type] = (counts[x.type] || 0) + 1; });
-    return list.length + ' elem.: ' + Object.keys(counts).map((k) => k + '×' + counts[k]).join(', ');
-  }
-
-  if (cmd === 'pos' || cmd === 'at') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    const x = parseFloat(args[0]), y = parseFloat(args[1]), z = parseFloat(args[2]);
-    store.pushUndo('Pozycja');
-    const dx = !isNaN(x) ? x - (el.transform.x || 0) : 0;
-    const dy = !isNaN(y) ? y - (el.transform.y || 0) : 0;
-    const dz = !isNaN(z) ? z - (el.transform.z || 0) : 0;
-    translateSelection(dx, dy, dz);
-    return 'pozycja: ' + el.transform.x + ', ' + el.transform.y + ', ' + el.transform.z;
-  }
-
-  if (cmd === 'material' || cmd === 'mat' || cmd === 'mats' || cmd === 'materials') {
-    const mats = store.state.materials || [];
-    const el = store.getEl(store.selectedId);
-    if (!args[0] || cmd === 'mats' || cmd === 'materials') {
-      return 'materiały: ' + mats.map((m) => m.id).join(', ');
-    }
-    if (!el) return i18n.t('cmd.nothing');
-    const q = args[0].toLowerCase();
-    const md = mats.find((m) => String(m.id).toLowerCase() === q) || mats.find((m) => String(m.name || '').toLowerCase().includes(q));
-    if (!md) return 'brak materiału: ' + args[0];
-    store.pushUndo();
-    const ids = (store.multiSelect && store.multiSelect.length > 1) ? store.multiSelect : [el.id];
-    ids.forEach((id) => { const e = store.getEl(id); if (e) e.materialId = md.id; });
-    store.hooks.afterStateChange();
-    return 'materiał: ' + (md.name || md.id);
-  }
-
-  if (cmd === 'edge') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    const side = (args[0] || 'all').toLowerCase();
-    const on = !(args[1] && ['off', '0', 'false', 'no', 'nie'].includes(args[1].toLowerCase()));
-    store.pushUndo();
-    if (!el.edgeBanding) el.edgeBanding = { top: false, bottom: false, left: false, right: false };
-    const sides = side === 'all' ? ['top', 'bottom', 'left', 'right'] : [side];
-    sides.forEach((s) => { if (s in el.edgeBanding) el.edgeBanding[s] = on; });
-    store.hooks.afterStateChange();
-    return 'okleina ' + side + ': ' + (on ? 'on' : 'off');
-  }
-
-  if (cmd === 'name') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    if (!args.length) return 'nazwa: ' + (el.name || '');
-    store.pushUndo();
-    el.name = args.join(' ');
-    store.hooks.afterStateChange();
-    return 'nazwa: ' + el.name;
-  }
-
-  if (cmd === 'undo') { appUndo(); return 'cofnięto'; }
-  if (cmd === 'redo') { store.redo(); return 'ponowiono'; }
-  if (cmd === 'copy') { copySelection(); return clipboard ? 'skopiowano ' + clipboard.els.length : i18n.t('cmd.nothing'); }
-  if (cmd === 'paste') { pasteSelectionAction(); return 'wklejono'; }
-
-  if (cmd === 'array') {
-    if (!store.selectedId) return i18n.t('cmd.nothing');
-    const n = Math.max(2, Math.min(50, Math.round(parseFloat(args[0]) || 2)));
-    const axis = ['x', 'y', 'z'].indexOf((args[1] || 'y').toLowerCase()) >= 0 ? args[1].toLowerCase() : 'y';
-    const step = parseFloat(args[2]);
-    if (isNaN(step)) return 'array <n> <oś> <odstęp mm>, np. array 4 y 180';
-    const snap = captureSelection();
-    if (!snap || !snap.els.length) return i18n.t('cmd.nothing');
-    store.pushUndo();
-    const off = { x: axis === 'x' ? step : 0, y: axis === 'y' ? step : 0, z: axis === 'z' ? step : 0 };
-    const created = [];
-    for (let i = 1; i < n; i++) {
-      const newEls = snap.els.map((e) => {
-        const c = store.clone(e);
-        c.id = store.newId();
-        c.transform = Object.assign({}, c.transform, {
-          x: (c.transform.x || 0) + off.x * i,
-          y: (c.transform.y || 0) + off.y * i,
-          z: (c.transform.z || 0) + off.z * i
-        });
-        return c;
-      });
-      if (snap.isGroup && snap.group) {
-        const gid = store.newId('g');
-        newEls.forEach((e) => { e.groupId = gid; });
-        const ng = store.clone(snap.group);
-        ng.id = gid;
-        ng.memberIds = newEls.map((e) => e.id);
-        if (ng.assembly && ng.assembly.origin) {
-          ng.assembly.origin = { x: (ng.assembly.origin.x || 0) + off.x * i, y: (ng.assembly.origin.y || 0) + off.y * i, z: (ng.assembly.origin.z || 0) + off.z * i };
-        }
-        store.state.groups.push(ng);
-      }
-      store.state.elements = store.state.elements.concat(newEls);
-      created.push.apply(created, newEls);
-    }
-    store.setPickedGroup(!!snap.isGroup);
-    store.setMultiSelect(created.map((e) => e.id));
-    store.setSelectedId(created[created.length - 1].id);
-    store.hooks.afterStateChange();
-    return 'array: ' + n + ' × ' + axis + ' co ' + step + ' mm';
-  }
-
-  if (cmd === 'mirror') {
-    const axis = (args[0] || 'x').toLowerCase() === 'z' ? 'z' : 'x';
-    if (!store.selectedId) return i18n.t('cmd.nothing');
-    const el0 = store.getEl(store.selectedId);
-    if (!el0) return i18n.t('cmd.nothing');
-    const snap = captureSelection();
-    if (!snap || !snap.els.length) return i18n.t('cmd.nothing');
-    const ids = (snap.isGroup && el0.groupId)
-      ? store.state.elements.filter((x) => x.groupId === el0.groupId).map((x) => x.id)
-      : [el0.id];
-    const els = ids.map((id) => store.getEl(id)).filter(Boolean);
-    const xs = els.map((e) => e.transform[axis] || 0);
-    const c = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
-    store.pushUndo();
-    els.forEach((e) => {
-      e.transform[axis] = store.round(2 * c - (e.transform[axis] || 0), 1);
-      if (axis === 'x') {
-        e.transform.ry = -(e.transform.ry || 0);
-        e.transform.rz = -(e.transform.rz || 0);
-      } else {
-        e.transform.ry = -(e.transform.ry || 0);
-        e.transform.rx = -(e.transform.rx || 0);
-      }
-    });
-    store.hooks.afterStateChange();
-    return 'odbicie względem osi ' + axis;
-  }
-
-  if (cmd === 'ungroup' || cmd === 'explode') {
-    const el = store.getEl(store.selectedId);
-    const gid = args[0] || (el && el.groupId);
-    const grp = gid ? store.getGroup(gid) : null;
-    if (!grp) return 'brak grupy';
-    if (cmd === 'ungroup') { ungroup(gid); return 'rozgrupowano'; }
-    detachAssembly(gid);
-    return 'rozbito zestaw';
-  }
-
-  if (cmd === 'tpl' || cmd === 'template') {
-    const a0 = (args[0] || '').toLowerCase();
-    const map = { cabinet: 'szafka', wardrobe: 'szafa', shelf: 'regal', chest: 'komoda', chestdrawer: 'komoda-d', chestmix: 'komoda-mix', tv: 'rtv', nightstand: 'nocna' };
-    const kind = map[a0] || (templates.getTemplate(a0) ? a0 : null);
-    if (!kind) return 'znane szablony: ' + templates.TEMPLATES.map((x) => x.kind).join(', ');
-    const kv = parseKV(args.slice(1));
-    const res = templates.applyTemplate(kind, kv);
-    if (res && res.gid) {
-      const first = store.state.elements.find((e) => e.groupId === res.gid);
-      if (first) {
-        store.setMultiSelect([]);
-        store.setPickedGroup(true);
-        scene.setSelected(first.id);
-      }
-    }
-    return 'szablon: ' + kind + (Object.keys(kv).length ? ' ' + JSON.stringify(kv) : '');
-  }
-
-  if (cmd === 'set') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return i18n.t('cmd.nothing');
-    const gid = el.groupId;
-    const grp = gid ? store.getGroup(gid) : null;
-    if (!grp || !grp.assembly) return 'zaznaczenie nie jest zestawem parametrycznym';
-    const kv = parseKV(args);
-    if (!Object.keys(kv).length) return 'parametry: ' + JSON.stringify(grp.assembly.params);
-    templates.updateAssemblyParams(gid, kv);
-    return 'zestaw: ' + JSON.stringify(kv);
-  }
-
-  if (cmd === 'axis') {
-    let m = (args[0] || '').toLowerCase();
-    if (m === 'auto') m = 'dominant';
-    if (AXIS_MODES.indexOf(m) < 0) return 'kierunek ruchu: free, x, y, z, auto';
-    applyAxisLockUI(m);
-    return 'ruch: ' + m;
-  }
-
-  if (cmd === 'tool') {
-    const t = (args[0] || '').toLowerCase();
-    if (['move', 'resize', 'pencil', 'measure'].indexOf(t) < 0) return 'narzędzia: move, resize, pencil, measure';
-    store.setTool(t);
-    if (t !== 'measure' && interaction.clearMeasure) interaction.clearMeasure();
-    ['tool-move', 'tool-resize', 'tool-pencil', 'tool-measure'].forEach((id) => {
-      const b = $(id);
-      if (b) b.classList.toggle('active', id === 'tool-' + t);
-    });
-    if (t !== 'resize') scene.hideFaceHighlight();
-    return 'narzędzie: ' + t;
-  }
-
-  if (cmd === 'add') {
-    const what = (args[0] || '').toLowerCase();
-    const map = { shelf: 'shelf', polka: 'shelf', półka: 'shelf', drawer: 'drawers', drawers: 'drawers', szuflada: 'drawers', door: 'door', doors: 'door', drzwi: 'door', divider: 'divider', przegroda: 'divider' };
-    if (!map[what]) return 'add: shelf, drawer, door, divider';
-    const el = store.getEl(store.selectedId);
-    if (!el || !el.groupId) return 'zaznacz element zestawu';
-    const ok = templates.arrangementAdd(el.groupId, map[what]);
-    return ok ? 'dodano: ' + map[what] : 'nie udało się dodać';
-  }
-
-  if (cmd === 'view') {
-    const mode = (args[0] || '').toLowerCase();
-    const valid = ['persp', 'top', 'left', 'front', 'side', 'iso', 'quad'];
-    if (valid.indexOf(mode) < 0) return 'widoki: ' + valid.join(', ');
-    const m = applyViewUI(mode);
-    return 'widok: ' + m;
-  }
-
-  if (cmd === 'frame') {
-    applyViewUI('persp');
-    scene.frameRoom();
-    return 'kadr: pomieszczenie w widoku';
-  }
-  if (cmd === 'focus') {
-    if (!store.selectedId) { applyViewUI('persp'); scene.frameRoom(); return 'kadr: pomieszczenie w widoku'; }
-    if (scene.focusElement) scene.focusElement(store.selectedId);
-    const el = store.getEl(store.selectedId);
-    return 'kadr: ' + ((el && (el.name || el.type)) || 'element');
-  }
-  if (cmd === 'bom') { const b = document.getElementById('btn-bom'); if (b) b.click(); return 'lista elementów (BOM)'; }
-  if (cmd === 'offer') { const b = document.getElementById('bom-offer'); if (b) b.click(); return 'oferta do druku'; }
-  if (cmd === 'quote' || cmd === 'wycena') { const b = document.getElementById('btn-quote'); if (b) b.click(); return 'wycena projektu'; }
-  if (cmd === 'cut') { const b = document.getElementById('btn-cut'); if (b) b.click(); return 'rozkrój płyt'; }
-  if (cmd === 'drc') { const d = document.getElementById('btn-drc'); if (d) d.click(); return 'kontrola DRC'; }
-  if (cmd === 'detail' || cmd === 'szczegoly' || cmd === 'szczegóły') {
-    const el = store.getEl(store.selectedId);
-    if (!el) return 'zaznacz mebel';
-    const ok = furnitureDetail.open();
-    const grp = el.groupId ? store.getGroup(el.groupId) : null;
-    return ok ? ('szczegóły: ' + ((grp && grp.name) || el.name || el.type)) : 'nie udało się otworzyć szczegółów';
-  }
-
-  if (cmd === 'render') {
-    const mode = (args[0] || '').toLowerCase();
-    if (!mode) return 'tryby: ' + RENDER_MODES.join(', ');
-    if (RENDER_MODES.indexOf(mode) < 0) return 'tryby: ' + RENDER_MODES.join(', ');
-    applyRenderUI(mode);
-    return 'render: ' + mode;
-  }
-
-  if (cmd === 'shelves') {
-    const kv = parseKV(args);
-    if (kv.target) {
-      const r = selectTargetByCommand(String(kv.target));
-      if (!r.ok) return tf('ai.targetNotFound', { q: kv.target });
-    }
-    return runSetShelves({ count: kv.count != null ? Number(kv.count) : undefined, delta: kv.delta != null ? Number(kv.delta) : undefined });
-  }
-
-  if (cmd === 'doors' || cmd === 'drzwi') {
-    const action = (args[0] || 'toggle').toLowerCase();
-    const kv = parseKV(args.slice(1));
-    return runOpenClose(action, kv.target || null, kv.opening || null);
-  }
-
-  if (cmd === 'opening') {
-    const kind = (args[0] || 'window').toLowerCase();
-    if (['window', 'door', 'garage', 'roof'].indexOf(kind) < 0) return 'opening <window|door|garage|roof> [wall=front|back|left|right] [pos=0.5] [w=mm] [winType=...]';
-    const kv = parseKV(args.slice(1));
-    let wall = kind === 'roof' ? 'roof' : (kv.wall ? String(kv.wall).toLowerCase() : (kind === 'window' ? 'back' : 'front'));
-    if (kind !== 'roof' && ['front', 'back', 'left', 'right'].indexOf(wall) < 0) return 'ściana: front, back, left, right';
-    const openings = store.openings || [];
-    let pos = kv.pos != null ? Number(kv.pos) : NaN;
-    if (!isFinite(pos)) {
-      const same = openings.filter((o) => o.wall === wall);
-      const cands = [0.5, 0.25, 0.75, 0.35, 0.65, 0.15, 0.85];
-      pos = cands.find((c) => !same.some((o) => Math.abs((o.pos || 0.5) - c) < 0.12));
-      if (pos == null) pos = 0.5;
-    } else if (pos > 1 && pos <= 100) pos = pos / 100;
-    pos = Math.max(0.02, Math.min(0.98, pos));
-    let w = kv.w != null ? Number(kv.w) : 0;
-    if (!isFinite(w) || w < 0) w = 0;
-    const opts = {};
-    if (kind === 'window') opts.winType = kv.winType || windowTypes.DEFAULT_WINDOW_TYPE;
-    store.addOpening(kind, wall, pos, w, opts);
-    if (store.hooks && typeof store.hooks.afterOpeningChange === 'function') store.hooks.afterOpeningChange();
-    else scene.updateRoom();
-    const kindKey = kind === 'window' ? 'room.window' : (kind === 'door' ? 'room.door' : (kind === 'garage' ? 'room.garage' : 'room.roofWindow'));
-    const wallLabel = wall === 'roof' ? i18n.t('room.roof') : i18n.t('room.wall.' + wall);
-    return tf('ai.openingAdded', { kind: i18n.t(kindKey), wall: wallLabel, pos: Math.round(pos * 100) });
-  }
-
-  if (cmd === 'room') {
-    const r = Object.assign({}, store.room);
-    const kv = parseKV(args);
-    if (Object.keys(kv).length) {
-      if (kv.w != null) r.width = kv.w;
-      if (kv.h != null) r.height = kv.h;
-      if (kv.d != null) r.depth = kv.d;
-    } else {
-      const w = parseFloat(args[0]), h = parseFloat(args[1]), d = parseFloat(args[2]);
-      if (!isNaN(w)) r.width = w;
-      if (!isNaN(h)) r.height = h;
-      if (!isNaN(d)) r.depth = d;
-      if (isNaN(w) && isNaN(h) && isNaN(d)) return 'pokój: ' + r.width + '×' + r.height + '×' + r.depth + ' mm (room <w> <h> <d>)';
-    }
-    store.setRoom(r);
-    const rw = $('room-w'), rh = $('room-h'), rd = $('room-d');
-    if (rw) rw.value = r.width || '';
-    if (rh) rh.value = r.height || '';
-    if (rd) rd.value = r.depth || '';
-    scene.updateGrid();
-    scene.updateRoom();
-    scene.buildScene();
-    scene.applyHighlight();
-    return 'pokój: ' + r.width + '×' + r.height + '×' + r.depth + ' mm';
-  }
-
-  if (cmd === 'sun' || cmd === 'north') {
-    const s = Object.assign({}, store.sun);
-    if (cmd === 'north') {
-      const n = parseFloat(args[0]);
-      if (isNaN(n)) return 'north <stopnie> (0=N, 90=E)';
-      s.north = n;
-    } else {
-      if (args[0] === 'on' || args[0] === 'off') s.enabled = args[0] === 'on';
-      else {
-        const hour = parseFloat(args[0]);
-        if (!isNaN(hour)) s.hour = Math.max(0, Math.min(24, hour));
-        const day = parseFloat(args[1]);
-        if (!isNaN(day)) s.day = Math.max(1, Math.min(365, day));
-      }
-    }
-    store.setSun(s);
-    const eh = $('sun-hour'), en = $('sun-north'), ee = $('sun-enabled');
-    if (eh) eh.value = s.hour;
-    if (en) en.value = s.north;
-    if (ee) ee.checked = !!s.enabled;
-    const hv = $('sun-hour-val');
-    if (hv) { const hh = Math.floor(s.hour), mm = Math.round((s.hour - hh) * 60); hv.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); }
-    withLightBusy(() => scene.updateSunSteps(), { key: 'sun', heavy: true });
-    return 'słońce: ' + s.hour + ':00, północ ' + s.north + '°' + (s.enabled ? '' : ' (wył.)');
-  }
-
-  if (cmd === 'ceiling') {
-    const cl = Object.assign({ enabled: false, variant: 'perimeter', color: 'warm', brightness: 75 }, store.ceilingLight || {});
-    if (!args.length) return 'oświetlenie sufitowe: ' + (cl.enabled ? 'wł.' : 'wył.') + ', ' + cl.variant + ', ' + cl.color + ', ' + cl.brightness + '% (ceiling on|off [cove] [warm|white] [0-100])';
-    args.forEach((a) => {
-      const v = String(a).toLowerCase();
-      if (v === 'on' || v === 'włącz' || v === 'wlacz') cl.enabled = true;
-      else if (v === 'off' || v === 'wyłącz' || v === 'wylacz') cl.enabled = false;
-      else if (v === 'perimeter' || v === 'obwodowe' || v === 'obwod' || v === 'cove' || v === 'karnisz' || v === 'line' || v === 'linia') cl.variant = 'perimeter';
-      else if (v === 'warm' || v === 'ciepłe' || v === 'cieple') cl.color = 'warm';
-      else if (v === 'white' || v === 'białe' || v === 'biale') cl.color = 'white';
-      else if (isFinite(Number(v))) cl.brightness = Math.max(0, Math.min(100, Number(v)));
-    });
-    store.setCeilingLight(cl);
-    syncCeilingLightUI();
-    withLightBusy(() => scene.updateRoomSteps(), { key: 'ceiling', heavy: true });
-    saveDraftSoon();
-    return 'oświetlenie sufitowe: ' + (cl.enabled ? 'wł.' : 'wył.') + ', ' + cl.variant + ', ' + cl.color + ', ' + cl.brightness + '%';
-  }
-
-  // ruch kamery: up/down/left/right/far/near (kierunki zależne od patrzenia kamery)
-  if (['up', 'down', 'left', 'right', 'far', 'near'].indexOf(cmd) >= 0) {
-    const d = parseFloat(args[0]) || 0;
-    const cam = scene.camera, tgt = scene.controls.target;
-    const fwd = new THREE.Vector3().subVectors(tgt, cam.position); fwd.y = 0; fwd.normalize();
-    const useXForward = Math.abs(fwd.x) >= Math.abs(fwd.z);
-    const fwdSign = (useXForward ? fwd.x : fwd.z) >= 0 ? 1 : -1;
-    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
-    const sideSign = (useXForward ? right.z : right.x) >= 0 ? 1 : -1;
-    // wektor ruchu wzdłuż osi głównych świata (kamera tylko wybiera, która oś to lewo/prawo i przód/tył)
-    let vec;
-    if (cmd === 'up') vec = new THREE.Vector3(0, d, 0);
-    else if (cmd === 'down') vec = new THREE.Vector3(0, -d, 0);
-    else if (cmd === 'left') vec = useXForward ? new THREE.Vector3(0, 0, -sideSign * d) : new THREE.Vector3(-sideSign * d, 0, 0);
-    else if (cmd === 'right') vec = useXForward ? new THREE.Vector3(0, 0, sideSign * d) : new THREE.Vector3(sideSign * d, 0, 0);
-    else if (cmd === 'far') vec = useXForward ? new THREE.Vector3(fwdSign * d, 0, 0) : new THREE.Vector3(0, 0, fwdSign * d);
-    else vec = useXForward ? new THREE.Vector3(-fwdSign * d, 0, 0) : new THREE.Vector3(0, 0, -fwdSign * d); // near
-    // zaznaczony obiekt ma pierwszeństwo; kamera tylko gdy nic nie jest zaznaczone
-    const el = store.getEl(store.selectedId);
-    if (el) {
-      el.transform.x = store.round(el.transform.x + vec.x, 1);
-      el.transform.y = store.round(el.transform.y + vec.y, 1);
-      el.transform.z = store.round(el.transform.z + vec.z, 1);
-      store.hooks.afterStateChange();
-      return i18n.t('cmd.moved') + ' ' + cmd + ' ' + d;
-    }
-    if (cmd === 'far' || cmd === 'near') vec.multiplyScalar(-1); // kamera: far/near działają odwrotnie
-    cam.position.add(vec);
-    tgt.add(vec);
-    scene.controls.update();
-    return 'kamera ' + cmd + ' ' + d;
-  }
-
-  try {
-    const fn = new Function('store', 'scene', 'templates', 'bom', 'api', 'ui', 'addElement', 'return (' + t + ');');
-    const r = fn(store, scene, templates, bom, api, ui, addElement);
-    return r === undefined ? '✓ ok' : String(r);
-  } catch (err) {
-    return i18n.t('cmd.error') + ': ' + err.message + ' — ' + i18n.t('cmd.helpHint');
-  }
-}
-
+// S652: wspólne otwarcie kreatora szafy z presetem (alias szablonu „szafa przesuwna” → doorMode sliding)
+const openClosetPreset = async (preset) => { const tp = $('overlay-templates'); if (tp) tp.classList.add('hidden'); const cl = await lazyLoad('./js/closet.js'); if (!cl) return; cl.openClosetDialog({ afterStateChange: () => afterStateChange(), setSelected: (id) => scene.setSelected(id), frameElements: (ids) => scene.frameElements(ids), afterBuild: () => buildNext.show() }, preset || null); };
 
 async function renderTemplates() {
   const grid = $('templates-grid');
@@ -1764,7 +890,7 @@ async function renderTemplates() {
     label.textContent = t.label();
     b.appendChild(icon);
     b.appendChild(label);
-    b.onclick = () => { templates.applyTemplate(t.kind); $('overlay-templates').classList.add('hidden'); };
+    b.onclick = () => { if (t.kind === 'szafa-przesuwna') { openClosetPreset({ doorMode: 'sliding', slideLeaves: 2, width: 2000, height: 2200, depth: 620 }); return; } const res = templates.applyTemplate(t.kind); $('overlay-templates').classList.add('hidden'); if (res && scene.frameElements) { const ids = store.state.elements.filter((e) => e.groupId === res.gid).map((e) => e.id); if (ids.length) scene.frameElements(ids); } }; // S420/S652: auto-fit po szablonie; szafa przesuwna = alias kreatora
     // S227: gwiazda ☆/★ — tylko ulubione, bez dodawania mebla.
     const fav = document.createElement('button');
     fav.type = 'button';
@@ -1853,7 +979,7 @@ async function renderTemplates() {
       b.appendChild(icon); b.appendChild(label); b.appendChild(dims); b.appendChild(spec);
       b.onclick = () => {
         userLibrary.insertUserTemplate(item.id);
-        $('overlay-templates').classList.add('hidden');
+        $('overlay-templates').classList.add('hidden'); if (store.hooks && typeof store.hooks.setTool === 'function') store.hooks.setTool('move'); // S430: po szablonie Przesun
       };
       const del = document.createElement('button');
       del.type = 'button';
@@ -1894,76 +1020,29 @@ async function renderTemplates() {
   });
 }
 
+const { renderLibrary } = createLibraryUI();
 
-let libraryCategory = moduleLibrary.LIBRARY_CATEGORIES[0].key;
-
-function renderLibrary() {
-  const catsEl = $('lib-cats');
-  const gridEl = $('lib-grid');
-  if (!catsEl || !gridEl) return;
-  if (!moduleLibrary.LIBRARY_CATEGORIES.some((c) => c.key === libraryCategory)) {
-    libraryCategory = moduleLibrary.LIBRARY_CATEGORIES[0].key;
+// S343: wspólna akcja „Zapisz do moich szkiców…” — pasek zaznaczenia, menu PPM i okno Szablony.
+async function saveSelectionToUserLibrary() {
+  const setStatus = (msg) => { if ($('userlib-status')) $('userlib-status').textContent = msg || ''; };
+  try { await ensureUserLibrary(); } catch (err) {
+    if (appToast) appToast(i18n.t('userlib.loadError'));
+    setStatus(i18n.t('userlib.loadError'));
+    return null;
   }
-  catsEl.innerHTML = '';
-  catsEl.setAttribute('aria-label', i18n.t('lib.cats'));
-  moduleLibrary.LIBRARY_CATEGORIES.forEach((cat) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'lib-cat' + (cat.key === libraryCategory ? ' active' : '');
-    b.dataset.cat = cat.key;
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-selected', cat.key === libraryCategory ? 'true' : 'false');
-    const ic = document.createElement('span');
-    ic.className = 'lib-cat-icon';
-    ic.textContent = cat.icon;
-    const lab = document.createElement('span');
-    lab.textContent = moduleLibrary.libraryCategoryLabel(cat);
-    b.appendChild(ic);
-    b.appendChild(lab);
-    b.onclick = () => { libraryCategory = cat.key; renderLibrary(); };
-    catsEl.appendChild(b);
+  const res = userlibActions.runSaveAction({
+    save: (name) => userLibrary.saveSelection(name),
+    prompt: (msg, def) => window.prompt(msg, def)
   });
-  gridEl.innerHTML = '';
-  moduleLibrary.libraryModulesFor(libraryCategory).forEach((item) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'lib-card';
-    b.dataset.module = item.id;
-    const icon = document.createElement('span');
-    icon.className = 'lib-icon';
-    const img = document.createElement('img');
-    img.src = 'icons/' + (item.kind || (item.parts && item.parts[0] && item.parts[0].kind) || '') + '.png';
-    img.alt = '';
-    img.onerror = () => { img.remove(); icon.textContent = item.icon || '🪑'; };
-    icon.appendChild(img);
-    const name = document.createElement('span');
-    name.className = 'lib-name';
-    name.textContent = moduleLibrary.libraryModuleLabel(item);
-    const dims = moduleLibrary.libraryModuleDims(item);
-    const dimEl = document.createElement('span');
-    dimEl.className = 'lib-dims';
-    dimEl.textContent = dims.w + ' × ' + dims.h + ' × ' + dims.d + ' mm';
-    const spec = document.createElement('span');
-    spec.className = 'lib-spec';
-    spec.textContent = moduleLibrary.libraryModuleSpec(item);
-    b.appendChild(icon);
-    b.appendChild(name);
-    b.appendChild(dimEl);
-    b.appendChild(spec);
-    b.onclick = () => {
-      moduleLibrary.insertLibraryModule(item.id);
-      $('overlay-library').classList.add('hidden');
-    };
-    gridEl.appendChild(b);
-  });
-}
-
-function selectAll() {
-  const ids = store.state.elements.filter((el) => ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0).map((el) => el.id);
-  if (!ids.length) return;
-  store.setMultiSelect(ids.slice());
-  store.setPickedGroup(false);
-  scene.setSelected(ids[0]);
+  if (res && res.saved) {
+    if (appToast) appToast(i18n.t('userlib.savedToast').replace('{name}', res.saved.name));
+    setStatus(i18n.t('userlib.saved') + ' ' + res.saved.name);
+    renderTemplates();
+    return res.saved;
+  }
+  if (res && res.error === 'noSel') { if (appToast) appToast(i18n.t('userlib.noSel')); setStatus(i18n.t('userlib.noSel')); }
+  else if (res && res.error === 'save' && appToast) appToast(i18n.t('userlib.saveErr'));
+  return null;
 }
 
 let ctxTargetId = null;
@@ -1995,13 +1074,27 @@ function showCtxMenu(e, elId) {
   let html = (grp && grp.assembly)
     ? item('↻ Obróć Y (cały zestaw)', 'rot:y')
     : item('↻ Obróć X', 'rot:x') + item('↻ Obróć Y', 'rot:y') + item('↻ Obróć Z', 'rot:z');
+  // S350: szybkie otwórz/zamknij drzwi z menu kontekstowego (PPM / długie przytrzymanie).
+  if (el && (el.type === 'door' || el.type === 'drawer')) html += item('🚪 ' + (el.open ? i18n.t('p.closeDoor') : i18n.t('p.openDoor')), 'doorToggle');
+  // S573: dodaj do zaznaczenia (telefon: dlugie przytrzymanie / desktop: PPM) — potrzebne do Suma / Odejmij (A−B) / Przecięcie
+  if (el && ['panel', 'door', 'drawer', 'frame', 'csg'].indexOf(el.type) >= 0) html += item('➕ ' + i18n.t('bool.ui.multiAdd'), 'multiadd');
   html += '<div class="ctx-sep"></div>' + item('⧉ Duplikuj', 'dup');
+  // S343: zapisz zaznaczony mebel do biblioteki użytkownika („moje szkice").
+  const saveItem = userlibActions.ctxSaveMenuItem(el, i18n.t);
+  if (saveItem) html += item('💾 ' + saveItem.label, saveItem.act);
   if (grp) {
     html += '<div class="ctx-sep"></div>';
     if (creatorItem) html += item(creatorItem.label, creatorItem.act);
     html += item('🔍 Szczegóły mebla', 'detail');
     html += grp.assembly ? item('Rozgrupuj (ręczna edycja)', 'detach') : item('Rozgrupuj', 'ungroup');
     html += item('🗑 Usuń cały mebel', 'delgroup', true);
+  } else if (el && ['panel', 'door', 'drawer', 'frame'].indexOf(el.type) >= 0) {
+    // S337: pojedynczy element (bez grupy) też ma podgląd szczegółów.
+    html += '<div class="ctx-sep"></div>' + item('🔍 ' + i18n.t('fd.btnElement'), 'detail');
+  }
+  // S338: płyta — dodaj płytę przyległą w każdą stronę (bez wpisywania wymiarów).
+  if (el && el.type === 'panel') {
+    html += '<div class="ctx-sep"></div>' + ADJACENT_MENU.map(([s, k]) => item('▭ ' + i18n.t(k), 'adj:' + s)).join('');
   }
   html += '<div class="ctx-sep"></div>' + item('Usuń', 'delete', true);
   menu.innerHTML = html;
@@ -2053,7 +1146,7 @@ function initContextMenu() {
     setTimeout(() => { document.removeEventListener('click', stop, true); ctxSwallowClick = false; }, 1200);
   };
   bindLongPressCtxMenu(canvas, {
-    isIgnored: () => scene.getView() === 'iso',
+    isIgnored: () => scene.getView() === 'iso' || store.workMode === 'presentation' || (scene.isWalking && scene.isWalking()), // S541/S581: Prezentacja i chodzenie bez long-press picka
     pick: (e) => interaction.pick(e),
     hasEl: (id) => !!(store.getEl(id)),
     onLongPress: (x, y, elId) => {
@@ -2086,6 +1179,19 @@ function initContextMenu() {
     if (act === 'delete') { store.setPickedGroup(false); store.setMultiSelect([elId]); store.setSelectedId(elId); store.hooks.deleteSelected(); }
     else if (act === 'delgroup') { if (el && el.groupId) deleteGroupAll(el.groupId); }
     else if (act === 'dup') { store.setSelectedId(elId); store.setPickedGroup(!!(el && el.groupId)); duplicateSelected(); }
+    else if (act === 'doorToggle') { if (el && (el.type === 'door' || el.type === 'drawer')) { el.open = el.open ? 0 : 1; store.hooks.refreshProps(); } }
+    else if (act === 'multiadd') {
+      // S573: dodaj do zaznaczenia z zachowaniem kolejnosci A, B (pierwszy zaznaczony = A, nowy = B)
+      const base = store.pickedGroup ? [store.selectedId] : store.multiSelect;
+      const cur = addToBoolSelection(base, store.selectedId, elId);
+      store.setMultiSelect(cur);
+      store.setPickedGroup(false);
+      store.setSelectedId(elId);
+      scene.setSelected(elId);
+      try { if (store.hooks && store.hooks.refreshProps) store.hooks.refreshProps(); } catch (err) {}
+    }
+    else if (act.indexOf('adj:') === 0) { store.setMultiSelect([]); store.setSelectedId(elId); addAdjacentPanel(act.slice(4), { setSelected: (id) => scene.setSelected(id) }); }
+    else if (act === userlibActions.SAVE_ACT) { store.setSelectedId(elId); store.setPickedGroup(!!(el && el.groupId)); saveSelectionToUserLibrary(); }
     else if (act === 'detail') { store.setSelectedId(elId); store.setPickedGroup(!!(el && el.groupId)); scene.setSelected(elId); furnitureDetail.open(); }
     else if (act === 'detach') { if (el && el.groupId) store.hooks.detachAssembly(el.groupId); }
     else if (act === 'ungroup') { if (el && el.groupId) store.hooks.ungroup(el.groupId); }
@@ -2195,6 +1301,9 @@ function syncFloorUI() {
   const ft = $('floor-type'); if (ft) ft.value = store.floorType || 'planks';
 }
 
+// S387: przełącznik uchwytów w całym projekcie (Pomieszczenie → Wygląd).
+function syncHandleModeUI() { const sel = $('project-handle-mode'); if (sel) sel.value = store.getHandleMode ? store.getHandleMode() : 'auto'; const on = !!(store.getNoHandles && store.getNoHandles()); /* S603 */ const cb = $('project-no-handles'); if (cb) cb.checked = on; const mm = $('mm-no-handles'); if (mm) mm.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+
 function bindEvents() {
   // Hamburger zamiast „Plik” — menu główne na początku paska (jak w Androidzie).
   const menuBtnWrap = $('btn-file') && $('btn-file').closest('.file-menu');
@@ -2209,6 +1318,28 @@ function bindEvents() {
     $('overlay-templates').classList.remove('hidden');
     if (se) setTimeout(() => se.focus(), 30);
   };
+  // S355: kreator „Szafka z płyt” — wejście w oknie Szablony (nie w panelu Dodaj).
+  const buildNext = initBuildNext({ $ }); // S470: pasek „Co dalej?” po zbudowaniu mebla z kreatora (Lista części / Zakupy / Rozkrój / Instrukcja)
+  const btnQuickCabinet = $('btn-quick-cabinet');
+  if (btnQuickCabinet) btnQuickCabinet.onclick = async () => {
+    const tp = $('overlay-templates'); if (tp) tp.classList.add('hidden');
+    const qc = await lazyLoad('./js/quick-cabinet.js'); if (!qc) return; // S543: lazy kreator z plyt
+    qc.openQuickCabinetDialog({ afterStateChange: () => afterStateChange(), setSelected: (id) => scene.setSelected(id), frameElements: (ids) => scene.frameElements(ids), afterBuild: () => buildNext.show() });
+  };
+  // S597: kreator szafy wnękowej / garderoby — wejście w oknie Szablony (Kreatory) i hubie Dodaj.
+  const btnCloset = $('btn-closet');
+  if (btnCloset) btnCloset.onclick = async () => {
+    const tp = $('overlay-templates'); if (tp) tp.classList.add('hidden');
+    const cl = await lazyLoad('./js/closet.js'); if (!cl) return;
+    cl.openClosetDialog({ afterStateChange: () => afterStateChange(), setSelected: (id) => scene.setSelected(id), frameElements: (ids) => scene.frameElements(ids), afterBuild: () => buildNext.show() });
+  };
+  // S369: „AI mebel” — wejście w oknie Szablony (Kreatory), dialog BYOK + silnik S368.
+  const btnAiFurniture = $('btn-ai-furniture');
+  if (btnAiFurniture) btnAiFurniture.onclick = () => {
+    const tp = $('overlay-templates'); if (tp) tp.classList.add('hidden');
+    aiFurniture.open();
+  };
+  initS404UX({ aiFurniture });
   const btnLibrary = $('btn-library');
   if (btnLibrary) btnLibrary.onclick = () => {
     renderLibrary();
@@ -2217,16 +1348,7 @@ function bindEvents() {
   const tplSearch = $('templates-search');
   if (tplSearch) tplSearch.oninput = () => renderTemplates();
   const setUserLibStatus = (msg) => { if ($('userlib-status')) $('userlib-status').textContent = msg || ''; };
-  if ($('userlib-save-btn')) $('userlib-save-btn').onclick = async () => {
-    try { await ensureUserLibrary(); } catch (err) { setUserLibStatus(i18n.t('userlib.loadError')); return; }
-    const saved = userLibrary.saveSelection();
-    if (saved) {
-      setUserLibStatus(i18n.t('userlib.saved') + ' ' + saved.name);
-      renderTemplates();
-    } else {
-      setUserLibStatus(i18n.t('userlib.noSel'));
-    }
-  };
+  if ($('userlib-save-btn')) $('userlib-save-btn').onclick = () => { saveSelectionToUserLibrary(); };
   if ($('userlib-export-btn')) $('userlib-export-btn').onclick = async () => {
     try { await ensureUserLibrary(); } catch (err) { setUserLibStatus(i18n.t('userlib.loadError')); return; }
     store.download('biblioteka-uzytkownika.json', userLibrary.exportUserLibrary(), 'application/json;charset=utf-8');
@@ -2298,7 +1420,7 @@ function bindEvents() {
   const mobileMore = $('mobile-more');
   const mobileMoreBody = $('mobile-more-body');
   // S254: tryb renderowania zostaje w pasku (obok Widoku) — nie przenosimy go do arkusza Wiecej.
-  const moreNodes = ['tool-group', 'assist-wrap', 'grid-wrap', 'layer-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'plan-file-wrap', 'plan-opts-wrap']
+  const moreNodes = ['tool-group', 'assist-wrap', 'grid-wrap', 'layer-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'plan-file-wrap', 'plan-opts-wrap', 'plan-add-wrap'] // S713: +Dodaj w arkuszu Więcej na telefonie
     .map((id) => $(id)).filter(Boolean);
   const moreSlots = new Map();
   const isPhoneLayout = () => window.matchMedia('(max-width: 820px)').matches;
@@ -2328,7 +1450,7 @@ function bindEvents() {
   };
   const openMobileMore = () => {
     if (!mobileMore) return;
-    syncMobileMore();
+    syncMobileMore(); { const mpn = $('mm-project-name'); if (mpn) mpn.textContent = ($('project-name') && $('project-name').value) || ''; }
     mobileMore.classList.remove('hidden');
     mobileMore.setAttribute('aria-hidden', 'false');
     document.body.classList.add('more-open');
@@ -2337,10 +1459,18 @@ function bindEvents() {
   if ($('mobile-more-backdrop')) $('mobile-more-backdrop').onclick = closeMobileMore;
   if ($('mobile-more-close')) $('mobile-more-close').onclick = closeMobileMore;
   // S245: FAB "+ Dodaj" (mobile) i skroty w arkuszu "Wiecej narzedzi" (Elementy / Wlasciwosci / Zapisz).
-  if ($('fab-add')) $('fab-add').onclick = () => { const lp = $('left'); if (lp) lp.scrollTop = 0; togglePanel('left'); };
+  // S478: FAB „+ Dodaj” otwiera jeden hub (Szablon · Kreator · AI mebel · Przykłady · Import · Pusty pokój) zamiast panelu Dodaj.
+  const addHub = initAddHub({ $ });
+  if ($('fab-add')) $('fab-add').onclick = () => { addHub.toggle(); };
+  // S649: ten sam hub na desktopie i telefonie — „Panel” w nagłówku huba wysuwa pełny panel boczny (Elementy, materiały, światło).
+  if ($('ah-open-panel')) $('ah-open-panel').onclick = (e) => { try { e.preventDefault(); e.stopPropagation(); } catch (err) {} addHub.close(); const lp = $('left'); if (lp) lp.scrollTop = 0; togglePanel('left'); };
   if ($('mm-panel-left')) $('mm-panel-left').onclick = () => { closeMobileMore(); const lp = $('left'); if (lp) lp.scrollTop = 0; togglePanel('left'); };
   if ($('mm-panel-right')) $('mm-panel-right').onclick = () => { closeMobileMore(); togglePanel('right'); };
   if ($('mm-save')) $('mm-save').onclick = () => { closeMobileMore(); if ($('btn-save')) $('btn-save').click(); };
+  // S567: Prezentacja na telefonie — wejscie do panelu Swiatlo i ujecia (Lampki / Slonce / Ujecia) z arkusza Wiecej
+  if ($('mm-pres-light')) $('mm-pres-light').onclick = () => { closeMobileMore(); const lp = $('left'); if (lp) lp.scrollTop = 0; togglePanel('left'); };
+  // S567: Linia komend dostepna na telefonie z arkusza Wiecej (respektuje profil commandLine)
+  if ($('mm-cmd')) $('mm-cmd').onclick = () => { closeMobileMore(); const c = $('cmd-bar'); if (!c) return; c.style.display = ''; c.classList.remove('hidden'); const ci = $('cmd-input'); if (ci) { try { ci.focus(); } catch (e) {} } };
   if (mobileMoreBody) mobileMoreBody.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('button');
     if (!b) return;
@@ -2361,7 +1491,7 @@ function bindEvents() {
   };
   const toggleSide = (side) => {
     const on = document.body.classList.toggle(side === 'left' ? 'hide-left' : 'hide-right');
-    try { localStorage.setItem('stolarz_hide_' + side, on ? '1' : '0'); } catch (e) {}
+    try { if (store.workMode === 'presentation' || store.workMode === 'furniture') { if (side === 'left') localStorage.setItem('stolarz_left_open_' + store.workMode, on ? '0' : '1'); } else localStorage.setItem('stolarz_hide_' + side, on ? '1' : '0'); } catch (e) {} // S740: w Prezentacji/Pokoju wybór panelu per tryb
     syncSideToggles();
     window.dispatchEvent(new Event('resize'));
     if (store.workMode === 'plan') drawPlanFull();
@@ -2375,7 +1505,8 @@ function bindEvents() {
   };
   syncPanelCloseButtons();
   window.addEventListener('resize', syncPanelCloseButtons);
-  if ($('btn-toggle-left')) $('btn-toggle-left').onclick = () => { if (isMobileLayout()) closePanels(); else toggleSide('left'); };
+  // S649: panel boczny na desktopie jest szufladą (FAB + otwiera hub/panel) — krzyżyk zawsze zamyka.
+  if ($('btn-toggle-left')) $('btn-toggle-left').onclick = () => { if (!isMobileLayout() && (store.workMode === 'presentation' || store.workMode === 'furniture')) toggleSide('left'); else closePanels(); }; // S740: zwinięcie statycznego panelu w Prezentacji/Pokoju
   if ($('btn-toggle-right')) $('btn-toggle-right').onclick = () => { if (isMobileLayout()) closePanels(); else toggleSide('right'); };
   if ($('btn-float-left')) $('btn-float-left').onclick = () => toggleSide('left');
   if ($('btn-float-right')) $('btn-float-right').onclick = () => toggleSide('right');
@@ -2391,9 +1522,9 @@ function bindEvents() {
     d.addEventListener('toggle', () => { try { localStorage.setItem('stolarz_sec_' + d.id, d.open ? '1' : '0'); } catch (e) {} });
   });
 
-  $('btn-new').onclick = api.newProject;
+  $('btn-new').onclick = () => { activeDemoSlug = null; api.newProject(); }; // S524: nowy projekt użytkownika to nie przykład
   $('btn-save').onclick = api.saveProject;
-  $('btn-open').onclick = api.openProjects;
+  $('btn-open').onclick = () => { activeDemoSlug = null; api.openProjects(); }; // S524
   $('btn-download').onclick = api.downloadProject;
   refreshDraftButton();
   if ($('btn-restore-draft')) $('btn-restore-draft').onclick = () => {
@@ -2403,6 +1534,7 @@ function bindEvents() {
       store.applyProjectData(d);
       store.setSelectedId(null);
       store.clearHistory();
+      activeDemoSlug = null; // S524: przywrócony szkic użytkownika to nie przykład
       store.hooks.afterStateChange();
       if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
       closeFileMenu();
@@ -2455,6 +1587,8 @@ function bindEvents() {
   initRenderPost();
   if ($('render-download')) $('render-download').onclick = () => { if (lastRenderPng) downloadPngBase64(lastRenderPng, 'render.png'); };
   $('file-import').onchange = (e) => { if (e.target.files[0]) api.importProject(e.target.files[0]); e.target.value = ''; };
+  bindImportMenu({ afterStateChange, toast: (m) => { if (appToast) appToast(m); } }); // S413/S414: import CSV/DXF płyt z menu Plik → Eksport / import
+  import('./js/model-import.js').then((m) => { m.bindModelImport({ afterStateChange, toast: (msg) => { if (appToast) appToast(msg); }, alert: (msg) => { alert(msg); } }); if (m.restoreImportedModels) m.restoreImportedModels().catch(() => {}); }).catch(() => {}); // S623/S634: import OBJ/FBX/GLB/GLTF (menu + drag&drop) + restore modeli z projektu
   // Hamburger — drill-down (root -> podmenu), Wstecz, Esc, klik poza menu.
   const fileMenuEl = $('file-menu');
   const btnFileEl = $('btn-file');
@@ -2469,7 +1603,7 @@ function bindEvents() {
       const back = e.target.closest && e.target.closest('[data-fm-back]');
       if (back) { e.preventDefault(); fmShowView('root'); return; }
       const gb = e.target.closest && e.target.closest('.fm-group-btn');
-      if (gb) { e.preventDefault(); if (gb.classList.contains('profile-hidden')) return; if (gb.dataset.fmGroup === 'workshop') { const wb = $('btn-workshop'); if (wb) { wb.click(); return; } } fmShowView(gb.dataset.fmGroup); return; }
+      if (gb) { e.preventDefault(); if (gb.classList.contains('profile-hidden')) return; if (gb.id === 'btn-workshop-root') { closeFileMenu(); const wsB = $('btn-workshop'); if (wsB) wsB.click(); else { const wsO = $('overlay-workshop'); if (wsO) wsO.classList.remove('hidden'); } return; } if (gb.id === 'btn-examples-menu') { closeFileMenu(); const exB = $('btn-room-presets'); if (exB) exB.click(); else { const exOv = $('overlay-rooms'); if (exOv) exOv.classList.remove('hidden'); } return; } fmShowView(gb.dataset.fmGroup); return; } // S547/S679: Warsztat -> podmenu; Przykłady -> od razu galeria
       const item = e.target.closest && e.target.closest('.file-menu-group button, .file-menu-group .file-item');
       if (item) { closeFileMenu(); return; }
     });
@@ -2485,21 +1619,65 @@ function bindEvents() {
       if ((fileMenuEl.dataset.view || 'root') !== 'root') fmShowView('root'); else closeFileMenu();
     }, true);
   }
+  const closeCmdBar = () => { const c = $('cmd-bar'); if (c) c.classList.add('hidden'); };
   $('btn-cmd').onclick = () => {
     const c = $('cmd-bar');
     c.classList.toggle('hidden');
     if (!c.classList.contains('hidden')) $('cmd-input').focus();
   };
+  if ($('cmd-close')) $('cmd-close').onclick = closeCmdBar; // S564: widoczny X zamyka linie komend
   $('btn-undo').onclick = appUndo;
+  if ($('undo-fab')) $('undo-fab').onclick = appUndo; // S483: stały przycisk Cofnij na telefonie
   $('btn-redo').onclick = store.redo;
   try { const ps = JSON.parse(localStorage.getItem('stolarz_pricing') || 'null'); if (ps) bom.setPricingSettings(ps.marginPct, ps.vatPct, ps.discountPct != null ? ps.discountPct : 0); } catch (e) {}
   try {
     const co = JSON.parse(localStorage.getItem('stolarz_offer_party') || 'null');
-    if (co && $('offer-client')) $('offer-client').value = co.client || '';
-    if (co && $('offer-contractor')) $('offer-contractor').value = co.contractor || '';
+    if (co) {
+      const setV = (id, v) => { if ($(id) && v != null) $(id).value = v; };
+      setV('offer-client', co.client || '');
+      setV('offer-contractor', co.contractor || '');
+      setV('offer-nip', co.nip || '');
+      setV('offer-phone', co.phone || '');
+      setV('offer-number', co.number || '');
+      setV('offer-delivery', co.deliveryDate || '');
+      setV('offer-valid', co.validUntil || '');
+      if (co.depositPct != null && $('offer-deposit')) $('offer-deposit').value = co.depositPct;
+      if ($('offer-install')) $('offer-install').checked = !!co.withInstall;
+      if ($('offer-workshop')) $('offer-workshop').checked = co.mode === 'workshop';
+      if ($('export-audience')) $('export-audience').value = ((co.audience || co.mode) === 'workshop') ? 'workshop' : 'client';
+    }
   } catch (e) {}
   // Zakres eksportu: wszystko albo tylko zaznaczenie (z całymi meblami — groupId)
   const bomScope = () => ($('bom-selection') && $('bom-selection').checked) ? 'selection' : null;
+  // S477: pola oferty do druku (tryb klient/warsztat, numer, termin, zadatek, ważność, dane firmy, montaż).
+  const readOfferForm = () => {
+    const val = (id) => ($(id) ? String($(id).value || '').trim() : '');
+    const dep = $('offer-deposit') ? Number($('offer-deposit').value) : bom.OFFER_DEFAULT_DEPOSIT;
+    return {
+      client: val('offer-client'), contractor: val('offer-contractor'), nip: val('offer-nip'), phone: val('offer-phone'),
+      number: val('offer-number'), deliveryDate: val('offer-delivery'), validUntil: val('offer-valid'),
+      depositPct: Number.isFinite(dep) ? Math.max(0, Math.min(100, dep)) : bom.OFFER_DEFAULT_DEPOSIT,
+      withInstall: !!($('offer-install') && $('offer-install').checked),
+      mode: ($('offer-workshop') && $('offer-workshop').checked) ? 'workshop' : 'client',
+      audience: ($('export-audience') && $('export-audience').value === 'workshop') ? 'workshop' : 'client'
+    };
+  };
+  const updateOfferScopeInfo = () => {
+    if (!bom.offerScopeInfo) return;
+    const info = bom.offerScopeInfo(bomScope(), { labor: quote.isLaborOn() });
+    const el = $('offer-scope-info');
+    if (el) {
+      el.textContent = bom.offerScopeText(info) + (info.whole ? '' : ' — ' + i18n.t('offer.scopeWarn'));
+      el.classList.toggle('bom-offer-warn', !info.whole);
+    }
+    const modeEl = $('offer-mode-info');
+    if (modeEl) modeEl.textContent = i18n.t(readOfferForm().mode === 'workshop' ? 'offer.modeWorkshop' : 'offer.modeClient');
+    if ($('offer-number') && !$('offer-number').value) $('offer-number').placeholder = bom.offerNumber((store.state && store.state.name) || '', null);
+  };
+  // S493: jeden wybór „klient/warsztat” dla oferty i eksportów (select + checkbox zsynchronizowane).
+  if ($('export-audience')) $('export-audience').onchange = () => { if ($('offer-workshop')) $('offer-workshop').checked = $('export-audience').value === 'workshop'; updateOfferScopeInfo(); };
+  if ($('offer-workshop')) $('offer-workshop').onchange = () => { if ($('export-audience')) $('export-audience').value = $('offer-workshop').checked ? 'workshop' : 'client'; updateOfferScopeInfo(); };
+  if ($('offer-install')) $('offer-install').onchange = updateOfferScopeInfo;
   // S189: Lista części — KPI + zakładki Płyty / Okucia / Łączenia / Wycena.
   const BOM_TABS = ['plyty', 'okucia', 'laczenia', 'wycena'];
   let bomActiveTab = 'plyty';
@@ -2575,6 +1753,7 @@ function bindEvents() {
     if ($('bom-cnt-joints')) $('bom-cnt-joints').textContent = String(s.pairs);
     if ($('bom-cnt-price')) $('bom-cnt-price').textContent = (Math.round(s.gross) || 0).toLocaleString('pl-PL') + ' zł';
     if ($('bom-scope-pill')) $('bom-scope-pill').textContent = (scope === 'selection' ? i18n.t('bom.scopeSelection') : i18n.t('bom.scopeAll')) + ((store.state && store.state.name) ? ' · ' + store.state.name : '');
+    updateOfferScopeInfo();
   };
   const bomBodyEl = document.querySelector('#overlay-bom .dialog-body');
   if (bomBodyEl) bomBodyEl.addEventListener('click', (e) => {
@@ -2653,12 +1832,13 @@ function bindEvents() {
     const out = runCommand(val);
     $('cmd-output').textContent = out || '';
   });
-  $('btn-drc').onclick = () => { $('drc-content').innerHTML = drc.drcHTML(); $('overlay-drc').classList.remove('hidden'); };
-  if ($('drc-autofix')) $('drc-autofix').onclick = () => {
+  $('btn-drc').onclick = async () => { const m = await lazyLoad('./js/drc.js'); if (!m) return; $('drc-content').innerHTML = m.drcHTML(); $('overlay-drc').classList.remove('hidden'); }; // S543: lazy drc.js
+  if ($('drc-autofix')) $('drc-autofix').onclick = async () => {
+    const m = await lazyLoad('./js/drc.js'); if (!m) return;
     store.pushUndo('Auto-naprawa DRC');
-    const n = drc.autoFix();
+    const n = m.autoFix();
     if (n) afterStateChange();
-    $('drc-content').innerHTML = drc.drcHTML();
+    $('drc-content').innerHTML = m.drcHTML();
     $('cmd-output').textContent = n ? ('DRC: automatycznie naprawiono ' + n + ' usterek') : 'DRC: brak automatycznych poprawek';
   };
   // Klikalne bledy DRC: wybierz element (lub grupe) i podjedz kamera
@@ -2689,9 +1869,10 @@ function bindEvents() {
   };
   $('lang-select').onchange = (e) => {
     i18n.setLang(e.target.value);
-    i18n.applyI18n();
+  i18n.applyI18n();
+    { const rl = $('render-label'); if (rl && rl.dataset.renderMode) { rl.textContent = i18n.t(RENDER_LABEL_KEY[rl.dataset.renderMode] || 'render.normal'); const rbtn = $('render-btn'); if (rbtn) rbtn.title = i18n.t('render.title') + ': ' + rl.textContent; } } // S602: etykieta trybu po zmianie jezyka
     refreshFloorLibraryLabels();
-    renderDecorations();
+    if ($('overlay-decorations') && !$('overlay-decorations').classList.contains('hidden')) renderDecorations();
     if ($('overlay-library') && !$('overlay-library').classList.contains('hidden')) renderLibrary();
     if ($('overlay-prices') && !$('overlay-prices').classList.contains('hidden')) { renderPriceSections(); fillPriceList(); }
     renderOpenings();
@@ -2711,8 +1892,20 @@ function bindEvents() {
   syncLangCards();
   $('bom-group').onchange = renderBOM;
   if ($('bom-selection')) $('bom-selection').onchange = renderBOM;
-  $('bom-copy').onclick = () => { navigator.clipboard.writeText(bom.bomText($('bom-group').checked, bomScope())); alert('Skopiowano do schowka.'); };
-  $('bom-csv').onclick = () => store.download('bom.csv', bom.bomCSV($('bom-group').checked, bomScope()), 'text/csv;charset=utf-8');
+  // S493 (C8): ostrzeżenie przed eksportem CSV/BOM, gdy zakres != cały projekt (ten sam komunikat co oferta).
+  $('bom-copy').onclick = () => {
+    const scope = bomScope();
+    const info = bom.offerScopeInfo(scope, { labor: quote.isLaborOn() });
+    if (!info.whole && typeof confirm === 'function' && !confirm(i18n.t('offer.scopeWarn'))) return;
+    navigator.clipboard.writeText(bom.bomText($('bom-group').checked, scope, readOfferForm()));
+    alert('Skopiowano do schowka.');
+  };
+  $('bom-csv').onclick = () => {
+    const scope = bomScope();
+    const info = bom.offerScopeInfo(scope, { labor: quote.isLaborOn() });
+    if (!info.whole && typeof confirm === 'function' && !confirm(i18n.t('offer.scopeWarn'))) return;
+    store.download('bom.csv', bom.bomCSV($('bom-group').checked, scope, readOfferForm()), 'text/csv;charset=utf-8');
+  };
   $('bom-print').onclick = () => window.print();
   // Produkcja: raport produkcyjny i etykiety płyt (druk / PDF / CSV)
   const bomSheetMap = (scope) => {
@@ -2855,6 +2048,7 @@ function bindEvents() {
     if ($('file-menu')) closeFileMenu();
     if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
     updateVersionUI();
+    try { renderDraftHistory(); } catch (e) {} // S630: snapshoty (lista + przywróć + usuń) w panelu wersji
     $('overlay-version').classList.remove('hidden');
   };
   const makeReadOnlyLink = async () => {
@@ -2865,7 +2059,8 @@ function bindEvents() {
     const res = await versioning.buildReadOnlyUrl(base, data, { slug: versioning.projectSlug(store.state.name || 'projekt') });
     const out = $('ver-link-out');
     if (!res.ok) {
-      const msg = i18n.t('ver.linkTooLong').replace('{len}', String(res.length)).replace('{max}', String(res.max));
+      const hasModels = !!(store.state && store.state.importedModels && Object.keys(store.state.importedModels).length);
+      const msg = i18n.t(hasModels ? 'ver.linkTooLongModels' : 'ver.linkTooLong').replace('{len}', String(res.length)).replace('{max}', String(res.max));
       if (out) out.innerHTML = '<p class="hint">' + store.escapeHtml(msg) + '</p>';
       toastS195(msg);
       try { api.downloadProject(); } catch (e) {}
@@ -2910,6 +2105,8 @@ function bindEvents() {
     showBusy(i18n.t('pkg.building'), { delay: 0 });
     await new Promise((r) => setTimeout(r, 30));
     try {
+      const productionPackage = await lazyLoad('./js/production-package.js', i18n.t('pkg.building'));
+      if (!productionPackage) return;
       const res = await productionPackage.buildProductionPackage(scope, {
         project: store.state.name || '',
         date: new Date().toISOString().slice(0, 10),
@@ -2920,6 +2117,10 @@ function bindEvents() {
       });
       store.download(res.fileName, res.bytes, 'application/zip');
       toastS195(i18n.t('pkg.done').replace('{n}', String(res.files.length)));
+      // S564: potwierdzenie widoczne takze nad otwartym oknem (Warsztat/BOM zakrywaly toast regula CSS)
+      try { document.body.classList.add('pkg-toast'); clearTimeout(buildPackageAction._toastT); buildPackageAction._toastT = setTimeout(() => document.body.classList.remove('pkg-toast'), 2800); } catch (e) {}
+      // S573: „Paczka ZIP pobrana” — nad oknem, min. 4 s (retest T1 widzial stary tekst toastu ukrytego pod overlayem)
+      clearTimeout(toastS195._t); try { showPkgToast(document, i18n.t('pkg.toast').replace('{n}', String(res.files.length))); } catch (e) {}
     } catch (err) {
       alert(i18n.t('pkg.error').replace('{msg}', (err && err.message) || String(err)));
     } finally {
@@ -2997,7 +2198,7 @@ function bindEvents() {
     const banner = $('readonly-banner');
     if (banner) banner.classList.remove('hidden');
     if ($('project-name')) { $('project-name').disabled = true; }
-    ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'file-import-label'].forEach((id) => {
+    ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'file-import-label', 'file-import-cutlist-label', 'file-import-dxf-panels-label', 'file-import-model-label'].forEach((id) => {
       const el = $(id); if (el) { el.classList.add('profile-hidden'); el.setAttribute('aria-disabled', 'true'); }
     });
     if (typeof applyWorkMode === 'function') applyWorkMode('presentation');
@@ -3014,10 +2215,33 @@ function bindEvents() {
   if ($('price-margin')) $('price-margin').onchange = applyBomPricing;
   if ($('price-discount')) $('price-discount').onchange = applyBomPricing;
   if ($('price-vat')) $('price-vat').onchange = applyBomPricing;
+  // S482: jedno „Zamówienie do hurtowni” — HTML do druku (płyty + okucia + lista zakupów, jeden nagłówek) i CSV.
+  if ($('btn-supplier-order')) $('btn-supplier-order').onclick = async () => {
+    const scope = bomScope();
+    const info = bom.offerScopeInfo(scope, { labor: quote.isLaborOn() });
+    if (!info.whole && typeof confirm === 'function' && !confirm(i18n.t('offer.scopeWarn'))) return;
+    const supplierOrder = await lazyLoad('./js/supplier-order.js'); if (!supplierOrder) return; // S543
+    const html = supplierOrder.supplierOrderHTML(scope, {});
+    const w = window.open('', '_blank');
+    if (!w) { store.download('zamowienie.html', html, 'text/html;charset=utf-8'); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350);
+  };
+  if ($('btn-supplier-csv')) $('btn-supplier-csv').onclick = async () => {
+    const scope = bomScope();
+    const info = bom.offerScopeInfo(scope, { labor: quote.isLaborOn() });
+    if (!info.whole && typeof confirm === 'function' && !confirm(i18n.t('offer.scopeWarn'))) return;
+    const supplierOrder = await lazyLoad('./js/supplier-order.js'); if (!supplierOrder) return; // S543
+    store.download('zamowienie.csv', supplierOrder.supplierOrderCSV(scope, {}), 'text/csv;charset=utf-8');
+  };
   if ($('bom-offer')) $('bom-offer').onclick = () => {
-    const party = { client: $('offer-client') ? $('offer-client').value.trim() : '', contractor: $('offer-contractor') ? $('offer-contractor').value.trim() : '' };
-    try { localStorage.setItem('stolarz_offer_party', JSON.stringify(party)); } catch (e) {}
-    const html = bom.offerHTML({ client: party.client, contractor: party.contractor, scope: bomScope() });
+    const form = readOfferForm();
+    try { localStorage.setItem('stolarz_offer_party', JSON.stringify(form)); } catch (e) {}
+    const scope = bomScope();
+    // S477: ostrzeżenie przed eksportem, gdy zakres oferty nie obejmuje całego projektu.
+    const info = bom.offerScopeInfo(scope, { labor: quote.isLaborOn() });
+    if (!info.whole && typeof confirm === 'function' && !confirm(i18n.t('offer.scopeWarn'))) return;
+    const html = bom.offerHTML(Object.assign({ scope: scope, labor: quote.isLaborOn() }, form));
     const w = window.open('', '_blank');
     if (!w) { store.download('oferta.html', html, 'text/html;charset=utf-8'); return; }
     w.document.open(); w.document.write(html); w.document.close();
@@ -3032,39 +2256,46 @@ function bindEvents() {
   };
   $('btn-cut').onclick = openCutPage;
   if ($('btn-cut-menu')) $('btn-cut-menu').onclick = openCutPage;
-  const renderShop = () => {
+  const renderShop = async () => {
     const mode = $('shop-board-mode') ? $('shop-board-mode').value : 'sheets';
+    const shopping = await lazyLoad('./js/shopping.js'); if (!shopping) return; // S543
     $('shop-content').innerHTML = shopping.shopHTML(bomScope(), { boardMode: mode });
   };
-  const openShop = () => {
+  const openShop = async () => {
     if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
     if ($('file-menu')) closeFileMenu();
-    renderShop();
+    await renderShop();
     $('overlay-shop').classList.remove('hidden');
   };
   if ($('btn-shop')) $('btn-shop').onclick = openShop;
   if ($('btn-shop-bom')) $('btn-shop-bom').onclick = openShop;
   if ($('shop-board-mode')) $('shop-board-mode').onchange = renderShop;
-  if ($('shop-csv')) $('shop-csv').onclick = () => {
+  if ($('shop-csv')) $('shop-csv').onclick = async () => {
+    const scope = bomScope();
+    const info = bom.offerScopeInfo(scope, { labor: quote.isLaborOn() });
+    if (!info.whole && typeof confirm === 'function' && !confirm(i18n.t('offer.scopeWarn'))) return;
     const mode = $('shop-board-mode') ? $('shop-board-mode').value : 'sheets';
-    store.download('lista_zakupow.csv', shopping.shopCSV(bomScope(), { boardMode: mode }), 'text/csv;charset=utf-8');
+    const shopping = await lazyLoad('./js/shopping.js'); if (!shopping) return; // S543
+    store.download('lista_zakupow.csv', shopping.shopCSV(scope, { boardMode: mode }), 'text/csv;charset=utf-8');
   };
   if ($('shop-print')) $('shop-print').onclick = () => window.print();
   // S216: Karta do marketu — podgląd A4 w oknie listy zakupów + wydruk/PDF w osobnym dokumencie.
-  const renderMarketCard = () => {
+  const renderMarketCard = async () => {
     const host = $('market-content');
     if (!host) return;
+    const marketCard = await lazyLoad('./js/market-card.js'); if (!marketCard) return; // S543
     marketCard.ensureMarketCardStyle(document);
     host.innerHTML = marketCard.marketCardBodyHTML(bomScope(), { date: new Date().toISOString().slice(0, 10) });
   };
-  const openMarketCard = () => {
+  const openMarketCard = async () => {
     if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
     if ($('file-menu')) closeFileMenu();
-    renderMarketCard();
+    await renderMarketCard();
     $('overlay-market').classList.remove('hidden');
   };
   if ($('shop-market')) $('shop-market').onclick = openMarketCard;
-  if ($('market-print')) $('market-print').onclick = () => {
+  if ($('market-print')) $('market-print').onclick = async () => {
+    const marketCard = await lazyLoad('./js/market-card.js'); if (!marketCard) return; // S543
     const html = marketCard.marketCardHTML(bomScope(), { date: new Date().toISOString().slice(0, 10) });
     const w = window.open('', '_blank');
     if (w) {
@@ -3289,6 +2520,8 @@ function bindEvents() {
   if ($('btn-price-list-menu')) $('btn-price-list-menu').onclick = openPriceList;
   // Wycena projektu (materiały + okucia + robocizna, marża / rabat / VAT)
   let quoteBarObserver = null;
+  // S349: stan „Doliczaj robociznę (roboty własne)” — przenoszony do wyceny, wariantów, CSV/PDF i oferty.
+  const quoteLaborOpts = () => ({ labor: quote.isLaborOn() });
   const bindVariantEvents = () => {
     const box = $('quote-variants');
     if (!box) return;
@@ -3330,13 +2563,14 @@ function bindEvents() {
     if ($('quote-margin')) $('quote-margin').value = ps.marginPct;
     if ($('quote-discount')) $('quote-discount').value = ps.discountPct;
     if ($('quote-vat')) $('quote-vat').value = ps.vatPct;
+    if ($('quote-labor')) $('quote-labor').checked = quote.isLaborOn();
     if (quoteBarObserver) { quoteBarObserver.disconnect(); quoteBarObserver = null; }
     const scope = bomScope();
     if (scope) {
       const ids = store.scopeIds(scope);
       if (!ids || !ids.size) { $('quote-content').innerHTML = '<p class="hint">' + i18n.t('bom.noSel') + '</p>'; return; }
     }
-    $('quote-content').innerHTML = quote.quoteHTML(scope);
+    $('quote-content').innerHTML = quote.quoteHTML(scope, quoteLaborOpts());
     // Pasek z sumą brutto chowamy, gdy duża karta sumy jest już widoczna (bez zdublowanej sumy).
     const totalEl = $('quote-content').querySelector('.quote-total');
     const barEl = $('quote-content').querySelector('.quote-bar');
@@ -3362,7 +2596,14 @@ function bindEvents() {
     renderQuote();
   };
   ['quote-margin', 'quote-discount', 'quote-vat'].forEach((id) => { if ($(id)) $(id).onchange = applyQuotePricing; });
-  if ($('quote-csv')) $('quote-csv').onclick = () => store.download('wycena.csv', quote.quoteCSV(bomScope()), 'text/csv;charset=utf-8');
+  // Przełącznik robocizny: OFF = wycena DIY bez robocizny (zapamiętany w localStorage).
+  if ($('quote-labor')) $('quote-labor').onchange = () => { quote.setLaborOn($('quote-labor').checked); renderQuote(); updateOfferScopeInfo(); };
+  if ($('quote-csv')) $('quote-csv').onclick = () => {
+    const scope = bomScope();
+    const info = bom.offerScopeInfo(scope, { labor: quote.isLaborOn() });
+    if (!info.whole && typeof confirm === 'function' && !confirm(i18n.t('offer.scopeWarn'))) return;
+    store.download('wycena.csv', quote.quoteCSV(bomScope(), quoteLaborOpts()), 'text/csv;charset=utf-8');
+  };
   if ($('quote-print')) $('quote-print').onclick = () => window.print();
   if ($('quote-save-variant')) $('quote-save-variant').onclick = async () => {
     try { await ensureQuoteVariants(); } catch (err) {
@@ -3374,7 +2615,7 @@ function bindEvents() {
       const ids = store.scopeIds(scope);
       if (!ids || !ids.size) { if ($('quote-variant-status')) $('quote-variant-status').textContent = i18n.t('bom.noSel'); return; }
     }
-    const v = quoteVariants.saveVariant(null, scope);
+    const v = quoteVariants.saveVariant(null, scope, quoteLaborOpts());
     const saved = quoteVariants.listVariants().some((x) => x.id === v.id);
     if ($('quote-variant-status')) $('quote-variant-status').textContent = saved ? (i18n.t('variants.saved') + ' ' + v.name) : i18n.t('variants.savedErr');
     if ($('quote-variants')) { $('quote-variants').classList.remove('hidden'); renderVariants(); }
@@ -3392,8 +2633,8 @@ function bindEvents() {
     if ($('overlay-bom')) $('overlay-bom').classList.add('hidden');
     if ($('file-menu')) closeFileMenu();
     const b = bom.computeBOM(bomScope());
-    localStorage.setItem('stolarz_assembly_data', JSON.stringify({ name: store.state.name || '', rows: b.rows, hardware: b.hardware, eccentricVariants: b.eccentricVariants, throughVariants: b.throughVariants, hinges: b.hinges, runners: b.runners, handles: b.handles, sliding: b.sliding, materials: b.materials || [] }));
-    window.open('assembly.html', '_blank');
+    localStorage.setItem('stolarz_assembly_data', JSON.stringify({ name: store.state.name || '', rows: b.rows, hardware: b.hardware, eccentricVariants: b.eccentricVariants, throughVariants: b.throughVariants, hinges: b.hinges, runners: b.runners, handles: b.handles, sliding: b.sliding, materials: b.materials || [], savedAt: Date.now() }));
+    window.open('assembly.html', '_blank'); // S424: instrukcja w nowej karcie - edytor zostaje
   };
   if ($('btn-assembly')) $('btn-assembly').onclick = openAssemblyPage;
   if ($('btn-assembly-menu')) $('btn-assembly-menu').onclick = openAssemblyPage;
@@ -3450,6 +2691,20 @@ function bindEvents() {
       renderRayItem.setAttribute('aria-expanded', 'false');
     });
   }
+  // S520: jakość obrazu jako podmenu „Jakość obrazu” (jak Raytracing) — domyślnie zwinięte.
+  const renderQualityItem = $('render-quality-item'), renderQualitySub = $('render-quality-sub');
+  if (renderQualityItem && renderQualitySub) {
+    renderQualityItem.onclick = (e) => {
+      e.stopPropagation();
+      const open = renderQualitySub.classList.toggle('hidden') === false;
+      renderQualityItem.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    const renderBtnEl2 = $('render-btn');
+    if (renderBtnEl2) renderBtnEl2.addEventListener('click', () => {
+      renderQualitySub.classList.add('hidden');
+      renderQualityItem.setAttribute('aria-expanded', 'false');
+    });
+  }
   const syncDenoiseUI = () => {
     const v = scene.getDenoiseStrength();
     const lb = $('denoise-strength-label');
@@ -3477,6 +2732,7 @@ function bindEvents() {
   // Jakość obrazu (prezentacja/kinowy): Auto (adaptacyjna) / Wysoka / Niska (localStorage stolarz_quality)
   const syncQualityUI = () => {
     const cur = scene.getQualityProfile ? scene.getQualityProfile() : 'auto';
+    const ql = $('quality-current-label'); if (ql) ql.textContent = i18n.t(cur === 'high' ? 'quality.high' : (cur === 'low' ? 'quality.low' : 'quality.auto')); // S520: aktualna jakość w podmenu
     document.querySelectorAll('#render-menu button[data-quality]').forEach((b) => {
       b.classList.toggle('active', b.dataset.quality === cur);
     });
@@ -3504,11 +2760,9 @@ function bindEvents() {
   });
   syncQualityUI();
   window.addEventListener('stolarz-quality', syncQualityUI);
-  if (IS_ANDROID) {
-    document.querySelectorAll('#render-menu button[data-render^="ray"]').forEach((b) => { b.disabled = true; b.style.opacity = '0.45'; b.title = 'Ray tracing niedostępny w wersji Android'; });
-    const rlbl = document.querySelector('#render-menu .file-menu-label');
-    if (rlbl) rlbl.textContent = '--- Ray tracing (niedostępny na Androidzie) ---';
-  }
+  // S573: bez wsparcia (Android / brak WebGL2 / slaby GPU) pozycje ray-* i podmenu Raytracing sa ukryte (zamiast alertu).
+  const rayMenuOk = raytraceUiAvailable();
+  perfAuto.applyRaytraceMenuVisibility(document, rayMenuOk);
   applyGridUI('1');
   const syncLayersUI = () => {
     store.LAYER_IDS.forEach((id) => {
@@ -3657,8 +2911,12 @@ function bindEvents() {
   const TOOL_META = {
     move: { icon: '✥', key: 'tool.move' },
     resize: { icon: '⇔', key: 'tool.resize' },
+    rotate: { icon: '🔄', key: 'tool.rotate' },
     pencil: { icon: '✏️', key: 'tool.pencil' },
-    measure: { icon: '📏', key: 'tool.measure' }
+    measure: { icon: '📏', key: 'tool.measure' },
+    guide: { icon: '📐', key: 'tool.guide' },
+    offset: { icon: '⤢', key: 'tool.offset' }, line: { icon: '╱', key: 'tool.line' }, pushpull: { icon: '⬆', key: 'tool.pushpull' },
+    followme: { icon: '⟳', key: 'tool.followme' } // S479: profil z linii wzdłuż ścieżki
   };
   const syncToolChooser = (t) => {
     const meta = TOOL_META[t] || TOOL_META.move;
@@ -3669,19 +2927,32 @@ function bindEvents() {
   const setToolUI = (t) => {
     store.setTool(t);
     if (t !== 'measure' && interaction.clearMeasure) interaction.clearMeasure();
+    if (t !== 'guide' && interaction.cancelGuide) interaction.cancelGuide();
+    if (t !== 'offset' && interaction.cancelOffset) interaction.cancelOffset(); if (t !== 'line' && t !== 'pushpull' && interaction.cancelLine) interaction.cancelLine(); if (t === 'pushpull' && interaction.showPushPullStartHint) interaction.showPushPullStartHint(); if (scene.updateEmptyHintVisibility) scene.updateEmptyHintVisibility(); // S423: HUD start + chowanie empty-hint przy narzędziach
+    if (t !== 'pencil') { if (interaction.cancelPencil) interaction.cancelPencil(); if (interaction.hidePencilHud) interaction.hidePencilHud(); } // S363: HUD Ołówka znika po zmianie narzędzia
+    if (t === 'measure' && interaction.showMeasureHud) interaction.showMeasureHud();
+    if (t === 'pencil' && interaction.showPencilHudIdle) interaction.showPencilHudIdle(); if (t === 'guide' && interaction.refreshGuideHud) interaction.refreshGuideHud(); // S357/S411
+    if (t !== 'followme' && interaction.cancelFollowMe) interaction.cancelFollowMe(); // S479
+    if (t === 'offset' && interaction.startOffsetForSelection) interaction.startOffsetForSelection(); // S359: Offset obrysu (F)
     const cv = $('canvas');
-    if (cv && cv.style) cv.style.cursor = t === 'measure' ? 'crosshair' : '';
-    ['tool-move', 'tool-resize', 'tool-pencil', 'tool-measure'].forEach((id) => {
+    if (cv && cv.style) cv.style.cursor = (t === 'measure' || t === 'guide' || t === 'offset') ? 'crosshair' : ''; if (cv && cv.style && (t === 'line' || t === 'pushpull' || t === 'followme')) cv.style.cursor = 'crosshair';
+    ['tool-move', 'tool-resize', 'tool-rotate', 'tool-pencil', 'tool-measure', 'tool-guide', 'tool-offset'].forEach((id) => {
       const b = $(id);
       if (b) b.classList.toggle('active', id === 'tool-' + t);
-    });
+    }); ['tool-line', 'tool-pushpull', 'tool-followme'].forEach((id) => { const b = $(id); if (b) b.classList.toggle('active', id === 'tool-' + t); });
+    document.querySelectorAll('#tool-quick .tb-quick-btn').forEach((b) => { const on = b.dataset.tool === t; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     syncToolChooser(t);
     const tm = $('tool-menu'); if (tm) tm.classList.add('hidden');
     const tb = $('tool-btn'); if (tb) tb.setAttribute('aria-expanded', 'false');
     if (t !== 'resize') scene.hideFaceHighlight();
+    if (scene.updateHandles) scene.updateHandles(); // S356: pierścienie obrotu ↔ strzałki rozciągania
     const hint = $('cmd-output');
     if (hint && t === 'pencil') hint.textContent = i18n.t('tool.pencilHint');
+    else if (hint && t === 'guide') hint.textContent = i18n.t('tool.guideHint');
+    else if (hint && t === 'rotate') hint.textContent = i18n.t('tool.rotateHint');
+    else if (hint && t === 'offset') hint.textContent = i18n.t('tool.offsetHint'); else if (hint && t === 'line') hint.textContent = i18n.t('tool.lineHint'); else if (hint && t === 'pushpull') hint.textContent = i18n.t('tool.pushpullHint'); else if (hint && t === 'followme') hint.textContent = i18n.t('tool.followmeHint');
   };
+  store.hooks.setTool = setToolUI; store.hooks.switchTool = setToolUI; // S430: oba hooki w zasiegu bindEvents (top-level nie widzi setToolUI)
   const toolBtnEl = $('tool-btn'), toolMenuEl = $('tool-menu');
   if (toolBtnEl && toolMenuEl) {
     toolBtnEl.onclick = (e) => {
@@ -3704,8 +2975,15 @@ function bindEvents() {
   }
   if ($('tool-move')) $('tool-move').onclick = () => setToolUI('move');
   if ($('tool-resize')) $('tool-resize').onclick = () => setToolUI('resize');
+  if ($('tool-rotate')) $('tool-rotate').onclick = () => setToolUI('rotate');
   if ($('tool-pencil')) $('tool-pencil').onclick = () => setToolUI('pencil');
   if ($('tool-measure')) $('tool-measure').onclick = () => setToolUI('measure');
+  if ($('tool-guide')) $('tool-guide').onclick = () => setToolUI('guide');
+  if ($('tool-offset')) $('tool-offset').onclick = () => setToolUI('offset');
+    if ($('tool-followme')) $('tool-followme').onclick = () => setToolUI('followme'); // S479
+  // S398: widoczne przyciski narzędzi w pasku (Ołówek, Linia pomocnicza, Metr, Przesuń, Rozciągnij, Obróć).
+  document.querySelectorAll('#tool-quick .tb-quick-btn').forEach((b) => { b.onclick = () => setToolUI(b.dataset.tool); });
+  if ($('btn-glossary')) $('btn-glossary').onclick = (e) => { e.preventDefault(); e.stopPropagation(); showHelp(); const g = $('help-glossary'); if (g && g.scrollIntoView) { try { g.scrollIntoView({ block: 'start' }); } catch (err) {} } };
 
   // S250: Prezentacja — tryb nawigacji Orbita | Chodzenie (pierwsza osoba) + joystick (lewy palec).
   // Przelacznik to maly floating pill (widoczny tylko w Prezentacji); wybor pamietany w localStorage.
@@ -3736,7 +3014,7 @@ function bindEvents() {
     if (scene.walkSetJoy) scene.walkSetJoy(0, 0);
   };
   const applyPresNavUi = (walking) => {
-    const inPres = store.workMode === 'presentation';
+    const inPres = store.workMode === 'presentation' || store.workMode === 'furniture'; // S581: Orbita/Chodzenie takze w Pokoju (edytor)
     const walk = !!walking && inPres;
     // S250b: start chodzenia zabiera fokus pol/panelowi (suwak slonca, select, przycisk) — inaczej WASD nie dociera.
     if (walk) { const ae = document.activeElement; const tn = ae && ae.tagName; if (ae && ae !== document.body && (tn === 'INPUT' || tn === 'SELECT' || tn === 'TEXTAREA' || tn === 'BUTTON') && typeof ae.blur === 'function') { try { ae.blur(); } catch (err) {} } }
@@ -3769,7 +3047,7 @@ function bindEvents() {
   const setPresNavMode = (mode, opts) => {
     const m = mode === 'walk' ? 'walk' : 'orbit';
     if (!opts || opts.persist !== false) writePresNavPref(m);
-    const inPres = store.workMode === 'presentation';
+    const inPres = store.workMode === 'presentation' || store.workMode === 'furniture'; // S581
     if (m === 'walk' && inPres) scene.setWalkMode(true);
     else scene.setWalkMode(false);
     applyPresNavUi(scene.isWalking());
@@ -3777,11 +3055,11 @@ function bindEvents() {
   };
   // Po zmianie trybu pracy: wyjscie z chodzenia poza Prezentacja; w Prezentacji — wybor zapamietany.
   const syncPresNav = (mode) => {
-    const inPres = mode === 'presentation';
+    const inPres = mode === 'presentation' || mode === 'furniture'; // S581: w Pokoju tez mozna chodzic (wlacznik w pill/palecie/V)
     const tv = !!document.body.classList.contains('tv-mode');
     let walking = scene.isWalking();
-    if (!inPres && walking) { scene.setWalkMode(false); walking = false; }
-    if (inPres && !walking && !tv && readPresNavPref() === 'walk') {
+    if (mode !== 'presentation' && mode !== 'furniture' && walking) { scene.setWalkMode(false); walking = false; } // S740: wyjscie do Rzutu/Mebla konczy chod (Pokoj/Prezentacja zostaja)
+    if ((mode === 'furniture' || (mode === 'presentation' && readPresNavPref() === 'walk')) && !walking && !tv) { // S740: Pokoj domyslnie Chodzenie (walk); Prezentacja wg preferencji
       scene.setWalkMode(true);
       walking = scene.isWalking();
     }
@@ -3860,14 +3138,14 @@ function bindEvents() {
   window.__presNavReposition = positionPresNav;
 
   // Tryby pracy: prezentacja / ustawianie mebli / konstrukcja mebli.
-  // S145: widoczność sekcji lewego panelu wg trybu i izolacja mebla w Meblu — patrz js/mode-panels.js.
+  // S145/S342: widoczność sekcji lewego panelu wg trybu i widoczność płyt w Meblu — patrz js/mode-panels.js.
   let prevWorkMode = null;
   const MODE_TOOLBAR_HIDE = {
     // S184: w Prezentacji bez przycisków obracania kamery (zostaje widok + tryb renderowania).
-    presentation: ['tool-group', 'assist-wrap', 'grid-wrap', 'layer-wrap', 'btn-xray', 'undo-group', 'btn-cmd', 'view-rot-left', 'view-rot-right', 'plan-file-wrap', 'plan-opts-wrap'], // S192: Opcje ukryte w Prezentacji; krawędzie i widok dostępne
-    furniture: ['layer-wrap', 'tool-group', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'plan-file-wrap', 'plan-opts-wrap'], // S192: w Pokoju bez narzędzi budowy (jest Dodaj + Widok + Siatka + lokalizacja)
+    presentation: ['tool-group', 'assist-wrap', 'grid-wrap', 'layer-wrap', 'undo-group', 'btn-cmd', 'view-rot-left', 'view-rot-right', 'plan-file-wrap', 'plan-opts-wrap', 'plan-add-wrap'], // S192/S735: Opcje ukryte w Prezentacji; krawędzie, widok i X-ray (w Trybie renderowania) dostępne; S713: +Dodaj tylko w Rzucie
+    furniture: ['layer-wrap', 'tool-group', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'plan-file-wrap', 'plan-opts-wrap', 'plan-add-wrap'], // S192: w Pokoju bez narzędzi budowy (jest Dodaj + Widok + Siatka + lokalizacja); S713: plan-add-wrap tylko w Rzucie
     // S184: tryb renderowania jest zawsze obok widoku (Persp), także w Meblu.
-    construction: ['dims-label', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'layer-wrap', 'plan-file-wrap', 'plan-opts-wrap'], // w Meblu: narzędzia, cofnij, widok, siatka, render
+    construction: ['dims-label', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'layer-wrap', 'plan-file-wrap', 'plan-opts-wrap', 'plan-add-wrap'], // w Meblu: narzędzia, cofnij, widok, siatka, render; S713: plan-add-wrap tylko w Rzucie
     // S184: w Rzucie bez obracania kamery, wyboru widoku i renderu (rzut 2D).
     // S185: w Rzucie u góry paska: menu Plik i Widok (siatka/wymiary/tło); bez obracania kamery i renderu.
     plan: ['tool-group', 'collision-label', 'snap-label', 'dims-label', 'grid-wrap', 'layer-wrap', 'btn-xray', 'btn-bw', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'render-wrap', 'nav-wrap', 'view-wrap', 'view-rot-left', 'view-rot-right']
@@ -3884,8 +3162,7 @@ function bindEvents() {
     const prevDisplay = { edgeHighlight: store.edgeHighlight, xray: store.xray, bwMode: store.bwMode, showFurnitureDims: store.showFurnitureDims, gridSize: store.gridSize };
     if (prevWorkMode && prevWorkMode !== mode) store.rememberDisplaySettings(prevWorkMode);
     const nextDisplay = store.loadDisplaySettings(mode);
-    // S275: Prezentacja to tryb ogladania - X-ray (podglad edycji) nie moze byc w niej wlaczony.
-    if (mode === 'presentation' && store.xray) { store.setXray(false); nextDisplay.xray = false; }
+    // S735: X-ray w Prezentacji dozwolony (jawny przelacznik; domyslny stan per-mode to false — brak przypadkowego X-ray w ogladaniu).
     const displayRebuild = prevDisplay.edgeHighlight !== nextDisplay.edgeHighlight || prevDisplay.xray !== nextDisplay.xray || prevDisplay.bwMode !== nextDisplay.bwMode;
     if (mode === 'presentation') { store.setSelectedId(null); store.setMultiSelect([]); scene.setSelected(null); }
     // w trybie prezentacji i ustawiania mebli tylko narzędzie Przesuń (budowa płyt tylko w trybie konstrukcji)
@@ -3893,14 +3170,16 @@ function bindEvents() {
     const sections = modePanels.PANEL_SECTIONS;
     const visible = modePanels.visibleSections(mode, prof);
     sections.forEach((id) => { const el = $(id); if (el) el.style.display = visible.indexOf(id) >= 0 ? '' : 'none'; });
-    ['tool-group', 'tool-move', 'tool-resize', 'tool-pencil', 'tool-measure', 'collision-label', 'snap-label', 'dims-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'render-wrap', 'nav-wrap', 'btn-xray', 'btn-edges', 'btn-bw', 'view-wrap', 'view-btn', 'view-rot-left', 'view-rot-right', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'undo-group', 'btn-cmd', 'plan-file-wrap', 'plan-opts-wrap'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; });
+    ['tool-group', 'tool-move', 'tool-resize', 'tool-rotate', 'tool-pencil', 'tool-measure', 'tool-offset', 'collision-label', 'snap-label', 'dims-label', 'axis-lock', 'grid-wrap', 'layer-wrap', 'render-wrap', 'nav-wrap', 'btn-xray', 'btn-edges', 'btn-bw', 'view-wrap', 'view-btn', 'view-rot-left', 'view-rot-right', 'assist-wrap', 'btn-daynight', 'btn-cinema', 'btn-shot-png', 'undo-group', 'btn-cmd', 'plan-file-wrap', 'plan-opts-wrap', 'plan-add-wrap'].forEach((id) => { const el = $(id); if (el) el.style.display = ''; }); // S713: +Dodaj w Rzucie
     (MODE_TOOLBAR_HIDE[mode] || []).forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
     const pToolHide = (prof.toolbarHide || []).concat((prof.modeToolbarHide && prof.modeToolbarHide[mode]) || []);
     pToolHide.forEach((id) => { const el = $(id); if (el) el.style.display = 'none'; });
+    document.querySelectorAll('#tool-quick .tb-quick-btn').forEach((b) => { b.style.display = pToolHide.indexOf('tool-' + b.dataset.tool) >= 0 ? 'none' : ''; });
     ((prof.modeToolbarShow && prof.modeToolbarShow[mode]) || []).forEach((id) => { if (pToolHide.indexOf(id) < 0) { const el = $(id); if (el) el.style.display = ''; } });
     document.body.classList.toggle('mode-presentation', mode === 'presentation');
     document.body.classList.toggle('mode-plan', mode === 'plan');
     document.body.dataset.mode = mode;
+    try { if (coach && typeof coach.onModeChange === 'function') coach.onModeChange(mode, store.state && store.state.elements ? store.state.elements.length : 0); } catch (e) {} // S502: coach nie w trybie Prezentacji/przykładów
     // S192 (P0): w Rzucie Pomieszczenie jest zawsze otwarte i bez nagłówka-akordeonu.
     const roomSec = $('sec-room');
     if (roomSec && mode === 'plan') {
@@ -3908,6 +3187,7 @@ function bindEvents() {
       // S215: na starcie widoczne są tylko Wymiary; Otwory/Ściany/Wygląd i Zaawansowane zostają zwinięte.
       roomSec.querySelectorAll('details').forEach((d) => { d.open = false; });
     }
+    if (mode === 'presentation') ['sec-sun', 'sec-lamps'].forEach((id) => { const sec = $(id); if (sec) sec.open = true; }); // S736: światło w Prezentacji
     const tmClose = $('tool-menu'); if (tmClose) tmClose.classList.add('hidden');
     // S185: odzwierciedl ustawienia wyświetlania aktywnego trybu w przyciskach i scenie.
     const bx = $('btn-xray'); if (bx) bx.classList.toggle('active', !!store.xray);
@@ -3916,15 +3196,16 @@ function bindEvents() {
     const db = $('dims-label'); if (db) syncToggleBtn(db, store.showFurnitureDims);
     applyGridUI(String(store.gridSize));
     if (displayRebuild) scene.buildScene();
-    // S145: tryb Mebel (construction) izoluje zaznaczony mebel; wyjście przywraca widoczność i kamerę.
+    // S342: tryb Mebel (construction) pokazuje cały mebel — bez izolowania zaznaczenia i bez kadrowania kamery.
     if (prevWorkMode === null) {
-      if (mode === 'construction') mebelIsolation.enterMode(true);
+      if (mode === 'construction') mebelView.enterMode(true);
     } else if (mode === 'construction') {
-      if (prevWorkMode !== 'construction') mebelIsolation.enterMode();
-      else mebelIsolation.syncSelection();
+      if (prevWorkMode !== 'construction') mebelView.enterMode();
+      else mebelView.syncSelection();
     } else if (prevWorkMode === 'construction') {
-      mebelIsolation.leaveMode();
+      mebelView.leaveMode();
     }
+    const leavePresOrPlan = (prevWorkMode === 'presentation' || prevWorkMode === 'plan') && (mode === 'construction' || mode === 'furniture'); // S567
     prevWorkMode = mode;
     const pf = $('plan-full');
     if (pf) {
@@ -3933,6 +3214,8 @@ function bindEvents() {
     }
     // po zmianie trybu zmienia się szerokość/wysokość widoku (pasek, panele) — przelicz canvas
     window.dispatchEvent(new Event('resize'));
+    // S567: wyjscie z Prezentacji/Rzutu do Mebla/Pokoju ustawia kadr roboczy (caly pokoj), zeby dalo sie edytowac
+    if (leavePresOrPlan) { try { scene.frameRoom(); } catch (e) {} }
     // w trybie prezentacji linia komend nie ma sensu — ukryta
     const cmdBar = $('cmd-bar');
     if (cmdBar) cmdBar.style.display = (mode === 'presentation' || prof.commandLine === false) ? 'none' : '';
@@ -3947,7 +3230,8 @@ function bindEvents() {
     if (scene.onWorkModeChange) scene.onWorkModeChange();
     // wymiary mebli zależą od trybu (tylko Ustawianie)
     scene.updateDimensions();
-    syncPresNav(mode); // S250: Orbita/Chodzenie — wyjscie poza Prezentacje, zapamietany wybor w Prezentacji
+    if (scene.updateHandles) scene.updateHandles(); // S340: gizmo ukryte w Prezentacji/Rzucie/TV
+    syncPresNav(mode); applyLeftPanelMode(mode); // S250: Orbita/Chodzenie - wyjscie poza Prezentacje, zapamietany wybor w Prezentacji; S740: panel domyslnie zwiniety w Prezentacji/Pokoju
     syncXrBarLabels(); // S272: podpowiedz AR zalezy od trybu (Pokoj + zaznaczony mebel = Montuj w AR)
     syncModeSelect();
   };
@@ -3978,7 +3262,7 @@ function bindEvents() {
   document.querySelectorAll('.mode-btn, .mode-seg-btn').forEach((b) => { b.onclick = () => requestWorkMode(b.dataset.mode); });
   if ($('mode-select-mobile')) $('mode-select-mobile').onchange = (e) => { requestWorkMode(e.target.value); syncModeSelect(); };
   applyWorkMode(store.workMode || 'furniture');
-  const PROFILE_MENU_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'file-import-label', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-photo-quote', 'btn-ai-designer', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-help'];
+  const PROFILE_MENU_IDS = ['btn-new', 'btn-open', 'btn-save', 'btn-restore-draft', 'btn-draft-history', 'btn-download', 'btn-fbx', 'file-import-label', 'file-import-cutlist-label', 'file-import-dxf-panels-label', 'file-import-model-label', 'btn-cmd', 'btn-bom', 'btn-quote-menu', 'btn-cut-menu', 'btn-assembly-menu', 'btn-shop', 'btn-drc', 'btn-price-list-menu', 'btn-photo-quote', 'btn-ai-designer', 'btn-room-presets', 'btn-lang-menu', 'btn-profile-menu', 'btn-learn-menu', 'btn-help'];
   // Grupy root widoczne tylko gdy maja choc jedna widoczna pozycje (profil / logowanie / PWA / szkic).
   let fmObserver = null;
   const syncRootGroups = () => {
@@ -4018,6 +3302,7 @@ function bindEvents() {
     document.body.dataset.profile = cfg.id;
     document.querySelectorAll('.mode-btn, .mode-seg-btn').forEach((b) => b.classList.toggle('profile-hidden', (cfg.modes || []).indexOf(b.dataset.mode) < 0));
     syncProfileMenu(cfg);
+    const mmCmdBtn = $('mm-cmd'); if (mmCmdBtn) mmCmdBtn.classList.toggle('hidden', cfg.commandLine === false); // S567: linia komend w Wiecej tylko gdy profil pozwala
     ['btn-group', 'btn-connect'].forEach((elId) => {
       const el = $(elId);
       if (el) el.classList.toggle('profile-hidden', (cfg.hideEls || []).indexOf(elId) >= 0);
@@ -4084,9 +3369,14 @@ function bindEvents() {
   });
   $('room-show').onchange = (e) => { store.setShowRoom(e.target.checked); scene.updateRoom(); };
   $('wall-color').oninput = (e) => { store.setWallColor(e.target.value); scene.updateRoom(); };
+  if ($('project-handle-mode')) $('project-handle-mode').onchange = (e) => { store.pushUndo(i18n.t('handle.mode.undo')); store.setHandleMode(e.target.value); syncHandleModeUI(); scene.buildScene(); if (store.hooks.refreshProps) { try { store.hooks.refreshProps(); } catch (err) {} } saveDraftSoon(); };
+  const applyNoHandles = (on) => { store.pushUndo(i18n.t('handle.noAll.undo')); store.setNoHandles(!!on); syncHandleModeUI(); scene.buildScene(); if (store.hooks.refreshProps) { try { store.hooks.refreshProps(); } catch (err) {} } saveDraftSoon(); };
+  if ($('project-no-handles')) $('project-no-handles').onchange = (e) => applyNoHandles(e.target.checked);
+  if ($('mm-no-handles')) $('mm-no-handles').onclick = () => applyNoHandles(!(store.getNoHandles && store.getNoHandles()));
   if ($('floor-color')) $('floor-color').oninput = (e) => { store.setFloorCustomColor(e.target.value); syncFloorUI(); scene.updateRoom(); };
   if ($('floor-type')) $('floor-type').onchange = (e) => { store.setFloorCustomType(e.target.value); syncFloorUI(); scene.updateRoom(); };
   syncFloorUI();
+  syncHandleModeUI();
   // Zachowaj dodatkowe pola pasa (bottom / walls / spans - np. kafelki nad blatem tylko na ścianie ciągu).
   const applyBand = (ev) => {
     const wb = store.wallBand || {};
@@ -4265,10 +3555,12 @@ function bindEvents() {
   planUI.initPlanUI({
     applyWorkMode,
     onRoomDirty: () => { scene.updateRoom(); renderOpenings(); saveDraftSoon(); },
-    onRoomUpdate: () => { scene.updateRoom(); },
+    onRoomUpdate: () => { scene.updateRoom(); }, onRoomDimChange: (axis, mm) => planDimEdit.applyRoomDimChange({ store, scene, i18n, $, renderOpenings, saveDraftSoon }, axis, mm), // S685
     saveDraftSoon
   });
   store.hooks.afterProjectLoad = () => {
+    // S634: odtwórz osadzone modele użytkownika (base64 w projekcie) po wczytaniu projektu/szkicu.
+    import('./js/model-import.js').then((m) => { if (m.restoreImportedModels) return m.restoreImportedModels(); }).catch(() => {});
     $('room-w').value = (store.room && store.room.width) || '';
     $('room-h').value = (store.room && store.room.height) || '';
     $('room-d').value = (store.room && store.room.depth) || '';
@@ -4277,6 +3569,7 @@ function bindEvents() {
     if ($('floor-color')) $('floor-color').value = store.floorColor || '#b07a45';
     if ($('floor-type')) $('floor-type').value = store.floorType || 'planks';
     syncFloorUI();
+    syncHandleModeUI();
     syncBandControls();
     const bb = store.baseboard || {};
     if ($('baseboard-enabled')) $('baseboard-enabled').checked = !!bb.enabled;
@@ -4482,1232 +3775,187 @@ function bindEvents() {
   }
   // S215: pierwsze wypełnienie listy otworów (podpowiedź „brak” + typ okna) już przy starcie.
   renderOpenings();
-  const introDismiss = () => { const o = $('overlay-intro'); if (o) o.classList.add('hidden'); document.body.classList.add('app-mode'); try { localStorage.setItem('stolarz-intro-done', '1'); } catch (e) {} };
-  const resetBaseboardForSample = () => {
-    store.setBaseboard({ enabled: true, height: 80, color: '#e8e2d6' });
-    const bbe = $('baseboard-enabled'), bbh = $('baseboard-height'), bbc = $('baseboard-color');
-    if (bbe) bbe.checked = true;
-    if (bbh) bbh.value = 80;
-    if (bbc) bbc.value = '#e8e2d6';
-  };
-  // Styl pomieszczenia: pas płytek na ścianach (łazienka) — dla pozostałych próbek wyłączony.
-  // Styl kolorystyczny pomieszczeń przykładowych: pas płytek, kolor ścian, kolor i typ podłogi.
-
-  const setSampleBand = (name) => {
-    const stl = (name && typeof name === 'object') ? name : (SAMPLE_STYLE[name] || { wall: '#e9e3d6', floor: '#b07a45', type: 'planks' });
-    const bandStyle = stl.band || { enabled: false, height: 1200, color: '#a8c8d8' };
-    store.setWallBand(bandStyle);
-    syncBandControls();
-    store.setWallColor(stl.wall);
-    if ($('wall-color')) $('wall-color').value = stl.wall;
-    store.setFloorColor(stl.floor);
-    if ($('floor-color')) $('floor-color').value = stl.floor;
-    store.setFloorType(stl.type);
-    if ($('floor-type')) $('floor-type').value = stl.type;
-    // S204: styl pokoju przykładowego może wskazać preset podłogi (S197) — nadpisuje kolor/fitting po setFloorType.
-    store.setFloorPreset(stl.preset || '');
-    syncFloorUI();
-    // Oświetlenie sufitowe: tylko wybrane pokoje przykładowe (SAMPLE_STYLE[...].ceilingLight), pozostałe — wyłączone.
-    store.setCeilingLight(stl.ceilingLight || null);
-    syncCeilingLightUI();
-  };
-  // S241b: po wczytaniu przykładu nazwa projektu = nazwa przykładu (pasek nazwy od razu pokazuje przykład).
-  const setDemoProjectName = (name) => {
-    if (!name) return;
-    store.state.name = name;
-    const pn = $('project-name');
-    if (pn) pn.value = name;
-    if (store.state.versioning) versioning.noteEdit(store.state);
-  };
-  const loadRoomPreset = (p, opts) => {
-    if (!p) return;
-    activeDemoSlug = demoSlugForName(p.name);
-    setDemoProjectName(p.name);
-    $('room-w').value = p.w; $('room-h').value = p.h; $('room-d').value = p.d;
-    const slopeVal = p.slope || 0;
-    $('slope').value = slopeVal;
-    store.setSlope(slopeVal);
-    const slopeAngleVal = p.slopeAngle || 40;
-    $('slope-angle').value = slopeAngleVal;
-    store.setSlopeAngle(slopeAngleVal);
-    resetBaseboardForSample();
-    setSampleBand(p.name);
-    applyRoom();
-    if (opts && opts.empty) {
-      // Pusty układ przykładu (np. pod „Zaprojektuj wnętrze AI”) — bez wbudowanych mebli.
-      store.state.elements = [];
-      store.state.groups = [];
-      store.state.hardware = [];
-      store.clearOpenings();
-      store.clearPlanWalls();
-      store.setPlanStairs([]);
-      store.setPlanLabels([{ x: 0, z: 0, name: p.name }]);
-      kitchen.setKitchenRun(null);
-      (ROOM_OPENINGS[p.name] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w, o)); // S198: przekaż winType itd.
-      store.setSelectedId(null);
-      store.setMultiSelect([]);
-      afterStateChange();
-      scene.updateRoom();
-      applyViewUI('persp');
-      scene.frameRoom();
-    } else {
-      furnishRoom(p.name);
-    }
-    renderOpenings();
-    applyWorkMode('presentation'); // S241b: przykłady otwierają się od razu w Prezentacji (jawny mode= w URL nadpisuje w applyDemoRequest)
-  };
-  designerPresetLoader = (name) => loadRoomPreset(ROOM_PRESETS.find((x) => x.name === name), { empty: true });
-  // Przywrócenie pól UI pokoju po cofnięciu operacji AI, która wczytała pusty przykład.
-  designerRestoreUi = () => {
-    if ($('room-w')) $('room-w').value = store.room.width;
-    if ($('room-h')) $('room-h').value = store.room.height;
-    if ($('room-d')) $('room-d').value = store.room.depth;
-    if ($('room-show')) $('room-show').checked = !!store.showRoom;
-    if ($('slope')) $('slope').value = store.slope || 0;
-    if ($('slope-angle')) $('slope-angle').value = store.slopeAngle || 40;
-    if ($('wall-color')) $('wall-color').value = store.wallColor;
-    if ($('floor-color')) $('floor-color').value = store.floorColor;
-    if ($('floor-type')) $('floor-type').value = store.floorType;
-    syncFloorUI();
-    const b = store.baseboard || {};
-    if ($('baseboard-enabled')) $('baseboard-enabled').checked = !!b.enabled;
-    if ($('baseboard-height')) $('baseboard-height').value = b.height || 80;
-    if ($('baseboard-color')) $('baseboard-color').value = b.color || '#e8e2d6';
-    syncBandControls();
-    syncCeilingLightUI();
-    if (typeof renderOpenings === 'function') renderOpenings();
-    scene.updateRoom();
-    if (scene.updateGrid) scene.updateGrid();
-  };
-  const loadSampleRoom = (name) => loadRoomPreset(ROOM_PRESETS.find((x) => x.name === name));
-  const be = $('btn-intro-blank'); if (be) be.onclick = introDismiss;
-  const bs = $('btn-intro-sample'); if (bs) bs.onclick = () => { introDismiss(); withBusySync(i18n.t('busy.kitchen.add'), () => loadSampleRoom('Kuchnia')); };
-  const bm = $('btn-start-mebel'); if (bm) bm.onclick = () => { introDismiss(); applyWorkMode('construction'); const bt = $('btn-templates'); if (bt) bt.click(); };
-  const bp = $('btn-start-pokoj'); if (bp) bp.onclick = () => { introDismiss(); applyWorkMode('furniture'); const ov = $('overlay-rooms'); if (ov) ov.classList.remove('hidden'); };
-  // S257: glowny przycisk „Zobacz przykłady” na ekranie powitalnym — to samo co #btn-start-pokoj / #btn-room-presets.
-  const bx = $('btn-intro-examples'); if (bx) bx.onclick = () => { introDismiss(); applyWorkMode('furniture'); const ov = $('overlay-rooms'); if (ov) ov.classList.remove('hidden'); };
-  const br = $('btn-start-rzut'); if (br) br.onclick = () => { introDismiss(); applyWorkMode('plan'); };
-  const bc = $('btn-intro-close'); if (bc) bc.onclick = introDismiss;
-  let introDone = false;
-  try { introDone = localStorage.getItem('stolarz-intro-done') === '1'; } catch (e) {}
-  if (!introDone) { const o = $('overlay-intro'); if (o) o.classList.remove('hidden'); document.body.classList.remove('app-mode'); } else { document.body.classList.add('app-mode'); }
-
-  // --- Profile odbiorców (intended audience): wybór na starcie i w hamburgerze ---
-  const selectProfile = (pid, keepOpen) => {
-    applyProfile(pid, { setMode: true });
-    if (!keepOpen) { const ov = $('overlay-profile'); if (ov) ov.classList.add('hidden'); }
-  };
-  const buildProfileCards = () => {
-    ['intro-profiles', 'profile-grid'].forEach((cid) => {
-      const wrap = $(cid);
-      if (!wrap) return;
-      wrap.innerHTML = '';
-      profiles.ORDER.forEach((pid) => {
-        const p = profiles.getProfile(pid);
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'profile-card';
-        b.dataset.profile = pid;
-        b.setAttribute('aria-pressed', 'false');
-        const ico = document.createElement('span'); ico.className = 'profile-ico'; ico.textContent = p.icon;
-        const nm = document.createElement('b'); nm.setAttribute('data-i18n', p.nameKey); nm.textContent = i18n.t(p.nameKey);
-        const ds = document.createElement('span'); ds.className = 'profile-desc'; ds.setAttribute('data-i18n', p.descKey); ds.textContent = i18n.t(p.descKey);
-        b.appendChild(ico); b.appendChild(nm); b.appendChild(ds);
-        b.onclick = () => selectProfile(pid, cid === 'intro-profiles');
-        wrap.appendChild(b);
-      });
-    });
-  };
-  buildProfileCards();
-  if ($('btn-profile-menu')) $('btn-profile-menu').onclick = () => {
-    document.querySelectorAll('.profile-card').forEach((b) => {
-      const on = b.dataset.profile === profiles.currentProfileId();
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    const ov = $('overlay-profile'); if (ov) ov.classList.remove('hidden');
-  };
-  applyProfile(profiles.loadProfile(), { initial: true, setMode: true });
-
-  const loadParterSample = () => {
-    introDismiss();
-    activeDemoSlug = 'parter';
-    setDemoProjectName('Parter');
-    $('room-w').value = 11450; $('room-h').value = 2700; $('room-d').value = 8950;
-    $('slope').value = 0; store.setSlope(0);
-    $('slope-angle').value = 40; store.setSlopeAngle(40);
-    resetBaseboardForSample();
-    setSampleBand('');
-    store.setShowRoom(true);
-    if ($('room-show')) $('room-show').checked = true;
-    store.clearOpenings();
-    PARTER_OPENINGS.forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
-    store.setRoom({ width: 11450, height: 2700, depth: 8950 });
-    store.clearPlanWalls();
-    parterWallSegments().forEach((w) => store.addPlanWall(Object.assign({ t: 120, h: 0 }, w)));
-    store.setPlanStairs(PARTER_STAIRS);
-    store.setPlanLabels(PARTER_LABELS);
-    store.state.elements = [];
-    store.state.groups = [];
-    store.state.hardware = [];
-    PARTER_DOORS.forEach((d) => {
-      const door = store.newDoor({
-        name: d.mat === 'm-glass4' ? 'Drzwi tarasowe' : 'Drzwi', width: d.w, height: 2050, thickness: d.th || 40,
-        hingeCount: 0, materialId: d.mat || 'm-white18', grain: 0,
-        edgeBanding: { top: true, bottom: true, left: true, right: true }
-      });
-      door.transform = { x: d.x, y: 1025, z: d.z, rx: 0, ry: d.ry || 0, rz: 0 };
-      store.state.elements.push(door);
-    });
-    store.setSelectedId(null);
-    store.setMultiSelect([]);
-    scene.updateGrid();
-    scene.updateRoom();
-    scene.buildScene();
-    renderOpenings();
-    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja
-    applyViewUI('persp');
-    scene.frameRoom();
-    if (store.workMode === 'plan') drawPlanFull();
-    saveDraftSoon();
-  };
-  // Przykładowe pomieszczenia — osobne okno (jak Dekoracje/Szablony).
-  const rp = $('rooms-grid');
-  // Miniatury renderowane w trybie normalnym (bez krawędzi): public/icons/rooms/<slug>.png
-  const roomThumb = (name) => ROOM_IMAGES[name] ? '<img class="room-thumb" src="icons/rooms/' + ROOM_IMAGES[name] + '.png" alt="" loading="lazy">' : '';
-  if ($('btn-room-presets')) $('btn-room-presets').onclick = () => $('overlay-rooms').classList.remove('hidden');
-  // Kreator "Nowe pomieszczenie": wymiary → pusty pokój o zadanych wymiarach (bez mebli i otworów).
-  const openRoomNew = () => {
-    $('overlay-rooms').classList.add('hidden');
-    const err = $('rn-err'); if (err) { err.style.display = 'none'; err.textContent = ''; }
-    const ovn = $('overlay-room-new'); if (ovn) ovn.classList.remove('hidden');
-    const wEl = $('rn-w'); if (wEl) setTimeout(() => { try { wEl.focus(); wEl.select(); } catch (e) {} }, 30);
-  };
-  const createEmptyRoom = (wv, dv, hv) => {
-    introDismiss();
-    store.pushUndo();
-    store.state.name = 'Nowy projekt';
-    if ($('project-name')) $('project-name').value = store.state.name;
-    store.state.elements = [];
-    store.state.groups = [];
-    store.state.hardware = [];
-    delete store.state._serverId;
-    store.clearOpenings();
-    store.clearPlanWalls();
-    store.setPlanStairs([]);
-    store.setPlanLabels([]);
-    store.setSlope(0);
-    store.setSlopeAngle(40);
-    store.setShowRoom(true);
-    if ($('room-show')) $('room-show').checked = true;
-    resetBaseboardForSample();
-    store.setWallBand({ enabled: false, height: 1200, color: '#a8c8d8' });
-    syncBandControls();
-    store.setCeilingLight(null);
-    syncCeilingLightUI();
-    store.setWallColor('#e9e3d6'); if ($('wall-color')) $('wall-color').value = '#e9e3d6';
-    store.setFloorColor('#b07a45'); if ($('floor-color')) $('floor-color').value = '#b07a45';
-    store.setFloorType('planks'); if ($('floor-type')) $('floor-type').value = 'planks';
-    store.setFloorPreset('');
-    syncFloorUI();
-    $('room-w').value = wv; $('room-h').value = hv; $('room-d').value = dv;
-    $('slope').value = 0; $('slope-angle').value = 40;
-    store.setSelectedId(null); store.setMultiSelect([]);
-    applyRoom();
-    renderOpenings();
-    applyWorkMode('furniture');
-    applyViewUI('persp');
-    scene.frameRoom();
-    if (store.workMode === 'plan') drawPlanFull();
-    saveDraftSoon();
-  };
-  // S260: przyklady pogrupowane w kategorie — naglowek + siatka kafli w kazdej grupie.
-  const roomGroups = groupRoomPresets(ROOM_PRESETS);
-  rp.innerHTML = '<div class="rooms-new-row"><button class="tpl-card room-card" id="btn-room-new">' + roomThumb('Nowe pomieszczenie') + '<b>' + i18n.t('room.new') + '</b><span class="tpl-sub">' + i18n.t('room.new.sub') + '</span></button></div>' +
-    roomGroups.map((g) => '<section class="rooms-group" data-room-group="' + g.id + '"><h3 class="rooms-group-title" data-i18n="' + g.titleKey + '">' + i18n.t(g.titleKey) + '</h3><div class="rooms-group-grid" data-rooms-group="' + g.id + '">' +
-      g.items.map((it) => '<button class="tpl-card room-card" data-room="' + it.index + '">' + roomThumb(it.name) + '<b>' + it.name + '</b><span class="tpl-sub">' + (ROOM_PRESETS[it.index].w / 1000) + ' × ' + (ROOM_PRESETS[it.index].d / 1000) + ' m</span></button>').join('') +
-      '</div></section>').join('');
-  const roomsGroupGrids = {};
-  rp.querySelectorAll('.rooms-group-grid').forEach((el) => { roomsGroupGrids[el.dataset.roomsGroup] = el; });
-  const appendToRoomGroup = (groupId, node) => {
-    const grid = roomsGroupGrids[groupId] || roomsGroupGrids.other || roomsGroupGrids.whole;
-    if (grid) grid.appendChild(node); else rp.appendChild(node);
-  };
-  if ($('btn-room-new')) $('btn-room-new').onclick = openRoomNew;
-  if ($('rn-cancel')) $('rn-cancel').onclick = () => { $('overlay-room-new').classList.add('hidden'); $('overlay-rooms').classList.remove('hidden'); };
-  if ($('rn-create')) $('rn-create').onclick = () => {
-    const wv = Number($('rn-w').value), dv = Number($('rn-d').value), hv = Number($('rn-h').value);
-    const err = $('rn-err');
-    const showErr = (msg) => { if (err) { err.textContent = msg; err.style.display = ''; } };
-    if (!isFinite(wv) || !isFinite(dv) || !isFinite(hv) || wv <= 0 || dv <= 0 || hv <= 0) { showErr(i18n.t('room.new.errNum')); return; }
-    if (wv < 1500 || wv > 12000 || dv < 1500 || dv > 12000 || hv < 2000 || hv > 4500) { showErr(i18n.t('room.new.err')); return; }
-    $('overlay-room-new').classList.add('hidden');
-    createEmptyRoom(Math.round(wv), Math.round(dv), Math.round(hv));
-  };
-  [['rn-w'], ['rn-d'], ['rn-h']].forEach(([id]) => { const el = $(id); if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && $('rn-create')) $('rn-create').click(); }); });
-  rp.querySelectorAll('button[data-room]').forEach((b) => {
-    b.onclick = () => {
-      const p = ROOM_PRESETS[Number(b.dataset.room)];
-      $('overlay-rooms').classList.add('hidden');
-      withBusySync(i18n.t(p && /^Kuchnia/.test(p.name) ? 'busy.kitchen.add' : 'busy.room.loading'), () => loadRoomPreset(p));
-    };
+  // S440: wyciete do public/js/app-demos.js (bindDemos) — bez zmian logiki.
+  // S681: przełącznik oświetlenia wypieczonego (lightmap) — bind UI + stan z localStorage
+  bakedLight.configureBakedLight({ scene, doc: document, t: i18n.t }); bakedLight.initBakedLightUi(document, i18n.t);
+  const demosApi = bindDemos({
+    get $() { return $; },
+    get KUCHNIA_SZAWLOWA_ROOM() { return KUCHNIA_SZAWLOWA_ROOM; },
+    get KUCHNIA_WOW_ROOM() { return KUCHNIA_WOW_ROOM; },
+    get MIESZKANIE() { return MIESZKANIE; },
+    get MIESZKANIE_DOORS() { return MIESZKANIE_DOORS; },
+    get MIESZKANIE_FURNISH() { return MIESZKANIE_FURNISH; },
+    get MIESZKANIE_LABELS() { return MIESZKANIE_LABELS; },
+    get MIESZKANIE_OPENINGS() { return MIESZKANIE_OPENINGS; },
+    get MIESZKANIE_STYLE() { return MIESZKANIE_STYLE; },
+    get PARTER_DOORS() { return PARTER_DOORS; },
+    get PARTER_LABELS() { return PARTER_LABELS; },
+    get PARTER_OPENINGS() { return PARTER_OPENINGS; },
+    get PARTER_STAIRS() { return PARTER_STAIRS; },
+    get ROOM_IMAGES() { return ROOM_IMAGES; },
+    get ROOM_OPENINGS() { return ROOM_OPENINGS; },
+    get ROOM_PRESETS() { return ROOM_PRESETS; },
+    get SAMPLE_STYLE() { return SAMPLE_STYLE; },
+    get THREE() { return THREE; },
+    get TV_MODE() { return TV_MODE; },
+    get activeDemoSlug() { return activeDemoSlug; },
+    set activeDemoSlug(v) { activeDemoSlug = v; if (typeof window !== 'undefined' && !window.__stolarzRoomIconMode) window.__stolarzCleanRender = !!v; }, // S536: przykłady bez czerwonych oznaczeń okleiny/kolizji (cleanRender)
+    get afterStateChange() { return afterStateChange; },
+    get api() { return api; },
+    get applyProfile() { return applyProfile; },
+    get applyRoom() { return applyRoom; },
+    get applySampleCamera() { return applySampleCamera; },
+    get applyViewUI() { return applyViewUI; },
+    get applyWorkMode() { return applyWorkMode; },
+    get buildKuchniaSzawlowa() { return buildKuchniaSzawlowa; },
+      get buildKuchniaWow() { return buildKuchniaWow; },
+    get cabinet() { return cabinet; },
+    get demoSlugForName() { return demoSlugForName; },
+    get designerPresetLoader() { return designerPresetLoader; },
+    set designerPresetLoader(v) { designerPresetLoader = v; },
+    get designerRestoreUi() { return designerRestoreUi; },
+    set designerRestoreUi(v) { designerRestoreUi = v; },
+    get drawPlanFull() { return drawPlanFull; },
+    get exampleRenderPhoto() { return exampleRenderPhoto; },
+    get furnishRoom() { return furnishRoom; },
+    get groupForExtra() { return groupForExtra; },
+    get groupRoomPresets() { return groupRoomPresets; },
+    get hideBusy() { return hideBusy; },
+    get i18n() { return i18n; },
+    get kitchen() { return kitchen; },
+    get kuchniaSzawlowaStyle() { return kuchniaSzawlowaStyle; },
+    get kuchniaWowStyle() { return kuchniaWowStyle; },
+    get mieszkanieWallSegments() { return mieszkanieWallSegments; },
+    get parseDemoParams() { return parseDemoParams; },
+    get parterPlanThumb() { return parterPlanThumb; },
+    get parterWallSegments() { return parterWallSegments; },
+    get placeDecoration() { return placeDecoration; },
+    get placeFurniture() { return placeFurniture; },
+    get profiles() { return profiles; },
+    get refKitchens() { return refKitchens; },
+    get saveDraftSoon() { return saveDraftSoon; },
+    get renderOpenings() { return renderOpenings; },
+    get scene() { return scene; },
+    get setPresNavMode() { return setPresNavMode; },
+    get showBusy() { return showBusy; },
+    get store() { return store; },
+    get syncBandControls() { return syncBandControls; },
+    get syncCeilingLightUI() { return syncCeilingLightUI; },
+    get syncFloorUI() { return syncFloorUI; },
+    get syncHandleModeUI() { return syncHandleModeUI; },
+    get toggleCinema() { return toggleCinema; },
+    get tvDiag() { return tvDiag; },
+    get tvMode() { return tvMode; },
+    get versioning() { return versioning; },
   });
-  const parterBtn = document.createElement('button');
-  parterBtn.className = 'tpl-card room-card';
-  parterBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/parter.png" alt="" loading="lazy"><b>Parter — dom</b><span class="tpl-sub">szkic z rzutu</span>';
-  parterBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); loadParterSample(); };
-  appendToRoomGroup(groupForExtra('parter'), parterBtn);
-  // Mieszkanie w bloku (2 pokoje, ~45 m²): ściany z planu + umeblowanie jak w próbkach pomieszczeń
-  const loadMieszkanieSample = () => {
-    introDismiss();
-    activeDemoSlug = 'mieszkanie-blok';
-    setDemoProjectName('Mieszkanie w bloku');
-    $('room-w').value = MIESZKANIE.w; $('room-h').value = MIESZKANIE.h; $('room-d').value = MIESZKANIE.d;
-    $('slope').value = 0; store.setSlope(0);
-    $('slope-angle').value = 40; store.setSlopeAngle(40);
-    resetBaseboardForSample();
-    setSampleBand(MIESZKANIE_STYLE);
-    store.setShowRoom(true);
-    if ($('room-show')) $('room-show').checked = true;
-    store.clearOpenings();
-    MIESZKANIE_OPENINGS.forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w));
-    store.setRoom({ width: MIESZKANIE.w, height: MIESZKANIE.h, depth: MIESZKANIE.d });
-    store.clearPlanWalls();
-    mieszkanieWallSegments().forEach((w) => store.addPlanWall(Object.assign({ t: 120, h: 0 }, w)));
-    store.setPlanStairs([]);
-    store.setPlanLabels(MIESZKANIE_LABELS);
-    store.state.elements = [];
-    store.state.groups = [];
-    store.state.hardware = [];
-    MIESZKANIE_DOORS.forEach((d) => {
-      const door = store.newDoor({ name: 'Drzwi', width: d.w, height: 2050, thickness: 40, hingeCount: 0, materialId: d.mat || 'm-white18', grain: 0, edgeBanding: { top: true, bottom: true, left: true, right: true } });
-      door.transform = { x: d.x, y: 1025, z: d.z, rx: 0, ry: d.ry || 0, rz: 0 };
-      store.state.elements.push(door);
-    });
-    MIESZKANIE_FURNISH.forEach((f) => {
-      if (f.dec) placeDecoration(f.dec, f.x, f.z, f.ry || 0, f.y || 0, f);
-      else if (f.cabinet) cabinet.placeCabinetConfig(f.cabinet, { x: f.x, z: f.z, y: f.y || 0, ry: f.ry || 0, material: f.material, openDoors: f.openDoors });
-      else placeFurniture(f.kind, f.x, f.z, f.ry || 0, f.material, f.y, f.overrides);
-    });
-    store.setSelectedId(null);
-    store.setMultiSelect([]);
-    scene.updateGrid();
-    scene.updateRoom();
-    scene.buildScene();
-    renderOpenings();
-    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja
-    applyViewUI('persp');
-    scene.frameRoom();
-    if (store.workMode === 'plan') drawPlanFull();
-    saveDraftSoon();
-  };
-  const mieszkanieBtn = document.createElement('button');
-  mieszkanieBtn.className = 'tpl-card room-card';
-  mieszkanieBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/mieszkanie.png" alt="" loading="lazy"><b>Mieszkanie w bloku</b><span class="tpl-sub">2 pokoje, ~45 m²</span>';
-  mieszkanieBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); loadMieszkanieSample(); };
-  appendToRoomGroup(groupForExtra('mieszkanie'), mieszkanieBtn);
-
-  // S241 TYMCZASOWY PRZYKŁAD: kuchnia w U (3 ściany) — karta w Przykładach (ukryta pod i18n demo.kuchniaU).
-  const kuchniaUBtn = document.createElement('button');
-  kuchniaUBtn.className = 'tpl-card room-card';
-  kuchniaUBtn.id = 'btn-room-kuchnia-u';
-  kuchniaUBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/kuchnia-u.png" alt="" loading="lazy"><b>' + i18n.t('demo.kuchniaU') + '</b><span class="tpl-sub">3 × 4 m · kuchnia w U</span>';
-  kuchniaUBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); withBusySync(i18n.t('busy.kitchen.add'), () => loadKuchniaUSample()); };
-  appendToRoomGroup(groupForExtra('kuchnia-u'), kuchniaUBtn);
-  // S244: kuchnia szałwiowa w U — karta w Przykładach (nowy przykład ze zdjęcia).
-  const kuchniaSzawlowaBtn = document.createElement('button');
-  kuchniaSzawlowaBtn.className = 'tpl-card room-card';
-  kuchniaSzawlowaBtn.id = 'btn-room-kuchnia-szawlowa';
-  kuchniaSzawlowaBtn.innerHTML = '<img class="room-thumb" src="icons/rooms/kuchnia-szawlowa.png" alt="" loading="lazy"><b>' + i18n.t('demo.kuchniaSzawlowa') + '</b><span class="tpl-sub">2,4 × 3,8 m · kuchnia w U</span>';
-  kuchniaSzawlowaBtn.onclick = () => { $('overlay-rooms').classList.add('hidden'); withBusySync(i18n.t('busy.kitchen.add'), () => loadKuchniaSzawlowaSample()); };
-  appendToRoomGroup(groupForExtra('kuchnia-szawlowa'), kuchniaSzawlowaBtn);
-
-  // S244: kuchnia szałwiowa w U — 3 ciągi (lewa: narożna 128×60 + zlew pod oknem + szuflady; tył: szuflady + szafka; prawa: lodówka w zabudowie + wysoka 2-skrzydłowa + szuflady + piekarnik pod blatem + narożna).
-  // Blat U monolit (dąb 40 mm, R10), podłoga marmur 'tile-marble', lamele za blatem, szafki górne do sufitu z LED COB.
-
-  // S244: PRZYKŁAD — kuchnia szałwiowa w U (ze zdjęcia): fronty shaker m-sage18 + czarne gałki, blat dąb 40 mm, marmur 60×120.
-  const loadKuchniaSzawlowaSample = () => {
-    introDismiss();
-    activeDemoSlug = 'kuchnia-szawlowa';
-    setDemoProjectName(i18n.t('demo.kuchniaSzawlowa'));
-    const room = KUCHNIA_SZAWLOWA_ROOM;
-    $('room-w').value = room.width; $('room-h').value = room.height; $('room-d').value = room.depth;
-    $('slope').value = 0; store.setSlope(0);
-    $('slope-angle').value = 40; store.setSlopeAngle(40);
-    resetBaseboardForSample();
-    setSampleBand(kuchniaSzawlowaStyle());
-    store.setShowRoom(true);
-    if ($('room-show')) $('room-show').checked = true;
-    store.clearOpenings();
-    store.clearPlanWalls();
-    store.setPlanStairs([]);
-    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaSzawlowa') }]);
-    store.setRoom({ width: room.width, height: room.height, depth: room.depth });
-    store.state.elements = [];
-    store.state.groups = [];
-    store.state.hardware = [];
-    kitchen.setKitchenRun(null);
-    buildKuchniaSzawlowa();
-    store.setSelectedId(null);
-    store.setMultiSelect([]);
-    afterStateChange();
-    scene.updateGrid();
-    scene.updateRoom();
-    scene.buildScene();
-    renderOpenings();
-    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja
-    applyViewUI('persp');
-    scene.frameRoom();
-    if (store.workMode === 'plan') drawPlanFull();
-    saveDraftSoon();
-  };
-
-  // Ładowanie przykładu/pokoju: overlay postępu
-
-  // S241 TYMCZASOWY PRZYKŁAD: kuchnia w U (3 ściany) — dokładnie jak w filmie 13 v4 (3 ciągi, 2× narożna 128×60, blat U monolit, słupek AGD piekarnik+mikrofala).
-  // Do usunięcia w całości: ten blok + karta powyżej + wpis w applyDemoRequest + public/js/demo-kuchnia-u.js + demo-link.js (SPECIAL 'kuchnia-u') + i18n demo.kuchniaU.
-  const loadKuchniaUSample = () => {
-    introDismiss();
-    activeDemoSlug = 'kuchnia-u';
-    setDemoProjectName(i18n.t('demo.kuchniaU'));
-    $('room-w').value = 3000; $('room-h').value = 2500; $('room-d').value = 4000;
-    $('slope').value = 0; store.setSlope(0);
-    $('slope-angle').value = 40; store.setSlopeAngle(40);
-    resetBaseboardForSample();
-    setSampleBand('Kuchnia');
-    store.setShowRoom(true);
-    if ($('room-show')) $('room-show').checked = true;
-    store.clearOpenings();
-    store.clearPlanWalls();
-    store.setPlanStairs([]);
-    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaU') }]);
-    store.setRoom({ width: 3000, height: 2500, depth: 4000 });
-    store.state.elements = [];
-    store.state.groups = [];
-    store.state.hardware = [];
-    kitchen.setKitchenRun(null);
-    buildKuchniaU();
-    store.setSelectedId(null);
-    store.setMultiSelect([]);
-    afterStateChange();
-    scene.updateGrid();
-    scene.updateRoom();
-    scene.buildScene();
-    renderOpenings();
-    applyWorkMode('presentation'); // S241b: przykład -> Prezentacja (zamiast Pokoju)
-    applyViewUI('persp');
-    scene.frameRoom();
-    if (store.workMode === 'plan') drawPlanFull();
-    saveDraftSoon();
-  };
-
-  // Ładowanie przykładu/pokoju: overlay postępu (ciężka synchronizacja sceny) po oddaniu klatki na overlay.
-  const withBusySync = (text, fn) => {
-    showBusy(text, { delay: 0 });
-    const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : (f) => setTimeout(f, 16);
-    raf(() => setTimeout(() => { try { fn(); } finally { raf(() => setTimeout(hideBusy, 0)); } }, 0));
-  };
-
-  // S249: tryb telewizora (Samsung Tizen / pilot). Ekran startowy TV, galeria przykladow z podgladem 3D
-  // i czysta Prezentacja sterowana strzalkami. Domyslnie tryb Szybki (S211: bez swiatel, niski DPR).
-  if (TV_MODE && !new URLSearchParams(location.search).has('share')) {
-    const tvParams = new URLSearchParams(location.search);
-    const tvDemo = parseDemoParams(location.search, ROOM_PRESETS);
-    const tvInitial = tvDemo && tvDemo.target ? (tvDemo.mode === 'presentation' ? 'presenting' : 'editor') : 'home';
-    if (scene.setFastRender) scene.setFastRender(true);
-    if (scene.setPhotoreal) scene.setPhotoreal(false);
-    introDismiss(); // ekran startowy TV zastepuje intro (takze po powrocie z Prezentacji)
-    // S249: TV — tlo sceny spojne z ekranem TV (brak czarnych pasow) + kadrowanie modelu.
-    let tvBackdropTex = null;
-    const tvPaintBackdrop = () => {
-      try {
-        if (!scene.scene || !THREE) return;
-        if (!tvBackdropTex) {
-          const c = document.createElement('canvas'); c.width = 32; c.height = 256;
-          const g = c.getContext && c.getContext('2d');
-          if (!g) return;
-          const grd = g.createLinearGradient(0, 0, 0, 256);
-          grd.addColorStop(0, '#1b1f2a'); grd.addColorStop(0.55, '#11141a'); grd.addColorStop(1, '#1b1611');
-          g.fillStyle = grd; g.fillRect(0, 0, 32, 256);
-          tvBackdropTex = new THREE.CanvasTexture(c);
-          if (THREE.SRGBColorSpace) tvBackdropTex.colorSpace = THREE.SRGBColorSpace;
-          tvBackdropTex.needsUpdate = true;
-        }
-        scene.scene.background = tvBackdropTex;
-      } catch (e) {}
-    };
-    const tvShiftCam = (frac) => {
-      const st = scene.getCamState ? scene.getCamState() : null;
-      if (!st || !Array.isArray(st.pos) || !Array.isArray(st.target)) return;
-      const vw = window.innerWidth || 1920, vh = window.innerHeight || 1080;
-      const aspect = Math.max(0.5, vw / Math.max(1, vh));
-      const off = [st.pos[0] - st.target[0], st.pos[1] - st.target[1], st.pos[2] - st.target[2]];
-      const dist = Math.hypot(off[0], off[1], off[2]);
-      if (!dist) return;
-      const fwd = [-off[0] / dist, -off[1] / dist, -off[2] / dist];
-      let rx = -fwd[2], rz = fwd[0];
-      const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
-      const shift = dist * aspect * frac;
-      scene.setCamState({ pos: [st.pos[0] - rx * shift, st.pos[1], st.pos[2] - rz * shift], target: [st.target[0] - rx * shift, st.target[1], st.target[2] - rz * shift] });
-    };
-    const TV_SHOTS = ['Całość', 'Przód', 'Bok', 'Z góry', 'Zbliżenie'];
-    let tvShotIndex = 0;
-    const tvApplyShot = (idx, opts) => {
-      const o = opts || {};
-      const n = TV_SHOTS.length;
-      tvShotIndex = ((Math.round(idx) % n) + n) % n;
-      const name = TV_SHOTS[tvShotIndex];
-      const presenting = o.presenting === true || (window.__tvMode && window.__tvMode.getScreen && window.__tvMode.getScreen() === 'presenting');
-      const compact = (window.innerWidth || 1920) <= 1100;
-      try {
-        if (name === 'Z góry') {
-          scene.frameRoom({ zoom: 0.84 });
-          const st = scene.getCamState ? scene.getCamState() : null;
-          if (st && Array.isArray(st.pos)) {
-            const off = [st.pos[0] - st.target[0], st.pos[1] - st.target[1], st.pos[2] - st.target[2]];
-            const dist = Math.hypot(off[0], off[1], off[2]) || 5000;
-            scene.setCamState({ pos: [st.target[0] + 0.012 * dist, st.target[1] + dist, st.target[2] + 0.012 * dist], target: st.target });
-          }
-        } else {
-          let zoom = 0.86;
-          if (name === 'Zbliżenie') zoom = compact ? 0.68 : 0.7;
-          else if (name === 'Przód') zoom = 0.78;
-          else if (name === 'Bok') zoom = 0.78;
-          else if (name === 'Całość') zoom = compact ? 0.8 : 0.86;
-          scene.frameRoom({ zoom });
-          if (name === 'Przód') scene.rotateView(-23);
-          else if (name === 'Bok') scene.rotateView(67);
-          if (!presenting) tvShiftCam(compact ? 0.11 : 0.09);
-        }
-      } catch (e) {}
-      tvPaintBackdrop();
-      return name;
-    };
-    const tvDayNight = () => {
-      const btn = $('btn-daynight');
-      if (btn) btn.click();
-      tvPaintBackdrop();
-      setTimeout(tvPaintBackdrop, 80);
-      const cb = $('sun-enabled');
-      return cb && !cb.checked ? 'night' : 'day';
-    };
-    const tvGetDayNight = () => {
-      const cb = $('sun-enabled');
-      return cb && !cb.checked ? 'night' : 'day';
-    };
-    const tvToggleFullscreen = () => {
-      try {
-        if (document.fullscreenElement) { if (document.exitFullscreen) document.exitFullscreen(); return false; }
-        const el = document.documentElement;
-        if (el && el.requestFullscreen) { const p = el.requestFullscreen(); if (p && p.catch) p.catch(() => {}); }
-      } catch (e) {}
-      return true;
-    };
-    const tvLoadExample = (slug, extra) => new Promise((resolve) => {
-      const req = parseDemoParams('?demo=' + encodeURIComponent(slug), ROOM_PRESETS);
-      if (!req || !req.target) { resolve({ ok: false, shot: TV_SHOTS[tvShotIndex] }); return; }
-      let ok = false;
-      const mode = extra && extra.mode === 'presenting' ? 'presenting' : 'preview';
-      const run = () => {
-        try {
-          const target = req.target;
-          if (target.kind === 'preset') loadSampleRoom(target.name);
-          else if (target.kind === 'parter') loadParterSample();
-          else if (target.kind === 'mieszkanie') loadMieszkanieSample();
-          else if (target.kind === 'kuchnia-u') loadKuchniaUSample();
-          else if (target.kind === 'kuchnia-szawlowa') loadKuchniaSzawlowaSample();
-          applyWorkMode('presentation');
-          applyViewUI('persp');
-          tvShotIndex = 0; // nowy pokoj startuje z domyslnego ujecia
-          tvApplyShot(0, { presenting: mode === 'presenting' });
-          ok = true;
-        } catch (err) { console.warn('[tv] Nie udało się wczytać przykładu:', err); }
-      };
-      withBusySync('Wczytuję przykład…', run);
-      setTimeout(() => resolve({ ok, shot: TV_SHOTS[tvShotIndex] }), 120);
-    });
-    const tvWalkPulse = {};
-    window.__tvMode = tvMode.initTvMode({
-      document, window,
-      examples: tvMode.TV_EXAMPLES,
-      initialScreen: tvInitial,
-      slideParam: tvDemo && tvDemo.target ? tvDemo.slug : '',
-      onExample: tvLoadExample,
-      onDayNight: tvDayNight,
-      getDayNight: tvGetDayNight,
-      onShot: (dir) => tvApplyShot(tvShotIndex + (dir < 0 ? -1 : 1), { presenting: window.__tvMode && window.__tvMode.getScreen && window.__tvMode.getScreen() === 'presenting' }),
-      onRotate: () => { try { scene.rotateView(15); tvPaintBackdrop(); } catch (err) {} },
-      onFullscreen: tvToggleFullscreen,
-      onEnterPresentation: () => tvApplyShot(tvShotIndex, { presenting: true }),
-      onNew: () => {
-        introDismiss();
-        store.pushUndo('Nowy projekt');
-        store.resetProjectDefaults();
-        store.applyProjectData(store.emptyState());
-        store.setSelectedId(null);
-        store.setMultiSelect([]);
-        store.hooks.afterStateChange();
-        if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
-        applyWorkMode('furniture');
-        applyViewUI('persp');
-        scene.frameRoom();
-      },
-      onLoad: () => { try { return api.openProjects(); } catch (err) { console.warn('[tv] openProjects:', err); return null; } },
-      onCinema: (on) => { try { toggleCinema(!!on); } catch (err) {} },
-      // S301: przycisk "Chodz/Stop" w doku TV + Play/Stop na pilocie + wskaznik myszy jako strzalki.
-      t: (k) => { try { return i18n.t(k); } catch (err) { return k; } },
-      onWalk: (want) => {
-        try { return want ? setPresNavMode('walk', { persist: false }) : setPresNavMode('orbit', { persist: false }); }
-        catch (err) { return false; }
-      },
-      onWalkKey: (action) => {
-        const map = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', enter: 'Enter' };
-        const code = map[action];
-        if (!code || !scene.isWalking || !scene.isWalking()) return;
-        if (code === 'Enter') { if (scene.walkInteract) scene.walkInteract(); return; }
-        scene.setKey(code, true);
-        clearTimeout(tvWalkPulse[code]);
-        tvWalkPulse[code] = setTimeout(() => { try { scene.setKey(code, false); } catch (err) {} }, 180);
-      },
-      onPresent: () => { try { applyWorkMode('presentation'); } catch (err) {} }
-    });
-    tvPaintBackdrop();
-  }
-  // Sekcja "Przykłady" w menu hamburgera — skróty do popularnych pomieszczeń (pełna galeria w "Wszystkie przykłady…").
-  const examplesMenuGroup = $('examples-menu-group');
-  if (examplesMenuGroup) {
-    const menuThumb = (name) => ROOM_IMAGES[name] ? '<img class="fm-example-thumb" src="icons/rooms/' + ROOM_IMAGES[name] + '.png" alt="" loading="lazy">' : '';
-    [0, 8, 1, 2, 4, 9, 10].forEach((i) => {
-      const p = ROOM_PRESETS[i];
-      if (!p) return;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'fm-example';
-      b.innerHTML = menuThumb(p.name) + '<span class="fm-example-body"><b>' + p.name + '</b><span class="tpl-sub">' + (p.w / 1000) + ' × ' + (p.d / 1000) + ' m</span></span>';
-      b.onclick = () => { introDismiss(); withBusySync(i18n.t(/^Kuchnia/.test(p.name) ? 'busy.kitchen.add' : 'busy.room.loading'), () => loadRoomPreset(p)); };
-      examplesMenuGroup.appendChild(b);
-    });
-    examplesMenuGroup.classList.remove('profile-hidden');
-  }
-  $('btn-xray').onclick = () => {
-    store.setXray(!store.xray);
-    $('btn-xray').classList.toggle('active', store.xray);
-    scene.buildScene();
-  };
-  $('btn-edges').onclick = () => {
-    store.setEdgeHighlight(!store.edgeHighlight);
-    $('btn-edges').classList.toggle('active', store.edgeHighlight);
-    scene.buildScene();
-    const vm = $('view-select-menu'); if (vm) vm.classList.add('hidden');
-  };
-  if ($('btn-bw')) $('btn-bw').onclick = () => {
-    store.setBwMode(!store.bwMode);
-    $('btn-bw').classList.toggle('active', store.bwMode);
-    const rm = $('render-menu'); if (rm) rm.classList.add('hidden');
-  };
-  function rtCompiledFlag() {
-    try { return localStorage.getItem('stolarz_rt_compiled') === '1'; } catch (e) { return false; }
-  }
-  let renderModeSeq = 0;
-  async function setRenderMode(mode) {
-    const seq = ++renderModeSeq;
-    if (mode && mode.indexOf('ray') === 0 && IS_ANDROID) { alert('Ray tracing nie jest dostępny w wersji Android — używam trybu Normalny.'); applyRenderUI('normal'); return; }
-    if (mode === 'fast') {
-      // S211: tryb Szybki (bez swiatel) - natychmiastowy, bez withLightBusy i bez przebudowy sceny.
-      scene.stopRaytrace();
-      scene.setFastRender(true);
-      scene.setHdriMode(false);
-      scene.setPhotoreal(false);
-    } else if (mode === 'normal') {
-      scene.stopRaytrace();
-      scene.setFastRender(false);
-      withLightBusy(() => { scene.setRenderModels(false); scene.setHdriMode(false); scene.setPhotoreal(false); }, { key: 'render-mode', heavy: true });
-    } else if (mode === 'photo') {
-      scene.stopRaytrace();
-      scene.setFastRender(false);
-      withLightBusy(() => { scene.setRenderModels(true); scene.setHdriMode(false); scene.setPhotoreal(true); }, { key: 'render-mode', heavy: true });
-    } else if (mode === 'hdri') {
-      // S259: osobny tryb HDRI - PBR + mapa HDRI (srodowisko, odbicia, miekkie cienie), bez SSAO i pelnych modeli Foto.
-      scene.stopRaytrace();
-      scene.setFastRender(false);
-      withLightBusy(() => { scene.setRenderModels(false); scene.setHdriMode(true); scene.setPhotoreal(true); }, { key: 'render-mode', heavy: true });
-    } else {
-      scene.setFastRender(false); // S211: powrot z trybu Szybkiego przed ray tracingiem
-      // raytrace: 3 poziomy jakości 'ray-fast' | 'ray-smooth' | 'ray-best' (zawsze z odszumianiem)
-      const base = mode.endsWith('-denoise') ? mode.slice(0, -8) : mode; // '-denoise'.length === 8
-      scene.setDenoise(true);
-      const spp = base === 'ray-fast' ? 1 : (base === 'ray-smooth' ? 3 : 6);
-      scene.setRayQuality(spp);
-      if (scene.isPhotoreal()) scene.setPhotoreal(false);
-      scene.setHdriMode(false);
-      if (!scene.isRaytracing()) {
-        if (!scene.raytraceSupported()) { alert(i18n.t('raytrace.unsupported')); applyRenderUI('normal'); return; }
-        // Wyrazny baner NATYCHMIAST: pierwsze uruchomienie na danej karcie kompiluje shadery pathtracera
-        // (na Intel UHD/D3D11 nawet ~40 s). Po pierwszym sukcesie flaga w localStorage skraca komunikat.
-        const status = $('raytrace-status');
-        const firstRun = !rtCompiledFlag();
-        if (status) {
-          status.classList.remove('hidden');
-          status.classList.remove('rt-badge');
-          status.classList.add('rt-warm');
-          status.textContent = i18n.t(firstRun ? 'raytrace.compiling' : 'raytrace.generating');
-        }
-        // Wymus pomalowanie banera przed ciezszymi krokami (import/init/generowanie sceny).
-        await new Promise((resolve) => {
-          if (typeof requestAnimationFrame !== 'function') { setTimeout(resolve, 0); return; }
-          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)));
-        });
-        if (seq !== renderModeSeq) return;
-        // Raytrace liczy na siatkach sceny: wczytaj warianty render dekoracji przed startem.
-        scene.setRenderModels(true);
-        await scene.ensureRenderModels();
-        if (seq !== renderModeSeq) return;
-        const r = await scene.startRaytrace();
-        if (seq !== renderModeSeq) return; // uzytkownik przelaczyl tryb w trakcie rozgrzewki
-        if (!r || !r.ok) {
-          if (r && r.reason === 'cancelled') return;
-          if (r && r.reason === 'error') console.error('Raytrace start error:', r.error);
-          alert(i18n.t('raytrace.unsupported'));
-          applyRenderUI('normal');
-          return;
-        }
-      }
-    }
-  }
-
-  renderModeApply = setRenderMode;
-
-  // S261: reczny wybor trybu pamietany w localStorage (szanowany przy starcie, bez nadpisywania).
-  function writeStoredRenderMode(v) { try { localStorage.setItem(perfAuto.RENDER_MODE_KEY, v); } catch (e) {} }
-  function readStoredRenderMode() { try { return localStorage.getItem(perfAuto.RENDER_MODE_KEY) || ''; } catch (e) { return ''; } }
-  function chooseRenderMode(mode) {
-    if (mode === 'auto') {
-      renderAutoChoice = true;
-      writeStoredRenderMode('auto');
-      const profile = perfAuto.detectPerfProfile(perfAuto.collectDeviceInfo(window));
-      applyRenderUI(profile.weak ? 'fast' : 'normal');
-      return;
-    }
-    renderAutoChoice = false;
-    writeStoredRenderMode(mode);
-    applyRenderUI(mode);
-  }
-
-  // S269: Warsztat — jedno okno z zakładkami; kafle wywołują dotychczasowe przyciski (te same handlery, bez duplikacji logiki).
-  const WS_TABS = ['cut', 'buy', 'install', 'check'];
-  let wsActiveTab = 'cut';
-  try { const savedTab = localStorage.getItem('stolarz_workshop_tab'); if (WS_TABS.indexOf(savedTab) >= 0) wsActiveTab = savedTab; } catch (e) {}
-  const wsSetTab = (tab) => {
-    wsActiveTab = WS_TABS.indexOf(tab) >= 0 ? tab : 'cut';
-    try { localStorage.setItem('stolarz_workshop_tab', wsActiveTab); } catch (e) {}
-    const ov = $('overlay-workshop');
-    if (!ov) return;
-    ov.querySelectorAll('[data-ws-tab]').forEach((b) => {
-      const on = b.dataset.wsTab === wsActiveTab;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    ov.querySelectorAll('[data-ws-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.wsPanel !== wsActiveTab));
-    const activeBtn = ov.querySelector('.ws-tab[data-ws-tab="' + wsActiveTab + '"]');
-    if (activeBtn && activeBtn.scrollIntoView) {
-      try { activeBtn.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) { activeBtn.scrollIntoView(false); }
-    }
-  };
-  const wsRefreshDrc = () => {
-    let errors = 0, warnings = 0;
-    try {
-      const issues = drc.runDRC();
-      (issues || []).forEach((it) => { if (it && it.kind === 'error') errors++; else warnings++; });
-    } catch (e) {}
-    const total = errors + warnings;
-    const info = total ? i18n.t('ws.drcIssues').replace('{e}', errors).replace('{w}', warnings) : i18n.t('ws.drcOk');
-    const badge = $('ws-drc-badge');
-    if (badge) {
-      badge.textContent = total ? String(total) : '✓';
-      badge.className = 'ws-badge' + (total ? (errors ? ' err' : ' warn') : ' ok');
-      badge.title = info;
-    }
-    const desc = $('ws-drc-desc');
-    if (desc) desc.textContent = info;
-  };
-  const wsOpen = () => {
-    if ($('file-menu')) closeFileMenu();
-    const ov = $('overlay-workshop');
-    if (!ov) return;
-    wsSetTab(wsActiveTab);
-    wsRefreshDrc();
-    ov.classList.remove('hidden');
-  };
-  if ($('btn-workshop')) $('btn-workshop').onclick = wsOpen;
-  const wsOverlay = $('overlay-workshop');
-  if (wsOverlay) {
-    wsOverlay.addEventListener('click', (e) => {
-      const tb = e.target.closest && e.target.closest('[data-ws-tab]');
-      if (tb) { wsSetTab(tb.dataset.wsTab); return; }
-      const tile = e.target.closest && e.target.closest('[data-ws-open]');
-      if (!tile) return;
-      const targetId = tile.dataset.wsOpen;
-      wsOverlay.classList.add('hidden');
-      const btn = $(targetId);
-      if (btn) btn.click();
-    });
-  }
-
-  materialPicker.initMaterialPicker();
-  document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => $(b.dataset.close).classList.add('hidden')));
-  document.querySelectorAll('.overlay').forEach((o) => o.addEventListener('pointerdown', (e) => { if (e.target === o) o.classList.add('hidden'); }));
-
-  const canvas = $('canvas');
-  canvas.addEventListener('pointerdown', interaction.onPointerDown);
-  window.addEventListener('pointermove', interaction.onPointerMove);
-  window.addEventListener('pointerup', interaction.onPointerUp);
-  canvas.addEventListener('dblclick', interaction.onDoubleClick);
-  canvas.addEventListener('pointerleave', () => { if (scene.setHoverElement) scene.setHoverElement(null); });
-
-  // Pasek kontekstowy zaznaczenia (unosi sie nad wybranym meblem)
-  const selBarEl0 = $('sel-toolbar');
-  if (selBarEl0) selBarEl0.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-selact]');
-    if (!b) return;
-    e.stopPropagation();
-    const act = b.dataset.selact;
-    if (act === 'dup') duplicateSelected();
-    else if (act === 'rot' || act === 'rotleft' || act === 'rotright') {
-      const el0 = store.getEl(store.selectedId);
-      if (el0) store.rotateYawByDeg(el0, act === 'rotleft' ? -90 : 90, { group: !!store.pickedGroup, label: i18n.t('p.rotUndo') });
-    }
-    else if (act === 'floor') { const r = runCommand('floor'); if (r) $('cmd-output').textContent = r; }
-    else if (act === 'tech') openTechDraw();
-    else if (act === 'detail') furnitureDetail.open();
-    else if (act === 'del') deleteSelected();
+  const { introDismiss, resetBaseboardForSample, setSampleBand, setDemoProjectName, loadRoomPreset, loadSampleRoom, be, bs, bm, bp, bx, br, bc, introDone, selectProfile, buildProfileCards, loadParterSample, rp, roomThumb, openRoomNew, createEmptyRoom, roomGroups, roomsGroupGrids, appendToRoomGroup, parterBtn, loadMieszkanieSample, mieszkanieBtn, kuchniaSzawlowaBtn, kuchniaWowBtn, loadKuchniaSzawlowaSample, loadKuchniaWowSample, loadRefKitchenSample, withBusySync, examplesMenuGroup } = demosApi;
+  // S440: wyciete do public/js/app-runtime.js (bindRuntime) — bez zmian logiki.
+  const runtimeApi = bindRuntime({
+    get $() { return $; },
+    get IS_ANDROID() { return IS_ANDROID; },
+    get raytraceMenuOk() { return raytraceUiAvailable(); }, // S573
+    get api() { return api; },
+    get appToast() { return appToast; },
+    set appToast(v) { appToast = v; },
+    get applyGridUI() { return applyGridUI; },
+    get applyRenderUI() { return applyRenderUI; },
+    get applyWorkMode() { return applyWorkMode; },
+    get closeFileMenu() { return closeFileMenu; },
+    get closeMobileMore() { return closeMobileMore; },
+    get closePanels() { return closePanels; },
+    get drc() { return drc; },
+    get furnitureDetail() { return furnitureDetail; },
+    get hideCtxMenu() { return hideCtxMenu; },
+    get i18n() { return i18n; },
+    get initAiAssistant() { return initAiAssistant; },
+    get interaction() { return interaction; },
+    get materialPicker() { return materialPicker; },
+    get mebelView() { return mebelView; },
+    get mobileMore() { return mobileMore; },
+    get navBack() { return navBack; },
+    get openTechDraw() { return openTechDraw; },
+    get orderForm() { return orderForm; },
+    get perfAuto() { return perfAuto; },
+    get profiles() { return profiles; },
+    get renderAutoChoice() { return renderAutoChoice; },
+    set renderAutoChoice(v) { renderAutoChoice = v; },
+    get renderModeApply() { return renderModeApply; },
+    set renderModeApply(v) { renderModeApply = v; },
+    get runCommand() { return runCommand; },
+    get runCommandAsync() { return runCommandAsync; },
+    get saveSelectionToUserLibrary() { return saveSelectionToUserLibrary; },
+    get scene() { return scene; },
+    get selectAll() { return selectAll; },
+    get setToolUI() { return setToolUI; },
+    get store() { return store; },
+    get userlibActions() { return userlibActions; },
+    get versioning() { return versioning; },
+    get walkEventCode() { return walkEventCode; },
+    get withLightBusy() { return withLightBusy; },
+    get appUndo() { return appUndo; },
+    get bindAiDesigner() { return bindAiDesigner; },
+    get bindPhotoQuote() { return bindPhotoQuote; },
+    get copySelection() { return copySelection; },
+    get deleteSelected() { return deleteSelected; },
+    get duplicateSelected() { return duplicateSelected; },
+    get pasteSelectionAction() { return pasteSelectionAction; },
   });
-
-  window.addEventListener('keydown', (e) => {
-    const tag = (e.target.tagName || '').toLowerCase();
-    const inField = tag === 'input' || tag === 'textarea' || tag === 'select';
-    const inputType = (e.target.type || '').toLowerCase();
-    const textEntry = tag === 'textarea' || (tag === 'input' && ['checkbox', 'radio', 'range', 'color', 'file', 'button', 'submit', 'reset'].indexOf(inputType) < 0);
-    // S250: tryb chodzenia w Prezentacji — W/S = przod/tyl, Q/E = krok w bok, A/D i strzalki lewo/prawo = obrot,
-    // strzalki gora/dol = ruch, Shift = szybciej, C = kucnij/wstan, Esc/V = powrot do orbity.
-    if (store.workMode === 'presentation' && scene.isWalking && scene.isWalking()) {
-      // S250b: w chodzeniu klawisze ruchu dzialaja takze, gdy fokus zostal na suwaku/select z panelu swiatla
-      // (wczesniej inField blokowalo WASD po przeliczeniu swiatla). Blokujemy tylko widoczne pola tekstowe;
-      // ukryte pole (np. textarea zamknietego feedbacku) traktujemy jak brak fokusu.
-      const tgt = e.target;
-      const hiddenField = !!(tgt && tgt.closest && tgt.closest('.hidden, [aria-hidden="true"]'));
-      if (textEntry && !hiddenField) return;
-      if (hiddenField && tgt && typeof tgt.blur === 'function') { try { tgt.blur(); } catch (err) {} }
-      // S301: Tizen daje strzalki z key="Unidentified" i keyCode 37..40 — normalizujemy do e.code.
-      const wcode = walkEventCode(e);
-      if (wcode === 'Escape' || wcode === 'KeyV') { e.preventDefault(); if (window.__presNavSet) window.__presNavSet('orbit'); return; }
-      if (wcode === 'KeyC') {
-        e.preventDefault();
-        if (!e.repeat) { if (scene.walkToggleCrouch) scene.walkToggleCrouch(); if (window.__syncWalkCrouch) window.__syncWalkCrouch(); }
-        return;
-      }
-      if (wcode === 'Enter') { e.preventDefault(); if (!e.repeat && scene.walkInteract) scene.walkInteract(); return; }
-      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(wcode)) {
-        e.preventDefault(); scene.setKey(wcode, true); return;
-      }
-      if (wcode === 'Space') { e.preventDefault(); return; }
-    }
-    // Ctrl+K — linia komend
-    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); if (profiles.currentProfile().commandLine === false) return; const cb = $('cmd-bar'); if (cb) cb.classList.remove('hidden'); const ci = $('cmd-input'); if (ci) ci.focus(); return; }
-    if (e.key === 'Escape') {
-      // S185: Esc kończy aktywne narzędzie (Metr/Ołówek) zanim odznaczy mebel.
-      if (store.tool === 'measure' || store.tool === 'pencil') { interaction.clearMeasure(); setToolUI('move'); return; }
-      if (document.body.classList.contains('cinema') && window.__toggleCinema) { window.__toggleCinema(false); return; }
-      if (document.querySelector('#left.open, #right.open')) { closePanels(); return; }
-      const ov = Array.prototype.slice.call(document.querySelectorAll('.overlay')).filter((o) => !o.classList.contains('hidden'));
-      if (ov.length) { ov[ov.length - 1].classList.add('hidden'); return; }
-      // S185: Esc w trybie Mebel odznacza mebel i przywraca widok wszystkich mebli (koniec izolacji S150).
-      if (store.workMode === 'construction' && (store.selectedId || (store.multiSelect && store.multiSelect.length) || mebelIsolation.isActive())) {
-        store.setSelectedId(null);
-        store.setMultiSelect([]);
-        store.setPickedGroup(false);
-        scene.setSelected(null);
-        mebelIsolation.leaveMode();
-        if (store.hooks.refreshProps) store.hooks.refreshProps();
-        return;
-      }
-    }
-    // S250: V w Prezentacji przelacza Orbita <-> Chodzenie (skrot dla desktopu).
-    if (!inField && store.workMode === 'presentation' && e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault(); if (window.__presNavSet) window.__presNavSet(scene.isWalking() ? 'orbit' : 'walk'); return;
-    }
-    // S195: read-only — tylko kamera i widok, bez edycji/skrotów.
-    if (store.isReadOnly && store.isReadOnly()) {
-      if (inField) return;
-      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, true); return; }
-      if (e.code === 'Space') { e.preventDefault(); scene.jump(); return; }
-      if (e.code === 'KeyF') { e.preventDefault(); scene.frameRoom(); return; }
-      if (e.code === 'KeyH') { e.preventDefault(); if (window.__toggleCinema) window.__toggleCinema(); return; }
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { if (document.querySelector('.overlay:not(.hidden)')) return; e.preventDefault(); scene.rotateViewStep(e.key === 'ArrowLeft' ? -1 : 1); return; }
-      return;
-    }
-    const keyLower = String(e.key || '').toLowerCase();
-    const undoKey = (e.ctrlKey || e.metaKey) && !e.altKey && keyLower === 'z' && !e.shiftKey;
-    const redoKey = (e.ctrlKey || e.metaKey) && !e.altKey && (keyLower === 'y' || (keyLower === 'z' && e.shiftKey));
-    if (inField) {
-      // W polach wyboru/suwakach zmiana jest zatwierdzana od razu, wiec cofnij/ponow dziala mimo fokusu.
-      // W polach tekstowych/numerycznych oddajemy Ctrl+Z natywnemu cofaniu wpisywania.
-      if (!textEntry && (undoKey || redoKey)) { e.preventDefault(); if (redoKey) store.redo(); else appUndo(); }
-      return;
-    }
-    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      const modeByKey = { Digit1: 'plan', Digit2: 'construction', Digit3: 'furniture', Digit4: 'presentation' };
-      if (modeByKey[e.code]) { e.preventDefault(); const m = modeByKey[e.code]; if ((profiles.currentProfile().modes || []).indexOf(m) < 0) return; applyWorkMode(m); return; }
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        if (store.workMode === 'plan') return;
-        if (document.querySelector('.overlay:not(.hidden)')) return;
-        const coach = $('coach'); if (coach && !coach.classList.contains('hidden')) return;
-        e.preventDefault();
-        scene.rotateViewStep(e.key === 'ArrowLeft' ? -1 : 1);
-        return;
-      }
-      if (store.workMode === 'construction') {
-        const toolByKey = { KeyV: 'move', KeyX: 'resize', KeyP: 'pencil', KeyM: 'measure' };
-        if (toolByKey[e.code]) { e.preventDefault(); setToolUI(toolByKey[e.code]); return; }
-      }
-      if (e.code === 'KeyK') { e.preventDefault(); const b = $('btn-edges'); if (b) b.click(); return; }
-      if (e.code === 'KeyB') { e.preventDefault(); const b = $('btn-bw'); if (b) b.click(); return; }
-      if (e.code === 'KeyC') { e.preventDefault(); const b = $('collision-label'); if (b) b.click(); return; }
-      if (e.code === 'KeyG') { e.preventDefault(); const order = ['1', '10', '100', '0']; const cur = String(store.gridSize); const i = order.indexOf(cur); applyGridUI(order[(i + 1) % order.length]); return; }
-      if (e.code === 'KeyF') { e.preventDefault(); scene.frameRoom(); return; }
-      if (e.code === 'KeyH' && store.workMode === 'presentation') { e.preventDefault(); if (window.__toggleCinema) window.__toggleCinema(); return; }
-    }
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) { scene.setKey(e.code, true); }
-    if (e.code === 'Space') { e.preventDefault(); scene.jump(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else appUndo(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); api.saveProject(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); copySelection(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteSelectionAction(); }
-    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
-    else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); interaction.rotateSelected(e.shiftKey ? 'y' : 'z'); }
+  const { xrayConnSel, chkGuides, rtCompiledFlag, renderModeSeq, setRenderMode, writeStoredRenderMode, readStoredRenderMode, chooseRenderMode, WS_TABS, wsActiveTab, wsSetTab, wsRefreshDrc, wsOpen, wsOverlay, canvas, selBarEl0, pnEl, showToast, applyAutoStartup, fsController, backGuard } = runtimeApi;
+  // S440: wyciete do public/js/app-share.js (bindShare) — bez zmian logiki.
+  const shareApi = bindShare({
+    get $() { return $; },
+    get ROOM_PRESETS() { return ROOM_PRESETS; },
+    get activeDemoSlug() { return activeDemoSlug; },
+    get applyRenderUI() { return applyRenderUI; },
+    get applySampleCamera() { return applySampleCamera; },
+    get applyViewUI() { return applyViewUI; },
+    get applyWorkMode() { return applyWorkMode; },
+    get buildDemoUrl() { return buildDemoUrl; },
+    get closeFileMenu() { return closeFileMenu; },
+    get enterReadOnlyMode() { return enterReadOnlyMode; },
+    get i18n() { return i18n; },
+    get loadKuchniaSzawlowaSample() { return demosApi.loadKuchniaSzawlowaSample; },
+    get loadKuchniaWowSample() { return demosApi.loadKuchniaWowSample; },
+    get loadMieszkanieSample() { return demosApi.loadMieszkanieSample; },
+    get loadParterSample() { return demosApi.loadParterSample; },
+    get loadRefKitchenSample() { return demosApi.loadRefKitchenSample; },
+    get loadRoomPreset() { return demosApi.loadRoomPreset; },
+    get loadSampleRoom() { return demosApi.loadSampleRoom; },
+    get parseDemoParams() { return parseDemoParams; },
+    get parseShareId() { return parseShareId; },
+    get parseShareManifest() { return parseShareManifest; },
+    get refKitchens() { return refKitchens; },
+    get scene() { return scene; },
+    get shareAssetUrl() { return shareAssetUrl; },
+    get shareManifestUrl() { return shareManifestUrl; },
+    get showToast() { return runtimeApi.showToast; },
+    get store() { return store; },
+    get syncDayNight() { return syncDayNight; },
+    get syncQualityUI() { return syncQualityUI; },
+    get syncRootGroups() { return syncRootGroups; },
+    get toastS195() { return toastS195; },
+    get updateVersionUI() { return updateVersionUI; },
+    get versioning() { return versioning; },
+    get withLightBusy() { return withLightBusy; },
   });
-  window.addEventListener('keyup', (e) => {
-    const wcode = walkEventCode(e);
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(wcode)) { scene.setKey(wcode, false); }
-  });
-  // S301: zgubiony focus (pilot/TV) nie zostawia wcisnietego klawisza ruchu.
-  window.addEventListener('blur', () => {
-    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].forEach((c) => scene.setKey(c, false));
-  });
-
-  const pnEl = $('project-name');
-  if (pnEl) {
-    // S245: tapniecie nazwy projektu rozszerza pole do pelnej edycji (reszta paska chowa sie na czas pisania).
-    pnEl.addEventListener('focus', () => { const tb = $('topbar'); if (tb) tb.classList.add('name-editing'); });
-    pnEl.addEventListener('blur', () => { const tb = $('topbar'); if (tb) tb.classList.remove('name-editing'); });
-  }
-  $('project-name').oninput = (e) => {
-    if (store.isReadOnly && store.isReadOnly()) return;
-    store.state.name = e.target.value;
-    if (store.state.versioning) versioning.noteEdit(store.state);
-  };
-  window.addEventListener('resize', scene.updateSize);
-  initAiAssistant();
-  bindPhotoQuote();
-  bindAiDesigner();
-  orderForm.initOrderForm({
-    getProject: () => store.serializeProject(),
-    getLang: () => i18n.getLang()
-  });
-  window.__runCommandAsync = runCommandAsync;
-  const showToast = (msg) => {
-    const t = $('toast'); if (!t) return;
-    t.textContent = msg; t.classList.remove('hidden');
-    clearTimeout(showToast._t); showToast._t = setTimeout(() => t.classList.add('hidden'), 2400);
-  };
-  // S261: autodetekcja wydajnosci na starcie - slaby telefon od razu w trybie Szybkim (S211).
-  // Reczny wybor z localStorage ma priorytet; mocne urzadzenie zostaje w domyslnym Normalnym.
-  const applyAutoStartup = () => {
-    const stored = readStoredRenderMode();
-    const profile = perfAuto.detectPerfProfile(perfAuto.collectDeviceInfo(window));
-    const pick = perfAuto.pickStartupRenderMode({ storedMode: stored, profile });
-    if (pick.manual) {
-      renderAutoChoice = false;
-      applyRenderUI(pick.mode);
-      return;
-    }
-    renderAutoChoice = true;
-    if (pick.mode === 'fast') {
-      applyRenderUI('fast');
-      showToast(i18n.t('render.autoFastToast'));
-      return;
-    }
-    applyRenderUI('normal', { skipApply: true }); // domyslny stan sceny to Normalny - bez zbednego withLightBusy
-    // Krotki pomiar pierwszych klatek: wolne klatki (>~45 ms) -> automatycznie tryb Szybki.
-    const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : null;
-    if (!raf) return;
-    perfAuto.measureFrameTime({ frames: perfAuto.MEASURE_FRAMES, raf }).then((avg) => {
-      if (avg == null || !(avg > perfAuto.SLOW_FRAME_MS)) return;
-      const cur = readStoredRenderMode();
-      if (cur && cur !== 'auto') return; // uzytkownik wybral tryb recznie w trakcie pomiaru
-      if (!renderAutoChoice) return;
-      applyRenderUI('fast');
-      showToast(i18n.t('render.autoFastToast'));
-    }).catch(() => {});
-  };
-  applyAutoStartup();
-  // S251: pelny ekran (mobile + desktop) i straznik przycisku Wstecz (Android/iOS PWA).
-  const fsController = navBack.createFullscreenController({
-    win: window,
-    doc: document,
-    el: document.documentElement,
-    gestureTarget: $('canvas') || document,
-    onHint: (msg) => showToast(msg),
-    onState: (on) => {
-      document.body.classList.toggle('fullscreen-active', !!on);
-      const lbl = $('btn-fullscreen-lbl');
-      if (lbl) lbl.textContent = i18n.t(on ? 'fs.exit' : 'fs.label');
-      const lbl2 = $('btn-fullscreen-intro-lbl');
-      if (lbl2) lbl2.textContent = i18n.t(on ? 'fs.exit' : 'fs.label');
-      ['btn-fullscreen', 'btn-fullscreen-intro'].forEach((id) => { const b = $(id); if (b) b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-    }
-  });
-  fsController.bind($('btn-fullscreen'));
-  fsController.bind($('btn-fullscreen-intro'));
-  if ($('btn-fullscreen')) $('btn-fullscreen').addEventListener('click', () => { try { closeMobileMore(); } catch (e) {} });
-  fsController.restore();
-
-  const backGuard = navBack.createBackGuard({
-    win: window,
-    history: window.history,
-    location: window.location,
-    onToast: (msg) => showToast(msg),
-    toastMessage: i18n.t('fs.backHint')
-  });
-  // Rejestr warstw od najnizszej do najwyzszej — closeTopLayer zamyka od konca (gore stosu).
-  backGuard.registerLayer({
-    name: 'presentation-mode',
-    open: () => store.workMode === 'presentation' && !(store.isReadOnly && store.isReadOnly()),
-    close: () => { applyWorkMode('furniture'); return true; }
-  });
-  backGuard.registerLayer({
-    name: 'cinema',
-    open: () => document.body.classList.contains('cinema'),
-    close: () => { if (window.__toggleCinema) window.__toggleCinema(false); else document.body.classList.remove('cinema'); return true; }
-  });
-  backGuard.registerLayer({
-    name: 'side-panels',
-    open: () => !!document.querySelector('#left.open, #right.open'),
-    close: () => { closePanels(); return true; }
-  });
-  backGuard.registerLayer({
-    name: 'ctx-menu',
-    open: () => { const m = $('ctx-menu'); return !!m && !m.classList.contains('hidden'); },
-    close: () => { hideCtxMenu(); return true; }
-  });
-  backGuard.registerLayer({
-    name: 'file-menu',
-    open: () => { const m = $('file-menu'); return !!m && !m.classList.contains('hidden'); },
-    close: () => { closeFileMenu(); return true; }
-  });
-  backGuard.registerLayer({
-    name: 'mobile-more',
-    open: () => !!mobileMore && !mobileMore.classList.contains('hidden'),
-    close: () => { closeMobileMore(); return true; }
-  });
-  backGuard.registerLayer({
-    name: 'active-tool',
-    open: () => store.tool === 'measure' || store.tool === 'pencil',
-    close: () => { interaction.clearMeasure(); setToolUI('move'); return true; }
-  });
-  backGuard.registerLayer({
-    name: 'overlays',
-    open: () => Array.prototype.some.call(document.querySelectorAll('.overlay'), (o) => !o.classList.contains('hidden')),
-    close: () => {
-      const vis = Array.prototype.filter.call(document.querySelectorAll('.overlay'), (o) => !o.classList.contains('hidden'));
-      if (!vis.length) return false;
-      vis[vis.length - 1].classList.add('hidden');
-      return true;
-    }
-  });
-  backGuard.start();
-  const copyToClipboard = async (text) => {
-    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (e) {}
-    try {
-      const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      const ok = document.execCommand('copy'); ta.remove(); return ok;
-    } catch (e) { return false; }
-  };
-  if ($('btn-demo-link')) $('btn-demo-link').onclick = async () => {
-    if (!activeDemoSlug) { showToast(i18n.t('demo.noExample')); return; }
-    const url = buildDemoUrl(location.origin + location.pathname, activeDemoSlug, store.workMode);
-    const ok = await copyToClipboard(url);
-    showToast(i18n.t(ok ? 'demo.copied' : 'demo.copyFailed'));
-  };
-  // Deep link: ?demo=<slug>&mode=<prezentacja|konstrukcja|ustawianie|rzut>&view=<persp|iso|quad|top|front|side>
-  const applyDemoRequest = (req) => {
-    if (!req || !req.target) return false;
-    const target = req.target;
-    if (target.kind === 'preset') loadSampleRoom(target.name);
-    else if (target.kind === 'parter') loadParterSample();
-    else if (target.kind === 'mieszkanie' && typeof loadMieszkanieSample === 'function') loadMieszkanieSample();
-    else if (target.kind === 'kuchnia-u' && typeof loadKuchniaUSample === 'function') loadKuchniaUSample();
-    else if (target.kind === 'kuchnia-szawlowa' && typeof loadKuchniaSzawlowaSample === 'function') loadKuchniaSzawlowaSample(); // S244 // S241 TYMCZASOWY PRZYKŁAD
-    applyWorkMode(req.mode);
-    if (req.view) applyViewUI(req.view);
-    scene.frameRoom();
-    document.querySelectorAll('.overlay').forEach((o) => o.classList.add('hidden'));
-    if (req.mode === 'presentation' && window.__toggleCinema) window.__toggleCinema(true);
+  const { copyToClipboard, applyDemoRequest, demoReq, SHARE_MENU_IDS, shareCallbacks, openShare, buildShareMenu, shareId, roLink } = shareApi;
+  // S553: powrot z prezentacji HDRI (?share= / menu Prezentacje) do zwyklego projektu — czysci srodowisko HDRI,
+  // tryb foto/noc, HUD, flagi window.__share* i parametr ?share= w URL. Tylko na akcje uzytkownika (Nowy/Otworz/Import);
+  // przy starcie z ?share= NIE jest wolane (tam ma byc HDRI).
+  function resetSharePresentation() {
+    let hadShare = false;
+    try { hadShare = !!(window.__share || window.__shareEnv || window.__shareNight || (document.body && document.body.classList.contains('share-mode')) || (scene.hasShareEnvironment && scene.hasShareEnvironment())); } catch (e) {}
+    if (!hadShare) return false;
+    try { if (scene.resetShareEnvironment) scene.resetShareEnvironment(); } catch (e) { console.warn('[share] reset env:', e && e.message); }
+    try { document.body.classList.remove('share-mode'); } catch (e) {}
+    try { const hud = document.getElementById('share-hud'); if (hud) hud.remove(); } catch (e) {}
+    try { const ov = document.getElementById('overlay-share-photos'); if (ov) ov.classList.add('hidden'); } catch (e) {}
+    try { const w = window; delete w.__shareEnv; delete w.__shareNight; delete w.__share; w.__shareGalleryOpen = false; } catch (e) {}
+    try { const u = new URL(location.href); if (u.searchParams.has('share')) { u.searchParams.delete('share'); history.replaceState(null, '', u.pathname + (u.search ? u.search : '') + u.hash); } } catch (e) {}
+    try { chooseRenderMode('auto'); } catch (e) { try { writeStoredRenderMode('auto'); applyRenderUI('normal'); } catch (e2) {} }
     return true;
-  };
-  const demoReq = parseDemoParams(location.search, ROOM_PRESETS);
-  if (demoReq && demoReq.target) applyDemoRequest(demoReq);
-  // S300: API dla przycisku „Sprawdź” w „Moje uwagi” (js/feedback-view.js) — odtworzenie widoku z uwagi.
-  window.__stolarzViewApi = {
-    presets: ROOM_PRESETS,
-    loadTarget: (target) => {
-      if (!target || !target.kind) return false;
-      if (target.kind === 'preset') {
-        const p = ROOM_PRESETS.find((x) => x.name === target.name);
-        if (!p) return false;
-        loadRoomPreset(p);
-        return true;
-      }
-      if (target.kind === 'parter') { loadParterSample(); return true; }
-      if (target.kind === 'mieszkanie' && typeof loadMieszkanieSample === 'function') { loadMieszkanieSample(); return true; }
-      if (target.kind === 'kuchnia-u' && typeof loadKuchniaUSample === 'function') { loadKuchniaUSample(); return true; }
-      if (target.kind === 'kuchnia-szawlowa' && typeof loadKuchniaSzawlowaSample === 'function') { loadKuchniaSzawlowaSample(); return true; }
-      return false;
-    },
-    applyWorkMode: (mode) => { applyWorkMode(mode); },
-    applyViewUI: (view) => { applyViewUI(view); },
-    setCamera: (cam) => {
-      if (!cam || !Array.isArray(cam.pos)) return;
-      scene.setCamState({ pos: cam.pos, target: Array.isArray(cam.target) ? cam.target : undefined });
-    },
-    setDayNight: (dn) => {
-      const cb = $('sun-enabled');
-      if (!cb) return;
-      const want = dn !== 'night';
-      if (cb.checked !== want) { cb.checked = want; cb.dispatchEvent(new Event('change')); }
-      if (typeof syncDayNight === 'function') syncDayNight();
-    },
-    applyRenderUI: (mode) => { applyRenderUI(mode); },
-    setWalk: (on) => { if (typeof window.__presNavSet === 'function') window.__presNavSet(on ? 'walk' : 'orbit', { persist: false }); }
-  };
-  // Link ?share=<id> oraz menu „Prezentacje (HDRI)”: offline HDRI + zdjęcia — patrz js/share-view.js
-  const SHARE_MENU_IDS = ['kuchnia', 'biuro', 'kuchnia-z-wyspa'];
-  const shareCallbacks = {
-    applyDemo: (slug) => {
-      const req = parseDemoParams('?demo=' + encodeURIComponent(slug) + '&mode=prezentacja', ROOM_PRESETS);
-      return applyDemoRequest(req);
-    },
-    onPhotoMode: () => { applyRenderUI('photo'); },
-    onNight: () => {
-      const cur = store.sun || {};
-      store.setSun({ ...cur, enabled: true, hour: 22 }); // noc: słońce za horyzontem, wnętrze oświetlają lampy
-      withLightBusy(() => { if (scene.updateSunSteps) scene.updateSunSteps(); else if (scene.updateSun) scene.updateSun(); }, { key: 'sun', heavy: true });
-    }
-  };
-  const openShare = async (id, opts) => {
-    const o = opts || {};
-    // Z menu prezentacji: jakość obrazu = Wysoka (zapis w stolarz_quality + odświeżenie UI)
-    if (o.highQuality && typeof scene.setQualityProfile === 'function') {
-      scene.setQualityProfile('high');
-      try { syncQualityUI(); } catch (e) {}
-    }
-    if (o.history !== false) {
-      try {
-        const u = new URL(location.href);
-        history.replaceState(null, '', u.pathname + '?share=' + encodeURIComponent(id) + u.hash);
-      } catch (e) {}
-    }
-    try {
-      const sv = await import('./js/share-view.js');
-      return await sv.initShare(Object.assign({ id }, shareCallbacks));
-    } catch (e) {
-      console.warn('[share]', e && e.message);
-      return null;
-    }
-  };
-  const buildShareMenu = async () => {
-    const group = $('share-menu-group');
-    const section = $('share-menu-section');
-    if (!group || !section) return;
-    const manifests = await Promise.all(SHARE_MENU_IDS.map(async (id) => {
-      const url = shareManifestUrl(id);
-      if (!url) return null;
-      try {
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res || !res.ok) return null;
-        const m = parseShareManifest(await res.json());
-        return m && m.id === id ? m : null;
-      } catch (e) { return null; }
-    }));
-    const items = manifests.filter(Boolean);
-    group.innerHTML = '';
-    items.forEach((m) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'fm-example fm-share-item';
-      b.id = 'btn-share-' + m.id;
-      b.dataset.shareId = m.id;
-      const img = document.createElement('img');
-      img.className = 'fm-example-thumb';
-      img.alt = '';
-      img.loading = 'lazy';
-      img.src = (m.photos.length && shareAssetUrl(m.id, m.photos[0])) || 'icons/app-192.png';
-      const body = document.createElement('span');
-      body.className = 'fm-example-body';
-      const title = document.createElement('b');
-      title.textContent = m.title + (m.night ? ' (' + i18n.t('share.night') + ')' : '');
-      const sub = document.createElement('span');
-      sub.className = 'tpl-sub';
-      sub.textContent = i18n.t(m.night ? 'share.menu.nightSub' : 'share.menu.sub');
-      body.appendChild(title);
-      body.appendChild(sub);
-      b.appendChild(img);
-      b.appendChild(body);
-      b.onclick = () => { closeFileMenu(); openShare(m.id, { highQuality: true, history: true }); };
-      group.appendChild(b);
-    });
-    section.classList.remove('profile-hidden');
-    group.classList.remove('profile-hidden');
-    section.classList.toggle('hidden', items.length === 0);
-    try { if (typeof syncRootGroups === 'function') syncRootGroups(); } catch (e) {}
-    window.__shareMenu = items.map((m) => ({ id: m.id, title: m.title, night: m.night }));
-  };
-  buildShareMenu();
-  const shareId = parseShareId(location.search);
-  if (shareId && !(demoReq && demoReq.target)) {
-    openShare(shareId, { highQuality: false, history: false });
   }
-  // S195: link read-only (?project=<slug>#p=<payload>) — wczytuje projekt i blokuje edycję.
-  const roLink = versioning.parseReadOnlyLocation(location.search, location.hash);
-  if (roLink) {
-    if (!roLink.payload) {
-      alert(i18n.t('readonly.badLink'));
-    } else {
-      (async () => {
-        try {
-          const data = await versioning.decodeProjectPayload(roLink.payload);
-          if (!data || !Array.isArray(data.elements)) throw new Error('bad project');
-          store.applyProjectData(data);
-          store.setSelectedId(null);
-          store.setMultiSelect([]);
-          store.clearHistory();
-          store.setReadOnly(true);
-          if (store.hooks.afterStateChange) store.hooks.afterStateChange();
-          if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
-          enterReadOnlyMode();
-          const verOk = versioning.verifyVersion(store.state);
-          if (verOk === false) console.warn('[readonly] version hash mismatch');
-          toastS195(i18n.t('readonly.loaded'));
-        } catch (err) {
-          console.warn('[readonly]', err);
-          alert(i18n.t('readonly.badLink'));
-        }
-      })();
-    }
-  }
-  if (typeof updateVersionUI === 'function') updateVersionUI();
+  store.hooks.resetSharePresentation = resetSharePresentation;
 }
 
 const aiDesignerGlue = createAiDesignerGlue({
@@ -5721,6 +3969,14 @@ const aiDesignerGlue = createAiDesignerGlue({
 const { bindPhotoQuote, bindAiDesigner, appUndo } = aiDesignerGlue;
 const aiPanel = createAiPanel({ closeFileMenu, tf, stripQuotesLocal, runNlCommand });
 const initAiAssistant = aiPanel.initAiAssistant;
+const aiFurniture = createAiFurniture({
+  getRoom: () => store.room,
+  getSlope: () => ({ drop: store.slope, angle: store.slopeAngle }),
+  runDRC: () => drc.runDRC(),
+  afterStateChange: () => afterStateChange(),
+  setSelected: (id) => scene.setSelected(id),
+  frameElements: (ids) => scene.frameElements(ids)
+});
 
 
 function bootIcon(kind) {
@@ -5733,7 +3989,8 @@ function bootIcon(kind) {
   scene.hideHelpers();
   const dec = decorations.decorationById(kind);
   if (dec) {
-    if (dec.model) scene.loadModels([dec.model]);
+    // S638: dekoracje proceduralne (wow-bowl) nie mają modelu GLB — loadModels tylko dla niepustego stringa (bez boot-error w ?icon=).
+    const hasModel = typeof dec.model === 'string' && dec.model.length > 0; if (hasModel) scene.loadModels([dec.model]);
     store.state.elements = [decorationElement(dec, 0, 0, 0, 0)];
     scene.buildScene();
     let f = 0;
@@ -5744,7 +4001,8 @@ function bootIcon(kind) {
   const params = templates.PARAM_DEFS[kind] ? templates.PARAM_DEFS[kind].params : {};
   const els = templates.generateFor(kind, Object.assign({}, params));
   const wood = store.state.materials.find((m) => m.kind === 'wood');
-  if (wood) els.forEach((e) => { e.materialId = wood.id; });
+  // S638: szklane skrzydła (szafka-wiszaca-szklana) zostają w materiale szyby z szablonu (m-glass4), drewno tylko dla korpusu.
+  if (wood) els.forEach((e) => { const isGlass = e.glassFront === true || e.glass === true || /glass/i.test(String(e.materialId || '')); if (!isGlass) e.materialId = wood.id; });
   store.state.elements = els;
   scene.buildScene();
   scene.frameIcon();
@@ -5766,29 +4024,8 @@ function bootRoomIcon(slug) {
   store.setBaseboard({ enabled: true, height: 80, color: '#e8e2d6' });
   const name = Object.keys(ROOM_IMAGES).find((k) => ROOM_IMAGES[k] === slug);
   const preset = name ? ROOM_PRESETS.find((x) => x.name === name) : null;
-  // S241b: osobne miniatury dla przykładów kuchni (ikony kart Przykładów) — ?room-icon=kuchnia-u / ?room-icon=kuchnia-szawlowa.
-  if (slug === 'kuchnia-u') {
-    store.setRoom({ width: 3000, height: 2500, depth: 4000 });
-    store.setSlope(0);
-    store.setSlopeAngle(40);
-    const stl = SAMPLE_STYLE['Kuchnia'] || { wall: '#e9e3d6', floor: '#b07a45', type: 'planks' };
-    store.setWallBand(stl.band || { enabled: false, height: 1200, color: '#a8c8d8' });
-    store.setWallColor(stl.wall);
-    store.setFloorColor(stl.floor);
-    store.setFloorType(stl.type);
-    store.setFloorPreset(stl.preset || '');
-    store.state.elements = [];
-    store.state.groups = [];
-    store.state.hardware = [];
-    store.clearOpenings();
-    store.clearPlanWalls();
-    store.setPlanStairs([]);
-    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaU') }]);
-    kitchen.setKitchenRun(null);
-    buildKuchniaU();
-    store.setSelectedId(null);
-    store.setMultiSelect([]);
-  } else if (slug === 'kuchnia-szawlowa') {
+  // S549: miniatury przykładowych kuchni — ?room-icon=kuchnia-szawlowa (kuchnia-u usunięta).
+  if (slug === 'kuchnia-szawlowa') {
     const stl = kuchniaSzawlowaStyle();
     store.setRoom({ width: KUCHNIA_SZAWLOWA_ROOM.width, height: KUCHNIA_SZAWLOWA_ROOM.height, depth: KUCHNIA_SZAWLOWA_ROOM.depth });
     store.setSlope(0);
@@ -5812,7 +4049,22 @@ function bootRoomIcon(slug) {
     scene.setPhotoreal(false); scene.setFastRender(true);
     store.setSelectedId(null);
     store.setMultiSelect([]);
-  } else if (slug === 'mieszkanie') {
+  } else if (slug === 'kuchnia-wow') {
+    const stl = kuchniaWowStyle();
+    store.setRoom({ width: KUCHNIA_WOW_ROOM.width, height: KUCHNIA_WOW_ROOM.height, depth: KUCHNIA_WOW_ROOM.depth });
+    store.setSlope(0); store.setSlopeAngle(40);
+    store.setWallBand(stl.band || { enabled: false, height: 1200, color: '#a8c8d8' });
+    store.setWallColor(stl.wall); store.setFloorColor(stl.floor); store.setFloorType(stl.type); store.setFloorPreset(stl.preset || '');
+    store.state.elements = []; store.state.groups = []; store.state.hardware = [];
+    store.clearOpenings(); store.clearPlanWalls(); store.setPlanStairs([]);
+    store.setPlanLabels([{ x: 0, z: 0, name: i18n.t('demo.kuchniaWow') }]);
+    kitchen.setKitchenRun(null);
+    buildKuchniaWow();
+    store.state.elements = store.state.elements.filter((e) => !decorations.isLampElement(e) || e.light === true || e.appliance === 'wow-pendant'); // S381/S385: taśmy LED witryny i opalowe pendanty zostają w miniaturze (jak w hero)
+    scene.updateGridVisibility(); // S385: bez osi XYZ w miniaturze (clean render)
+    scene.setPhotoreal(false); scene.setFastRender(true); // miniatura: tryb Szybki (jak kuchnia szałwiowa)
+    store.setSelectedId(null); store.setMultiSelect([]);
+  } else if (refKitchens.isRefKitchenSlug(slug)) { refKitchens.prepareRefKitchenIcon(slug); } else if (slug === 'mieszkanie') {
     store.setRoom({ width: MIESZKANIE.w, height: MIESZKANIE.h, depth: MIESZKANIE.d });
     store.setSlope(0);
     store.setSlopeAngle(40);
@@ -5880,6 +4132,8 @@ function bootRoomIcon(slug) {
   scene.frameRoom({ zoom: slug === 'kuchnia-szawlowa' ? 1.35 : 0.84 });
   scene.setFastRender(true); // S311: miniatury w trybie Szybkim (jak kuchnia szałwiowa) — jasne, spójne światło i szybki render w SwiftShader
   applyRoomIconCamera(scene, store.room, slug); // S311: wspólny kadr 3/4 z góry (wzór: kuchnia szałwiowa) — ściany bliższe kamerze ukryte
+  const shotKind = new URLSearchParams(location.search).get('shot'); // S476: ?shot=detail|wide — dodatkowe kadry z biblioteki (render-room-icons.mjs)
+  if (shotKind) applySampleShot(scene, iconSceneName(slug), shotKind, { w: store.room.width, d: store.room.depth, h: store.room.height });
   scene.setRoomIconMode(true); // jasne tło ikony po frameRoom (updateSun ustawia ciemne w trybie Szybkim)
   let frames = 0, idle = 0;
   const t0 = performance.now();
@@ -5900,24 +4154,85 @@ function bootRoomIcon(slug) {
 function hideSplash() {
   if (typeof window.__hideSplash === 'function') { try { window.__hideSplash(); } catch (e) {} }
 }
+function afterSplash(task) { const run = () => { try { task(); } catch (e) {} }; if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1500 }); else setTimeout(run, 250); } // S437: prace po splashu (modele GLB, dekoracje, zawiasy)
 function scheduleHideSplash() {
   const raf = (typeof requestAnimationFrame === 'function') ? requestAnimationFrame : (f) => setTimeout(f, 16);
   raf(() => raf(() => setTimeout(hideSplash, 60)));
 }
 function boot() {
+  const stats = window.__stolarzBootStats || (window.__stolarzBootStats = { boot: 0, initThree: 0, buildScene: 0, fetchInFlight: 0, fetchMax: 0, fetchTotal: 0 });
+  if (window.__stolarzBootStarted) { console.warn('[boot] pominiety ponowny start (S529)'); return; } // S529: blokada podwojnego startu
+  window.__stolarzBootStarted = true; stats.boot++;
   const params = new URLSearchParams(location.search);
   const roomIconSlug = params.get('room-icon');
-  if (roomIconSlug && (roomIconSlug === 'mieszkanie' || roomIconSlug === 'kuchnia-u' || roomIconSlug === 'kuchnia-szawlowa' || Object.keys(ROOM_IMAGES).some((k) => ROOM_IMAGES[k] === roomIconSlug))) { bootRoomIcon(roomIconSlug); scheduleHideSplash(); return; }
+  if (roomIconSlug && (roomIconSlug === 'mieszkanie' || roomIconSlug === 'kuchnia-szawlowa' || roomIconSlug === 'kuchnia-wow' || refKitchens.isRefKitchenSlug(roomIconSlug) || Object.keys(ROOM_IMAGES).some((k) => ROOM_IMAGES[k] === roomIconSlug))) { bootRoomIcon(roomIconSlug); scheduleHideSplash(); return; }
   const iconKind = params.get('icon');
   if (iconKind && (templates.PARAM_DEFS[iconKind] || decorations.decorationById(iconKind) || kitchen.KITCHEN_TYPES.some((t) => t.kind === iconKind))) { bootIcon(iconKind); scheduleHideSplash(); return; }
+  // S528: TV — domyslnie lekki ekran "Stolarz TV" BEZ 3D/WebGL (Samsung TV zawieszal sie / wymagal power cycle).
+  // 3D startuje dopiero po swiadomym kliknieciu (przeladowanie z ?tv3d=1) i dziala w trybie ultra-light.
+  if (TV_MODE && tvMode.tvLiteRequired(location.search, { userAgent: navigator.userAgent, hoverNone: (typeof window !== 'undefined' && typeof window.matchMedia === 'function') ? window.matchMedia('(hover: none)').matches : true })) {
+    let draftName = '';
+    try { const raw = localStorage.getItem('stolarz_draft'); if (raw) { const d = JSON.parse(raw); draftName = d && d.name ? String(d.name) : ''; } } catch (e) {}
+    document.body.classList.add('tv-mode', 'tv-lite-mode');
+    try {
+      window.__tvLite = tvMode.initTvLite({
+        document, window,
+        examples: tvMode.TV_EXAMPLES,
+        draftName,
+        onEnable3D: (slug) => { try { location.replace(tvMode.tvEnable3dUrl(location.href, slug)); } catch (e) { try { location.href = tvMode.tvEnable3dUrl(location.href, slug); } catch (e2) {} } }
+      });
+    } catch (e) { try { console.warn('[tv-lite]', e); } catch (e2) {} }
+    scheduleHideSplash();
+    return;
+  }
   store.setState(store.emptyState(i18n.t('project.name')));
   scene.initThree();
   // ?render=1 — warianty render dekoracji od razu (eksport do Blendera: export-room.mjs).
   const renderModelsUrl = params.get('render') === '1';
-  if (renderModelsUrl) scene.setRenderModels(true);
-  scene.loadModels(decorations.modelFilenames(renderModelsUrl));
-  renderDecorations();
+  if (renderModelsUrl) { scene.setRenderModels(true); scene.loadModels(decorations.modelFilenames(true)); } // S621: modele dekoracji (54 GLB, kot 2,3 MB) ładowane na żądanie, gdy element jest w scenie; karty dekoracji przy pierwszym otwarciu okna
   bindEvents();
+  // S538: na telefonie sekcja „Dodaj” z panelu Elementy jest zbędna — hub FAB S478 pokrywa Szablon/Kreator/AI/Przykłady/Import/Pusty pokój.
+  try { if (window.matchMedia && window.matchMedia('(max-width: 820px)').matches) { const st = $("sec-templates"), lt = $("legacy-triggers"); if (st && lt && st.parentNode === $("left")) lt.appendChild(st); } } catch (e) {}
+  // S452b: ?new=1 to jawny nowy projekt — kasujemy zapisany szkic (inaczej po wejsciu na / znow wracal).
+  if (params.has('new')) {
+    try { localStorage.removeItem('stolarz_draft'); localStorage.removeItem('stolarz_draft_hist'); localStorage.removeItem('stolarz_draft_at'); } catch (e) {}
+  }
+  // S539: na starcie NIC nie ladujemy automatycznie ("zaden model nie laduje sie magicznie") - startuje pusty pokoj.
+  // Zapisany szkic z ostatniej sesji wraca tylko na wyrazna zgode: toast z przyciskiem "Przywroc" albo Plik -> Przywroc szkic.
+  function restoreDraftFromStorage() {
+    if (TV_MODE) return false; // S534: TV nie przywraca starego szkicu (np. mieszkanie) zamiast wybranej sceny
+    if (store.isReadOnly && store.isReadOnly()) return false;
+    try {
+      const raw = localStorage.getItem('stolarz_draft');
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (!draftHasContent(d)) return false;
+      store.applyProjectData(d);
+      store.setSelectedId(null);
+      store.setMultiSelect([]);
+      store.clearHistory();
+      markRestored();
+      activeDemoSlug = null; // S524: przywrocony szkic uzytkownika (nie przyklad)
+      if (store.hooks.afterStateChange) store.hooks.afterStateChange();
+      if (store.hooks.afterProjectLoad) store.hooks.afterProjectLoad();
+      return true;
+    } catch (e) { try { console.warn('[draft] restore:', e && e.message); } catch (e2) {} return false; }
+  }
+  function offerDraftRestore() {
+    if (TV_MODE) return;
+    if (!shouldAutoRestoreDraft(location.search)) return;
+    if (store.isReadOnly && store.isReadOnly()) return;
+    try {
+      const raw = localStorage.getItem('stolarz_draft');
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (!draftHasContent(d)) return;
+      const nm = d && d.name ? String(d.name) : '';
+      const msg = i18n.t('draft.offer') + (nm ? ': ' + nm : '');
+      showUndoToastBar(document, { message: msg, undoLabel: i18n.t('draft.offerRestore'), timeoutMs: 9000, onUndo: () => { restoreDraftFromStorage(); } });
+    } catch (e) {}
+  }
+  afterSplash(() => offerDraftRestore()); // S539: pytamy po splashu, nie przed
   kitchen.initKitchen();
   wardrobe.initWardrobe();
   cabinet.initCabinet();
@@ -5936,6 +4251,8 @@ function boot() {
   syncCeilingLightUI();
   scene.updateRoom();
   scene.frameRoom();
+  // S501: frameRoom nadpisywał kadr ?demo= (cutaway z góry) — przywróć kadr startowy: kuchnie demo → hero 28–35 mm eye-level
+  { const demoStart = parseDemoParams(location.search, ROOM_PRESETS); if (demoStart && demoStart.target) { try { applyStartCamera(scene, store.state.name, roomDims(store.room)); } catch (e) {} } }
   $('sun-enabled').checked = store.sun.enabled !== false;
   $('sun-north').value = store.sun.north || 0;
   $('sun-hour').value = store.sun.hour != null ? store.sun.hour : 12;
@@ -5943,29 +4260,35 @@ function boot() {
   scene.updateSun();
   syncLampBrightnessUI();
   afterStateChange();
-  preloadHingeModels().then(() => afterStateChange()).catch(() => {});
   store.setUser(store.token, store.username);
   if (!store.DEMO && store.token) { api.api('/api/me').then((r) => store.setUser(store.token, r.username)).catch(() => store.setUser(null, null)); }
-  let loopErrLogged = false;
+  let loopErrLogged = false, movingAnim = false;
   function loop() {
     requestAnimationFrame(loop);
-    if ((vr && vr.isActive()) || (ar && ar.isActive())) return;
+    if ((vr && vr.isActive()) || (ar && ar.isActive()) || (typeof document !== 'undefined' && document.hidden)) return; // S647: karta ukryta = pauza
     // S250b: wyjatek w ktorejkolwiek z funkcji pomocniczych nie moze zatrzymac rysowania sceny
     // (kamera/animacje/UI) — inaczej Prezentacja wyglada jak „zamrozona”, a zrzut z feedbacku ja odblokowuje.
     try {
       if (!(scene.isWalking && scene.isWalking())) scene.controls.update();
-      scene.updateAnimations();
+      movingAnim = scene.updateAnimations();
       scene.updateRoomVisibility();
       updateSelToolbar();
+      updateBoolBar(); // S573: pasek CSG (Suma / A−B / Przecięcie) przy >= 2 zaznaczonych bryłach
       statsTick();
     } catch (err) {
       if (!loopErrLogged) { loopErrLogged = true; try { console.error('[loop]', err); } catch (e) {} }
     }
-    try { scene.renderFrame(); } catch (err) {
+    try { if (!scene.shouldRenderFrame || scene.shouldRenderFrame(movingAnim)) scene.renderFrame(); } catch (err) {
       if (!loopErrLogged) { loopErrLogged = true; try { console.error('[loop] renderFrame:', err); } catch (e) {} }
     }
   }
   loop();
+  afterSplash(() => { // S543: feedback dopiero po pierwszej interakcji lub 4 s (nie blokuje startu); drc/pozostale leniwie na akcje
+    let fbLoaded = false;
+    const loadFb = () => { if (fbLoaded) return; fbLoaded = true; import('./js/feedback.js').then((m) => _lazyMods.set('./js/feedback.js', m)).catch((e) => console.warn('[lazy] feedback.js', e)); };
+    const arm = () => { try { ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, loadFb, { once: true, passive: true })); } catch (e) {} setTimeout(loadFb, 3000); };
+    if (document.readyState === 'complete') arm(); else { try { window.addEventListener('load', arm, { once: true }); } catch (e) { setTimeout(arm, 2000); } }
+  });
   scheduleHideSplash();
 }
 
@@ -5974,19 +4297,23 @@ store.hooks.syncCeilingLight = syncCeilingLightUI;
 store.hooks.refreshProps = () => {
   props.refreshProps();
   updateSideBadges();
-  // S145: w trybie Mebel zmiana zaznaczenia przełącza izolację na wybrany mebel (brak wyboru -> przywróć wszystko).
-  if (store.workMode === 'construction') mebelIsolation.syncSelection();
+  // S342: w trybie Mebel zmiana zaznaczenia tylko podświetla element — wszystkie płyty zostają widoczne.
+  if (store.workMode === 'construction') mebelView.syncSelection();
   syncXrBarLabels(); // S272: Pokoj + zaznaczony mebel = Montuj w AR
 };
-store.hooks.draftSoon = saveDraftSoon;
+store.hooks.draftSoon = saveDraftSoon; store.hooks.onUndo = (label) => { if (appToast) appToast(label ? i18n.t('undo.toast').replace('{label}', label) : i18n.t('undo.toastGeneric')); }; store.hooks.toast = (m) => { if (appToast) appToast(m); };
 store.hooks.deleteSelected = deleteSelected;
 store.hooks.ungroup = ungroup;
 store.hooks.deleteAssembly = deleteAssembly;
 store.hooks.detachAssembly = detachAssembly;
 store.hooks.openKitchen = () => kitchen.openKitchen();
-store.hooks.openWardrobeGroup = (gid) => wardrobe.openWardrobeForGroup(gid);
+store.hooks.openWardrobeGroup = (gid) => wardrobe.openWardrobeForGroup(gid); store.hooks.openClosetGroup = async (gid) => { const cl = await lazyLoad('./js/closet.js'); if (!cl) return; cl.openClosetDialog({ afterStateChange: () => afterStateChange(), setSelected: (id) => scene.setSelected(id), frameElements: (ids) => scene.frameElements(ids), afterBuild: () => buildNext.show() }, null, gid); }; // S666: edycja wnętrza szafy z kreatora Szafa…
 store.hooks.openCabinetGroup = (gid) => cabinet.openCabinetForGroup(gid);
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
-boot();
-hints.initHints();
+installTvBootDiag({ tvMode: TV_MODE, search: location.search });
+if ('serviceWorker' in navigator && !TV_MODE) navigator.serviceWorker.register('./sw.js').catch(() => {}); // S529: TV bez SW (precache 62 MB wieszal telewizor)
+if (TV_MODE && 'serviceWorker' in navigator) { // S529: TV — wyrejestruj stary SW i wyczysc cache (wolna pamiec)
+  try { navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => { try { r.unregister(); } catch (e) {} })).catch(() => {}); } catch (e) {}
+  try { if (window.caches && caches.keys) caches.keys().then((ks) => ks.forEach((k) => { try { caches.delete(k); } catch (e) {} })).catch(() => {}); } catch (e) {}
+}
+try { boot(); hints.initHints(); window.__stolarzBooted = true; } catch (err) { if (typeof window !== 'undefined' && typeof window.__showEditorBootError === 'function') window.__showEditorBootError(err); else { try { console.error('[boot]', err); } catch (e) {} } } // S428: globalny straznik startu

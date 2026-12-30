@@ -11,6 +11,7 @@ import { ROOM_OPENINGS, PARTER_OPENINGS } from '../../public/js/rooms-data.js';
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 const SCENE = read('public/js/scene.js');
+const EXT = read('public/js/scene-exterior.js');
 
 test('S297: openingsSeeOutside - tylko okna zwykle/dachowe widza teren na zewnatrz', () => {
   assert.equal(openingsSeeOutside([]), false, 'brak otworow -> brak terenu');
@@ -38,14 +39,14 @@ test('S297: swiezy projekt (store) nie ma okien -> teren ukryty; dodanie okna go
   assert.equal(openingsSeeOutside(store.openings), false, 'usuniecie okien ukrywa teren');
 });
 
-test('S297: scene.js - exteriorGroup widoczny tylko z oknami (showRoom + openingsSeeOutside)', () => {
-  assert.match(SCENE, /import \{ buildStudioEnv, openingsSeeOutside \} from '\.\/scene-env-helpers\.js';/, 'scene.js importuje helper');
-  // S311: miniatury pokoi (roomIconMode) i ikony (iconMode) chowają teren nawet przy oknach
-  assert.match(SCENE, /exteriorGroup\.visible = !!store\.showRoom && !roomIconMode && !iconMode && openingsSeeOutside\(store\.openings\);/, 'teren tylko gdy pokoj + okna (i nie ikona/miniatura)');
-  assert.ok(!/exteriorGroup\.visible = !!store\.showRoom;/.test(SCENE), 'stare bezwarunkowe pokazywanie pola usuniete');
-  // S275 bez regresji: grunt/niebo i wywolanie ensureExterior zostaja
+test('S297/S422b: scene.js - exteriorGroup zawsze włączony w pokoju (poza ikonami), widoczny tylko przez okna (maska)', () => {
+  assert.match(SCENE, /import \{ buildStudioEnv, skyGradientTexture \} from '\.\/scene-env-helpers\.js';/, 'scene.js importuje helper (+ S383 gradient nieba)');
+  // S311/S422b: miniatury pokoi (roomIconMode) i ikony (iconMode) chowają teren; poza tym otoczenie zawsze włączone, ale widoczne tylko przez okna (maska stencil S422).
+  assert.match(SCENE, /exteriorGroup\.visible = !!store\.showRoom && !roomIconMode && !iconMode;/, 'otoczenie zawsze włączone w pokoju (poza ikonami), widoczne tylko przez okna (S422)');
+  assert.ok(!/openingsSeeOutside\(store\.openings\)/.test(SCENE), 'S422b: bez warunku okien w scene.js — maska portali decyduje o widoczności');
+  // S275/S399 bez regresji: grunt (moduł scene-exterior) i wywolanie ensureExterior zostaja
   assert.match(SCENE, /function ensureExterior\(\)/);
-  assert.match(SCENE, /PlaneGeometry\(60000, 60000\)/);
+  assert.match(EXT, /PlaneGeometry\(60000, 60000\)/, 'grunt w module scene-exterior.js');
   assert.match(SCENE, /ensureExterior\(\); \/\/ S275/);
   assert.match(SCENE, /if \(!store\.showRoom \|\| !store\.room\) \{ if \(exteriorGroup\) exteriorGroup\.visible = false;/);
 });

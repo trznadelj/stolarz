@@ -1,15 +1,17 @@
 // S154: wskaźnik „Proszę czekać — przeliczam światło…” przy przeliczaniu światła.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import './helpers.mjs';
 import { checkI18nParity, tIn } from '../../public/js/i18n.js';
 import { showBusy, hideBusy, isBusyVisible } from '../../public/js/busy.js';
 import { withLightBusy, LIGHT_BUSY_DELAY, LIGHT_BUSY_DEBOUNCE, LIGHT_BUSY_SLOW_MS, __resetLightBusyForTests } from '../../public/js/light-busy.js';
+import { readAppSrc } from './app-src.mjs';
 
-const APP_SRC = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
-const KITCHEN_SRC = await readFile(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
+const KITCHEN_SRC = kitchenSource();
 const LIGHT_SRC = await readFile(new URL('../../public/js/light-busy.js', import.meta.url), 'utf8');
 
 // --- minimalny fake DOM dla busy.js (overlay + klasa hidden) ---

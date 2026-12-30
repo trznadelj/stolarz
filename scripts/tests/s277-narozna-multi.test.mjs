@@ -2,6 +2,7 @@
 // Obie osie: obrót ~90° wokół słupka + wysuw teleskopowy 480 mm przez skrzydło 640;
 // pełny kosz poza korpusem, brak kolizji z drzwiami i sąsiednimi szafkami w narożniku.
 import test from "node:test";
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import "./helpers.mjs";
@@ -168,7 +169,7 @@ test("S277a: paleta i szablony — nowe warianty narożnej 128×60 (LeMans II, M
   assert.ok(kitchen.filterKitchenTypes("2 osie").some((t) => t.key === "corner-128-lemans"));
   assert.ok(kitchen.filterKitchenTypes("karuzela").some((t) => t.key === "corner-128"));
   // kreator: wybór mechanizmu dla narożnej 128×60 (panel boczny)
-  const src = read("public/js/kitchen.js");
+  const src = kitchenSource();
   assert.ok(src.includes("isCorner128Kind(tp.kind)"), "kreator: mechanizm dla rodziny 128");
   assert.ok(src.includes("isCorner128Kind"), "kreator: helper rodziny 128");
 });
@@ -226,15 +227,16 @@ test("S277b: LeMans II w narożnej 128×60 — 2 osie (obrót 90° + wysuw 480 m
   }
   // BOM / wycena / lista zakupów: komplet LeMans (nie karuzela)
   const b = bom.computeBOM();
-  assert.equal(b.hardware.lemans, 1, "BOM: LeMans (1 kpl.)");
-  assert.equal(b.hardware.karuzela34 || 0, 0, "BOM: zero karuzeli");
-  const fit = fitOf("lemans");
-  assert.ok(fit && /LeMans/.test(fit.name) && fit.qty === 1, "wycena: LeMans");
-  assert.match(bom.bomHTML(false), /LeMans 900/, "BOM HTML: LeMans");
+  assert.equal(b.hardware.lemans_128, 1, "BOM: LeMans 128×60 (1 kpl.)");
+  assert.equal(b.hardware.lemans || 0, 0, "BOM: brak LeMans 900");
+  assert.equal(b.hardware.karuzela34_128 || 0, 0, "BOM: zero karuzeli");
+  const fit = fitOf("lemans_128");
+  assert.ok(fit && /LeMans/.test(fit.name) && fit.qty === 1, "wycena: LeMans 128");
+  assert.match(bom.bomHTML(false), /LeMans 128×60/, "BOM HTML: LeMans 128×60");
   const shopTxt = shopping.computeShopping().groups.map((gr) => gr.items.map((x) => x.name + " " + x.sku).join(" | ")).join(" | ");
   assert.match(shopTxt, /LeMans/, "lista zakupów: LeMans");
-  assert.equal(hardwareSku("lemans"), "blum-lemans");
-  assert.ok(pricing.PRICES.hardware.lemans > 0);
+  assert.equal(hardwareSku("lemans_128"), "blum-lemans-128");
+  assert.ok(pricing.PRICES.hardware.lemans_128 > 0);
   // zapis projektu (JSON) i odczyt: wariant zgodny wstecz
   assert.ok(templates.generateFor("szafka-narozna-128", { materialId: "m-sonoma18", armA: 1280, armB: 600, height: 720, depth: 600, thickness: 18, legsOn: false }).some((e) => e.appliance === "carousel"), "stara 128×60 bez mech = karuzela 3/4 (S233)");
 });
@@ -289,12 +291,13 @@ test("S277c: Magic Corner II w narożnej 128×60 — kosz przedni wysuwany + tyl
   }
   // BOM: 1 kpl. Magic corner (mimo 2 elementów koszy), zero LeMans
   const b = bom.computeBOM();
-  assert.equal(b.hardware.magicCorner, 1, "BOM: Magic corner (1 kpl.)");
-  assert.equal(b.hardware.lemans || 0, 0);
-  assert.equal(b.hardware.karuzela34 || 0, 0);
-  const fit = fitOf("magicCorner");
+  assert.equal(b.hardware.magicCorner_128, 1, "BOM: Magic corner 128×60 (1 kpl.)");
+  assert.equal(b.hardware.magicCorner || 0, 0, "BOM: brak Magic corner 900");
+  assert.equal(b.hardware.lemans_128 || 0, 0);
+  assert.equal(b.hardware.karuzela34_128 || 0, 0);
+  const fit = fitOf("magicCorner_128");
   assert.ok(fit && /Magic corner/.test(fit.name) && fit.qty === 1);
-  assert.match(bom.bomHTML(false), /Magic corner 900/);
+  assert.match(bom.bomHTML(false), /Magic corner 128×60/);
 });
 
 test("S277d: U (3 ciągi) — narożna 128 LeMans + Magic Corner II na obu narożnikach; kosze po otwarciu nie wchodzą w sąsiednie szafki ani skrzydła", () => {
@@ -316,9 +319,9 @@ test("S277d: U (3 ciągi) — narożna 128 LeMans + Magic Corner II na obu naro�
   const gL = groupOf("szafka-narozna-128-magic"), gR = groupOf("szafka-narozna-128-lemans");
   assert.ok(gL && gR, "oba narożniki w 3D (Magic na lewym, LeMans na prawym)");
   const b = bom.computeBOM();
-  assert.equal(b.hardware.magicCorner, 1, "BOM: 1× Magic corner");
-  assert.equal(b.hardware.lemans, 1, "BOM: 1× LeMans");
-  assert.equal(b.hardware.karuzela34 || 0, 0, "BOM: zero karuzeli (nie auto-karuzela)");
+  assert.equal(b.hardware.magicCorner_128, 1, "BOM: 1× Magic corner 128×60");
+  assert.equal(b.hardware.lemans_128, 1, "BOM: 1× LeMans 128×60");
+  assert.equal(b.hardware.karuzela34_128 || 0, 0, "BOM: zero karuzeli (nie auto-karuzela)");
   // dla każdego narożnika: otwarte kosze nie kolidują z żadną płytą/skrzydłem innej grupy ani z własnym skrzydłem
   for (const g of [gL, gR]) {
     const els = elsIn(g);

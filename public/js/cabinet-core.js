@@ -8,6 +8,11 @@ import { t as tr } from './i18n.js';
 // S229: szklane skrzydło (witryna) to szyba 5 mm — nie płyta 18 mm, bez otworów Ø35/13 (zawiasy szklane zaciskowe).
 export const GLASS_DOOR_T = 5;
 
+// Wspolne okleiny plyt (tplPanel kopiuje pola, wiec stale mozna bezpiecznie wspoldzielic miedzy szablonami).
+export const EB_ALL = { top: true, bottom: true, left: true, right: true };
+export const EB_NONE = { top: false, bottom: false, left: false, right: false };
+export const EB_SHELF = { top: true, bottom: true, left: false, right: false };
+
 export function tplPanel(name, w, h, t, matId, x, y, z, rx, ry, rz, eb) {
   return { id: store.newId(), type: 'panel', name, width: w, height: h, thickness: t, materialId: matId, grain: 0, edgeBanding: eb ? { top: eb.top, bottom: eb.bottom, left: eb.left, right: eb.right } : { top: true, bottom: true, left: true, right: true }, transform: { x, y, z, rx: rx || 0, ry: ry || 0, rz: rz || 0 } };
 }
@@ -21,7 +26,8 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, f
   const els = [];
   const innerW = w - 2 * t;
   const innerH = h - 2 * t;
-  const topCovers = topOverlap === 'top';
+  // S566 (K-01): bez wierzchu (noTop) boki muszą mieć pełną wysokość korpusu (topOverlap 'top' nie może ich skracać).
+  const topCovers = topOverlap === 'top' && !noTop;
   // W zaleznosci od konstrukcji zmieniaja sie krawedzie widoczne, wiec i okleina
   const ebSide = topCovers
     ? { top: false, bottom: false, left: true, right: false }
@@ -43,11 +49,12 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, f
       gb3.backGroove = true;
       els.push(gb3);
     } else {
-      els.push(tplPanel(tr('n.backMDF'), w, h, 3, 'm-mdf3', 0, 0, -d / 2 - 1.5, 0, 0, 0, ebNone));
+      els.push(tplPanel(tr('n.backMDF'), w, h, 3, 'm-mdf3', 0, 0, -d / 2 - 1.5, 0, 0, 0, ebNone)); // S532: plecy 3 mm ignorowane w detectCollisions (scene.js)
     }
   } else {
-    // plecy z plyty: montowane konfirmatami do bokow (2-3 na bok)
-    const backEl = tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebAll);
+    // plecy z plyty: montowane konfirmatami do bokow (2-3 na bok) — wpuszczone między boki/dno/wierzch,
+    // wiec wszystkie 4 krawedzie sa niewidoczne: bez okleiny (S431: 0/4 zamiast 4/4 — nizszy koszt oklejania).
+    const backEl = tplPanel(tr('n.back'), innerW, innerH, t, matId, 0, 0, -d / 2 + t / 2, 0, 0, 0, ebNone);
     backEl.backBoard = true;
     els.push(backEl);
     const bn = 2; // 2 konfirmaty na kazdym boku plecow: w 1/3 i 2/3 wysokosci
@@ -63,6 +70,10 @@ export function boxCabinet(w, h, d, t, matId, backType, backMount, topOverlap, f
   }
   els.push(tplPanel(tr('n.bottom'), flatW, fd, t, matId, 0, -h / 2 + t / 2, fz, -Math.PI / 2, 0, 0, ebFlat));
   if (!noTop) els.push(tplPanel(tr('n.top'), flatW, fd, t, matId, 0, h / 2 - t / 2, fz, Math.PI / 2, 0, 0, ebFlat));
+  // S566 (K-07): złącza korpusu (dno + wierzch jeśli jest) także w skrzynkach boxCabinet (kuchnia: cargo, oven, fridge, narożne).
+  const boxConns = makeCornerConnections('confirmat', 'confirmat', w, h, fd, t, topCovers ? 'top' : 'sides', noTop);
+  boxConns.forEach((c) => { c.transform.z += fz; });
+  els.push(...boxConns);
   return els;
 }
 
@@ -126,9 +137,16 @@ export function makeCornerConnections(connTop, connBottom, w, h, d, t, topOverla
           c.transform.rx = e.x; c.transform.ry = e.y; c.transform.rz = e.z;
         }
       } else if (topOverlap === 'top') {
-        c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy * (h / 2 - 20), z: sz * zoff });
-        // konfirmat: leb na zewnatrz (lico na powierzchni plyty)
-        c.transform.rx = sy > 0 ? -Math.PI / 2 : Math.PI / 2;
+        if (type === 'confirmat' && sy < 0) {
+          // S673: dolny konfirmat w topOverlap 'top' — od spodu, przez dno w krawędź boku (symetrycznie do wierzchu).
+          // Poprzednia wersja (S598) pływała 12 mm nad dnem i nie łączyła żadnej płyty.
+          c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: -h / 2 + 20, z: sz * zoff });
+          c.transform.rx = Math.PI / 2;
+        } else {
+          c = store.newConnection(type, { x: sx * (w / 2 - t / 2), y: sy * (h / 2 - 20), z: sz * zoff });
+          // konfirmat: leb na zewnatrz (lico na powierzchni plyty) — góra/normalne łączenie
+          c.transform.rx = sy > 0 ? -Math.PI / 2 : Math.PI / 2;
+        }
       } else {
         c = store.newConnection(type, { x: sx * (w / 2 - 20), y: sy * (h / 2 - t / 2), z: sz * zoff });
         // konfirmat: leb na zewnatrz
@@ -167,6 +185,8 @@ export function makeDrawerEl(o) {
   if (o.handle != null) el.handle = o.handle;
   if (o.organizer != null) el.organizer = !!o.organizer;
   el.materialId = o.materialId;
+  // S457: materiał frontu szuflady może różnić się od materiału korpusu/skrzyni.
+  if (o.frontMaterial && o.frontMaterial !== o.materialId) el.frontMaterial = o.frontMaterial;
   el.grain = 0;
   el.frontGrain = 0;
   el.transform = { x: o.x, y: o.y, z: o.z, rx: 0, ry: 0, rz: 0 };
@@ -206,4 +226,35 @@ export function panelLegPositions(w, d, insXMax, insZMax) {
 }
 export function makePanelLegEl(x, z, legH, matId) {
   return tplPanel(tr('n.leg'), 40, legH, 40, matId, x, legH / 2, z, 0, 0, 0, { top: true, bottom: true, left: true, right: true });
+}
+
+// Podnosi wszystkie elementy o dy w osi Y (uklad szablonu y=0 -> poziom podlogi/montazu).
+export function raiseAll(els, dy) { els.forEach((e) => { e.transform.y += dy; }); return els; }
+
+// Rowny rzad polek w swietle korpusu: y_i = yBase + (i+1) * span/(n+1).
+// mulQuot zachowuje kolejnosc dzialan z danych szablonow (wynik 1:1 co do bitu).
+export function addShelfRow(els, o) {
+  const n = Math.max(0, Math.round(Number(o.count) || 0));
+  if (n <= 0) return els;
+  const yBase = o.yBase != null ? o.yBase : (-o.h / 2 + o.t);
+  const span = o.span != null ? o.span : (o.h - 2 * o.t);
+  for (let i = 0; i < n; i++) {
+    const y = o.mulQuot ? (yBase + (i + 1) * (span / (n + 1))) : (yBase + ((i + 1) * span) / (n + 1));
+    els.push(tplPanel(tr('n.shelf'), o.w, o.d, o.t, o.matId, o.x || 0, y, o.z || 0, -Math.PI / 2, 0, 0, o.eb || EB_SHELF));
+  }
+  return els;
+}
+
+// Siatka nozek regulowanych (okucia w BOM) - wspolna dla szafek, lozek i szaf pod skosem.
+export function addAdjustableLegs(els, xs, zs, legH) {
+  xs.forEach((lx) => zs.forEach((lz) => els.push(makeAdjustableLegEl(lx, lz, legH))));
+  return els;
+}
+// S582 (K-14): wlot/wylot wentylacji niszy AGD w plecach (2 wyciecia 500x80, jesli plecy wystarczajaco duze).
+export function addBackVentCutouts(els, maxW) {
+  const b = (els || []).find((e) => e && e.type === 'panel' && /^(tył|plecy|back)/i.test(String(e.name || '').trim()));
+  if (!b || b.width < 200 || b.height < 500) return els;
+  const vw = Math.min(maxW || 500, Math.round(b.width - 80)), vc = Math.round(b.width / 2);
+  b.cutouts = [{ type: 'vent', w: vw, d: 80, r: 5, x: vc, front: 40 }, { type: 'vent', w: vw, d: 80, r: 5, x: vc, front: Math.round(b.height - 120) }];
+  return els;
 }

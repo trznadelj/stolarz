@@ -6,8 +6,9 @@ import './helpers.mjs';
 import { runPlan, runGenerator, createPlan, LIGHT_SLICE_BUDGET } from '../../public/js/light-schedule.js';
 import { withLightBusy, isLightBusyActive, __resetLightBusyForTests } from '../../public/js/light-busy.js';
 import { hideBusy, isBusyVisible } from '../../public/js/busy.js';
+import { readAppSrc } from './app-src.mjs';
 
-const APP_SRC = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
 const LIGHT_SRC = await readFile(new URL('../../public/js/light-busy.js', import.meta.url), 'utf8');
 
@@ -164,7 +165,7 @@ test('S212 źródła: scene.js ma wersje generatorowe (porcje) i kolejkę map ci
   for (const name of ['updateSunSteps', 'updateDaylightSteps', 'updateNightLightsSteps', 'buildSceneSteps', 'applyLampBrightnessSteps', 'setLampBrightnessSteps', 'updateRoomSteps']) {
     assert.match(SCENE_SRC, new RegExp('function\\* ' + name + '\\([^)]*\\)'), 'generator ' + name);
   }
-  assert.match(SCENE_SRC, /export function buildScene\(\) \{\n  for \(const _ of buildSceneSteps\(\)\)/, 'buildScene synchroniczny drainuje generator (zgodność)');
+  assert.match(SCENE_SRC, /export function buildScene\(\)[\s\S]{0,700}?for \(const _ of buildSceneSteps\(\)\)/, 'buildScene synchroniczny drainuje generator (zgodność)');
   assert.match(SCENE_SRC, /export function updateSun\(\) \{\n  for \(const _ of updateSunSteps\(\)\)/, 'updateSun drainuje generator');
   assert.match(SCENE_SRC, /export function updateNightLights\(\) \{\n  for \(const _ of updateNightLightsSteps\(\)\)/, 'updateNightLights drainuje generator');
   // kolejka cieni

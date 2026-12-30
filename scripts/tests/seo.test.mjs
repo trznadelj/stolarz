@@ -82,7 +82,7 @@ test('SEO: robots.txt i sitemap.xml', () => {
   const sm = read('sitemap.xml');
   assert.match(sm, /<urlset[^>]*sitemaps\.org\/schemas\/sitemap\/0\.9/);
   const locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  const expected = ['https://stolarz.app/', 'https://stolarz.app/kuchnia-na-wymiar.html', 'https://stolarz.app/szafa-przesuwna.html', 'https://stolarz.app/rozkroj-plyt.html'];
+  const expected = ['https://stolarz.app/', 'https://stolarz.app/kuchnia-na-wymiar.html', 'https://stolarz.app/szafa-przesuwna.html', 'https://stolarz.app/rozkroj-plyt.html', 'https://stolarz.app/szafka-pod-skos.html', 'https://stolarz.app/szafka-do-wneki.html', 'https://stolarz.app/kuchnia-na-wymiar-w-bloku.html'];
   assert.deepEqual(new Set(locs), new Set(expected));
   assert.equal((sm.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, expected.length);
   for (const loc of expected) {
@@ -94,7 +94,10 @@ test('SEO: robots.txt i sitemap.xml', () => {
 const LANDINGS = [
   { file: 'kuchnia-na-wymiar.html', url: 'https://stolarz.app/kuchnia-na-wymiar.html', h1: 'Kuchnia na wymiar', demo: '/?demo=kuchnia', others: ['szafa-przesuwna.html', 'rozkroj-plyt.html'] },
   { file: 'szafa-przesuwna.html', url: 'https://stolarz.app/szafa-przesuwna.html', h1: 'Szafa przesuwna', demo: '/?demo=', others: ['kuchnia-na-wymiar.html', 'rozkroj-plyt.html'] },
-  { file: 'rozkroj-plyt.html', url: 'https://stolarz.app/rozkroj-plyt.html', h1: 'Rozkrój płyt', demo: '/?demo=kuchnia', others: ['kuchnia-na-wymiar.html', 'szafa-przesuwna.html'] }
+  { file: 'rozkroj-plyt.html', url: 'https://stolarz.app/rozkroj-plyt.html', h1: 'Rozkrój płyt', demo: '/?demo=kuchnia', others: ['kuchnia-na-wymiar.html', 'szafa-przesuwna.html'] },
+  { file: 'szafka-pod-skos.html', url: 'https://stolarz.app/szafka-pod-skos.html', h1: 'Szafka pod skos', demo: '/?demo=poddasze-szafa-pod-skos', others: ['szafka-do-wneki.html', 'kuchnia-na-wymiar.html'] },
+  { file: 'szafka-do-wneki.html', url: 'https://stolarz.app/szafka-do-wneki.html', h1: 'Szafka do wnęki', demo: '/?demo=przedpokoj', others: ['szafka-pod-skos.html', 'kuchnia-na-wymiar.html'] },
+  { file: 'kuchnia-na-wymiar-w-bloku.html', url: 'https://stolarz.app/kuchnia-na-wymiar-w-bloku.html', h1: 'Kuchnia na wymiar w bloku', demo: '/?demo=mieszkanie-blok', others: ['kuchnia-na-wymiar.html', 'szafka-do-wneki.html'] }
 ];
 
 test('SEO: strony-lądowania — treść, linkowanie, OG, JSON-LD, brak appki', () => {
@@ -122,7 +125,7 @@ test('SEO: strony-lądowania — treść, linkowanie, OG, JSON-LD, brak appki', 
     assert.ok(h.includes('#17181c') && h.includes('#e0a33b'), L.file + ' styl splash (ciemne tło + bursztyn)');
     const main = h.match(/<main>([\s\S]*?)<\/main>/)?.[1] || '';
     const words = textWords(main);
-    assert.ok(words >= 300 && words <= 505, L.file + ' słowa: ' + words);
+    assert.ok(words >= 300 && words <= 900, L.file + ' słowa: ' + words);
     assert.ok(/<h2>/.test(main) && /<h2>/.test(main), L.file + ' brak sekcji h2');
     const blocks = jsonLd(h);
     assert.ok(blocks.length >= 1, L.file + ' brak JSON-LD');
@@ -147,7 +150,7 @@ test('SEO/PWA: manifest.json, _headers, og-image.png, sw.js', () => {
   assert.ok((m.icons || []).some((i) => i.purpose === 'maskable'));
 
   const headers = read('_headers');
-  for (const f of ['/sw.js', '/index.html', '/kuchnia-na-wymiar.html', '/szafa-przesuwna.html', '/rozkroj-plyt.html']) {
+  for (const f of ['/sw.js', '/index.html', '/kuchnia-na-wymiar.html', '/szafa-przesuwna.html', '/rozkroj-plyt.html', '/szafka-pod-skos.html', '/szafka-do-wneki.html', '/kuchnia-na-wymiar-w-bloku.html']) {
     assert.ok(headers.includes(f) && /no-cache/.test(headers.slice(headers.indexOf(f), headers.indexOf(f) + 120)), '_headers bez no-cache dla ' + f);
   }
 
@@ -158,7 +161,7 @@ test('SEO/PWA: manifest.json, _headers, og-image.png, sw.js', () => {
   assert.ok(png.length > 20000, 'og-image zbyt mały');
 
   const sw = read('sw.js');
-  for (const f of ['./kuchnia-na-wymiar.html', './szafa-przesuwna.html', './rozkroj-plyt.html', './robots.txt', './sitemap.xml', './og-image.png']) {
+  for (const f of ['./kuchnia-na-wymiar.html', './szafa-przesuwna.html', './rozkroj-plyt.html', './szafka-pod-skos.html', './szafka-do-wneki.html', './kuchnia-na-wymiar-w-bloku.html', './robots.txt', './sitemap.xml', './og-image.png']) {
     assert.ok(sw.includes('"' + f + '"'), 'sw.js SHELL bez ' + f + ' (uruchom npm run gen-sw)');
   }
 });

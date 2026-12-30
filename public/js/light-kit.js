@@ -84,6 +84,7 @@ export function lampEffectiveOn(el, night) {
 // S286: telewizor „pracuje do 24” — w nocy ekran TV świeci jak włączony, po północy gaśnie (słońce włączone, godzina 0..12).
 // Ręczny przełącznik Dzien/Noc (sun.enabled === false) = wieczór, TV gra. Monitory i inne ekrany bez zmian.
 export function screenNightOn(el, sun) {
+  if (el && el.tvStandby === true) return false; // S519: TV w trybie czuwania (hotel) — ekran ciemny także nocą (bez poświaty i światła)
   if (!el || !el.model || String(el.model).indexOf('telewizor') !== 0) return true;
   const s = sun || {};
   if (s.enabled === false) return true;

@@ -161,7 +161,9 @@ test('S289 Sypialnia hotelowa (20261225-160115-4ac1): biurko z krzesłem i telew
 
   const db = furnitureBoxes(desk);
   const cb = furnitureBoxes(chair);
-  assert.ok(db.length && cb.length, 'geometria biurka i krzesła');
+  assert.ok(db.length, 'geometria biurka');
+  // S599: krzesło to dekoracja ruchoma (appliance chair) — bez płyt mebla
+  assert.equal(cb.length, 0, 'krzesło bez płyt (dekoracja)');
   db.concat(cb).forEach(({ el, b }) => assert.ok(inside(b), 'biurko/krzesło w pokoju: ' + (el.name || el.type)));
 
   // krzesło nie wchodzi w płyty biurka
@@ -219,7 +221,7 @@ test('S289 Sypialnia hotelowa (20261225-160153-0ac5): mebel wejściowy — haczy
   // na dawnym miejscu komody (przed szafą przesuwną, z dala od otworu drzwi)
   assert.ok(hall.ry === -90 && hall.x < -1700, 'mebel wejściowy na lewej ścianie: x=' + hall.x + ', ry=' + hall.ry);
   const hallMinX = Math.min(...hb.map(({ b }) => b.min.x));
-  assert.ok(hall.z === 1400, 'mebel wejściowy na dawnym miejscu komody (z=1400): z=' + hall.z);
+  assert.ok(hall.z === 1370, 'S374: mebel wejściowy na całą szerokość wnęki (z=1370): z=' + hall.z);
   assert.ok(hallMinX + room.w / 2 >= 0 && hallMinX + room.w / 2 <= 30, 'mebel wejściowy przy ścianie lewej (odstęp ' + Math.round(hallMinX + room.w / 2) + ' mm)');
   const hallMaxX = Math.max(...hb.map(({ b }) => b.max.x));
   const door = ROOM_OPENINGS[ROOM].find((o) => o.type === 'door');
@@ -229,7 +231,7 @@ test('S289 Sypialnia hotelowa (20261225-160153-0ac5): mebel wejściowy — haczy
   const win = ROOM_OPENINGS[ROOM].find((o) => o.type === 'window');
   const winCenter = (win.pos - 0.5) * room.d;
   const winHalf = (win.w || 1200) / 2;
-  hb.forEach(({ b }) => assert.ok(b.min.z >= winCenter + winHalf, 'mebel wejściowy poza oknem (z ' + Math.round(b.min.z) + ' > ' + Math.round(winCenter + winHalf) + ')'));
+  hb.forEach(({ b }) => assert.ok(b.max.x < room.w / 2 - 1500, 'mebel wejściowy po lewej stronie, z dala od okna na prawej ścianie'));
 
   // nie koliduje z zasłonami ani z pozostałymi meblami (DRC: przenikanie > 20 mm)
   const curtains = byDec('zaslony')[0];

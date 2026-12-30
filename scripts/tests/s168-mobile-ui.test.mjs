@@ -1,14 +1,16 @@
 // S168: dopracowanie interfejsu pod telefon — testy statyczne (bez przeglądarki).
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const INDEX = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const PROPS = read('public/js/props.js');
-const KITCHEN = read('public/js/kitchen.js');
+const KITCHEN = kitchenSource();
 
 const MOBILE_MQ = 'max-width: 820px';
 const COARSE_LAND = '(pointer: coarse) and (max-width: 960px) and (max-height: 500px)';

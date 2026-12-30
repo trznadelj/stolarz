@@ -4,77 +4,6 @@ import { getLang } from './i18n.js';
 const $ = (id) => document.getElementById(id);
 const L = (pl, en) => (getLang() === 'en' ? en : pl);
 
-const TOUR = [
-  { sel: '#mode-group', title: ['Tryby pracy', 'Work modes'], text: ['Konstrukcja, Ustawianie, Prezentacja i Rzut — przełączaj zakładki u góry. Każdy tryb pokazuje inne narzędzia i panele.', 'Construction, Furniture, Presentation and Floor plan — switch the tabs at the top.'] },
-  { sel: '#sec-elements', title: ['Dodawaj elementy', 'Add elements'], text: ['Płyty, drzwi, szuflady, ramy oraz łączniki (konfirmat, mimośród, zawiasy, zawieszenia).', 'Panels, doors, drawers, frames and fittings (confirmat, cam, hinges, suspensions).'] },
-  { sel: '#btn-templates', title: ['Szablony mebli', 'Furniture templates'], text: ['Gotowe szafki, szafy, biurka, stoły, kuchnia… Wybierz szablon, a potem zmień jego parametry w panelu po prawej.', 'Ready cabinets, wardrobes, desks, tables, kitchen… Pick a template and tweak its parameters on the right.'] },
-  { sel: '#tool-group', title: ['Narzędzia', 'Tools'], text: ['Przesuwaj, rozciągaj krawędzie (niebieskie uchwyty) i rysuj nowe płyty ołówkiem na powierzchni. Kierunek ruchu ograniczysz przyciskiem „Ruch po".', 'Move, resize edges (blue handles) and draw new panels with the pencil. Limit movement direction with the axis button.'] },
-  { sel: '#view-btn', title: ['Widok i render', 'View & render'], text: ['Perspektywa, izometria, 4 widoki oraz tryby renderowania. Obracaj widok dużymi przyciskami ↺ / ↻ (przytrzymaj, aby kręcić dalej) lub strzałkami ← / →; PPM z myszką przyciąga do 90°.', 'Perspective, isometric, 4 views and render modes. Rotate the view with the big ↺ / ↻ buttons (hold to keep rotating) or ← / → arrows; RMB drag snaps to 90°.'], },
-  { sel: '#btn-file', title: ['Plik, BOM, DRC', 'File, BOM, DRC'], text: ['W menu Plik: lista elementów i wycena (BOM), oferta do druku, rozkrój płyt, instrukcja składania, kontrola DRC, przykładowe pomieszczenia i Parter.', 'File menu: BOM & pricing, printable offer, cut plan, assembly instructions, DRC check, sample rooms and the Parter house.'] },
-  { sel: '.mode-btn[data-mode="plan"]', title: ['Rzut 2D', 'Floor plan'], text: ['Przejdź do Rzutu: rysuj ściany, dodawaj okna, drzwi, schody i nazwy pomieszczeń; zoom kółkiem, przesuwanie środkowym przyciskiem.', 'Open Floor plan: draw walls, add windows, doors, stairs and room names; wheel = zoom, middle button = pan.'] }
-];
-
-let tourIdx = 0;
-let coachTarget = null;
-
-function showStep(i) {
-  tourIdx = Math.max(0, Math.min(TOUR.length - 1, i));
-  const step = TOUR[tourIdx];
-  const coach = $('coach'); if (!coach) return;
-  const hole = $('coach-hole'), tip = $('coach-tip');
-  const el = step.sel ? document.querySelector(step.sel) : null;
-  let r = null;
-  if (el) {
-    r = el.getBoundingClientRect();
-    if (r.width < 4 || r.height < 4) r = null;
-    if (r && (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth)) {
-      try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) {}
-      r = el.getBoundingClientRect();
-    }
-  }
-  const vw = window.innerWidth, vh = window.innerHeight;
-  const pad = 6;
-  if (r) {
-    hole.style.left = Math.max(2, r.left - pad) + 'px';
-    hole.style.top = Math.max(2, r.top - pad) + 'px';
-    hole.style.width = Math.min(vw - 4, r.width + pad * 2) + 'px';
-    hole.style.height = Math.min(vh - 4, r.height + pad * 2) + 'px';
-    hole.style.borderColor = '#e0a33b';
-  } else {
-    hole.style.left = (vw / 2 - 140) + 'px';
-    hole.style.top = (vh / 2 - 90) + 'px';
-    hole.style.width = '280px';
-    hole.style.height = '180px';
-    hole.style.borderColor = 'transparent';
-  }
-  $('coach-step').textContent = (tourIdx + 1) + '/' + TOUR.length;
-  $('coach-title').textContent = L(step.title[0], step.title[1]);
-  $('coach-text').textContent = L(step.text[0], step.text[1]);
-  $('coach-prev').style.visibility = tourIdx === 0 ? 'hidden' : 'visible';
-  $('coach-next').textContent = tourIdx === TOUR.length - 1 ? L('Zakończ', 'Finish') : L('Dalej', 'Next');
-  const tw = Math.min(330, vw - 20), th = 170;
-  let tx, ty;
-  if (r) {
-    tx = Math.min(Math.max(10, r.left - 2), vw - tw - 10);
-    ty = r.bottom + 14;
-    if (ty + th > vh - 10) ty = Math.max(10, r.top - th - 14);
-  } else {
-    tx = (vw - tw) / 2;
-    ty = (vh - th) / 2;
-  }
-  tip.style.left = tx + 'px';
-  tip.style.top = ty + 'px';
-  coach.classList.remove('hidden');
-}
-
-export function openTour() {
-  showStep(0);
-}
-function closeTour() {
-  $('coach').classList.add('hidden');
-  try { localStorage.setItem('stolarz_tour_done', '1'); } catch (e) {}
-}
-
 // ---- Podpowiedzi (dymki po najechaniu myszką zamiast ikonek „?") ----
 const HINTS = [
   ['#sec-elements', 'Dodawaj płyty, drzwi, szuflady i ramy. Po zaznaczeniu przeciągaj element lub chwyć niebieskie punkty, aby zmienić rozmiar.', 'Add panels, doors, drawers and frames. Drag a selected element or grab blue handles to resize.'],
@@ -83,7 +12,7 @@ const HINTS = [
   ['#sec-templates', 'Gotowe meble z parametrami: szafki, szafy, biurka, kuchnia, szafka przedpokoju.', 'Ready-made furniture with parameters: cabinets, wardrobes, desks, kitchen.'],
   ['#btn-decorations', 'Dekoracje i sprzęty AGD — modele 3D oraz sprzęty proceduralne (płyta, okap, lodówka).', 'Decorations and appliances — 3D models and procedural items (cooktop, hood, fridge).'],
   ['#sec-room', 'Wymiary pokoju, kolor ścian, pas płytek, listwy przypodłogowe, suwak skosu.', 'Room size, wall colour, tile band, baseboards, roof slope.'],
-  ['#tool-group', 'Przesuń / Rozciągnij / Ołówek. „Ruch po" ogranicza przesuwanie i rozciąganie do wybranej osi.', 'Move / Resize / Pencil. “Move along” limits dragging to one axis.'],
+  ['#tool-group', 'Przesuń / Rozciągnij / Ołówek (prostokąt lub wielokąt → płyta, „Wytnij" → wycięcie w płycie). „Ruch po" ogranicza przesuwanie i rozciąganie do wybranej osi.', 'Move / Resize / Pencil (rectangle or polygon → panel, “Cut out” → cutout in panel). “Move along” limits dragging to one axis.'],
   ['#view-btn', 'Zmień widok: perspektywa, izometria, 4 widoki, góra, przód, bok. Przyciski ↺ / ↻ lub strzałki ← / → obracają widok o 15°.', 'Change view: perspective, isometric, 4 views, top, front, side. ↺ / ↻ buttons or ← / → arrows rotate the view by 15°.']
 ];
 
@@ -149,31 +78,6 @@ function openLearn() {
 
 export function initHints() {
   initHintButtons();
-  // tour buttons
-  [['btn-tour', false], ['btn-intro-tour', true]].forEach(([id, fromIntro]) => {
-    const b = $(id);
-    if (!b) return;
-    b.addEventListener('click', () => {
-      if (fromIntro) {
-        const ov = $('overlay-intro'); if (ov) ov.classList.add('hidden');
-        try { localStorage.setItem('stolarz-intro-done', '1'); } catch (e) {}
-      } else {
-        const h = $('overlay-help'); if (h) h.classList.add('hidden');
-      }
-      openTour();
-    });
-  });
-  const nextB = $('coach-next'), prevB = $('coach-prev'), skipB = $('coach-skip');
-  if (nextB) nextB.addEventListener('click', () => { if (tourIdx >= TOUR.length - 1) closeTour(); else showStep(tourIdx + 1); });
-  if (prevB) prevB.addEventListener('click', () => showStep(tourIdx - 1));
-  if (skipB) skipB.addEventListener('click', closeTour);
-  window.addEventListener('resize', () => { if (!$('coach').classList.contains('hidden')) showStep(tourIdx); });
-  window.addEventListener('keydown', (e) => {
-    if ($('coach').classList.contains('hidden')) return;
-    if (e.key === 'Escape') closeTour();
-    else if (e.key === 'ArrowRight') { if (tourIdx >= TOUR.length - 1) closeTour(); else showStep(tourIdx + 1); }
-    else if (e.key === 'ArrowLeft') showStep(tourIdx - 1);
-  });
   // learn buttons
   ['btn-learn', 'btn-learn-menu'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', () => { const h = $('overlay-help'); if (h) h.classList.add('hidden'); const f = $('file-menu'); if (f) f.classList.add('hidden'); openLearn(); }); });
   const lc = $('learn-close'); if (lc) lc.addEventListener('click', () => $('learn-panel').classList.add('hidden'));
@@ -208,7 +112,7 @@ export function animationsHTML() {
     '<div class="anim-grid">' +
     '<div class="anim-card"><svg viewBox="0 0 200 110"><rect x="20" y="24" width="60" height="46" rx="4" fill="#c9a06a" stroke="#8a6a48" class="slide"/><path d="M18 88 H182" stroke="#565b66" stroke-dasharray="4 4"/></svg><b>' + L('Przesuwanie', 'Move') + '</b><span>' + L('Chwyć element i przeciągnij (LPM).', 'Grab and drag with LMB.') + '</span></div>' +
     '<div class="anim-card"><svg viewBox="0 0 200 110"><rect x="20" y="30" width="60" height="46" rx="4" fill="#c9a06a" stroke="#8a6a48" class="resize"/><circle cx="80" cy="30" r="6" fill="#3b82f6" class="handle"/></svg><b>' + L('Rozciąganie', 'Resize') + '</b><span>' + L('Niebieski róg zmienia wymiar krawędzi.', 'Blue corner changes the edge size.') + '</span></div>' +
-    '<div class="anim-card"><svg viewBox="0 0 200 110"><rect x="30" y="20" width="140" height="70" rx="4" fill="#8a6a48"/><rect x="55" y="38" width="90" height="34" fill="none" stroke="#f0c36a" stroke-width="2.5" class="draw"/></svg><b>' + L('Ołówek', 'Pencil') + '</b><span>' + L('Narysuj prostokąt na powierzchni → nowa płyta.', 'Draw a rectangle on a face → new panel.') + '</span></div>' +
+    '<div class="anim-card"><svg viewBox="0 0 200 110"><rect x="30" y="20" width="140" height="70" rx="4" fill="#8a6a48"/><rect x="55" y="38" width="90" height="34" fill="none" stroke="#f0c36a" stroke-width="2.5" class="draw"/></svg><b>' + L('Ołówek', 'Pencil') + '</b><span>' + L('Narysuj prostokąt lub wielokąt na powierzchni → nowa płyta.', 'Draw a rectangle or polygon on a face → new panel.') + '</span></div>' +
     '<div class="anim-card"><svg viewBox="0 0 200 110"><path d="M15 20 H185 M15 55 H185 M15 90 H185 M50 10 V100 M100 10 V100 M150 10 V100" stroke="#30333c" stroke-width="1"/><path d="M28 70 H172" stroke="#e0a33b" stroke-width="4" stroke-linecap="round" class="draw"/></svg><b>' + L('Ściana w rzucie', 'Wall in plan') + '</b><span>' + L('W Rzucie: Ściana → kliknij początek i koniec.', 'In Floor plan: Wall → click start and end.') + '</span></div>' +
     '<div class="anim-card"><svg viewBox="0 0 200 110"><rect x="18" y="30" width="60" height="46" rx="4" fill="#c9a06a" stroke="#8a6a48" class="joinL"/><rect x="122" y="30" width="60" height="46" rx="4" fill="#c9a06a" stroke="#8a6a48" class="joinR"/><circle cx="100" cy="53" r="7" fill="#e0a33b" class="pop"/></svg><b>' + L('Łączenie płyt', 'Join panels') + '</b><span>' + L('Konfirmat / mimośród — DRC sprawdzi otwory.', 'Confirmat / cam — DRC checks holes.') + '</span></div>' +
     '<div class="anim-card"><svg viewBox="0 0 200 110"><circle cx="100" cy="55" r="26" fill="none" stroke="#565b66" stroke-width="2"/><path d="M100 55 L100 30" stroke="#e0a33b" stroke-width="3" stroke-linecap="round" class="rotate"/><circle cx="100" cy="55" r="4" fill="#e0a33b"/></svg><b>' + L('Obrót kamery', 'Orbit') + '</b><span>' + L('PPM + przeciąganie obraca widok (przyciąga do 90°). Możesz też użyć przycisków ↺ / ↻ lub strzałek ← / →.', 'RMB + drag orbits the view (snaps to 90°). You can also use the ↺ / ↻ buttons or ← / → arrows.') + '</span></div>' +

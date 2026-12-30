@@ -33,7 +33,7 @@ function setupMieszkanie() {
   mieszkanieWallSegments().forEach((w) => store.addPlanWall(Object.assign({ t: 120, h: 0 }, w)));
   store.setPlanLabels(MIESZKANIE_LABELS);
   store.state.elements = MIESZKANIE_DOORS.map((d, i) => ({
-    id: 'door' + i, type: 'door', width: d.w, height: 2050, thickness: 40,
+    id: 'door' + i, type: 'door', width: d.w, height: 2050, thickness: 40, hingeSide: d.hingeSide || 'left',
     transform: { x: d.x, y: 1025, z: d.z, rx: 0, ry: d.ry || 0, rz: 0 }
   }));
   store.state.groups = [];

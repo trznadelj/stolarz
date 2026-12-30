@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { encodeGLB, encodeGLBBytes, DEFAULT_PBR } from './gltf.js';
 import { heightToNormalMap } from './pbr-textures.js';
+import { boxUv1FromArrays } from './lightmap.js'; // S660: UV2 (TEXCOORD_1) — box-projection, gdy brak uv1
 
 // Zgodnosc wsteczna: heightToNormalMap jest nadal dostepne z tego modulu.
 export { heightToNormalMap };
@@ -167,9 +168,27 @@ export function sceneToMeshes(root) {
       uvs = new Float32Array(count * 2);
       for (let i = 0; i < count; i++) { uvs[i * 2] = uvAttr.getX(i); uvs[i * 2 + 1] = uvAttr.getY(i); }
     }
+    // S660: drugi kanał UV (TEXCOORD_1) — uv1/uv2 jeśli jest, inaczej deterministyczna box-projection (każdy obiekt ma UV2)
+    let uvs2 = null;
+    const uv2Attr = g.getAttribute('uv1') || g.getAttribute('uv2');
+    if (uv2Attr) {
+      uvs2 = new Float32Array(count * 2);
+      for (let i = 0; i < count; i++) { uvs2[i * 2] = uv2Attr.getX(i); uvs2[i * 2 + 1] = uv2Attr.getY(i); }
+    } else uvs2 = boxUv1FromArrays(positions, normals, count);
+    // S727: COLOR_0 (vertex colors) - modele dekoracji (np. kot.glb) maja kolor w atrybucie color.
+    let colors = null, colorSize = 0;
+    const cAttr = g.getAttribute('color');
+    if (cAttr) {
+      colorSize = cAttr.itemSize === 4 ? 4 : 3;
+      colors = new Float32Array(count * colorSize);
+      for (let i = 0; i < count; i++) {
+        colors[i * colorSize] = cAttr.getX(i); colors[i * colorSize + 1] = cAttr.getY(i); colors[i * colorSize + 2] = cAttr.getZ(i);
+        if (colorSize === 4) colors[i * colorSize + 3] = cAttr.getW(i);
+      }
+    }
     let indices = null;
     if (g.index) indices = new Uint32Array(g.index.array);
-    meshes.push({ name: obj.name || 'mesh', positions, normals, uvs, indices, material: materialPBR(obj.material, pbrCache) });
+    meshes.push({ name: obj.name || 'mesh', positions, normals, uvs, uvs2, colors, colorSize, indices, material: materialPBR(obj.material, pbrCache) });
   });
   return meshes;
 }

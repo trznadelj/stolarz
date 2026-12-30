@@ -15,22 +15,16 @@ import {
 import { furnitureDrawingSVG } from './detail-drawing.js';
 import { xrayEdgeGeometry } from './scene-edges.js';
 import { xrayConnectorMaterial, XRAY_CONN_SCALE } from './scene-materials.js';
+import { tf } from './util.js';
+import { fmt1 } from './format.js';
 
 const $ = store.$;
 const esc = store.escapeHtml;
 
 let state = null; // aktywna sesja okna (renderer, wpisy podglądu, itd.)
 
-function tf(key, params) {
-  let s = i18n.t(key);
-  Object.keys(params || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(params[k])); });
-  return s;
-}
-function fmt(v) {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return '—';
-  return String(Math.round(n * 10) / 10);
-}
+// Nie-liczba → '—'; liczby zaokrąglone do 1 miejsca (wspólny fmt1 z format.js).
+const fmt = (v) => (Number.isFinite(Number(v)) ? fmt1(v) : '—');
 
 // ---------- tabele HTML ----------
 function partsHTML(grouped) {
@@ -61,6 +55,25 @@ function connectorsHTML(rows) {
     h += '<tr><td>' + esc(r.name) + '</td><td><code>' + esc(r.sku) + '</code></td><td>' + esc(r.dims) + '</td><td>' + r.count + '</td></tr>';
   });
   h += '</tbody><tfoot><tr><td colspan="3"><b>' + esc(i18n.t('fd.total')) + '</b></td><td><b>' + total + '</b></td></tr></tfoot></table>';
+  return h;
+}
+
+// S337: okucia poza łącznikami (zawiasy, uchwyty, bolce podpółkowe, prowadnice, systemy).
+function isFittingRow(r) {
+  return !!r && ['confirmat', 'eccentric', 'through'].indexOf(r.key) < 0;
+}
+function fittingsHTML(rows) {
+  const list = (rows || []).filter(isFittingRow);
+  if (!list.length) return '<p class="hint">' + esc(i18n.t('fd.noFittings')) + '</p>';
+  let h = '<table class="bom fd-table"><thead><tr>' +
+    '<th>' + esc(i18n.t('fd.col.name')) + '</th><th>' + esc(i18n.t('fd.col.sku')) + '</th>' +
+    '<th>' + esc(i18n.t('fd.col.count')) + '</th></tr></thead><tbody>';
+  let total = 0;
+  list.forEach((r) => {
+    total += Number(r.qty) || 0;
+    h += '<tr><td>' + esc(r.name) + '</td><td><code>' + esc(r.sku || '—') + '</code></td><td>' + (Number(r.qty) || 0) + (r.unit ? ' ' + esc(r.unit) : '') + '</td></tr>';
+  });
+  h += '</tbody><tfoot><tr><td colspan="2"><b>' + esc(i18n.t('fd.total')) + '</b></td><td><b>' + total + '</b></td></tr></tfoot></table>';
   return h;
 }
 
@@ -507,15 +520,20 @@ export function open(selectedId) {
     partsData = groupPartRows((b.rows || []).filter((r) => r.elId && scope.has(r.elId)));
   } catch (e) { console.warn('fd bom:', e); }
   const connRows = connectorRows(target.members);
+  let fittingRows = [];
+  try { fittingRows = bom.fittingsList(scope) || []; } catch (e) { console.warn('fd fittings:', e); }
   let drillMap = {};
-  try { drillMap = computeDrilling(store.state.elements, scope, { groups: store.state.groups }); } catch (e) { console.warn('fd drilling:', e); }
+  try { drillMap = computeDrilling(store.state.elements, scope, { groups: store.state.groups, handleMode: (store.getEffectiveHandleMode ? store.getEffectiveHandleMode() : store.state.handleMode) }); } catch (e) { console.warn('fd drilling:', e); }
   const holes = holeSummary(drillMap, target.members, i18n.getLang());
   const markers = drillingMarkers(drillMap, target.members);
   let drawingSvg = '';
   try { drawingSvg = furnitureDrawingSVG(target.members, { name: target.name, drillMap }); } catch (e) { console.warn('fd drawing:', e); }
 
   const title = $('fd-title');
-  if (title) title.textContent = i18n.t('fd.title') + ' — ' + target.name;
+  if (title) title.textContent = i18n.t(target.isGroup ? 'fd.title' : 'fd.titleElement') + ' — ' + target.name;
+  const partsWrap = $('fd-parts');
+  const partsTitle = partsWrap && partsWrap.parentElement ? partsWrap.parentElement.querySelector('summary span') : null;
+  if (partsTitle) partsTitle.textContent = i18n.t(target.isGroup ? 'fd.parts' : 'fd.partsSingle');
   const summary = $('fd-summary');
   if (summary) {
     summary.innerHTML = esc(tf('fd.summary', {
@@ -528,9 +546,11 @@ export function open(selectedId) {
   }
   const pEl = $('fd-parts'); if (pEl) pEl.innerHTML = partsHTML(partsData);
   const cEl = $('fd-connectors-table'); if (cEl) cEl.innerHTML = connectorsHTML(connRows);
+  const fEl = $('fd-fittings-table'); if (fEl) fEl.innerHTML = fittingsHTML(fittingRows);
   const dEl = $('fd-drills-table'); if (dEl) dEl.innerHTML = drillsHTML(holes);
   const drEl = $('fd-drawing'); if (drEl) drEl.innerHTML = drawingSvg;
   const cc = $('fd-connectors-count'); if (cc) cc.textContent = '(' + connRows.reduce((s, r) => s + r.count, 0) + ')';
+  const fc = $('fd-fittings-count'); if (fc) fc.textContent = '(' + fittingRows.filter(isFittingRow).reduce((s, r) => s + (Number(r.qty) || 0), 0) + ')';
   const dc = $('fd-drills-count'); if (dc) dc.textContent = '(' + holes.total + ')';
 
   const hint = $('fd-hint'); if (hint) hint.textContent = i18n.t('fd.hint');

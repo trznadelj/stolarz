@@ -62,27 +62,19 @@ test('S291 Poddasze pod skosem (8aa2): kontakty i wlaczniki lampek przy szafkach
   const nightstands = list.filter((f) => f.kind === 'nocna');
   assert.equal(nightstands.length, 2, '2 szafki nocne');
   assert.equal(byDec('kinkiet').length, 2, '2 kinkiety');
-  const sockets = byDec('gniazdko-podwojne');
-  const switches = byDec('wlacznik-swiatla');
-  assert.equal(sockets.length, 2, '2 podwojne gniazdka (po jednym na szafke)');
-  assert.equal(switches.length, 2, '2 przyciski scienne lampek (po jednym na szafke)');
-  assert.ok(switches.every((s) => dec('wlacznik-swiatla').proc === 'wall-switch'), 'wlacznik to wall-switch');
+  // S374 (uwaga 20261227-075523-7695): gniazdo + wlacznik w jednej ramce na jednym poziomie (zamiast dwoch plytek)
+  const frames = byDec('ramka-gniazdo-wlacznik');
+  assert.equal(byDec('gniazdko-podwojne').length, 0, 'brak osobnych gniazdek podwojnych');
+  assert.equal(byDec('wlacznik-swiatla').length, 0, 'brak osobnych wlacznikow');
+  assert.equal(frames.length, 2, '2 ramki gniazdo+wlacznik (po jednej na szafke)');
+  assert.equal(frames[0].y, frames[1].y, 'ramki na tej samej wysokosci');
   nightstands.forEach((n) => {
-    const sock = sockets.find((g) => Math.abs(g.z - n.z) <= 60);
-    assert.ok(sock, 'gniazdko nad szafka nocna z=' + n.z);
-    assert.ok(sock.y >= 500 && sock.y <= 900, 'gniazdko nad blatem szafki (nie za nia): ' + sock.y);
-    assert.ok((sock.ry || 0) === 90, 'gniazdko na lewej scianie (ry 90)');
-    const sw = switches.find((s) => Math.abs(s.z - n.z) <= 60);
-    assert.ok(sw, 'wlacznik przy szafce nocnej z=' + n.z);
-    assert.ok(sw.y >= 600 && sw.y <= 1100, 'wysokosc wlacznika: ' + sw.y);
-    assert.ok((sw.ry || 0) === 90, 'wlacznik na lewej scianie (ry 90)');
-    // jak w Sypialni/S286: przycisk nad gniazdkiem, bez nachodzenia (z uwzglednieniem wysokosci)
-    const sb = { x0: sock.x - 80, x1: sock.x + 80, z0: sock.z - 8, z1: sock.z + 8 };
-    const wb = { x0: sw.x - 43, x1: sw.x + 43, z0: sw.z - 8, z1: sw.z + 8 };
-    const overlap3d = overlap(sb, wb) && (sw.y < sock.y + 80 + 40 && sock.y + 80 > sw.y - 40);
-    assert.equal(overlap3d, false, 'wlacznik nie nachodzi na gniazdko');
-    assert.ok(Math.abs(sock.x + room.w / 2) <= 30 && Math.abs(sw.x + room.w / 2) <= 30, 'na lewej scianie (x ~ -w/2)');
-    assert.ok(sock.z >= -room.d / 2 && sock.z <= room.d / 2, 'gniazdko w scianie');
+    const fr = frames.find((g) => Math.abs(g.z - n.z) <= 60);
+    assert.ok(fr, 'ramka nad szafka nocna z=' + n.z);
+    assert.ok(fr.y >= 600 && fr.y <= 900, 'ramka nad blatem szafki (nie za nia): ' + fr.y);
+    assert.ok((fr.ry || 0) === 90, 'ramka na lewej scianie (ry 90)');
+    assert.ok(Math.abs(fr.x + room.w / 2) <= 30, 'ramka na lewej scianie (x ~ -w/2)');
+    assert.ok(fr.z >= -room.d / 2 && fr.z <= room.d / 2, 'ramka w scianie');
   });
   // kinkiety nad szafkami (x ~ -1915), a gniazdka/wlaczniki na tej samej wysokosci co para
   const kink = byDec('kinkiet');

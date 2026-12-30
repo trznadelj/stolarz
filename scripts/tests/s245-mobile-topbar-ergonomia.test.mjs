@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const s245Start = CSS.indexOf('S245: ergonomia mobilna');
 const s246Start = CSS.indexOf('/* === S246:', s245Start);
 const S245 = s245Start >= 0 ? CSS.slice(s245Start, s246Start > s245Start ? s246Start : CSS.length) : '';
@@ -83,12 +84,13 @@ test('S245: wysokość obu belek <= 112 px (portrait) i jedna linia w landscape'
   assert.match(land, /#mode-seg-mobile \{ order: 2; flex: 0 1 auto !important; width: auto !important;/);
 });
 
-test('S245: FAB "+ Dodaj" 56 px na dole po prawej nad safe-area, ukryty w Rzucie i Prezentacji', () => {
+test('S245/S554: FAB "+ Dodaj" 56 px na dole po prawej nad safe-area, widoczny w Rzucie, ukryty w Prezentacji', () => {
   assert.ok(HTML.includes('id="fab-add" class="mobile-only"'), 'FAB w HTML');
   assert.ok(HTML.includes('data-i18n="fab.add"'), 'etykieta FAB tlumaczona');
   assert.match(S245, /#fab-add \{[^}]*position: fixed;[^}]*right: calc\(16px \+ env\(safe-area-inset-right\)\);[^}]*bottom: calc\(16px \+ env\(safe-area-inset-bottom\)\);[^}]*height: 56px; min-width: 56px;/);
-  assert.match(S245, /body\.mode-plan #fab-add, body\.mode-presentation #fab-add, body\.cinema #fab-add, body\.readonly-mode #fab-add, body\.panel-open #fab-add \{ display: none !important; \}/);
-  assert.ok(APP.includes("$('fab-add').onclick = () => { const lp = $('left'); if (lp) lp.scrollTop = 0; togglePanel('left'); }"), 'FAB otwiera panel Dodaj');
+  assert.match(S245, /body\.mode-presentation #fab-add, body\.cinema #fab-add, body\.readonly-mode #fab-add, body\.panel-open #fab-add \{ display: none !important; \}/);
+  assert.ok(!/body\.mode-plan #fab-add/.test(S245), 'S554: FAB w Rzucie na telefonie pokazany (nie ukryty)');
+  assert.ok(APP.includes("const addHub = initAddHub({ $ })") && APP.includes("$('fab-add').onclick = () => { addHub.toggle(); }"), 'S478: FAB otwiera hub „+ Dodaj” (Szablon/Kreator/AI/Przykłady/Import/Pusty pokój)');
   assert.ok(APP.includes("if ($('mm-panel-left')) $('mm-panel-left').onclick"), 'Elementy w arkuszu Wiecej');
   assert.ok(APP.includes("if ($('mm-panel-right')) $('mm-panel-right').onclick"), 'Wlasciwosci w arkuszu Wiecej');
   assert.ok(APP.includes("if ($('mm-save')) $('mm-save').onclick"), 'Zapisz w arkuszu Wiecej');
@@ -106,7 +108,7 @@ test('S245: JS synchronizuje 4 segmenty z profilem i aktywnym trybem', () => {
 });
 
 test('S245: Rzut — Plik/Widok przeniesione do arkusza Wiecej na telefonie (brak trzeciego rzedu)', () => {
-  assert.match(APP, /const moreNodes = \[[^\]]*'plan-file-wrap', 'plan-opts-wrap'\]/);
+  assert.match(APP, /const moreNodes = \[[^\]]*'plan-file-wrap', 'plan-opts-wrap', 'plan-add-wrap'\]/); // S713: + Dodaj także w arkuszu Więcej
   assert.ok(APP.includes("if (el.parentNode !== mobileMoreBody) mobileMoreBody.appendChild(el);"), 'arkusz przejmuje wezly');
 });
 

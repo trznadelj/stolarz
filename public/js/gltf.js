@@ -105,6 +105,9 @@ export function encodeGLB(meshes) {
       positions: mesh.positions,
       normals: mesh.normals && mesh.normals.length === mesh.positions.length ? mesh.normals : null,
       uvs: mesh.uvs && mesh.uvs.length >= (mesh.positions.length / 3) * 2 ? mesh.uvs : null,
+      uvs2: mesh.uvs2 && mesh.uvs2.length >= (mesh.positions.length / 3) * 2 ? mesh.uvs2 : null, // S660: TEXCOORD_1
+      colors: mesh.colors && mesh.colors.length >= (mesh.positions.length / 3) * 3 ? mesh.colors : null, // S727: COLOR_0
+      colorSize: mesh.colorSize === 4 ? 4 : 3,
       indices: mesh.indices && mesh.indices.length ? mesh.indices : null,
       materialIdx: matIdx
     });
@@ -145,6 +148,16 @@ export function encodeGLB(meshes) {
       const uvView = pushBytes(prim.uvs, 34962);
       accessors.push({ bufferView: uvView, componentType: 5126, count: vcount, type: 'VEC2' });
       primitive.attributes.TEXCOORD_0 = accessors.length - 1;
+    }
+    if (prim.uvs2) {
+      const uv2View = pushBytes(prim.uvs2, 34962);
+      accessors.push({ bufferView: uv2View, componentType: 5126, count: vcount, type: 'VEC2' });
+      primitive.attributes.TEXCOORD_1 = accessors.length - 1;
+    }
+    if (prim.colors) {
+      const cView = pushBytes(prim.colors, 34962);
+      accessors.push({ bufferView: cView, componentType: 5126, count: vcount, type: prim.colorSize === 4 ? 'VEC4' : 'VEC3' });
+      primitive.attributes.COLOR_0 = accessors.length - 1;
     }
     if (prim.indices) {
       const ir = uintRange(prim.indices);

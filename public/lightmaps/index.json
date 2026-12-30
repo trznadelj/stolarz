@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "source": "cycles-top-ambient (S659/S661/S668: kuchnia w pelni)",
+  "rooms": {
+    "kuchnia": {
+      "bounds": {
+        "minX": -2000,
+        "maxX": 2000,
+        "minZ": -1750,
+        "maxZ": 1750
+      },
+      "day": {
+        "file": "share/kuchnia/lightmap.jpg",
+        "width": 1024,
+        "height": 896,
+        "intensity": 1,
+        "walls": {
+          "file": "share/kuchnia/lightmap-walls.jpg",
+          "width": 1280,
+          "height": 800,
+          "tileWidth": 640,
+          "tileHeight": 400,
+          "span": 4000
+        },
+        "furniture": {
+          "file": "share/kuchnia/lightmap-furniture.jpg",
+          "width": 64,
+          "height": 64,
+          "intensity": 0.55
+        }
+      },
+      "night": {
+        "file": "share/kuchnia/lightmap-night.jpg",
+        "width": 1024,
+        "height": 896,
+        "intensity": 1,
+        "walls": {
+          "file": "share/kuchnia/lightmap-walls-night.jpg",
+          "width": 1280,
+          "height": 800,
+          "tileWidth": 640,
+          "tileHeight": 400,
+          "span": 4000
+        },
+        "furniture": {
+          "file": "share/kuchnia/lightmap-furniture-night.jpg",
+          "width": 64,
+          "height": 64,
+          "intensity": 0.6
+        }
+      }
+    }
+  },
+  "disabledRooms": [
+    "mieszkanie",
+    "salon",
+    "sypialnia",
+    "lazienka"
+  ]
+}

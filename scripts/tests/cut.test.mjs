@@ -255,8 +255,11 @@ test('cut: computeCutPlan — kryterium, ignoreGrain i trimmer', () => {
       { id: 'g1', type: 'panel', name: 'Płyta A', width: 2000, height: 100, thickness: 18, materialId: 'm-sonoma18' }
     ];
     const noIgn = cut.computeCutPlan(1000, 2100, 5, null, 0, { ignoreGrain: false });
-    assert.equal(noIgn.oversize.length, 1);
-    assert.equal(noIgn.reduce((s, g) => s + g.count, 0), 0);
+    // S576: panel dłuższy niż arkusz trafia na długi arkusz na wymiar (1 kawałek), nie jest pomijany
+    assert.equal(noIgn.oversize.length, 0);
+    assert.equal(noIgn.unplaced.length, 0);
+    assert.equal(noIgn.filter((g) => g.long).length, 1);
+    assert.equal(noIgn.reduce((s, g) => s + g.count, 0), 1);
 
     const ign = cut.computeCutPlan(1000, 2100, 5, null, 0, { ignoreGrain: true, criterion: 'cuts' });
     assert.equal(ign.oversize.length, 0);

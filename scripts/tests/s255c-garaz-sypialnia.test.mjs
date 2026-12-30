@@ -33,37 +33,11 @@ test('S255c Garaż: zlewu nie ma, czarna szafka zostaje na podłodze przy ścian
   assert.ok(Math.abs(cab.x0 - leftFace) <= 5, 'szafka przy lewej ścianie: ' + Math.round(cab.x0 - leftFace) + ' mm');
 });
 
-test('S255c/S290 Garaż: stelaż metalowy pod sufitem z oponami (4 opony, 1 poziom)', () => {
+test('S532 Garaż: stelaż z oponami pod sufitem usunięty (ocena Krytyka 28.12)', () => {
   const gr = ROOM_FURNISH['Garaż'];
-  const rack = gr.find((f) => f.dec === 'stojak-opony-sufit');
-  const d = dec('stojak-opony-sufit');
-  assert.ok(rack && d, 'stelaż sufitowy na opony w Garażu i w katalogu dekoracji');
-  assert.equal(d.proc, 'tire-rack-ceiling', 'proceduralny stelaż sufitowy');
-  assert.equal(d.hanging, true, 'montowany do sufitu (hanging)');
-  assert.equal(rack.y == null || rack.y === 0, true, 'wysokość z sufitu (brak ręcznego y)');
-  const room = roomOf('Garaż');
-  const box = aabb(rack, d.width, d.depth);
-  assert.ok(box.x0 >= -room.w / 2 + 20 && box.x1 <= room.w / 2 - 20 && box.z0 >= -room.d / 2 + 20 && box.z1 <= room.d / 2 - 20, 'stelaż w granicach Garażu');
-  assert.ok(d.height <= room.h - 100, 'stelaż nie sięga podłogi: ' + d.height + ' < ' + room.h);
-  // geometria: rama metalowa + opony (TorusGeometry), wszystko poniżej sufitu (lokalnie y=0 = sufit)
-  const g = new THREE.Group();
-  applianceGroup({ appliance: d.proc, width: d.width, height: d.height, depth: d.depth, materialId: 'm-grey18' }, g);
-  g.updateMatrixWorld(true);
-  let tires = 0, meshes = 0;
-  g.traverse((o) => { if (o.isMesh) { meshes++; if (o.geometry && o.geometry.type === 'TorusGeometry') tires++; } });
-  assert.ok(tires >= 4 && tires <= 8, 'na stelażu 4–8 opon: ' + tires);
-  // S290 (uwaga 20261225-160304-7c64): 1 poziom — 4 opony w jednym rzędzie (stelaż niski, na 1 oponę wysokości)
-  assert.equal(tires, 4, '4 opony (1 rząd × 1 warstwa)');
-  assert.ok(meshes > tires, 'rama metalowa + opony');
-  // wszystkie opony w jednej warstwie (ten sam środek Y) — brak drugiego poziomu
-  const tireY = [];
-  g.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type === 'TorusGeometry') tireY.push(Math.round(o.position.y)); });
-  assert.equal(new Set(tireY).size, 1, 'jedna warstwa opon: ' + tireY.join(', '));
-  assert.ok(d.height <= 220, 'niski stelaż (na 1 oponę wysokości): ' + d.height);
-  const bb = new THREE.Box3().setFromObject(g);
-  assert.ok(bb.max.y <= 1, 'nic nie wystaje nad sufit: ' + bb.max.y);
-  assert.ok(bb.min.y >= -d.height - 1, 'stelaż nie głębszy niż wysokość: ' + Math.round(bb.min.y));
-  assert.ok(bb.max.x - bb.min.x <= d.width + 1 && bb.max.z - bb.min.z <= d.depth + 1, 'geometria w gabarycie dekoracji');
+  const racks = gr.filter((f) => /opony/.test(f.dec || ''));
+  assert.equal(racks.length, 0, 'brak stelaża/opon w Garażu');
+  assert.ok(!gr.some((f) => f.dec === 'stojak-opony-sufit'), 'stojak-opony-sufit usunięty');
 });
 
 test('S255c Sypialnia: komoda — ciągły blat (zakryte boki), mimośród na górze, szuflady inset', () => {

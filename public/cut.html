@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, follow">
 <link rel="icon" href="favicon.svg">
 <title>Rozkrój płyt</title>
 <style>
@@ -28,6 +29,18 @@
   table.cuts { border-collapse:collapse; width:100%; font-size:12px; margin-bottom:8px; }
   table.cuts td, table.cuts th { border:1px solid #3a3d47; padding:3px 6px; text-align:left; }
   table.cuts th { background:#2c2f38; color:#9aa0ad; }
+  #remnantssec { margin-top:12px; background:#23252c; border:1px solid #3a3d47; border-radius:6px; padding:10px 12px; }
+  #remnantssec h2 { font-size:14px; margin:0; }
+  .rem-head { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  .rem-summary { color:#9aa0ad; font-size:12px; margin:6px 0; }
+  .rem-row { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; border-top:1px solid #2f323b; padding:6px 0; font-size:12px; }
+  .rem-row.off { opacity:.5; }
+  .rem-row button { padding:3px 8px; font-size:12px; }
+  .rem-add { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0 4px; font-size:12px; }
+  .rem-add input { width:62px; }
+  .rem-add select { max-width:200px; }
+  .sawsteps { font-size:12px; margin:4px 0 10px; padding-left:22px; }
+  .sawsteps li { margin:2px 0; }
 </style>
 </head>
 <body>
@@ -43,12 +56,29 @@
   <button id="gen" data-i18n="cut.gen">Generuj</button>
   <button id="csv">CSV</button>
   <button id="csvlist" data-i18n="cut.csvList">CSV listy cięcia</button>
+  <label><input type="checkbox" id="sawMode"> <span data-i18n="cut.saw.mode">Sterowanie piłą</span></label>
   <button id="cutlist-btn" data-i18n="cut.cutList">Lista cięcia</button>
+  <button id="sawtxt" data-i18n="cut.saw.txt">TXT piła</button>
+  <button id="sawcsv" data-i18n="cut.saw.csv">CSV piła</button>
   <button id="dxf" data-i18n="cut.dxf">DXF</button>
   <button id="print" data-i18n="cut.print">Drukuj</button>
 </header>
 <div id="summary"></div>
 <div id="mode-note"></div>
+<section id="remnantssec">
+  <div class="rem-head"><h2 data-i18n="cut.remnants.title">Magazyn resztek (odpadki)</h2><label><input type="checkbox" id="useRemnants" checked> <span data-i18n="cut.remnants.use">Użyj resztek w rozkroju</span></label></div>
+  <div id="remnants-summary" class="rem-summary"></div>
+  <div class="rem-add">
+    <span data-i18n="cut.remnants.addTitle">Dodaj resztkę ręcznie</span>
+    <select id="rem-mat"></select>
+    <label><span data-i18n="cut.remnants.t">Grubość</span> <input id="rem-t" type="number" value="18" min="1"></label>
+    <label><span data-i18n="cut.remnants.w">Szerokość</span> <input id="rem-w" type="number" value="600" min="1"></label>
+    <label><span data-i18n="cut.remnants.h">Wysokość</span> <input id="rem-h" type="number" value="400" min="1"></label>
+    <button type="button" id="rem-add-btn" data-i18n="cut.remnants.addBtn">Dodaj</button>
+  </div>
+  <div id="rem-add-msg" class="rem-summary"></div>
+  <div id="remnants-list"></div>
+</section>
 <div id="wrap"><canvas id="canvas"></canvas></div>
 <div class="hint" data-i18n="cut.hint">Przeciągnij element, aby go przesunąć (także między arkuszami). Trimmer to odpad formatowania z każdej krawędzi arkusza. Układ i lista cięcia generowane automatycznie.</div>
 <section id="cutlistsec" class="hidden">

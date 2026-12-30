@@ -1,6 +1,9 @@
 import * as store from './store.js';
 import * as i18n from './i18n.js';
+import { refreshSaveStatus } from './save-status.js';
 const $ = store.$;
+// S553: po Nowym/Otworz/Import czysc prezentacje HDRI (?share=) — inaczej zostaje srodowisko HDRI i tryb photo/noc.
+function resetSharePresentation() { try { if (store.hooks && typeof store.hooks.resetSharePresentation === 'function') store.hooks.resetSharePresentation(); } catch (e) { console.warn('[share] reset:', e && e.message); } }
 
 export async function api(path, opts) {
   opts = opts || {};
@@ -58,6 +61,7 @@ export async function saveProject() {
     const body = { name, data: store.serializeProject() };
     if (store.state._serverId) await api('/api/project/' + store.state._serverId, { method: 'PUT', body });
     else { const r = await api('/api/project', { method: 'POST', body }); store.state._serverId = r.id; }
+    try { refreshSaveStatus(); } catch (e) {}
     alert('Zapisano projekt.');
   } catch (err2) { alert('Błąd zapisu: ' + err2.message); }
 }
@@ -82,10 +86,12 @@ export async function openProjects() {
       open.onclick = async () => {
         const r = await api('/api/project/' + p.id);
         store.applyProjectData(r.data); store.state._serverId = p.id; store.setSelectedId(null);
+        resetSharePresentation(); // S553: otwarcie projektu = zwykle oswietlenie (bez HDRI z ?share=)
         store.clearHistory();
         $('overlay-projects').classList.add('hidden');
         store.hooks.afterStateChange();
         store.hooks.afterProjectLoad();
+        try { refreshSaveStatus(); } catch (e) {}
       };
       del.onclick = async () => {
         if (!confirm('Usunąć projekt "' + p.name + '"?')) return;
@@ -103,6 +109,7 @@ export function newProject() {
   store.pushUndo();
   store.resetProjectDefaults();
   store.applyProjectData(store.emptyState());
+  resetSharePresentation(); // S553: Nowy projekt = zwykle oswietlenie (bez HDRI z ?share=)
   store.setSelectedId(null);
   store.hooks.afterStateChange();
   store.hooks.afterProjectLoad();
@@ -126,6 +133,7 @@ export function importProject(file) {
       data.groups = data.groups || [];
       delete data._serverId;
       store.applyProjectData(data); store.setSelectedId(null);
+      resetSharePresentation(); // S553: import projektu = zwykle oswietlenie (bez HDRI z ?share=)
       store.hooks.afterStateChange();
       store.hooks.afterProjectLoad();
     } catch (e) { alert('Nie udało się wczytać pliku: ' + e.message); }

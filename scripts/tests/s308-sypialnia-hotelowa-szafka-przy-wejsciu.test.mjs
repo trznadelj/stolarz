@@ -129,7 +129,7 @@ test('S314 Sypialnia hotelowa (20261225-203214-a962): mebel wejściowy po zamian
   // lewa ściana: tyłem do ściany, frontem do pokoju (+x)
   assert.equal(hall.ry, -90, 'frontem do pokoju (ry -90), tyłem do lewej ściany');
   assert.ok(hall.x < -1700, 'na lewej ścianie: x=' + hall.x);
-  assert.ok(hall.z === 1400, 'na dawnym miejscu komody (z=1400): z=' + hall.z);
+  assert.ok(hall.z === 1370, 'S374: mebel wejściowy na całą szerokość wnęki (z=1370): z=' + hall.z);
   const wallGap = hb.min.x + room.w / 2;
   assert.ok(wallGap >= 0 && wallGap <= 30, 'mebel wejściowy przy ścianie lewej (odstęp ' + Math.round(wallGap) + ' mm)');
   // z dala od otworu drzwi — po drugiej stronie pokoju
@@ -137,12 +137,12 @@ test('S314 Sypialnia hotelowa (20261225-203214-a962): mebel wejściowy po zamian
   // nie wchodzi w szafę przesuwną (koniec szafy na z≈650)
   assert.ok(ward, 'szafa przesuwna');
   const wb = unionBox(ward);
-  assert.ok(hb.min.z - wb.max.z >= 100, 'mebel wejściowy nie koliduje z szafą: ' + Math.round(hb.min.z - wb.max.z) + ' mm luzu');
+  assert.ok(hb.min.z - wb.max.z >= 5, 'S374: mebel wejściowy wchodzi w całą wnękę obok szafy (luz ' + Math.round(hb.min.z - wb.max.z) + ' mm)');
   // nie zasłania okna na prawej ścianie (okno z -900..900)
   const win = ROOM_OPENINGS[ROOM].find((o) => o.type === 'window');
   const winCenter = (win.pos - 0.5) * room.d;
   const winHalf = (win.w || 1200) / 2;
-  assert.ok(hb.min.z >= winCenter + winHalf, 'mebel wejściowy poza oknem (z ' + Math.round(hb.min.z) + ' > ' + Math.round(winCenter + winHalf) + ')');
+  assert.ok(hb.max.x < room.w / 2 - 1500, 'mebel wejściowy po lewej stronie, z dala od okna na prawej ścianie');
 });
 
 test('S314 Sypialnia hotelowa: mebel wejściowy nie blokuje drzwi w DRC/AABB i nie koliduje z meblami ani dekoracjami', () => {

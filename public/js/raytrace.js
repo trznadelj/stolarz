@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { enterRaytraceMode, leaveRaytraceMode } from './materials.js';
 
 let ptMaterial = null;
 let ptRenderer = null;
@@ -231,9 +232,69 @@ let spp = 1; // próbek na klatkę (antyszum: więcej = szybciej wygładza)
 
 export function isActive() { return active; }
 
-export function supported() {
-  const c = document.createElement('canvas');
-  return !!(c.getContext && c.getContext('webgl2'));
+// S521: wykrywanie kontekstu zwracamy przez renderer (jeden kanwa = bez tworzenia dodatkowego kontekstu WebGL,
+// ktory przy wyczerpaniu limitu kontekstow potrafil zwrocic false i pokazac mylny komunikat o braku WebGL2).
+let contextLost = false;
+let ctxWatchEl = null;
+function watchContext(renderer) {
+  try {
+    const el = renderer && renderer.domElement;
+    if (!el || ctxWatchEl === el || typeof el.addEventListener !== 'function') return;
+    ctxWatchEl = el;
+    el.addEventListener('webglcontextlost', () => { contextLost = true; active = false; }, false);
+    el.addEventListener('webglcontextrestored', () => { contextLost = false; }, false);
+  } catch (e) {}
+}
+export function isContextLost() {
+  if (contextLost) return true;
+  try {
+    const gl = lastRenderer && lastRenderer.getContext && lastRenderer.getContext();
+    if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) return true;
+  } catch (e) {}
+  return false;
+}
+export function supported(renderer) {
+  try {
+    if (renderer && renderer.capabilities && typeof renderer.capabilities.isWebGL2 === 'boolean') return renderer.capabilities.isWebGL2;
+    const gl = renderer && renderer.getContext && renderer.getContext();
+    if (gl && typeof gl.isContextLost === 'function' && !gl.isContextLost() && typeof WebGL2RenderingContext !== 'undefined') return gl instanceof WebGL2RenderingContext;
+  } catch (e) {}
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext && c.getContext('webgl2'));
+  } catch (e) { return false; }
+}
+
+// S521: w ray tracingu nie uzywamy map mikrostruktur PBR (normal/ORM/AO/metalness) na materialach sceny —
+// zwalniamy pamiec GPU i upraszczamy materialy pathtracera (zostaje tylko albedo). Przywracane po generowaniu.
+const RT_STRIP_MAPS = ['normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap', 'displacementMap'];
+let strippedMaps = [];
+export function stripMicroMaps(scene) {
+  restoreMicroMaps();
+  const seen = new Set();
+  try {
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m || seen.has(m) || !m.isMeshStandardMaterial) continue;
+        seen.add(m);
+        const maps = {};
+        for (const k of RT_STRIP_MAPS) { if (m[k]) { maps[k] = m[k]; m[k] = null; } }
+        if (Object.keys(maps).length) { try { m.needsUpdate = true; } catch (e) {} strippedMaps.push({ mat: m, maps }); }
+      }
+    });
+  } catch (e) {}
+  return strippedMaps.length;
+}
+export function restoreMicroMaps() {
+  for (const rec of strippedMaps) {
+    for (const k of Object.keys(rec.maps)) rec.mat[k] = rec.maps[k];
+    try { rec.mat.needsUpdate = true; } catch (e) {}
+  }
+  const n = strippedMaps.length;
+  strippedMaps = [];
+  return n;
 }
 
 function camKey(camera) {
@@ -276,7 +337,15 @@ function ensureIndexedGeometries(scene) {
 // (Re)generuje BVH + materiały path-tracera z aktualnej sceny.
 function generate(scene, renderer) {
   ensureIndexedGeometries(scene);
-  const { bvh, textures, materials, lights } = generator.generate(scene, { maxLeafTris: 8 });
+  // S521: pathtracer nie dostaje map normal/ORM/AO — mniejszy pakiet tekstur i brak skoku pamieci w lazienkach.
+  stripMicroMaps(scene);
+  let gen;
+  try {
+    gen = generator.generate(scene, { maxLeafTris: 8 });
+  } finally {
+    restoreMicroMaps();
+  }
+  const { bvh, textures, materials, lights } = gen;
   const geometry = bvh.geometry;
   ptMaterial.bvh.updateFrom(bvh);
   ptMaterial.attributesArray.updateFrom(
@@ -286,7 +355,7 @@ function generate(scene, renderer) {
     geometry.attributes.color,
   );
   ptMaterial.materialIndexAttribute.updateFrom(geometry.attributes.materialIndex);
-  ptMaterial.textures.setTextures(renderer, 2048, 2048, textures);
+  ptMaterial.textures.setTextures(renderer, 1024, 1024, textures);
   ptMaterial.materials.updateFrom(materials, textures);
   ptMaterial.lights.updateFrom(lights);
   if (envEquirectRef) {
@@ -310,7 +379,7 @@ export function shouldRebuild() {
 // korzysta i nie zapisuje dyskowego cache programow Chrome - kolejny start znow kompilowal ~30-40 s.
 // Sync link zapisuje program do cache (kolejne uruchomienia ~2 s), dlatego rozgrzewka jest
 // synchroniczna, a UI dostaje najpierw pomalowany baner #raytrace-status (patrz app.js).
-export function isWarming() { return false; }
+function isWarming() { return false; }
 
 export function rebuild(scene, renderer) {
   if (!active || !loaded) return false;
@@ -329,7 +398,9 @@ export function rebuild(scene, renderer) {
 }
 
 export async function start(scene, camera, renderer, envEquirect) {
-  if (!supported()) return { ok: false, reason: 'no-webgl2' };
+  if (!supported(renderer)) return { ok: false, reason: 'no-webgl2' };
+  watchContext(renderer);
+  if (isContextLost()) return { ok: false, reason: 'context-lost' };
   const token = ++startToken;
   try {
     envEquirectRef = envEquirect;
@@ -359,6 +430,8 @@ export async function start(scene, camera, renderer, envEquirect) {
     // Oddaj sterowanie UI miedzy inicjalizacja a generowaniem sceny (generowanie ~0.3-0.5 s).
     await new Promise((r) => setTimeout(r, 0));
     if (token !== startToken) return { ok: false, reason: 'cancelled' };
+    // S521: na czas ray tracingu zwalniamy mapy mikrostruktur PBR (duze 3-mapy na dekor) — mniej pamieci GPU.
+    enterRaytraceMode();
     // zawsze generuj scenę od nowa — obiekty mogły się zmienić od ostatniego raytrace
     hideHardware(scene);
     scene.updateMatrixWorld(true);
@@ -371,6 +444,10 @@ export async function start(scene, camera, renderer, envEquirect) {
     return { ok: true };
   } catch (e) {
     restoreHardware();
+    restoreMicroMaps();
+    leaveRaytraceMode();
+    const lost = isContextLost();
+    if (lost) return { ok: false, reason: 'context-lost' };
     return { ok: false, reason: 'error', error: String(e && e.message || e) };
   }
 }
@@ -384,6 +461,8 @@ export function stop() {
   active = false;
   dirty = false;
   frameAvgMs = 0; slowStreak = 0; fastStreak = 0; lastFrameWall = 0;
+  restoreMicroMaps();
+  leaveRaytraceMode();
   if (ptRenderer) ptRenderer.reset();
 }
 
@@ -467,6 +546,7 @@ function updateAdaptiveQuality(renderer, dt, now) {
 
 export function renderSample(camera, renderer) {
   if (!active || !ptRenderer || !fsQuad) return false;
+  if (isContextLost()) { active = false; return false; } // S521: po utracie kontekstu nie rysuj pathtracerem
   syncPtSize(renderer);
   const key = camKey(camera);
   if (key !== lastCamKey) {
@@ -507,7 +587,7 @@ export function setDenoiseStrength(v) {
 
 export function getDenoiseStrength() { return denoiseStrength; }
 
-export function getPtSize() {
+function getPtSize() {
   if (!ptRenderer) return null;
   const w = ptRenderer.target.width, h = ptRenderer.target.height;
   const b = lastRenderer ? basePtSize(lastRenderer) : { w, h };
@@ -521,7 +601,7 @@ export function getScale() {
   return Number((((t.width / Math.max(1, b.w)) + (t.height / Math.max(1, b.h))) / 2).toFixed(3));
 }
 
-export function getSamplesPerFrame() { return spp; }
+function getSamplesPerFrame() { return spp; }
 export function getAutoQuality() { return autoQuality; }
 
 export function setAutoQuality(v) {

@@ -5,11 +5,12 @@ import { readFile } from 'node:fs/promises';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
 import { FAST_PIXEL_RATIO, computeFastDpr } from '../../public/js/quality.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => readFile(new URL(p, ROOT), 'utf8');
 const HTML = await read('public/index.html');
-const APP = await read('public/app.js');
+const APP = await readAppSrc();
 const SCENE = await read('public/js/scene.js');
 
 test('S211: opcja Szybki (bez swiatel) w menu renderowania + nazwy PL/EN', () => {
@@ -43,13 +44,13 @@ test('S211: minimalny renderer - shadowMap off, environment null, Ambient + 1 Di
   const s = SCENE.indexOf('function applyFastLook()');
   assert.ok(s > 0);
   const look = SCENE.slice(s, SCENE.indexOf('export function updateGridVisibility()', s));
-  assert.match(look, /scene\.environment = null/);
+  assert.match(look, /scene\.environment = nightFast \? ensureDarkEnvTexture\(\) : null/); // S600: dzien null, noc ciemne env
   assert.match(look, /ambientLight\.visible = true/);
   assert.match(look, /dirLight\.visible = true/);
   assert.match(look, /hemiLight\.visible = false/);
   assert.match(look, /sunLight\.visible = false/);
   assert.match(SCENE, /renderer\.shadowMap\.enabled = false/);
-  assert.match(look, /renderer\.toneMapping = THREE\.NoToneMapping/);
+  assert.match(look, /renderer\.toneMapping = nightFast \? THREE\.ACESFilmicToneMapping : THREE\.NoToneMapping/); // S600: dzien NoToneMapping, noc ACES
   assert.match(look, /ssaoPass\.enabled = false/);
   assert.match(look, /fxaaPass\.enabled = false/);
   // guardy: w trybie Szybkim nie powstaja lampki, LED sufitu (RectAreaLight), swiatlo okien (SpotLight) ani slonce

@@ -18,7 +18,7 @@ export const DEFAULT_SINK_DRAIN_SIDE = 'right';
 export const SINK_COLORS = {
   white: 0xf1efe9,
   beige: 0xe2d4b8,
-  graphite: 0x3f444b
+  graphite: 0x3b3c38 // S381: grafit zlewu wg palety WOW v2 (#3B3C38)
 };
 
 export function normalizeSinkType(v) {

@@ -239,6 +239,7 @@ export function tileSpecFor(band) {
   return {
     bandType: norm.bandType, style: style.id, format: format.id, orient: norm.orient, grout: norm.grout, bond,
     pattern: style.pattern, stone: style.stone || null, color, groutColor: grout.color,
+    zellige: !!b.zellige, // S372: ręcznie szkliwione płytki (zellige) — dodatkowa zmienność szkliwa w teksturze ściany
     tileW, tileH, cols, rows, periodW: tileW * cols, periodH: tileH * rows
   };
 }

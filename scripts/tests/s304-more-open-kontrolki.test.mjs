@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const CSS = fs.readFileSync(new URL('../../public/style.css', import.meta.url), 'utf8');
-const APP = fs.readFileSync(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP = readAppSrc();
 
 test('S304: otwarty arkusz „Więcej narzędzi” chowa kontrolki prezentacji (pill Orbita/Chodzenie, joystick)', () => {
   assert.match(CSS, /body\.more-open #pres-nav[\s\S]*?display:\s*none\s*!important/, 'pill Orbita/Chodzenie ukryty');

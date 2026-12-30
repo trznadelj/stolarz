@@ -286,8 +286,8 @@ test('order-form: index.html ma przycisk (ukryty) w menu Warsztat i modal z pola
   assert.match(btnLine, /class="hidden"/);
   assert.ok(html.includes('data-i18n="order.menu"'));
   // przycisk w grupie Warsztat (S293)
-  const wsStart = html.indexOf('data-fm-view="workshop"');
-  const wsEnd = html.indexOf('data-fm-view="help"');
+  const wsStart = html.indexOf('data-fm-view="production"'); // S547: menu Warsztat -> Produkcja
+  const wsEnd = html.indexOf('<div id="layout">', wsStart);
   assert.ok(btnIdx > wsStart && btnIdx < wsEnd, 'przycisk poza menu Warsztat');
   for (const id of ['overlay-order', 'order-form', 'order-name', 'order-phone', 'order-email', 'order-city', 'order-deadline', 'order-budget', 'order-notes', 'order-consent', 'order-error', 'order-submit', 'order-success', 'order-success-text']) {
     assert.ok(html.includes('id="' + id + '"'), 'brak #' + id);

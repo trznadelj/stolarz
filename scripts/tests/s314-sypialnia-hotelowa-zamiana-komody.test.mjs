@@ -143,7 +143,7 @@ test('S314 Sypialnia hotelowa: komoda stoi przy drzwiach na ścianie frontowej, 
   // słupek (mebel wejściowy) na dawnym miejscu komody — lewa ściana, z=1400
   assert.equal(hall.ry, -90, 'mebel wejściowy frontem do pokoju (ry -90)');
   assert.equal(hall.x, -2050, 'mebel wejściowy na lewej ścianie: x=' + hall.x);
-  assert.equal(hall.z, 1400, 'mebel wejściowy na dawnym miejscu komody: z=' + hall.z);
+  assert.equal(hall.z, 1370, 'S374: mebel wejściowy na całą szerokość wnęki: z=' + hall.z);
   const hb = unionBox(hall);
   const hallGap = hb.min.x + room.w / 2;
   assert.ok(hallGap >= 0 && hallGap <= 30, 'mebel wejściowy przy ścianie lewej (odstęp ' + Math.round(hallGap) + ' mm)');
@@ -152,7 +152,7 @@ test('S314 Sypialnia hotelowa: komoda stoi przy drzwiach na ścianie frontowej, 
 test('S314 Sypialnia hotelowa: dekoracje komody (książki, kwiaty, lampka, obraz) przeniesione razem z komodą', () => {
   const kb = unionBox(komoda);
   const topY = kb.max.y;
-  for (const id of ['ksiazki', 'wazon-kwiaty', 'lampka']) {
+  for (const id of ['oferta-hotelowa', 'galaz-oliwna', 'lampka']) {
     const f = byDec(id).find((d) => d.z > 1500 && d.x > -700 && d.x < 500);
     assert.ok(f, id + ': dekoracja na komodzie przy drzwiach');
     assert.ok(Math.abs(f.y - topY) <= 5, id + ' stoi na blacie komody (y=' + f.y + ', blat=' + Math.round(topY) + ')');
@@ -162,8 +162,8 @@ test('S314 Sypialnia hotelowa: dekoracje komody (książki, kwiaty, lampka, obra
     assert.ok(b.min.y >= topY - 5 && b.min.y <= topY + 10, id + ' na wysokości blatu');
   }
   // kolejność jak na zrzucie: od lewej (patrząc od pokoju) książki, środek kwiaty, z prawej lampka
-  const ksi = byDec('ksiazki').find((d) => d.z > 1500 && d.x > -700 && d.x < 500);
-  const kwi = byDec('wazon-kwiaty').find((d) => d.z > 1500 && d.x > -700 && d.x < 500);
+  const ksi = byDec('oferta-hotelowa').find((d) => d.z > 1500 && d.x > -700 && d.x < 500);
+  const kwi = byDec('galaz-oliwna').find((d) => d.z > 1500 && d.x > -700 && d.x < 500);
   const lam = byDec('lampka').find((d) => d.z > 1500 && d.x > -700 && d.x < 500);
   assert.ok(ksi && kwi && lam && ksi.x > kwi.x && kwi.x > lam.x, 'układ na komodzie: książki–kwiaty–lampka');
   assert.ok(ksi.x - lam.x >= 500, 'dekoracje rozłożone na całej szerokości blatu: ' + Math.round(ksi.x - lam.x) + ' mm');
@@ -212,8 +212,8 @@ test('S314 Sypialnia hotelowa: po zamianie komoda i słupek nie kolidują z mebl
   assert.ok(db.length && db.every(({ b }) => inside(b)), 'biurko w pokoju');
   // akcesoria na blacie biurka w jego obrysie
   const deskMinX = desk.x - (desk.overrides.width || 1400) / 2, deskMaxX = desk.x + (desk.overrides.width || 1400) / 2;
-  for (const id of ['storczyk', 'suszarka-do-wlosow']) {
-    const f = byDec(id)[0];
+  for (const id of ['galaz-oliwna', 'pilot']) {
+    const f = id === 'galaz-oliwna' ? byDec(id).find((d) => Math.abs(d.x - 640) < 250) : byDec(id)[0];
     assert.ok(f && f.x > deskMinX + 20 && f.x < deskMaxX - 20, id + ' na blacie biurka (x=' + (f && f.x) + ')');
     assert.ok(f && f.y >= 750, id + ' na wysokości blatu');
   }

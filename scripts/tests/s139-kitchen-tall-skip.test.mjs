@@ -182,7 +182,10 @@ test('S139: istniejacy uklad z szafka gorna nad slupkiem jest rozsuwany, lodowka
   setup(JSON.parse(JSON.stringify(ROOM_KITCHEN_RUN['Kuchnia'])));
   const ex = kitchen.computeLayout(kitchen.getKitchenRun());
   assert.equal(ex.warnTallOverlap, false);
-  for (const w of ex.wallItems) for (const t of ex.baseItems.filter((b) => b.tall)) {
-    assert.equal(overlaps(w.x0, w.x1, t.x0, t.x1), false, 'przyklad: gorna poza slupkiem');
+  for (const w of ex.wallItems) {
+    if (w.type && w.type.empty) continue; // S719: puste miejsce górne (dawny upperOffset) może zachodzić na słupek
+    for (const t of ex.baseItems.filter((b) => b.tall)) {
+      assert.equal(overlaps(w.x0, w.x1, t.x0, t.x1), false, 'przyklad: gorna poza slupkiem');
+    }
   }
 });

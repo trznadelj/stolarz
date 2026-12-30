@@ -1,14 +1,16 @@
-// appliances.js — geometria dekoracji proceduralnych (AGD, elektryka, meble tapicerowane, warsztat, łazienka itd.).
-// Wydzielone z scene.js: funkcja applianceGroup(el, g) dodaje siatki do grupy THREE.Group.
+// appliances.js — geometria dekoracji proceduralnych (AGD, elektryka, meble tapicerowane, warsztat, łazienka itd.); wydzielone z scene.js.
 import * as THREE from 'three';
+import { addCornerMechanism900 } from './corner-mechanisms-900-3d.js';
+import { buildMetalFrame3D } from './metal-frame-3d.js';
 import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { materialFor } from './materials.js';
 import { styledFrontGroup } from './front-geometry.js'; // S244: fronty shaker w dekoracjach AGD (lodówka do zabudowy)
 import { PAINTING_STYLES, paintingTexture, customImageTexture, fitTextureCover } from './paintings.js';
+import { printTexture, printArtKind } from './print-art.js';
 import { normalizeSinkType, normalizeSinkColor, normalizeSinkDrainSide, SINK_COLORS, SINK_GEOM, sinkTubRect } from './sink-types.js';
 import { faucetTypeById, normalizeFaucetColor, faucetColorById } from './element-catalog.js';
 import { buildCabinetGrille } from './hardware-small.js';
-
+import { buildPilot } from './pilot-model.js'; import { buildWowAppliance } from './wow-ceramics.js'; import { buildWowPackAppliance } from './appliances-wow.js'; // S381/S496: WOW + WOW pack
 // Warianty kolorystyczne zasłon (id → kolor tkaniny).
 export const CURTAIN_COLORS = {
   linen: 0xd9cbb0,
@@ -17,20 +19,17 @@ export const CURTAIN_COLORS = {
   navy: 0x33415c,
   grey: 0x9aa1a8
 };
-// Kolory ram obrazów.
-export const PAINTING_FRAME_COLORS = {
+export const PAINTING_FRAME_COLORS = { // kolory ram obrazów
   wood: { color: 0x6b4a2f, metalness: 0.05, roughness: 0.55 },
   black: { color: 0x1c1c1f, metalness: 0.25, roughness: 0.45 },
   gold: { color: 0xc9a24a, metalness: 0.85, roughness: 0.32 },
   white: { color: 0xece8e0, metalness: 0.02, roughness: 0.6 }
 };
-
 // Osłony okien (rolety/żaluzje): stan otwarcia 0..1 (0 = zamknięte/opuszczone, 1 = podniesione).
 export function clampCover(v) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
 }
-
 // Zasłony: rozsuwanie na boki (a=0 spięte u dołu, a=1 zebrane przy krawędziach karnisza).
 // Siatki połówek są parametryczne (u,v) — przy każdej zmianie a przeliczamy wierzchołki.
 export function applyCurtainParts(parts, open) {
@@ -57,7 +56,6 @@ export function applyCurtainParts(parts, open) {
   }
   for (const b of parts.bands) b.visible = a < 0.4;
 }
-
 export function applyCoverParts(parts, open) {
   if (!parts) return;
   const a = clampCover(open);
@@ -84,7 +82,6 @@ export function applyCoverParts(parts, open) {
     }
   }
 }
-
 // Miękki box (tapicerowane kanapy/fotele): zaokrąglone krawędzie i narożniki (RoundedBox-style).
 // Wymiary gabarytowe (AABB) bez zmian: x w [-w/2, w/2], y w [-h/2, h/2], z w [-d/2, d/2].
 // Promień r (mm): narożniki w planie mają promień ~r, krawędzie góra/dół ~0.55*r.
@@ -119,7 +116,6 @@ export function roundedBoxGeometry(w, h, d, radius = 36, segments = 4) {
   out.computeBoundingSphere();
   return out;
 }
-
 // S277: kosz druciany (2 poziomy w LeMans II / Magic Corner II) — dno, obwód górny, pręty narożne, poprzeczki.
 function addWireBasket(addMesh, mat, cx, cy, cz, bw, bd, bh) {
   const floor = addMesh(new THREE.BoxGeometry(bw, 8, bd), mat, cx, cy - bh / 2 + 4, cz);
@@ -134,9 +130,24 @@ function addWireBasket(addMesh, mat, cx, cy, cz, bw, bd, bh) {
   return floor;
 }
 
+// Wspolny dodawacz siatek (cien + odbior cieni) dla dekoracji proceduralnych.
+function meshAdder(g) {
+  return (geom, m, x, y, z) => {
+    const mm = new THREE.Mesh(geom, m);
+    mm.position.set(x, y, z);
+    mm.castShadow = true; mm.receiveShadow = true;
+    g.add(mm);
+    return mm;
+  };
+}
+
 // Sprzęt AGD (dekoracje proceduralne): płyta indukcyjna, zlew, lodówka.
 export function applianceGroup(el, g) {
   let coverParts = null;
+  const addM = meshAdder(g);
+  // Wspolne materialy koszy/slupkow (cargo, karuzela, LeMans, Magic Corner).
+  const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
   const mk = (bw, bh, bd, mat, x, y, z) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mat);
     m.position.set(x, y, z);
@@ -153,10 +164,10 @@ export function applianceGroup(el, g) {
   };
   const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.35 });
   const darkSteel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.8, roughness: 0.4 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x101114, metalness: 0.3, roughness: 0.12 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b0c0e, metalness: 0.55, roughness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.35 }); // S385: ciemne szkło z odbiciem
   const burner = new THREE.MeshStandardMaterial({ color: 0x1a1c20, metalness: 0.2, roughness: 0.4 });
   const white = new THREE.MeshStandardMaterial({ color: 0xe9ebee, metalness: 0.1, roughness: 0.5 });
-  const w = el.width, d = el.depth, h = el.height;
+  const w = el.width, d = el.depth, h = el.height; if (buildWowPackAppliance(el, g)) return; // S496: WOW pack
   if (el.appliance === 'column') {
     // S239: słup konstrukcyjny — obudowa od podłogi (y=0) do sufitu (y=h), z cokołem i gzymsem.
     const colHex = (typeof el.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(el.color)) ? el.color : '#e9e3d6';
@@ -192,7 +203,8 @@ export function applianceGroup(el, g) {
     const under = sType === 'undermount';
     const rimW = ceramic ? SINK_GEOM.rimWceramic : SINK_GEOM.rimW;
     const rimH = under ? 0 : (ceramic ? SINK_GEOM.rimHceramic : SINK_GEOM.rimH);
-    const basinDepth = ceramic ? SINK_GEOM.basinDepthCeramic : SINK_GEOM.basinDepth;
+    // S422: opcjonalna głębokość misy (płytka umywalka łazienkowa), domyślnie wg rodzaju zlewu.
+    const basinDepth = Math.max(60, Math.min(260, Number(el.basinDepth) || (ceramic ? SINK_GEOM.basinDepthCeramic : SINK_GEOM.basinDepth)));
     const colHex = SINK_COLORS[normalizeSinkColor(el.sinkColor)];
     const rimMat = ceramic
       ? new THREE.MeshStandardMaterial({ color: colHex, metalness: 0.04, roughness: 0.32 })
@@ -319,8 +331,10 @@ export function applianceGroup(el, g) {
     // lodówka wolnostojąca: korpus + linia mroźnik/chłodziarka + uchwyty
     g.add(mk(w, h, d, white, 0, h / 2, 0));
     g.add(mk(w - 2, 4, 6, darkSteel, 0, h * 0.38, d / 2)); // podział
+    // S348: strona uchwytow wg el.hingeSide - 'left' = zawiasy po lewej, uchwyty po prawej
+    const handleX = el.hingeSide === 'left' ? w / 2 - 50 : -w / 2 + 50;
     for (const sy of [h * 0.62, h * 0.2]) {
-      g.add(cyl(8, h * 0.18, darkSteel, -w / 2 + 50, sy, d / 2 + 10, 'y'));
+      g.add(cyl(8, h * 0.18, darkSteel, handleX, sy, d / 2 + 10, 'y'));
     }
   } else if (el.appliance === 'hood') {
     // okap (wyciąg) nad kuchnią: komin do sufitu + korpus + panel filtrów
@@ -446,7 +460,8 @@ export function applianceGroup(el, g) {
     // pionowy podział ramki na dwa moduły (cień wpuszczony w lico)
     addPart(mk(3, frameH - 14, Math.max(2, frameD * 0.6), shade, 0, cy, faceZ - frameD * 0.15), 'divider');
     const halfW = frameW / 2;
-    const sx = -halfW / 2, wx = halfW / 2;
+    // S373: flipX odwraca moduly (pstryczek po stronie lozka, gniazdko dalej)
+    const sx = el.flipX ? halfW / 2 : -halfW / 2, wx = el.flipX ? -halfW / 2 : halfW / 2;
     // -- moduł gniazdka (lewy): studzienka, pierścień, 2 otwory i bolec uziemienia (typ E)
     const wellR = Math.max(9, Math.min(halfW - 16, frameH - 16) * 0.33);
     addPart(cyl(wellR + 1.3, 0.9, shade, sx, cy, faceZ + 0.45, 'z'), 'well');
@@ -666,8 +681,8 @@ export function applianceGroup(el, g) {
     const bodyD = isArm ? Math.max(620, Math.min(d || 900, 900) * 0.90) : d;
     if (isArm) {
       const hs = Math.max(0.72, Math.min(1.08, (Number(h) || 850) / 850));
-      const fabric = new THREE.MeshStandardMaterial({ color: 0x8e897f, roughness: 0.96, metalness: 0.0 });
-      const fabricDark = new THREE.MeshStandardMaterial({ color: 0x777268, roughness: 0.96, metalness: 0.0 });
+      const armBase = (typeof el.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(el.color)) ? new THREE.Color(el.color) : new THREE.Color(0x8e897f); // S374: kolor tkaniny
+      const fabric = new THREE.MeshStandardMaterial({ color: armBase, roughness: 0.96, metalness: 0.0 }), fabricDark = new THREE.MeshStandardMaterial({ color: armBase.clone().multiplyScalar(0.88), roughness: 0.96, metalness: 0.0 });
       const accent = new THREE.MeshStandardMaterial({ color: 0xc09a6b, roughness: 0.94, metalness: 0.0 });
       const woodLeg = new THREE.MeshStandardMaterial({ color: 0x4a3527, roughness: 0.5, metalness: 0.05 });
       const rbox = (bw, bh, bd, r, mat, x, y, z, rx) => {
@@ -746,13 +761,14 @@ export function applianceGroup(el, g) {
       const cd = bodyD - backD - 10;
       for (let i = 0; i < nSeats; i++) {
         const cx = -innerW / 2 + 10 + cw / 2 + i * (cw + gap);
-        g.add(rbox(cw, seatH, cd, 62, fabric, cx, legH + baseH + seatH / 2, backD / 2 + 10 + cd / 2));
+        g.add(rbox(cw, seatH, cd, 62, fabric, cx, legH + baseH + seatH / 2, backD / 2 + 10)); // S462: siedzisko w obrysie bazy (byśmy nie wysuwali go o cd/2 = ~365 mm przed sofę)
         g.add(rbox(cw, 330, 150, 60, fabric, cx, seatTop + 160, -bodyD / 2 + backD + 70));
       }
       if (nSeats > 1) {
         g.add(rbox(250, 250, 88, 58, new THREE.MeshStandardMaterial({ color: 0xd9cfc0, roughness: 0.95 }), -innerW / 2 + armW * 0.4, seatTop + 140, -bodyD / 2 + backD + 160));
-        g.add(rbox(250, 250, 88, 58, new THREE.MeshStandardMaterial({ color: 0x5d6470, roughness: 0.95 }), innerW / 2 - armW * 0.4, seatTop + 140, -bodyD / 2 + backD + 160));
+        g.add(rbox(250, 250, 88, 58, new THREE.MeshStandardMaterial({ color: 0x7f8a6a, roughness: 0.95 }) /* S421: poduszka w stonowanej sadze/oliwce zamiast błękitu */, innerW / 2 - armW * 0.4, seatTop + 140, -bodyD / 2 + backD + 160));
       }
+    const throwMat = new THREE.MeshStandardMaterial({ color: 0x4f5b45, roughness: 0.97 }), throwDark = new THREE.MeshStandardMaterial({ color: 0x3f4a37, roughness: 0.97 }), tLen = Math.min(bodyD * 0.55, 560), tZ = bodyD * 0.06, aTop = legH + armH, hO = Math.min(390, armH - 90), hI = Math.min(300, armH - 130); g.add(rbox(armW + 32, 26, tLen, 11, throwMat, w / 2 - armW / 2, aTop + 15.5, tZ)); g.add(rbox(26, hO, tLen, 11, throwDark, w / 2 + 14.5, aTop - hO / 2 + 8, tZ)); g.add(rbox(26, hI, tLen, 11, throwMat, w / 2 - armW - 14.5, aTop - hI / 2 + 8, tZ)); // S523: pled oliwkowy 1.5 mm poza licami podłokietnika (był współpłaszczyznowy — z-fighting „ręcznik na kanapie”; S421: pled oliwkowy na prawym podłokietniku) // S421: pled oliwkowy na prawym podłokietniku kanapy (ecru/oliwka)
     }
   } else if (el.appliance === 'toilet' || el.appliance === 'washer' || el.appliance === 'dryer' || el.appliance === 'mirror') {
     const cer = white;
@@ -788,7 +804,7 @@ export function applianceGroup(el, g) {
       g.add(mk(20, 120, 22, steel, 150, h * 0.43, d / 2 + 26)); // uchwyt
     } else {
       // Lustro w ramie (na ścianę)
-      const mirrorMat = new THREE.MeshPhysicalMaterial({ color: 0xe6edf3, metalness: 0.92, roughness: 0.04, envMapIntensity: 1.0 });
+      const mirrorMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.92, roughness: 0.02, envMapIntensity: 1.2 }); // S373: czyste lustro
       mirrorMat.userData.isMirror = true; // S275: refleks wnetrza przez CubeCamera (scene.js)
       const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.3 });
       g.add(mk(w, h, 10, frameMat, 0, h / 2, 0));
@@ -798,13 +814,13 @@ export function applianceGroup(el, g) {
     // Piekarnik do zabudowy (60 cm): korpus w szafce, front szklano-stalowy, uchwyt poziomy, panel sterowania
     const ovW = w, ovH = h, ovD = d;
     const front = new THREE.MeshStandardMaterial({ color: 0x23262b, metalness: 0.55, roughness: 0.3 });
-    const glassDoor = new THREE.MeshStandardMaterial({ color: 0x0f1114, metalness: 0.4, roughness: 0.12 });
+    const glassDoor = new THREE.MeshPhysicalMaterial({ color: 0x0a0b0d, metalness: 0.5, roughness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 1.4 }); // S385: szkło piekarnika z odbiciem
     g.add(mk(ovW - 6, ovH - 4, ovD * 0.92, darkSteel, 0, ovH / 2, -ovD * 0.48)); // korpus wpuszczony w szafkę
     g.add(mk(ovW, ovH, 16, front, 0, ovH / 2, -8)); // panel frontowy (z -16..0)
     g.add(mk(ovW - 70, ovH * 0.56, 6, glassDoor, 0, ovH * 0.44, 0)); // szyba drzwi
     g.add(mk(ovW - 46, 18, 26, steel, 0, ovH * 0.86, 14)); // uchwyt poziomy
     g.add(mk(ovW - 70, 56, 5, front, 0, ovH * 0.08 + 42, 2)); // panel sterowania
-    g.add(mk(72, 22, 4, glassDoor, ovW / 2 - 120, ovH * 0.08 + 42, 5)); // wyświetlacz
+    g.add(mk(72, 22, 4, new THREE.MeshStandardMaterial({ color: 0x1b1e22, emissive: 0xa8703c, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.3 }), ovW / 2 - 120, ovH * 0.08 + 42, 5)); // S385: delikatny display (ciepły) 
     for (const kx of [ovW / 2 - 60, ovW / 2 - 28]) g.add(cyl(11, 10, darkSteel, kx, ovH * 0.08 + 42, 7, 'z'));
   } else if (el.appliance === 'hanger-rail') {
     // metalowy drążek na wieszaki (walec wzdłuż osi X) + pierścienie mocujące na końcach
@@ -943,7 +959,7 @@ export function applianceGroup(el, g) {
     RB(10, 54, 8, 3, metal, 86, 166, -38);
   } else if (el.appliance === 'toolbox') {
     // Skrzynka narzędziowa (metalowa, z uchwytem i klamrami)
-    const red = new THREE.MeshStandardMaterial({ color: 0xb33a2e, roughness: 0.45, metalness: 0.3 });
+    const red = new THREE.MeshStandardMaterial({ color: 0x3f464e, roughness: 0.45, metalness: 0.3 }); // S373: graphite toolbox (spójny garaż)
     const dark = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.6 });
     const met = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0.85, roughness: 0.3 });
     const bw = w - 60, bh = h - 70, bd = d - 60;
@@ -954,15 +970,15 @@ export function applianceGroup(el, g) {
     for (const sx of [-1, 1]) g.add(mk(26, 22, 12, met, sx * (bw / 2 - 40), bh * 0.62, bd / 2 + 7));
   } else if (el.appliance === 'doormat') {
     // Dywanik / wycieraczka (płaska)
-    const c1 = new THREE.MeshStandardMaterial({ color: 0x4b4f56, roughness: 0.95 });
-    const c2 = new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: 0.95 });
+    const c1 = new THREE.MeshStandardMaterial({ color: 0xd9cebc, roughness: 0.95 }); // S421: wycieraczka z lnu
+    const c2 = new THREE.MeshStandardMaterial({ color: 0xbfb29b, roughness: 0.95 });
     g.add(mk(w - 16, h * 0.7, d - 16, c2, 0, h * 0.35, 0));
     g.add(mk(w - 90, h * 0.8, d - 90, c1, 0, h * 0.4, 0));
   } else if (el.appliance === 'runner') {
     // Bieżnik / obrusik na blacie: różowy prostokąt tkaniny + delikatne frędzle na krótszych krawędziach (płasko, dół w y=0)
-    const linen = new THREE.MeshStandardMaterial({ color: 0xe6a0b4, roughness: 0.95, metalness: 0.0 });
-    const hem = new THREE.MeshStandardMaterial({ color: 0xcf8499, roughness: 0.95, metalness: 0.0 });
-    const fringe = new THREE.MeshStandardMaterial({ color: 0xf7e4ea, roughness: 0.95, metalness: 0.0 });
+    const runnerCol = new THREE.Color(el.color || 0xe6a0b4); // S372: kolor tkaniny z el.color (domyślnie różowy bez zmian)
+    const linen = new THREE.MeshStandardMaterial({ color: runnerCol, roughness: 0.95, metalness: 0.0 });
+    const hem = new THREE.MeshStandardMaterial({ color: runnerCol.clone().multiplyScalar(0.86), roughness: 0.95, metalness: 0.0 }); const fringe = new THREE.MeshStandardMaterial({ color: runnerCol.clone().lerp(new THREE.Color(0xffffff), 0.45), roughness: 0.95, metalness: 0.0 });
     const th = Math.max(3, Math.min(5, h * 0.5)); // grubość tkaniny
     const fr = Math.min(60, w * 0.06); // długość frędzli
     const cw = Math.max(40, w - 2 * fr);
@@ -1001,8 +1017,8 @@ export function applianceGroup(el, g) {
     g.add(mk(10, 10, 4, new THREE.MeshStandardMaterial({ color: 0x66d17a, emissive: 0x2f8f45 }), w / 2 - 30, standH + 22, 16));
   } else if (el.appliance === 'toolcart') {
     // Kontener warsztatowy na kołach: korpus, 4 szuflady z uchwytami, kółka skrętne
-    const red = new THREE.MeshStandardMaterial({ color: 0xb33a2e, roughness: 0.45, metalness: 0.25 });
-    const redDark = new THREE.MeshStandardMaterial({ color: 0x8f2c22, roughness: 0.45, metalness: 0.25 });
+    const red = new THREE.MeshStandardMaterial({ color: 0x40474f, roughness: 0.45, metalness: 0.25 }); // S373: graphite toolcart
+    const redDark = new THREE.MeshStandardMaterial({ color: 0x2f353c, roughness: 0.45, metalness: 0.25 });
     const castor = new THREE.MeshStandardMaterial({ color: 0x1f2124, roughness: 0.7 });
     const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0.85, roughness: 0.3 });
     const wr = 46, legH = 2 * wr + 14;
@@ -1027,8 +1043,8 @@ export function applianceGroup(el, g) {
     const board = new THREE.MeshStandardMaterial({ color: 0x202327, roughness: 0.82, metalness: 0.15 });
     const boardEdge = new THREE.MeshStandardMaterial({ color: 0x33383e, roughness: 0.55, metalness: 0.4 });
     const holeM = new THREE.MeshStandardMaterial({ color: 0x040506, roughness: 0.95, metalness: 0.0 });
-    const redT = new THREE.MeshStandardMaterial({ color: 0xc0392b, roughness: 0.5, metalness: 0.15 }); // czerwone akcesoria/wieszaki
-    const redDarkT = new THREE.MeshStandardMaterial({ color: 0x8e241c, roughness: 0.55, metalness: 0.15 });
+    const redT = new THREE.MeshStandardMaterial({ color: 0xb5342a, roughness: 0.5, metalness: 0.25 }); // S409: akcesoria/wieszaki czerwone (uwaga 20261227-134008-9311), narzędzia stalowe
+    const redDarkT = new THREE.MeshStandardMaterial({ color: 0x8a221b, roughness: 0.55, metalness: 0.25 });
     const steelT = new THREE.MeshStandardMaterial({ color: 0xaab0b6, metalness: 0.85, roughness: 0.3 });
     const darkT = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.6 });
     const bw = w, bh = h, bt = Math.max(14, d - 8);
@@ -1117,7 +1133,8 @@ export function applianceGroup(el, g) {
   } else if (el.appliance === 'mirrorcab') {
     // Szafka łazienkowa z lustrem: korpus + 2 lustrzane fronty + uchwyty (na ścianę, przód +Z)
     const body = new THREE.MeshStandardMaterial({ color: 0xf2f3f2, roughness: 0.4, metalness: 0.05 });
-    const mirrorM = new THREE.MeshPhysicalMaterial({ color: 0xdfe6ec, metalness: 1.0, roughness: 0.05, envMapIntensity: 1.8 });
+    const mirrorM = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.92, roughness: 0.02, envMapIntensity: 1.2 }); // S373: czyste lustro
+    mirrorM.userData.isMirror = true; // S373: szafka-lustro w Lazience odbija wnetrze jak pozostale lustra
     const w2 = w, h2 = h, d2 = d;
     g.add(mk(w2, h2, Math.max(20, d2 - 24), body, 0, h2 / 2, -12));
     const fw = (w2 - 10) / 2, fh = h2 - 24;
@@ -1285,17 +1302,17 @@ export function applianceGroup(el, g) {
     const dpiZ = -D * 0.055, dpiH = 2.0;
     const dpi = addM(new THREE.Mesh(roundedBoxGeometry(Math.max(6, W * 0.12), dpiH, Math.max(8, D * 0.09), 2, 1), topMat));
     dpi.position.set(0, surfY(0, dpiZ) + dpiH * 0.25, dpiZ);
+  } else if (el.appliance === 'pilot') {
+    buildPilot(el, g, roundedBoxGeometry, cyl);
   } else if (el.appliance === 'hoodbuilt') {
-    // Okap podszafkowy (montowany pod szafką wiszącą): płaski korpus, panel filtrujący, pasek sterowania
-    const bodyM = new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.85, roughness: 0.35 });
-    const dkM = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.6, metalness: 0.2 });
-    const grM = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.8, roughness: 0.4 });
-    // S199: okap podszafkowy ~62 mm (było 130 mm) - smukły, jak w szafkach pod okap 700 mm.
-    const hh = Math.min(h, 64);
-    g.add(mk(w, hh * 0.72, d, bodyM, 0, hh * 0.64, 0));
-    g.add(mk(w - 20, 8, d * 0.82, dkM, 0, hh * 0.22, 0)); // panel filtrujący od spodu
-    for (let i = 0; i < 4; i++) g.add(mk(w - 60, 3, 6, grM, 0, hh * 0.22 - 5, -d * 0.28 + i * (d * 0.19)));
-    g.add(mk(w * 0.3, 10, 7, dkM, w * 0.28, hh * 0.62, d / 2 + 3)); // pasek sterowania z przodu
+    // S199: okap podszafkowy ~62 mm — S610: do zabudowy, korpus schowany za frontem szafki; od dołu widać tylko pochłaniacz z siatką filtrów i lampki (bez rury/tunelu).
+    const bodyM = new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.85, roughness: 0.35 }), dkM = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.6, metalness: 0.2 }), grM = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.8, roughness: 0.4 }), lampM = new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffe6b0, emissiveIntensity: 0.35, roughness: 0.5 });
+    const hh = Math.min(h, 64), bodyD = Math.max(120, d - 50), zc = -10;
+    g.add(mk(w, hh * 0.74, bodyD, bodyM, 0, hh * 0.63, zc)); g.add(mk(w - 16, 5, bodyD - 10, dkM, 0, hh * 0.17, zc));
+    const nBars = 6, bw = (w - 60) / nBars - 6;
+    for (let i = 0; i < nBars; i++) g.add(mk(bw, 3, bodyD - 40, grM, -w / 2 + 30 + (i + 0.5) * ((w - 60) / nBars), hh * 0.17 - 4, zc));
+    for (const sx of [-1, 1]) g.add(mk(40, 3, 40, lampM, sx * (w / 2 - 55), hh * 0.14, zc + bodyD * 0.22));
+    g.add(mk(Math.min(220, w * 0.35), 3, 10, dkM, 0, hh * 0.12, zc + bodyD / 2 - 22));
   } else if (el.appliance === 'hood-island') {
     // S236: okap wyspowy (sufitowy) — korpus z filtrem, komin do sufitu i 4 linki montażowe.
     const bodyM = new THREE.MeshStandardMaterial({ color: 0xc9ced3, metalness: 0.85, roughness: 0.3 });
@@ -1422,155 +1439,62 @@ export function applianceGroup(el, g) {
   } else if (el.appliance === 'cargo-basket') {
     // Kosz druciany systemu cargo (wysuwany z frontem): pręty narożne, obwody góra/dół, dno z poprzeczek.
     // S157: Maxima (cargoTiers=2) — pośredni obwód z poprzeczkami (2 poziomy kosza).
-    const bar = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
     const tb = 8, hw2 = w / 2, hh2 = h / 2, hd2 = d / 2;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(mk(tb, h, tb, bar, sx * hw2, 0, sz * hd2));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(mk(tb, h, tb, wireMat, sx * hw2, 0, sz * hd2));
     const tiers = Math.max(1, Math.min(3, Math.round(Number(el.cargoTiers) || 1)));
     const frameCount = tiers <= 1 ? 2 : tiers + 1;
     const frameYs = [];
     for (let ti = 0; ti < frameCount; ti++) frameYs.push(-hh2 + tb / 2 + (ti * (h - tb)) / Math.max(1, frameCount - 1));
     frameYs.forEach((yy) => {
-      g.add(mk(w, tb, tb, bar, 0, yy, -hd2)); g.add(mk(w, tb, tb, bar, 0, yy, hd2));
-      g.add(mk(tb, tb, d, bar, -hw2, yy, 0)); g.add(mk(tb, tb, d, bar, hw2, yy, 0));
-      for (let i = 1; i <= 5; i++) g.add(mk(w, 6, 6, bar, 0, yy, -hd2 + (d * i) / 6));
+      g.add(mk(w, tb, tb, wireMat, 0, yy, -hd2)); g.add(mk(w, tb, tb, wireMat, 0, yy, hd2));
+      g.add(mk(tb, tb, d, wireMat, -hw2, yy, 0)); g.add(mk(tb, tb, d, wireMat, hw2, yy, 0));
+      for (let i = 1; i <= 5; i++) g.add(mk(w, 6, 6, wireMat, 0, yy, -hd2 + (d * i) / 6));
     });
-    for (let i = 1; i <= 4; i++) { const x = -hw2 + (w * i) / 5; g.add(mk(5, h, 5, bar, x, 0, hd2)); g.add(mk(5, h, 5, bar, x, 0, -hd2)); }
-  } else if (el.appliance === 'carousel') {
-    // S233: karuzela 3/4 (IKEA METOD 128×68) — słupek centralny + 2 półki obrotowe (3/4 koła) z koszami.
-    // Oś obrotu = słupek (origin elementu); animacja w scenie obraca półki wraz z otwieraniem drzwi.
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
-    const trayMat = new THREE.MeshStandardMaterial({ color: 0xd8dce1, metalness: 0.35, roughness: 0.42 });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
-    const addMesh = (geom, m, x, y, z) => { const mm = new THREE.Mesh(geom, m); mm.position.set(x, y, z); mm.castShadow = true; mm.receiveShadow = true; g.add(mm); return mm; };
-    const r = Math.max(140, Math.min(w, d) / 2 - 4);
-    const hh = Math.max(120, h);
-    const post = addMesh(new THREE.CylinderGeometry(22, 22, hh, 20), postMat, 0, 0, 0);
-    post.userData.carouselPost = true; post.userData.isHardware = true;
-    const ys = [-hh * 0.27, hh * 0.27];
-    ys.forEach((yy, ti) => {
-      // półka obrotowa 3/4 koła + obwód druciany
-      const disc = addMesh(new THREE.CylinderGeometry(r, r, 14, 40, 1, false, 0, Math.PI * 1.5), trayMat, 0, yy, 0);
-      disc.userData.carouselTray = ti + 1;
-      const rim = addMesh(new THREE.TorusGeometry(r, 7, 8, 40, Math.PI * 1.5), wireMat, 0, yy + 8, 0);
-      rim.rotation.set(Math.PI / 2, 0, -Math.PI);
-      // kosze na obrotowej półce (3 na poziom; w obrębie 3/4 koła)
-      for (let bi = 0; bi < 3; bi++) {
-        const a = (0.28 + bi * 0.5) * Math.PI;
-        const bx = r * 0.52 * Math.sin(a), bz = r * 0.52 * Math.cos(a);
-        const bk = addMesh(new THREE.CylinderGeometry(r * 0.28, r * 0.25, 105, 18, 1, true), wireMat, bx, yy + 65, bz);
-        bk.userData.carouselBasket = bi + 1 + ti * 3;
-        addMesh(new THREE.CylinderGeometry(r * 0.28, r * 0.28, 8, 18), trayMat, bx, yy + 12, bz);
-      }
-    });
-  } else if (el.appliance === 'lemans') {
-    // S233: Blum LeMans — 2 kosze łyżkowe na ramionach obracających się ze skrzydłem (oś = zawias drzwi).
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
-    const addMesh = (geom, m, x, y, z) => { const mm = new THREE.Mesh(geom, m); mm.position.set(x, y, z); mm.castShadow = true; mm.receiveShadow = true; g.add(mm); return mm; };
-    const hh = Math.max(200, h), bw = Math.max(180, w - 20), bd = Math.max(180, d - 20);
-    const post = addMesh(new THREE.CylinderGeometry(16, 16, hh, 18), postMat, 0, 0, 0);
-    post.userData.lemansPost = true; post.userData.isHardware = true;
-    const levels = [-hh * 0.25, hh * 0.25];
-    levels.forEach((yy, li) => {
-      const bx = bw * 0.5 + 26, bz = -(bd / 2 + 34);
-      // ramię obrotowe od słupka do kosza (2 poziomy)
-      addMesh(new THREE.BoxGeometry(bx, 18, 24), postMat, bx / 2, yy - 58, bz + bd / 2 - 8);
-      addMesh(new THREE.BoxGeometry(18, 18, Math.abs(bz) + bd / 2), postMat, 24, yy - 58, bz / 2);
-      // kosz łyżkowy (druciany): dno, obwód górny, pręty narożne, poprzeczki dna
-      const floor = addMesh(new THREE.BoxGeometry(bw, 8, bd), wireMat, bx, yy - 44, bz);
-      floor.userData.lemansBasket = li + 1;
-      addMesh(new THREE.BoxGeometry(bw, 10, 10), wireMat, bx, yy + 44, bz - bd / 2 + 5);
-      addMesh(new THREE.BoxGeometry(bw, 10, 10), wireMat, bx, yy + 44, bz + bd / 2 - 5);
-      addMesh(new THREE.BoxGeometry(10, 10, bd), wireMat, bx - bw / 2 + 5, yy + 44, bz);
-      addMesh(new THREE.BoxGeometry(10, 10, bd), wireMat, bx + bw / 2 - 5, yy + 44, bz);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) addMesh(new THREE.BoxGeometry(10, 88, 10), wireMat, bx + sx * (bw / 2 - 5), yy, bz + sz * (bd / 2 - 5));
-      for (let i = 1; i <= 2; i++) addMesh(new THREE.BoxGeometry(8, 8, bd - 10), wireMat, bx - bw / 2 + (bw * i) / 3, yy - 39, bz);
-    });
-  } else if (el.appliance === 'magic-corner') {
-    // S233: Magic corner — tylny kosz na obrotowym ramieniu (obraca się wraz z drzwiami).
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
-    const addMesh = (geom, m, x, y, z) => { const mm = new THREE.Mesh(geom, m); mm.position.set(x, y, z); mm.castShadow = true; mm.receiveShadow = true; g.add(mm); return mm; };
-    const hh = Math.max(200, h), bw = Math.max(180, w - 20), bd = Math.max(180, d - 20);
-    const post = addMesh(new THREE.CylinderGeometry(16, 16, hh, 18), postMat, 0, 0, 0);
-    post.userData.magicPost = true; post.userData.isHardware = true;
-    const bx = bw * 0.5 + 24, bz = -(bd / 2 + 30);
-    addMesh(new THREE.BoxGeometry(bx, 18, 24), postMat, bx / 2, -hh / 2 + 36, bz + bd / 2 - 8);
-    addMesh(new THREE.BoxGeometry(18, 18, Math.abs(bz) + bd / 2), postMat, 24, -hh / 2 + 36, bz / 2);
-    const floor = addMesh(new THREE.BoxGeometry(bw, 8, bd), wireMat, bx, -hh / 2 + 46, bz);
-    floor.userData.magicBasket = 1;
-    const topY = hh / 2 - 60;
-    addMesh(new THREE.BoxGeometry(bw, 10, 10), wireMat, bx, topY, bz - bd / 2 + 5);
-    addMesh(new THREE.BoxGeometry(bw, 10, 10), wireMat, bx, topY, bz + bd / 2 - 5);
-    addMesh(new THREE.BoxGeometry(10, 10, bd), wireMat, bx - bw / 2 + 5, topY, bz);
-    addMesh(new THREE.BoxGeometry(10, 10, bd), wireMat, bx + bw / 2 - 5, topY, bz);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) addMesh(new THREE.BoxGeometry(10, Math.max(60, topY + hh / 2 - 50), 10), wireMat, bx + sx * (bw / 2 - 5), (topY - hh / 2 + 50) / 2, bz + sz * (bd / 2 - 5));
-    for (let i = 1; i <= 3; i++) addMesh(new THREE.BoxGeometry(8, 8, bd - 10), wireMat, bx - bw / 2 + (bw * i) / 4, -hh / 2 + 51, bz);
-  } else if (el.appliance === 'magic-front') {
-    // S233: Magic corner — przedni kosz wysuwany (jedzie z otwieraniem drzwi, jak front pullout).
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
-    const addMesh = (geom, m, x, y, z) => { const mm = new THREE.Mesh(geom, m); mm.position.set(x, y, z); mm.castShadow = true; mm.receiveShadow = true; g.add(mm); return mm; };
-    const hh = Math.max(160, h), bw = Math.max(160, w - 16), bd = Math.max(160, d - 16);
-    const cz = -(bd / 2 + 22); // tuż za skrzydłem drzwi
-    const floor = addMesh(new THREE.BoxGeometry(bw, 8, bd), wireMat, 0, -hh / 2 + 12, cz);
-    floor.userData.magicBasket = 2;
-    const topY = hh / 2 - 26;
-    addMesh(new THREE.BoxGeometry(bw, 10, 10), wireMat, 0, topY, cz - bd / 2 + 5);
-    addMesh(new THREE.BoxGeometry(bw, 10, 10), wireMat, 0, topY, cz + bd / 2 - 5);
-    addMesh(new THREE.BoxGeometry(10, 10, bd), wireMat, -bw / 2 + 5, topY, cz);
-    addMesh(new THREE.BoxGeometry(10, 10, bd), wireMat, bw / 2 - 5, topY, cz);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) addMesh(new THREE.BoxGeometry(10, Math.max(60, hh - 44), 10), wireMat, sx * (bw / 2 - 5), (topY + (-hh / 2 + 12)) / 2, cz + sz * (bd / 2 - 5));
-    for (let i = 1; i <= 2; i++) addMesh(new THREE.BoxGeometry(8, 8, bd - 10), wireMat, -bw / 2 + (bw * i) / 3, -hh / 2 + 17, cz);
+    for (let i = 1; i <= 4; i++) { const x = -hw2 + (w * i) / 5; g.add(mk(5, h, 5, wireMat, x, 0, hd2)); g.add(mk(5, h, 5, wireMat, x, 0, -hd2)); }
+  } else if (el.appliance === 'carousel' || el.appliance === 'lemans' || el.appliance === 'magic-corner' || el.appliance === 'magic-front') {
+    addCornerMechanism900(g, el, { addM, wireMat, postMat, w, h, d });
   } else if (el.appliance === 'lemans2') {
     // S277: LeMans II (Blum) — 2 poziomy koszy na ramionach; 2 osie: obrót ~90° wokół słupka (origin) + wysuw teleskopowy (mechTravel).
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
-    const addMesh = (geom, m, x, y, z) => { const mm = new THREE.Mesh(geom, m); mm.position.set(x, y, z); mm.castShadow = true; mm.receiveShadow = true; g.add(mm); return mm; };
     const hh = Math.max(200, h), bw = Math.max(200, w), bd = Math.max(200, d);
     const sideSign = el.mechHingeSide === 'right' ? -1 : 1; // kosze zamknięte po stronie narożnika
     const ox = sideSign * 420, oz = 70; // środek kosza względem słupka (obrót ~90° przenosi kosz w strefę skrzydła)
-    const post = addMesh(new THREE.CylinderGeometry(18, 18, hh, 20), postMat, 0, 0, 0);
+    const post = addM(new THREE.CylinderGeometry(18, 18, hh, 20), postMat, 0, 0, 0);
     post.userData.lemansPost = true; post.userData.isHardware = true;
     const levels = [-hh * 0.24, hh * 0.24];
     levels.forEach((yy, li) => {
-      addMesh(new THREE.BoxGeometry(Math.abs(ox), 18, 24), postMat, ox / 2, yy - 58, 10);
-      addMesh(new THREE.BoxGeometry(18, 18, Math.abs(oz)), postMat, ox, yy - 58, oz / 2);
-      const floor = addWireBasket(addMesh, wireMat, ox, yy, oz, bw, bd, 96);
+      addM(new THREE.BoxGeometry(Math.abs(ox), 18, 24), postMat, ox / 2, yy - 58, 10);
+      addM(new THREE.BoxGeometry(18, 18, Math.abs(oz)), postMat, ox, yy - 58, oz / 2);
+      const floor = addWireBasket(addM, wireMat, ox, yy, oz, bw, bd, 96);
       floor.userData.lemansBasket = li + 1;
     });
   } else if (el.appliance === 'magic2-rear') {
     // S277: Magic Corner II — kosz tylny (strona narożnika) na obrotowym ramieniu; obrót ~90° + wysuw na wspólnej prowadnicy.
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
-    const addMesh = (geom, m, x, y, z) => { const mm = new THREE.Mesh(geom, m); mm.position.set(x, y, z); mm.castShadow = true; mm.receiveShadow = true; g.add(mm); return mm; };
     const hh = Math.max(200, h), bw = Math.max(200, w), bd = Math.max(200, d);
     const sideSign = el.mechHingeSide === 'right' ? -1 : 1;
     const ox = sideSign * 400, oz = 60;
-    const post = addMesh(new THREE.CylinderGeometry(18, 18, hh, 20), postMat, 0, 0, 0);
+    const post = addM(new THREE.CylinderGeometry(18, 18, hh, 20), postMat, 0, 0, 0);
     post.userData.magicPost = true; post.userData.isHardware = true;
     const levels = [-hh * 0.24, hh * 0.24];
     levels.forEach((yy, li) => {
-      addMesh(new THREE.BoxGeometry(Math.abs(ox), 18, 24), postMat, ox / 2, yy - 58, 8);
-      addMesh(new THREE.BoxGeometry(18, 18, Math.abs(oz)), postMat, ox, yy - 58, oz / 2);
-      const floor = addWireBasket(addMesh, wireMat, ox, yy, oz, bw, bd, 96);
+      addM(new THREE.BoxGeometry(Math.abs(ox), 18, 24), postMat, ox / 2, yy - 58, 8);
+      addM(new THREE.BoxGeometry(18, 18, Math.abs(oz)), postMat, ox, yy - 58, oz / 2);
+      const floor = addWireBasket(addM, wireMat, ox, yy, oz, bw, bd, 96);
       floor.userData.magicBasket = li + 1;
     });
   } else if (el.appliance === 'magic2-front') {
     // S277: Magic Corner II — kosz przedni (za skrzydłem) na prowadnicy teleskopowej (wysuw wprost w +z, cargoTravel).
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.85, roughness: 0.35 });
-    const railMat = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9, roughness: 0.3 });
-    const addMesh = (geom, m, x, y, z) => { const mm = new THREE.Mesh(geom, m); mm.position.set(x, y, z); mm.castShadow = true; mm.receiveShadow = true; g.add(mm); return mm; };
     const hh = Math.max(200, h), bw = Math.max(200, w), bd = Math.max(200, d);
     const levels = [-hh * 0.24, hh * 0.24];
     levels.forEach((yy, li) => {
-      const floor = addWireBasket(addMesh, wireMat, 0, yy, 0, bw, bd, 96);
+      const floor = addWireBasket(addM, wireMat, 0, yy, 0, bw, bd, 96);
       floor.userData.magicBasket = li + 1;
-      for (const sx of [-1, 1]) addMesh(new THREE.BoxGeometry(12, 20, bd), railMat, sx * (bw / 2 + 8), yy - 56, 0);
+      for (const sx of [-1, 1]) addM(new THREE.BoxGeometry(12, 20, bd), postMat, sx * (bw / 2 + 8), yy - 56, 0);
     });
   } else if (el.appliance === 'dishwasher') {
     // Zmywarka do zabudowy: wpuszczony korpus, front meblowy ~600x720, panel sterowania u góry, listwa cokołowa ~100 mm
     const body = new THREE.MeshStandardMaterial({ color: 0x6f757c, metalness: 0.55, roughness: 0.45 });
-    const front = new THREE.MeshStandardMaterial({ color: 0xeef0f2, roughness: 0.45, metalness: 0.08 });
+    const dwFrontMat = (el.frontMaterial || el.mat || el.materialId) ? materialFor({ materialId: el.frontMaterial || el.mat || el.materialId, grain: el.grain || 0, finish: el.finish || null, width: w, height: Math.max(100, h * 0.84) }) : null; // S372: front meblowy w materiale kuchni
+    const front = (dwFrontMat && dwFrontMat.name && dwFrontMat.name !== 'default') ? dwFrontMat : new THREE.MeshStandardMaterial({ color: 0xeef0f2, roughness: 0.45, metalness: 0.08 });
     const plinthM = new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.6, metalness: 0.15 });
     const plinth = Math.min(100, h * 0.16);
     const fh = h - plinth;
@@ -1579,7 +1503,8 @@ export function applianceGroup(el, g) {
     g.add(mk(w - 24, 64, 6, darkSteel, 0, h - 42, d / 2 + 1)); // panel sterowania na górze
     g.add(mk(86, 26, 4, glass, w / 2 - 110, h - 42, d / 2 + 5)); // wyświetlacz
     for (const kx of [w / 2 - 45, w / 2 - 20]) g.add(cyl(7, 6, steel, kx, h - 42, d / 2 + 5, 'z'));
-    g.add(mk(w - 110, 16, 22, steel, 0, h - plinth - 20, d / 2 + 13)); // uchwyt poziomy
+    // S372: bezuchwytowe — gola/gola-brass: cienki profil na krawędzi; push/none: bez listwy.
+    if (el.handleModel === 'gola' || el.handleModel === 'gola-brass' || /^gola/i.test(String(el.handleModel || ''))) { const hmMat = new THREE.MeshStandardMaterial({ color: /brass/i.test(String(el.handleModel)) ? 0xc9a24a : 0x23262b, metalness: 0.6, roughness: 0.35 }); g.add(mk(w - 80, 10, 16, hmMat, 0, h - plinth - 8, d / 2 + 8)); } else if (el.handleModel !== 'push' && el.handleModel !== 'none') g.add(mk(w - 110, 16, 22, steel, 0, h - plinth - 20, d / 2 + 13)); // uchwyt poziomy
     g.add(mk(w - 8, plinth - 4, 16, plinthM, 0, plinth / 2, d / 2 - 44)); // listwa cokołowa (cofnięta)
   } else if (el.appliance === 'microwave') {
     // Mikrofala (front ~490x290): korpus, drzwi z szybą i ramką, panel sterowania z prawej, uchwyt
@@ -1593,7 +1518,7 @@ export function applianceGroup(el, g) {
     g.add(mk(doorW, 10, 6, darkSteel, -w / 2 + 18 + doorW / 2, 16, d / 2 + 4)); // ramka dół
     g.add(mk(18, h - 40, 16, steel, -w / 2 + 18 + doorW + 12, h / 2, d / 2 + 10)); // uchwyt pionowy
     const px = w / 2 - 70;
-    g.add(mk(96, 58, 5, glass, px, h - 56, d / 2 + 1)); // wyświetlacz panelu
+    g.add(mk(96, 58, 5, new THREE.MeshStandardMaterial({ color: 0x1b1e22, emissive: 0xa8703c, emissiveIntensity: 0.5, roughness: 0.35, metalness: 0.3 }), px, h - 56, d / 2 + 1)); // S385: podświetlany display panelu
     for (let i = 0; i < 3; i++) g.add(mk(80, 22, 5, steel, px, h / 2 - i * 34, d / 2 + 1)); // przyciski
     g.add(cyl(20, 14, darkSteel, px, 46, d / 2 + 7, 'z')); // pokrętło
   } else if (el.appliance === 'warmer') {
@@ -1823,7 +1748,7 @@ export function applianceGroup(el, g) {
     // dolne poprzeczki między nogami (usztywniają stół)
     g.add(mk(w - 2 * insetX - legS, 18, 18, woodDark, 0, legH * 0.28, d / 2 - insetZ));
     g.add(mk(w - 2 * insetX - legS, 18, 18, woodDark, 0, legH * 0.28, -(d / 2 - insetZ)));
-  } else if (el.appliance === 'chair') {
+  } else if (el.appliance === 'metal-frame') { g.add(buildMetalFrame3D(el)); } else if (el.appliance === 'chair') {
     // S199: nowoczesne krzesło jadalniane - smukłe, lekkie: miękkie siedzisko i oparcie (roundedBox),
     // cienkie, zwężane nogi, bez ciężkich szczebelków. Gabaryty bez zmian (w x d x h).
     const wood = new THREE.MeshStandardMaterial({ color: 0xb98a58, roughness: 0.5, metalness: 0.05 });
@@ -2095,7 +2020,7 @@ export function applianceGroup(el, g) {
   } else if (el.appliance === 'toys') {
     // Zabawki na podłodze: kolorowe klocki, piłka i wieża z krążków (w granicach w×d×h, dół w y=0)
     const s = Math.max(0.45, Math.min(w / 700, d / 500, h / 320));
-    const cols = [0xd9534f, 0x3d7dd8, 0xf0b429, 0x4caf6a, 0xe58fb3, 0x8e6bd1];
+    const cols = [0xd8c7ae, 0x4f5b45, 0x7f8a6a, 0x3b3c38, 0xb5643c, 0xb58a5e]; // S421: klocki w palecie (ecru/oliwka/grafit/terakota)
     const mats = cols.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, metalness: 0.0 }));
     const block = (bw, bh, bd, mat, x, y, z, ry) => {
       const m = mk(bw * s, bh * s, bd * s, mat, x * s, y * s, z * s);
@@ -2199,23 +2124,24 @@ export function applianceGroup(el, g) {
     g.add(cyl(8, 6, rimC, 0, h / 2, hz + 2, 'z'));
   } else if (el.appliance === 'ceiling-plafond') {
     // Plafon (lampa sufitowa przysufitowa): kopuła + obręcz; lokalnie y=0 to sufit, geometria w dół.
-    const shade = new THREE.MeshStandardMaterial({ color: 0xf2f3f4, roughness: 0.4, metalness: 0.05 });
-    const rimM = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.7, roughness: 0.4 });
+    const shade = new THREE.MeshStandardMaterial({ color: 0xfff1de, emissive: 0xffcf94, emissiveIntensity: 1, roughness: 0.5 }); // S383: opal 2700 K
+    const rimM = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.82, roughness: 0.34 }); // mosiądz szczotkowany
     const glow = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.4 });
     const r = Math.min(w, d) / 2;
     const drop = Math.max(40, h || 130);
     g.add(cyl(r * 0.22, 12, rimM, 0, -6, 0, 'y')); // uchwyt sufitowy
     const dome = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), shade);
     dome.scale.set(1, drop / r, 1);
-    dome.position.y = -drop; dome.castShadow = true; dome.receiveShadow = true; g.add(dome);
+    dome.position.y = -drop; dome.castShadow = true; dome.receiveShadow = true; dome.userData.isLampGlow = true; g.add(dome);
     g.add(cyl(r, 12, rimM, 0, -drop - 4, 0, 'y')); // obręcz dolna
     const glowMesh = cyl(r * 0.7, 8, glow, 0, -drop - 2, 0, 'y'); // klosz świecący
     glowMesh.userData.isLampGlow = true;
     g.add(glowMesh);
   } else if (el.appliance === 'ceiling-pendant') {
     // Lampa wisząca (spot): przewód + stożkowy klosz + żarówka; lokalnie y=0 to sufit.
-    const cordM = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.7 });
-    const shade = new THREE.MeshStandardMaterial({ color: 0x3a3e45, roughness: 0.5, metalness: 0.3 });
+    const pC = (typeof el.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(el.color) && (parseInt(el.color.slice(1, 3), 16) * 0.299 + parseInt(el.color.slice(3, 5), 16) * 0.587 + parseInt(el.color.slice(5, 7), 16) * 0.114) < 184) ? new THREE.Color(el.color) : null; // S449: ciemny klosz = czarny/mosiężny metal (nie świeci całym kloszem), jasny = opal 2700 K
+    const cordM = pC ? new THREE.MeshStandardMaterial({ color: pC, roughness: 0.42, metalness: 0.55 }) : new THREE.MeshStandardMaterial({ color: 0xb08d57, roughness: 0.42, metalness: 0.82 }); // S383: mosiądz
+    const shade = pC ? new THREE.MeshStandardMaterial({ color: pC, emissive: pC, emissiveIntensity: 0.2, roughness: 0.5, metalness: 0.35 }) : new THREE.MeshStandardMaterial({ color: 0xfff1de, emissive: 0xffcf94, emissiveIntensity: 1, roughness: 0.55 }); // opal/alabaster 2700 K
     const bulbM = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.3 });
     const drop = Math.max(200, h || 700);
     const shadeR = Math.min(w, d) / 2;
@@ -2223,13 +2149,13 @@ export function applianceGroup(el, g) {
     const cordLen = drop - shadeH - 22;
     g.add(cyl(5, cordLen, cordM, 0, -cordLen / 2, 0, 'y')); // przewód
     g.add(cyl(16, 14, cordM, 0, -4, 0, 'y')); // mocowanie sufitowe
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(shadeR * 0.4, shadeR, shadeH, 24), shade);
-    cone.position.y = -cordLen - shadeH / 2; cone.castShadow = true; cone.receiveShadow = true; g.add(cone);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(el.shape === 'cylinder' ? shadeR : shadeR * 0.4, shadeR, shadeH, 24), shade); // S656: tubus dla kuchnia-ref-01
+    cone.position.y = -cordLen - shadeH / 2; cone.castShadow = true; cone.receiveShadow = true; if (!pC) cone.userData.isLampGlow = true; g.add(cone); // S449: ciemny klosz nie emituje całym korpusem
     const bl = new THREE.Mesh(new THREE.SphereGeometry(shadeR * 0.34, 16, 12), bulbM);
     bl.position.y = -cordLen - shadeH + shadeR * 0.3; bl.castShadow = true; bl.userData.isLampGlow = true; g.add(bl);
   } else if (el.appliance === 'ceiling-ring') {
     // S199: nowoczesny plafon typu ring (LED) - cienki pierścień zawieszony na linkach; lokalnie y=0 to sufit.
-    const metalM = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.75, roughness: 0.35 });
+    const metalM = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.82, roughness: 0.36 }); // S383: pierścień mosiężny (nie czarny)
     const glowM = new THREE.MeshStandardMaterial({ color: 0xfff4de, emissive: 0xffcf8a, emissiveIntensity: 1, roughness: 0.35 });
     const R = Math.max(120, Math.min(w, d) / 2 - 24);
     const drop = Math.max(120, (h || 320) - 50);
@@ -2244,8 +2170,8 @@ export function applianceGroup(el, g) {
     led.rotation.x = Math.PI / 2; led.position.y = -drop - 15; led.userData.isLampGlow = true; g.add(led);
   } else if (el.appliance === 'wall-lamp') {
     // S199: kinkiet (lampka ścienna) - okrągła podsadzka, ramię, stożkowy klosz z żarówką; lokalnie dół y=0, tył z=-d/2.
-    const brass = new THREE.MeshStandardMaterial({ color: 0xb08a4a, metalness: 0.8, roughness: 0.32 });
-    const fabric = new THREE.MeshStandardMaterial({ color: 0xefe4cf, roughness: 0.85, side: THREE.DoubleSide });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.82, roughness: 0.32 });
+    const fabric = new THREE.MeshStandardMaterial({ color: 0xfff1de, emissive: 0xffcf94, emissiveIntensity: 1, roughness: 0.6, side: THREE.DoubleSide }); // S383: opal 2700 K
     const bulbM = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.3 });
     const backZ = -d / 2;
     const plateY = h * 0.76;
@@ -2259,15 +2185,15 @@ export function applianceGroup(el, g) {
     const shadeBottom = shadeTop - shadeH;
     g.add(cyl(7, plateY - shadeTop, brass, 0, (plateY + shadeTop) / 2, backZ + armLen + 10, 'y'));
     const shade = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(70, w * 0.36), Math.min(92, w * 0.48), shadeH, 30, 1, true), fabric);
-    shade.position.set(0, (shadeTop + shadeBottom) / 2, backZ + armLen + 10); shade.castShadow = true; shade.receiveShadow = true; g.add(shade);
+    shade.position.set(0, (shadeTop + shadeBottom) / 2, backZ + armLen + 10); shade.castShadow = true; shade.receiveShadow = true; shade.userData.isLampGlow = true; g.add(shade);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(70, w * 0.36), Math.min(70, w * 0.36), 8, 30), brass);
     cap.position.set(0, shadeTop, backZ + armLen + 10); cap.castShadow = true; g.add(cap);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(Math.min(34, shadeH * 0.22), 16, 12), bulbM);
     bulb.position.set(0, shadeBottom + shadeH * 0.28, backZ + armLen + 10); bulb.userData.isLampGlow = true; g.add(bulb);
   } else if (el.appliance === 'floor-lamp') {
     // S199: lampa podłogowa do salonu - ciężka podstawa, smukły stelaż, duży tkaninowy klosz z żarówką.
-    const metalM = new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.7, roughness: 0.4 });
-    const shadeM = new THREE.MeshStandardMaterial({ color: 0xece2cf, roughness: 0.9, side: THREE.DoubleSide });
+    const metalM = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.82, roughness: 0.36 }); // S383: mosiądz
+    const shadeM = new THREE.MeshStandardMaterial({ color: 0xfff1de, emissive: 0xffcf94, emissiveIntensity: 1, roughness: 0.62, side: THREE.DoubleSide }); // opal 2700 K
     const bulbM = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.3 });
     const baseR = Math.min(w, d) * 0.42;
     g.add(cyl(baseR, 22, metalM, 0, 11, 0, 'y'));
@@ -2276,16 +2202,16 @@ export function applianceGroup(el, g) {
     const shadeH = Math.max(220, h * 0.23);
     const shadeY = h - shadeH / 2;
     const shade = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(w, d) * 0.32, Math.min(w, d) * 0.46, shadeH, 32, 1, true), shadeM);
-    shade.position.y = shadeY; shade.castShadow = true; shade.receiveShadow = true; g.add(shade);
+    shade.position.y = shadeY; shade.castShadow = true; shade.receiveShadow = true; shade.userData.isLampGlow = true; g.add(shade);
     g.add(cyl(Math.min(w, d) * 0.32, 10, metalM, 0, shadeY + shadeH / 2, 0, 'y'));
     g.add(cyl(Math.min(w, d) * 0.46, 10, metalM, 0, shadeY - shadeH / 2, 0, 'y'));
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(Math.min(70, shadeH * 0.26), 16, 12), bulbM);
     bulb.position.y = shadeY - shadeH * 0.18; bulb.userData.isLampGlow = true; g.add(bulb);
   } else if (el.appliance === 'table-lamp') {
     // S199: klasyczna lampka salonowa na stolik - ceramiczna podstawa, mosiężny trzonek, stożkowy klosz.
-    const ceramic = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.35, metalness: 0.05 });
-    const brass = new THREE.MeshStandardMaterial({ color: 0xb08a4a, metalness: 0.82, roughness: 0.3 });
-    const shadeM = new THREE.MeshStandardMaterial({ color: 0xf2eadb, roughness: 0.9, side: THREE.DoubleSide });
+    const ceramic = new THREE.MeshStandardMaterial({ color: 0xd8c7ae, roughness: 0.4, metalness: 0.03 }); // S383: ceramika ecru
+    const brass = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.82, roughness: 0.3 });
+    const shadeM = new THREE.MeshStandardMaterial({ color: 0xfff1de, emissive: 0xffcf94, emissiveIntensity: 1, roughness: 0.62, side: THREE.DoubleSide }); // opal 2700 K
     const bulbM = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.3 });
     const baseR = Math.min(w, d) * 0.34;
     const base = new THREE.Mesh(new THREE.SphereGeometry(baseR, 24, 18), ceramic);
@@ -2295,7 +2221,7 @@ export function applianceGroup(el, g) {
     const shadeY = h - shadeH / 2;
     g.add(cyl(7, shadeY - shadeH / 2 - baseR * 2.05, brass, 0, (shadeY - shadeH / 2 + baseR * 2.05) / 2, 0, 'y'));
     const shade = new THREE.Mesh(new THREE.CylinderGeometry(Math.min(w, d) * 0.32, Math.min(w, d) * 0.50, shadeH, 30, 1, true), shadeM);
-    shade.position.y = shadeY; shade.castShadow = true; shade.receiveShadow = true; g.add(shade);
+    shade.position.y = shadeY; shade.castShadow = true; shade.receiveShadow = true; shade.userData.isLampGlow = true; g.add(shade);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(Math.min(46, shadeH * 0.24), 16, 12), bulbM);
     bulb.position.y = shadeY - shadeH * 0.22; bulb.userData.isLampGlow = true; g.add(bulb);
   } else if (el.appliance === 'faucet') {
@@ -2606,7 +2532,7 @@ export function applianceGroup(el, g) {
     }
   } else if (el.appliance === 'ceiling-chandelier') {
     // Żyrandol: centralny trzon, ramiona z żarówkami, dolny element ozdobny; lokalnie y=0 to sufit.
-    const gold = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.85, roughness: 0.3 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.85, roughness: 0.32 }); // S383: mosiądz szczotkowany
     const crystal = new THREE.MeshStandardMaterial({ color: 0xe8dcc0, metalness: 0.1, roughness: 0.2 });
     const bulbM = new THREE.MeshStandardMaterial({ color: 0xfff1d8, emissive: 0xffc56e, emissiveIntensity: 1, roughness: 0.3 });
     const drop = Math.max(260, h || 560);
@@ -2634,10 +2560,10 @@ export function applianceGroup(el, g) {
   } else if (el.appliance === 'ceiling-globe') {
     // S303: Żyrandol w stylu IKEA (papierowa kula REGOLIT / kopuła MASKROS): biały klosz z żeberkami,
     // sznur + sufitowa podsadzka, żarówka-świetlówka wewnątrz (świeci przez papier). Lokalnie y=0 to sufit.
-    const paperMat = new THREE.MeshStandardMaterial({ color: 0xf6f1e6, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
-    const ribMat = new THREE.MeshStandardMaterial({ color: 0xe6dfcf, roughness: 0.9, metalness: 0.0 });
+    const gCol = (typeof el.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(el.color)) ? new THREE.Color(el.color) : null; const paperMat = gCol ? new THREE.MeshStandardMaterial({ color: gCol, emissive: gCol, emissiveIntensity: 0.2, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color: 0xfff1de, emissive: 0xffcf94, emissiveIntensity: 1, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide }); // S449: rattanowy klosz (el.color) / S383: opalowy papier 2700 K
+    const ribMat = new THREE.MeshStandardMaterial({ color: gCol ? gCol.clone().multiplyScalar(0.72) : 0xe6dfcf, roughness: 0.9, metalness: 0.0 });
     const wireMat = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.7, metalness: 0.2 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xe8e3d8, roughness: 0.6, metalness: 0.05 });
+    const capMat = new THREE.MeshStandardMaterial({ color: gCol ? gCol.clone().multiplyScalar(0.82) : 0xe8e3d8, roughness: 0.6, metalness: 0.05 });
     const glowMat = new THREE.MeshStandardMaterial({ color: 0xfff6e2, emissive: 0xffd08a, emissiveIntensity: 1, roughness: 0.35 });
     // Wymiary: całkowita wysokość = h (od sufitu w dół), maks. średnica = min(w, d).
     const H = Math.max(260, h || 620);
@@ -2658,7 +2584,7 @@ export function applianceGroup(el, g) {
     g.add(cyl(4, cordLen, wireMat, 0, -8 - cordLen / 2, 0, 'y'));
     // klosz: papierowa kula (włóknisty papier - matowa biel)
     const globe = new THREE.Mesh(new THREE.SphereGeometry(globeR, 36, 24), paperMat);
-    globe.position.y = globeCy; globe.castShadow = true; globe.receiveShadow = true; g.add(globe);
+    globe.position.y = globeCy; globe.castShadow = true; globe.receiveShadow = true; if (!gCol) globe.userData.isLampGlow = true; g.add(globe); // S449: kolorowy klosz nie emituje całym ciałem
     // żeberka papierowe: południki + 2 pierścienie równoleżnikowe
     const ribCount = 16;
     for (let i = 0; i < ribCount; i++) {
@@ -2721,6 +2647,80 @@ export function applianceGroup(el, g) {
     const hangerMat = new THREE.MeshStandardMaterial({ color: 0x6b7076, metalness: 0.8, roughness: 0.35 });
     g.add(mk(44, 16, 4, hangerMat, 0, H - fw - 16, -D / 2 + 2));
     g.add(mk(14, 22, 6, hangerMat, 0, H - fw - 24, -D / 2 + 3));
+  } else if (el.appliance === 'print') {
+    // S328: grafiki 2D z print-art.js — plakaty, gazeta, magazyn, kalendarz ścienny, menu (karta A-frame), tablica ogłoszeń.
+    // Lokalnie: x wzdłuż szerokości, y od 0 w górę, przód grafiki na +Z (wiszące) albo góra na +Y (leżące).
+    const art = el.art || 'poster-type';
+    const kind = printArtKind(art);
+    const Wp = Math.max(40, Number(w) || 500), Hp = Math.max(6, Number(h) || 700), Dp = Math.max(4, Number(d) || 28);
+    const tex = printTexture(art);
+    const artMat = new THREE.MeshStandardMaterial({ map: tex || null, color: tex ? 0xffffff : 0xd9d0bf, roughness: 0.86, metalness: 0, side: THREE.DoubleSide });
+    const paperMat = new THREE.MeshStandardMaterial({ color: 0xf1ebdd, roughness: 0.94, metalness: 0 });
+    const pageEdgeMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c2, roughness: 0.96, metalness: 0 });
+    const backMatP = new THREE.MeshStandardMaterial({ color: 0x8a857c, roughness: 0.9, metalness: 0.05 });
+    if (kind === 'newspaper' || kind === 'magazine') {
+      // Leżąca gazeta/magazyn: stos kartek (boxy) + zadrukowana strona/okładka na górze.
+      const pages = Math.max(1, Math.min(4, Math.round(Hp / 3)));
+      const ph = Hp / pages;
+      for (let i = 0; i < pages; i++) {
+        const k = 1 - (pages - 1 - i) * 0.006;
+        const m = mk(Wp * k, ph, Dp * k, pageEdgeMat, 0, ph * (i + 0.5), 0);
+        m.rotation.y = (i - (pages - 1) / 2) * 0.018;
+        g.add(m);
+      }
+      const top = mk(Wp * 0.994, 1.6, Dp * 0.994, paperMat, 0, Hp - 0.8, 0);
+      g.add(top);
+      const page = new THREE.Mesh(new THREE.PlaneGeometry(Wp * 0.985, Dp * 0.985), artMat);
+      page.rotation.x = -Math.PI / 2;
+      page.position.set(0, Hp + 0.35, 0);
+      page.receiveShadow = true;
+      page.userData.noCollide = true;
+      g.add(page);
+    } else if (kind === 'menu' || kind === 'hotel-offer') {
+      // Karta dań / oferta hotelowa stojąca na stole (A-frame): dwa panele pod kątem + zagięcie u góry i podpórki u dołu.
+      const Lp = Math.sqrt(Hp * Hp + (Dp / 2) * (Dp / 2));
+      const tilt = Math.atan2(Dp / 2, Hp);
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(Wp, Lp), artMat);
+      front.rotation.x = -tilt;
+      front.position.set(0, Hp / 2, Dp / 4);
+      front.castShadow = true; front.receiveShadow = true;
+      front.userData.noCollide = true;
+      g.add(front);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(Wp, Lp), artMat);
+      back.rotation.x = tilt; back.rotation.y = Math.PI;
+      back.position.set(0, Hp / 2, -Dp / 4);
+      back.castShadow = true; back.receiveShadow = true;
+      back.userData.noCollide = true;
+      g.add(back);
+      const fold = mk(Wp + 4, Math.max(4, Dp * 0.07), Math.max(8, Dp * 0.09), paperMat, 0, Hp - 4, 0);
+      g.add(fold);
+      const footT = Math.max(4, Dp * 0.07);
+      g.add(mk(Wp, footT, 14, paperMat, 0, footT / 2, Dp / 2 - 8));
+      g.add(mk(Wp, footT, 14, paperMat, 0, footT / 2, -Dp / 2 + 8));
+    } else {
+      // Wiszące na ścianie: cienka rama, podobrazie i grafika (canvas 2D) na przodzie (+Z).
+      const fw = kind === 'noticeboard' ? Math.max(12, Math.min(Wp, Hp) * 0.028) : Math.max(7, Math.min(Wp, Hp) * 0.016);
+      const defFrame = (kind === 'poster-concert' || kind === 'poster-film') ? 'black' : 'wood';
+      const fc = PAINTING_FRAME_COLORS[el.frame || defFrame] || PAINTING_FRAME_COLORS.wood;
+      const frameMat = new THREE.MeshStandardMaterial({ color: fc.color, metalness: fc.metalness, roughness: fc.roughness });
+      const edge = Math.min(Hp * 0.25, 46);
+      g.add(mk(Wp, fw + (kind === 'calendar' ? 6 : 0), Dp, frameMat, 0, Hp - fw / 2, 0));
+      g.add(mk(Wp, fw, Dp, frameMat, 0, fw / 2, 0));
+      g.add(mk(fw, Math.max(10, Hp - 2 * fw), Dp, frameMat, -(Wp / 2 - fw / 2), Hp / 2, 0));
+      g.add(mk(fw, Math.max(10, Hp - 2 * fw), Dp, frameMat, Wp / 2 - fw / 2, Hp / 2, 0));
+      const innerW = Math.max(10, Wp - 2 * fw), innerH = Math.max(10, Hp - 2 * fw);
+      g.add(mk(innerW, innerH, Math.max(4, Dp * 0.3), backMatP, 0, Hp / 2, -Dp / 2 + Math.max(2, Dp * 0.15)));
+      const artMesh = new THREE.Mesh(new THREE.PlaneGeometry(innerW, innerH), artMat);
+      const az = kind === 'noticeboard' ? Dp / 2 - 6 : Dp / 2 - 2;
+      artMesh.position.set(0, Hp / 2, az);
+      artMesh.receiveShadow = true;
+      artMesh.userData.noCollide = true;
+      g.add(artMesh);
+      if (kind === 'calendar') {
+        // drut/uchwyt do zawieszenia u góry
+        g.add(mk(46, 16, 4, backMatP, 0, Hp - fw - 12, -Dp / 2 + 2));
+      }
+    }
   } else if (el.appliance === 'bathtub') {
     // Wolnostojąca wanna owalna (akryl biały): zewnętrzna skorupa (extrude z otworem, zaokrąglona),
     // dno misy, odpływ, bateria podłogowa z wylewką i deszczownicą w narożniku wanny.
@@ -3069,7 +3069,7 @@ export function applianceGroup(el, g) {
     // ciemne tło za listwami (wnętrze skrzynki)
     const back = new THREE.Mesh(new THREE.BoxGeometry(W - 2 * railW - 8, span, 1.4), darkM);
     back.position.set(0, slatBot + span / 2, -D * 0.2); part(back, 'back');
-  }
+  } else if (el.appliance && String(el.appliance).indexOf('wow-') === 0) { const wg = buildWowAppliance(THREE, el); if (wg) g.add(wg); }
   if (coverParts) applyCoverParts(coverParts, coverParts.kind === 'curtains' ? (el.curtainOpen ? 1 : 0) : el.open);
   return coverParts;
 }

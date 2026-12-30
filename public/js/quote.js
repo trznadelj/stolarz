@@ -3,15 +3,18 @@
 import * as store from './store.js';
 import * as bom from './bom.js';
 import { t, getLang } from './i18n.js';
+import { r2Zero as r2, qtyFmt, money, esc } from './util.js';
 
-function r2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return Object.is(v, -0) ? 0 : v; }
-function esc(s) { return store.escapeHtml ? store.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
-function qtyFmt(n) { return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 }); }
-function money(n) {
-  const cur = t('quote.currency');
-  return r2(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + cur;
-}
 function num(n) { return String(r2(n).toFixed(2)).replace('.', ','); }
+
+// S349: preferencja „Doliczaj robociznę” w localStorage (domyślnie włączona — jak dotychczas).
+export const LABOR_STORAGE_KEY = 'stolarz_quote_labor';
+export function isLaborOn() {
+  try { return localStorage.getItem(LABOR_STORAGE_KEY) !== '0'; } catch (e) { return true; }
+}
+export function setLaborOn(on) {
+  try { localStorage.setItem(LABOR_STORAGE_KEY, on ? '1' : '0'); } catch (e) {}
+}
 
 // Kwoty brutto per mebel (tylko kwota): udział kosztu bezpośredniego × współczynnik marży/rabatu/VAT.
 // Wiersze + wspólne sumują się co do grosza do sumy brutto wyceny.
@@ -51,8 +54,11 @@ function buildPerFurniture(scope, p, tt) {
 }
 
 // Kompletna wycena projektu: pozycje wg BOM + podsumowanie (marża / rabat / VAT).
-export function computeQuote(scope) {
-  const p = bom.pricingTotals(scope);
+// S349: opts.labor === false → wycena bez robocizny (DIY).
+export function computeQuote(scope, opts) {
+  const o = opts || {};
+  const laborOn = o.labor !== false;
+  const p = bom.pricingTotals(scope, { labor: laborOn });
   const matItems = (p.matItems || []).map((it) => ({
     name: it.name + ' ' + it.thickness + ' mm',
     qty: r2(it.qty),
@@ -97,7 +103,7 @@ export function computeQuote(scope) {
     holes: p.holes
   };
   const perFurniture = buildPerFurniture(scope, p, totals);
-  return { sections, totals, perFurniture, hasItems: sections.length > 0 && (p.panelCount > 0 || p.matCost > 0 || p.fittingCost > 0) };
+  return { sections, totals, perFurniture, laborOn, hasItems: sections.length > 0 && (p.panelCount > 0 || p.matCost > 0 || p.fittingCost > 0) };
 }
 
 function itemRow(it) {
@@ -149,18 +155,18 @@ function sectionHtml(sec) {
   return html;
 }
 
-export function quoteHTML(scope) {
-  const q = computeQuote(scope);
+export function quoteHTML(scope, opts) {
+  const q = computeQuote(scope, opts);
   if (!q.hasItems) return '<p class="quote-empty">' + esc(t('quote.empty')) + '</p>';
   const name = (store.state && store.state.name) || t('quote.project');
   const date = new Date().toLocaleDateString(getLang() === 'en' ? 'en-GB' : 'pl-PL');
   const tt = q.totals;
   let html = '<div class="quote-wrap">';
-  html += '<p class="quote-hint">' + esc(t('quote.hint')) + '</p>';
+  html += '<p class="quote-hint">' + esc(t(q.laborOn ? 'quote.hint' : 'quote.hintNoLabor')) + '</p>';
   html += '<div class="quote-meta">' +
     '<span><b>' + esc(t('offer.project')) + ':</b> ' + esc(name) + '</span>' +
     '<span><b>' + esc(t('offer.date')) + ':</b> ' + esc(date) + '</span>' +
-    '<span><b>' + esc(t('quote.meta.hours')) + ':</b> ' + esc(qtyFmt(tt.hours)) + ' h</span>' +
+    (q.laborOn ? '<span><b>' + esc(t('quote.meta.hours')) + ':</b> ' + esc(qtyFmt(tt.hours)) + ' h</span>' : '') +
     '<span><b>' + esc(t('quote.meta.items')) + ':</b> ' + esc(String(tt.panelCount)) + '</span>' +
     '</div>';
   html += '<div class="quote-items">' + q.sections.map(sectionHtml).join('') + perFurnitureHtml(q.perFurniture) + '</div>';
@@ -189,8 +195,8 @@ export function quoteHTML(scope) {
   return html;
 }
 
-export function quoteCSV(scope) {
-  const q = computeQuote(scope);
+export function quoteCSV(scope, opts) {
+  const q = computeQuote(scope, opts);
   const L = [t('quote.col.section') + ';' + t('quote.col.item') + ';' + t('quote.col.qty') + ';' + t('quote.col.unit') + ';' + t('quote.col.price') + ';' + t('quote.col.amount')];
   q.sections.forEach((sec) => {
     sec.items.forEach((it) => {
@@ -220,7 +226,9 @@ export function quoteCSV(scope) {
   L.push(t('price.net') + ';' + num(tt.net));
   L.push(t('price.vat') + ' ' + tt.vatPct + '%;' + num(tt.vat));
   L.push(t('price.gross') + ';' + num(tt.gross));
-  L.push('');
-  L.push(t('quote.meta.hours') + ';' + num(tt.hours) + ' h');
+  if (q.laborOn) {
+    L.push('');
+    L.push(t('quote.meta.hours') + ';' + num(tt.hours) + ' h');
+  }
   return L.join('\n');
 }

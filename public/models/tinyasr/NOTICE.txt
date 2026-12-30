@@ -1,0 +1,8 @@
+tinyasr — on-device speech recognition (https://github.com/dkaraush/tinyasr)
+License: Apache License 2.0 (code and models).
+Files in this directory are unmodified copies from the tinyasr repository (web demo model set):
+- pl-cs-sk.tzf.gz (Polish + Czech + Slovak model, TZF6, 30.34 MiB gzip)
+- silero_vad.onnx.gz (Silero VAD v5, MIT)
+- tinypar.tpar.gz (paragraph/line-break model)
+WASM builds in public/wasm/tinyasr/ come from the same repository (web/tinyasr*.wasm).
+The model is downloaded lazily on first microphone use (not precached in sw.js); it is cached at runtime for offline use.

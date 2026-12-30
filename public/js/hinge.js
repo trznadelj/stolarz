@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildHingeShape } from './hinge-shapes.js';
+import * as store from './store.js'; // S621: auto-load modeli zawiasów dopiero gdy w scenie są drzwi (fallback proceduralny działa od razu)
 
 const STEEL = 0xb8bcc4;
 const DARK = 0x54585f;
@@ -40,11 +41,14 @@ export const HINGE_TYPES = [
   { id: 'flap', labelKey: 'hinge.flap', label: 'Zawias klapowy (front uchylny, montaż w górze szafki)' },
   { id: 'butt', labelKey: 'hinge.butt', label: 'Zawias beczkowy (nakładany)' }
 ];
-export const HINGE_MODEL_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass', 'flap', 'butt'];
+// S537: bez 'flap' (brak modeli GLB — zawias klapowy uzywa fallbacku proceduralnego z buildHinge)
+export const HINGE_MODEL_TYPES = ['cup', 'cup-half', 'cup-inset', 'cup-corner', 'cup-push', 'glass', 'butt'];
+// S537: pliki door dla cup-half i cup-push byly identyczne (ten sam SHA1) jak cup-door — jeden model, mniej 686 KB
+const HINGE_MODEL_ALIAS = { 'cup-half-door': 'cup-door', 'cup-push-door': 'cup-door' };
 
 // S267: liczba zawiasów wg wysokości frontu (mm) i praktyki warsztatowej:
 //   <=900 -> 2, 900–1600 -> 3, 1600–2000 -> 4, >2000 -> 5.
-// Skrzydło wąskie (<= HINGE_NARROW_MAX_W, np. słupek 450) jest lekkie — maks. 3 zawiasy (3 wystarczą na 2,5 m).
+// Skrzydło wąskie (<= HINGE_NARROW_MAX_W, np. słupek 450): do 2000 mm maks. 3 (lekkie), ale wysokie (>2000) wymaga 4–5 zawiasów (S615).
 // Szafki wiszące (górne: szafka-wiszaca / szafka-pod-okap) — 2 zawiasy na skrzydło (lekkie, niskie fronty).
 export const HINGE_NARROW_MAX_W = 500;
 export const HINGE_WALL_KINDS = Object.freeze(['szafka-wiszaca', 'szafka-pod-okap']);
@@ -55,7 +59,7 @@ export function hingeCountForHeight(h, w, opts) {
   const o = opts || {};
   if (o.wall) return 2;
   let n = hh <= 900 ? 2 : (hh <= 1600 ? 3 : (hh <= 2000 ? 4 : 5));
-  if (ww > 0 && ww <= HINGE_NARROW_MAX_W && n > 3) n = 3;
+  if (ww > 0 && ww <= HINGE_NARROW_MAX_W && n > 3) n = hh > 2200 ? 5 : (hh > 2000 ? 4 : 3);
   return n;
 }
 // S267: liczba zawiasów dla elementu-drzwi (szerokość skrzydła + flaga szafki wiszącej wallFront).
@@ -68,6 +72,13 @@ const modelCache = new Map(); // 'type:part' -> THREE.Group (szablon)
 let modelsLoaded = false;
 
 export function hingeModelsReady() { return modelsLoaded; }
+let hingeAutoStarted = false;
+// S621: modele zawiasów (12 GLB ~3,2 MB) ładujemy dopiero gdy buildHinge potrzebuje szablonu (drzwi na scenie).
+function autoLoadHingeModels() {
+  if (modelsLoaded || hingeAutoStarted) return;
+  hingeAutoStarted = true;
+  preloadHingeModels().then(() => { try { if (store.hooks && typeof store.hooks.afterStateChange === 'function') store.hooks.afterStateChange(); } catch (e) {} }).catch(() => {});
+}
 
 // Wczytuje szablony GLB. Wywołaj raz przy starcie; po zakończeniu przebuduj scenę.
 export async function preloadHingeModels() {
@@ -78,7 +89,9 @@ export async function preloadHingeModels() {
   for (const type of types) {
     for (const part of parts) {
       const url = 'models/hinge-' + type + '-' + part + '.glb';
-      jobs.push(loader.loadAsync(url).then((gltf) => {
+      const alias = HINGE_MODEL_ALIAS[type + '-' + part];
+      const loadUrl = alias ? 'models/hinge-' + alias + '.glb' : url;
+      jobs.push(loader.loadAsync(loadUrl).then((gltf) => {
         modelCache.set(type + ':' + part, gltf.scene);
       }).catch((e) => { console.warn('Nie wczytano modelu zawiasu:', url, e); }));
     }
@@ -115,6 +128,7 @@ export function buildHinge(el, hingeSign, hy) {
     door.add(place(doorTpl));
     fixed.add(place(fixedTpl));
   } else {
+    autoLoadHingeModels();
     if (type === 'butt') buildButt(el, hingeSign, hy, door, fixed);
     else {
       // fallback proceduralny (ten sam kształt co GLB): budowa w układzie drzwi + odbicie dla lewych zawiasów

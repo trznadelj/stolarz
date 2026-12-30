@@ -14,8 +14,18 @@ export const ROOM_GROUPS = Object.freeze([
 
 // Karty specjalne dodawane w app.js poza ROOM_PRESETS — kazda trafia do swojej grupy.
 export const SPECIAL_ROOM_GROUPS = Object.freeze({
-  'kuchnia-u': 'kitchen',
   'kuchnia-szawlowa': 'kitchen',
+  'kuchnia-wow': 'kitchen',
+  'kuchnia-ref-01': 'kitchen',
+  'kuchnia-ref-03': 'kitchen',
+  'kuchnia-ref-07': 'kitchen',
+  'kuchnia-ref-09': 'kitchen',
+  'kuchnia-ref-02': 'kitchen',
+  'kuchnia-ref-04': 'kitchen',
+  'kuchnia-ref-05': 'kitchen',
+  'kuchnia-ref-06': 'kitchen',
+  'kuchnia-ref-08': 'kitchen',
+  'kuchnia-ref-10': 'kitchen',
   'parter': 'whole',
   'mieszkanie': 'whole'
 });

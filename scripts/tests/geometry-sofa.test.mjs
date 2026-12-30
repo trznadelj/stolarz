@@ -45,20 +45,26 @@ test('roundedBoxGeometry: mały promień = zwykły box (fallback)', () => {
 });
 
 test('kanapy i fotel: meble tapicerowane mają zaokrągloną geometrię i te same wymiary', () => {
+  // S462: aktualna budowa kanap (S276/S421: podsiedziska, poduszki, pled) i fotela (S276: lżejsza bryła, mniejsze AABB)
+  // S530: pled S523 wisi NA ZEWNĄTRZ prawego podłokietnika (1.5 mm luzu od lica + 26 mm grubości = +27.5 mm; góra +16 mm),
+  // więc AABB z tekstylią jest szerszy niż gabaryt mebla; szerokość bazy/oparcia/podłokietników nadal 2200/1700 (test niżej).
   const cases = [
-    { appliance: 'sofa3', width: 2200, height: 850, depth: 950, meshes: 16 },
-    { appliance: 'sofa2', width: 1700, height: 850, depth: 950, meshes: 14 },
-    { appliance: 'armchair', width: 900, height: 850, depth: 900, meshes: 10 }
+    { appliance: 'sofa3', width: 2200, height: 850, depth: 950, meshes: 19, aabbMinX: -1100, aabbMaxX: 1127.5, tol: 2 },
+    { appliance: 'sofa2', width: 1700, height: 850, depth: 950, meshes: 17, aabbMinX: -850, aabbMaxX: 877.5, tol: 2 },
+    { appliance: 'armchair', width: 900, height: 850, depth: 900, meshes: 18, aabbW: 884, aabbH: 841.4, tol: 2 }
   ];
   for (const c of cases) {
     const g = new THREE.Group();
     applianceGroup(c, g);
     assert.equal(g.children.length, c.meshes, c.appliance + ': liczba siatek');
     const bb = new THREE.Box3().setFromObject(g);
-    assert.ok(Math.abs(bb.min.x + c.width / 2) < 0.6 && Math.abs(bb.max.x - c.width / 2) < 0.6, c.appliance + ': szerokość AABB');
-    assert.ok(Math.abs(bb.min.y) < 0.6 && Math.abs(bb.max.y - c.height) < 0.6, c.appliance + ': wysokość AABB');
+    const aw = c.aabbW != null ? c.aabbW : c.width, ah = c.aabbH != null ? c.aabbH : c.height, tol = c.tol || 0.6;
+    const minX = c.aabbMinX != null ? c.aabbMinX : -aw / 2, maxX = c.aabbMaxX != null ? c.aabbMaxX : aw / 2;
+    assert.ok(Math.abs(bb.min.x - minX) < tol && Math.abs(bb.max.x - maxX) < tol, c.appliance + ': szerokość AABB (' + bb.min.x.toFixed(1) + '..' + bb.max.x.toFixed(1) + ')');
+    assert.ok(Math.abs(bb.min.y) < tol && Math.abs(bb.max.y - ah) < tol, c.appliance + ': wysokość AABB');
     const rounded = g.children.filter((m) => m.geometry.type !== 'CylinderGeometry');
-    assert.ok(rounded.length >= c.meshes - 4, c.appliance + ': tapicerowane części');
+    // S462: fotel ma więcej cylindrów (nóżki + wałki ramion), reszta to miękkie ExtrudeGeometry
+    assert.ok(rounded.length >= c.meshes - 7, c.appliance + ': tapicerowane części');
     for (const m of rounded) {
       const geo = m.geometry;
       assert.equal(geo.type, 'ExtrudeGeometry', c.appliance + ': miękki box zamiast BoxGeometry');
@@ -78,7 +84,10 @@ test('sofa3: podstawa, oparcie i podłokietniki zachowują wymiary gabarytowe', 
     m.geometry.boundingBox.getSize(s);
     return [Math.round(s.x), Math.round(s.y), Math.round(s.z)].join('x');
   });
-  assert.ok(sizes.includes('2200x190x950'), 'podstawa 2200x190x950: ' + sizes.join(','));
-  assert.ok(sizes.includes('2200x540x228'), 'oparcie 2200x540x228: ' + sizes.join(','));
-  assert.equal(sizes.filter((s) => s === '190x540x950').length, 2, '2 podłokietniki 190x540x950');
+  assert.ok(sizes.includes('2200x170x950'), 'podstawa 2200x170x950: ' + sizes.join(','));
+  assert.ok(sizes.includes('2200x550x219'), 'oparcie 2200x550x219: ' + sizes.join(','));
+  assert.equal(sizes.filter((s) => s === '170x480x912').length, 2, '2 podłokietniki 170x480x912');
+  // S462: AABB głębokości nie może wystawać poza bazę 950 mm (podsiedziska były wysunięte o ~365 mm przez błąd refaktoru)
+  const bb = new THREE.Box3().setFromObject(g);
+  assert.ok(bb.min.z >= -476 && bb.max.z <= 481, 'głębokość AABB w granicach bazy (+5 mm przód): ' + bb.min.z.toFixed(1) + '..' + bb.max.z.toFixed(1));
 });

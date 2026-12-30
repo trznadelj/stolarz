@@ -40,7 +40,7 @@ export function createConnections(ctx) {
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) if (touching(ids[i], ids[j])) pairs++;
     const info = $('connect-info');
     if (info) info.textContent = pairs
-      ? ('Zaznaczono ' + ids.length + ' płyt, wykryto ' + pairs + ' styków.')
+      ? ('Zaznaczono ' + ids.length + ' płyt, wykryto ' + pairs + ' styków (par płyt do połączenia).')
       : ('Zaznaczono ' + ids.length + ' płyt, ale NIE wykryto stykających się płyt — płyty zostaną tylko zgrupowane (bez łączników).');
     $('overlay-connect').classList.remove('hidden');
   }
@@ -78,7 +78,9 @@ export function createConnections(ctx) {
     const members = ids.slice();
     conns.forEach((c) => { c.groupId = gid; members.push(c.id); store.state.elements.push(c); });
     store.state.groups.push({ id: gid, name: 'Zestaw ' + (store.state.groups.length + 1), memberIds: members });
-    store.setMultiSelect(ids.slice());
+    // S336: po „Połącz” czyścimy multi-selekcję (zostaje zaznaczony ostatni element),
+    // żeby zmiana materiału nie zmieniała wcześniej zaznaczonych płyt.
+    store.setMultiSelect([]);
     store.setSelectedId(ids[ids.length - 1]);
     afterStateChange();
   }

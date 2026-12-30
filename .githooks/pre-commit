@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+// S466: pre-commit hook (szybki <2 s). Włącz: git config core.hooksPath .githooks
+// Sprawdza: limity długości plików, node --check zmienionych js/mjs, public/sw.js (tylko commit "sw"+"bump").
+// Wyłączenie: SKIP_HOOKS=1 git commit ...
+// Uwaga: Git nie podaje komunikatu commita do pre-commit (przy -m nie ma jeszcze COMMIT_EDITMSG),
+// dlatego regułę sw.js + komunikat egzekwuje companion .githooks/commit-msg (ten sam hooksPath).
+import { readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+export const LIMITS = Object.freeze({
+  'public/app.js': 5400,
+  'public/js/scene.js': 5100, // istniejące testy pilnują < 5100 (dawny próg < 5450)
+  'public/js/templates.js': 2400,
+  'public/js/appliances.js': 3150
+});
+
+export function messageAllowsSw(msg) {
+  const s = String(msg || '').toLowerCase();
+  return s.includes('sw') && s.includes('bump');
+}
+
+export function lineCount(text) { return String(text).split('\n').length; }
+
+function gitExe() {
+  if (process.env.STOLARZ_GIT) return process.env.STOLARZ_GIT;
+  if (existsSync('C:/openclaw/tools/git/cmd/git.exe')) return 'C:/openclaw/tools/git/cmd/git.exe';
+  return 'git';
+}
+function git(root, args) {
+  return spawnSync(gitExe(), args, { cwd: root, encoding: 'utf8' });
+}
+function stagedFiles(root) {
+  const r = git(root, ['diff', '--cached', '--name-only', '-z']);
+  if (r.status !== 0) return [];
+  return r.stdout.split('\0').map((s) => s.trim()).filter(Boolean);
+}
+
+export function checkLimits(root, files, readImpl) {
+  const read = readImpl || ((p) => readFileSync(p, 'utf8'));
+  const errors = [];
+  for (const [rel, limit] of Object.entries(LIMITS)) {
+    if (!files.includes(rel)) continue;
+    const full = path.join(root, rel);
+    if (!existsSync(full)) continue;
+    let count = 0;
+    try { count = lineCount(read(full)); } catch (e) { errors.push(rel + ': nie mogę odczytać (' + e.message + ')'); continue; }
+    if (count >= limit) errors.push(rel + ': ' + count + ' linii (limit < ' + limit + ')');
+  }
+  return errors;
+}
+
+export function checkSyntax(root, files) {
+  const errors = [];
+  for (const rel of files) {
+    if (!/\.(js|mjs)$/i.test(rel)) continue;
+    const full = path.join(root, rel);
+    if (!existsSync(full)) continue;
+    const r = spawnSync(process.execPath, ['--check', full], { cwd: root, encoding: 'utf8' });
+    if (r.status !== 0) {
+      const msg = String((r.stderr || r.stdout || 'błąd składni')).trim().split(/\r?\n/).slice(0, 4).join(' | ');
+      errors.push(rel + ': node --check: ' + msg);
+    }
+  }
+  return errors;
+}
+
+export function runPreCommit(root, env) {
+  const e = env || process.env;
+  if (e.SKIP_HOOKS === '1') return { ok: true, errors: [], notes: ['SKIP_HOOKS=1'] };
+  const files = stagedFiles(root);
+  if (!files.length) return { ok: true, errors: [], notes: [] };
+  const errors = [];
+  const notes = [];
+  // 1) limity długości (tylko pliki stagingowane)
+  errors.push(...checkLimits(root, files));
+  // 2) składnia zmienionych js/mjs
+  errors.push(...checkSyntax(root, files));
+  // 3) public/sw.js — bumpuje tylko Frodo; dozwolone gdy commit message ma "sw" i "bump" (commit-msg) lub SKIP_HOOKS=1
+  if (files.includes('public/sw.js')) {
+    const hookDir = path.dirname(fileURLToPath(import.meta.url));
+    const hasCommitMsg = existsSync(path.join(hookDir, 'commit-msg'));
+    if (!hasCommitMsg) {
+      // brak companiona: sprawdź, co da się odczytać z COMMIT_EDITMSG (gdy istnieje)
+      let msg = '';
+      try {
+        const p = git(root, ['rev-parse', '--git-path', 'COMMIT_EDITMSG']);
+        if (p.status === 0) {
+          const fp = path.resolve(root, p.stdout.trim());
+          if (existsSync(fp)) msg = readFileSync(fp, 'utf8');
+        }
+      } catch (err) {}
+      if (!messageAllowsSw(msg)) {
+        errors.push("public/sw.js: commit deva nie może zmieniać public/sw.js (dozwolone tylko commit message ze 'sw' i 'bump' lub SKIP_HOOKS=1)");
+      }
+    } else {
+      notes.push("public/sw.js: sprawdzenie komunikatu w commit-msg");
+    }
+  }
+  return { ok: errors.length === 0, errors, notes };
+}
+
+function main() {
+  const root = process.cwd();
+  const res = runPreCommit(root, process.env);
+  if (!res.ok) {
+    console.error('pre-commit: BLOKADA commita:');
+    for (const e of res.errors) console.error('  - ' + e);
+    console.error('  (SKIP_HOOKS=1 git commit ... pomija hook)');
+    return 1;
+  }
+  return 0;
+}
+
+const isDirect = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirect) process.exit(main());

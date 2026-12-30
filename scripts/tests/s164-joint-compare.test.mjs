@@ -113,14 +113,11 @@ test('S164: prawda z kodu — w szafce (topOverlap=top) tarcza Ø15 jest w licu 
   assert.equal(dm[top.id].whole.filter((h) => h.type === 'eccentric-tunnel').length, 0, 'wierzch bez tunelu w krawędzi');
   assert.equal(dm[top.id].whole.filter((h) => h.side === 'edge' && /eccentric/.test(h.type)).length, 0, 'wierzch: brak otworów mimośrodu w krawędzi');
   assert.equal(dm[top.id].whole.filter((h) => h.type === 'eccentric-clear').length, 0);
-  // łeb konfirmatu od spodu dna
-  const headHoles = dm[bottom.id].whole.filter((h) => h.type === 'confirmat-face');
-  assert.equal(headHoles.length, 4, '4 łby konfirmatu w dnie');
-  for (const h of headHoles) {
-    assert.equal(h.dia, 8);
-    assert.equal(h.faceSign, -1, 'łeb na rewersie (lokalne -Z) dna');
-    assert.ok(faceNormalY(bottom, h.faceSign) < -0.9, 'rewers dna (rx=-90°) jest skierowany w dół — na zewnątrz');
-  }
+  // S673: dolne konfirmaty w topOverlap='top' — pionowo od spodu, przez dno w krawędź boku (nie pływają nad dnem)
+  assert.equal(dm[bottom.id].whole.filter((h) => h.type === 'confirmat-face').length, 4, '4 łby konfirmatu na spodzie dna (od dołu)');
+  assert.equal(dm[bottom.id].whole.filter((h) => h.type === 'confirmat-edge').length, 0, 'dno: brak otworu w krawędzi (nie tnie boku na wylot)');
+  assert.equal(dm[side.id].whole.filter((h) => h.type === 'confirmat-face').length, 2, 'bok: 2 otwory w licu (S673 — wiercenie spójne z nową osią)');
+  assert.equal(dm[side.id].whole.filter((h) => h.type === 'confirmat-edge').length, 2, '2 otwory konfirmatu w dolnej krawędzi boku (od spodu w bok)');
   assert.equal(dm[top.id].whole.filter((h) => h.type === 'dowel' && h.side === 'face').length, 8, '2 kołki × 4 mimośrody w licu wierzchu');
   assert.equal(dm[side.id].whole.filter((h) => h.type === 'dowel' && h.side === 'edge').length, 4, '2 kołki × 2 mimośrody w krawędzi boku');
 });

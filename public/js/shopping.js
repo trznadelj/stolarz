@@ -11,10 +11,10 @@ import { handleById } from './handles.js';
 import { eccentricVariant, throughVariant } from './connectors.js';
 import { confirmatSku, eccentricSku, throughSku, hingeSku, runnerSku, handleSku, slidingSku, hardwareSku } from './fitting-skus.js';
 import { LIGHT_BOM_ITEMS } from './light-kit.js';
+import { resolveEdgeColor, resolveEdgeWidth } from './edge-banding.js';
+import { r2, qtyFmt, esc } from './util.js';
 
-function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function zl(n) { return r2(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' zł'; }
-function qtyFmt(n) { return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 }); }
 function tv(key, vars) {
   let s = t(key);
   if (vars) Object.keys(vars).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
@@ -35,14 +35,15 @@ function scopedElements(scope) {
   return (store.state.elements || []).filter((el) => !set || set.has(el.id));
 }
 
-// Długość okleiny w mm per grubość płyty.
-function edgeLengthsByThickness(els) {
-  const byT = new Map();
-  const add = (th, mm) => {
+// S469: długość okleiny w mm per taśma (kolor + szerokość taśmy), nie per grubość płyty.
+function edgeTapeGroups(els) {
+  const byTape = new Map();
+  const add = (color, width, mm) => {
     if (!(mm > 0)) return;
-    const k = Math.round(Number(th) || 18);
-    byT.set(k, (byT.get(k) || 0) + mm);
+    const key = color + '|' + width;
+    byTape.set(key, (byTape.get(key) || 0) + mm);
   };
+  const matName = (id) => { const md = store.materialDef(id); return md ? md.name : '?'; };
   els.forEach((el) => {
     if ((el.type === 'panel' || el.type === 'door') && !el.light) {
       const eb = el.edgeBanding || {};
@@ -52,22 +53,25 @@ function edgeLengthsByThickness(els) {
       if (eb.bottom) len += w;
       if (eb.left) len += h;
       if (eb.right) len += h;
-      add(el.thickness || 18, len);
+      if (len > 0) add(resolveEdgeColor(eb, matName(el.materialId)), resolveEdgeWidth(eb, el.thickness || 18), len);
     } else if (el.type === 'drawer') {
+      const fId = el.frontMaterial || el.materialId;
+      const eb = el.edgeBanding || {};
       if (el.dimsV === 2) {
         const dv = drawerDims(el);
-        add(dv.frontT, 2 * (dv.frontW + dv.frontH));
+        add(resolveEdgeColor(eb, matName(fId)), resolveEdgeWidth(eb, dv.frontT), 2 * (dv.frontW + dv.frontH));
         if (!dv.metal) {
-          add(dv.sideT, 2 * (dv.boxDepth + dv.sideH));
-          if (dv.backH > 0) add(dv.sideT, dv.backW);
+          const bodyMat = matName(el.materialId);
+          add(resolveEdgeColor(eb, bodyMat), resolveEdgeWidth(eb, dv.sideT), 2 * (dv.boxDepth + dv.sideH));
+          if (dv.backH > 0) add(resolveEdgeColor(eb, bodyMat), resolveEdgeWidth(eb, dv.sideT), dv.backW);
         }
       } else {
         const w = Number(el.width) || 0, h = Number(el.height) || 0;
-        add(el.thickness || el.frontThickness || 18, 2 * (w + h));
+        add(resolveEdgeColor(eb, matName(fId)), resolveEdgeWidth(eb, el.thickness || el.frontThickness || 18), 2 * (w + h));
       }
     }
   });
-  return byT;
+  return byTape;
 }
 
 export function computeShopping(scope, opts) {
@@ -150,16 +154,19 @@ export function computeShopping(scope, opts) {
   });
   addGroup('boards', t('shop.group.boards'), boardItems);
 
-  // 2) OKLEINA — mb wg krawędzi/okleiny z BOM.
-  const edgeByT = edgeLengthsByThickness(els);
+  // 2) OKLEINA — mb per taśma: kolor + szerokość taśmy (S469, wcześniej per grubość płyty).
+  const edgeByTape = edgeTapeGroups(els);
   const edgeItems = [];
   let edgeMeters = 0;
-  Array.from(edgeByT.keys()).sort((a, c) => a - c).forEach((th) => {
-    const mb = r2(edgeByT.get(th) / 1000);
+  Array.from(edgeByTape.keys()).sort().forEach((key) => {
+    const mb = r2(edgeByTape.get(key) / 1000);
     if (mb <= 0) return;
     edgeMeters += mb;
+    const parts = key.split('|');
+    const color = parts[0] || '?';
+    const width = parts[1] || '';
     const up = r2(shopPrice('edgeTapePerM', 3.0));
-    edgeItems.push({ group: 'edging', name: t('shop.item.edgeTape') + ' — ' + th + ' mm', qty: mb, unit: t('shop.unit.mb'), unitPrice: up, total: r2(mb * up), note: '' });
+    edgeItems.push({ group: 'edging', name: t('shop.item.edgeTape') + ' — ' + color + ' ' + width + ' mm', qty: mb, unit: t('shop.unit.mb'), unitPrice: up, total: r2(mb * up), note: '' });
   });
   addGroup('edging', t('shop.group.edging'), edgeItems);
 
@@ -243,6 +250,12 @@ export function computeShopping(scope, opts) {
     const up = r2(pricing.PRICES.hardware.suspension);
     fitItems.push({ group: 'fittings', sku: hardwareSku('suspension'), name: t('shop.item.suspension'), qty: hw.suspension, unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw.suspension * up), note: '' });
   }
+  // S471: komplet zawieszenia szafki wiszącej — szyna montażowa, kołki rozporowe, wkręty do ściany
+  [['suspensionRail', 'shop.item.suspensionRail', 'belmeb-szyna-zawieszkowa'], ['wallPlug', 'shop.item.wallPlug', 'belmeb-kolek-rozporowy'], ['wallScrew', 'shop.item.wallScrew', 'belmeb-wkret-do-zawieszek']].forEach(([k, nameKey, sku]) => {
+    if (!(hw[k] > 0)) return;
+    const up = r2(pricing.PRICES.hardware[k] || 0);
+    fitItems.push({ group: 'fittings', sku: sku, name: t(nameKey), qty: hw[k], unit: t('shop.unit.pcs'), unitPrice: up, total: r2(hw[k] * up), note: '' });
+  });
   // S157: kosze kuchenne (cargo 150-500, Maxima), segregacja odpadów, ociekacz GTV, reling.
   const addHwItem = (key, label, qty, unit, unitPrice) => {
     if (!(qty > 0)) return;
@@ -253,6 +266,7 @@ export function computeShopping(scope, opts) {
     addHwItem(key, t('shop.item.cargoW').split('{w}').join(String(w)), hw[key], t('shop.unit.set'), pricing.PRICES.hardware[key] || pricing.PRICES.hardware.cargo);
   });
   addHwItem('cargoMaxima', t('shop.item.cargoMaxima'), hw.cargoMaxima, t('shop.unit.set'), pricing.PRICES.hardware.cargoMaxima);
+  addHwItem('cargoTall', t('shop.item.cargoTall'), hw.cargoTall, t('shop.unit.set'), pricing.PRICES.hardware.cargoTall);
   addHwItem('cargo', t('shop.item.cargo'), hw.cargo, t('shop.unit.set'), pricing.PRICES.hardware.cargo);
   addHwItem('waste', t('shop.item.waste'), hw.waste, t('shop.unit.set'), pricing.PRICES.hardware.waste || shopPrice('waste', 240));
   addHwItem('waste2x15', t('shop.item.waste2x15'), hw.waste2x15, t('shop.unit.set'), pricing.PRICES.hardware.waste2x15);
@@ -263,6 +277,16 @@ export function computeShopping(scope, opts) {
   addHwItem('karuzela34', t('shop.item.karuzela34'), hw.karuzela34, t('shop.unit.set'), pricing.PRICES.hardware.karuzela34);
   addHwItem('lemans', t('shop.item.lemans'), hw.lemans, t('shop.unit.set'), pricing.PRICES.hardware.lemans);
   addHwItem('magicCorner', t('shop.item.magicCorner'), hw.magicCorner, t('shop.unit.set'), pricing.PRICES.hardware.magicCorner);
+  addHwItem('karuzela34_128', t('shop.item.karuzela34_128'), hw.karuzela34_128, t('shop.unit.set'), pricing.PRICES.hardware.karuzela34_128);
+  addHwItem('lemans_128', t('shop.item.lemans_128'), hw.lemans_128, t('shop.unit.set'), pricing.PRICES.hardware.lemans_128);
+  addHwItem('magicCorner_128', t('shop.item.magicCorner_128'), hw.magicCorner_128, t('shop.unit.set'), pricing.PRICES.hardware.magicCorner_128);
+  // S658: stół na stelażu metalowym
+  addHwItem('metalProfile40', t('shop.item.metalProfile40'), hw.metalProfile40, t('shop.unit.mb'), pricing.PRICES.hardware.metalProfile40);
+  addHwItem('metalProfile50', t('shop.item.metalProfile50'), hw.metalProfile50, t('shop.unit.mb'), pricing.PRICES.hardware.metalProfile50);
+  addHwItem('metalAngleL40', t('shop.item.metalAngleL40'), hw.metalAngleL40, t('shop.unit.mb'), pricing.PRICES.hardware.metalAngleL40);
+  addHwItem('metalFlat30x5', t('shop.item.metalFlat30x5'), hw.metalFlat30x5, t('shop.unit.mb'), pricing.PRICES.hardware.metalFlat30x5);
+  addHwItem('metalFoot', t('shop.item.metalFoot'), hw.metalFoot, t('shop.unit.pcs'), pricing.PRICES.hardware.metalFoot);
+  addHwItem('metalTopScrew', t('shop.item.metalTopScrew'), hw.metalTopScrew, t('shop.unit.pcs'), pricing.PRICES.hardware.metalTopScrew);
   // S162: wkręty do prowadnic szuflad 4×16 (1:1 z otworami runner)
   addHwItem('runnerScrew', t('shop.item.runnerScrew'), hw.runnerScrew, t('shop.unit.pcs'), pricing.PRICES.hardware.runnerScrew);
   // S161: drobne okucia Belmeb (kratki meblowe, zamki, zatrzask, odbojniki)
@@ -370,7 +394,6 @@ export function computeShopping(scope, opts) {
 
 export function shopHTML(scope, opts) {
   const data = computeShopping(scope, opts);
-  const esc = store.escapeHtml;
   if (!data.groups.length) return '<p>' + esc(t('shop.empty')) + '</p>';
   let html = '<p class="shop-note">' + esc(t('shop.note')) + '</p>';
   html += '<p class="hint shop-sku-note">' + esc(t('shop.skuNote')) + '</p>';

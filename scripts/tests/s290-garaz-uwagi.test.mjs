@@ -21,44 +21,11 @@ function geomOf(el) {
   return g;
 }
 
-test('S290 Garaż (160304-7c64): stelaż na opony — 1 opona wysokości, nad bramą, poza strefą otwarcia', () => {
-  const room = roomOf('Garaż');
-  const rack = byDec('stojak-opony-sufit')[0];
-  assert.ok(rack, 'stelaż sufitowy w Garażu');
-  const d = dec('stojak-opony-sufit');
-  assert.equal(d.hanging, true, 'montaż do sufitu (hanging)');
-  assert.ok(d.height <= 220, 'niski stelaż (na 1 oponę wysokości): ' + d.height);
-  // geometria: 4 opony w jednej warstwie (1 poziom), nic nad sufitem, nic poza gabarytem
-  const g = geomOf({ appliance: d.proc, width: d.width, height: d.height, depth: d.depth, materialId: 'm-grey18' });
-  const tireY = [];
-  g.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.type === 'TorusGeometry') tireY.push(o.position.y); });
-  assert.equal(tireY.length, 4, '4 opony w rzędzie');
-  assert.equal(new Set(tireY.map((y) => Math.round(y))).size, 1, 'jedna warstwa opon (bez drugiego poziomu)');
-  const bb = new THREE.Box3().setFromObject(g);
-  assert.ok(bb.max.y <= 1, 'nic nad sufitem: ' + bb.max.y);
-  assert.ok(bb.min.y >= -d.height - 1, 'wysokość stelaża: ' + Math.round(bb.min.y));
-  assert.ok(bb.max.x - bb.min.x <= d.width + 1 && bb.max.z - bb.min.z <= d.depth + 1, 'geometria w gabarycie dekoracji');
-  // zawieszony nad bramą garażową: przy ścianie frontowej, na środku otworu bramy
-  const door = ROOM_OPENINGS['Garaż'].find((o) => o.type === 'garage');
-  assert.ok(door && door.wall === 'front', 'brama na ścianie frontowej');
-  const doorCx = (door.pos - 0.5) * room.w;
-  const box = { x0: rack.x - d.width / 2, x1: rack.x + d.width / 2, z0: rack.z - d.depth / 2, z1: rack.z + d.depth / 2 };
-  assert.ok(box.x0 >= doorCx - 1300 && box.x1 <= doorCx + 1300, 'stelaż nad otworem bramy (x): ' + JSON.stringify(box));
-  assert.ok(box.z1 <= room.d / 2 - 20 && box.z0 > 0, 'przy ścianie frontowej (z): ' + JSON.stringify(box));
-  // strefa otwarcia bramy: otwór 2600 × 2200 (y 0..2200) oraz panele otwartej bramy segmentowej
-  // leżące poziomo pod sufitem na wysokości 2347–2393 mm (garage-door.js: yTop = doorH + 170, grubość 46)
-  const bottomY = room.h - d.height;
-  assert.ok(bottomY > 2200, 'spód stelaża ponad otworem bramy (2200): ' + bottomY);
-  assert.ok(bottomY >= 2393, 'spód stelaża ponad panelami otwartej bramy (2393): ' + bottomY);
-  assert.ok(rack.y == null || rack.y === 0, 'wysokość liczona od sufitu (brak ręcznego y)');
-});
-
-test('S290 Garaż (160401-b029): brak stojaka na opony na podłodze — opony tylko pod sufitem', () => {
+test('S532 Garaż: opony pod sufitem usunięte (dawniej S290 stelaż sufitowy)', () => {
   const gr = ROOM_FURNISH['Garaż'];
-  assert.equal(gr.filter((f) => f.dec === 'stojak-na-opony').length, 0, 'stojak na podłodze usunięty');
-  assert.equal(gr.filter((f) => f.dec === 'stojak-opony-sufit').length, 1, 'jeden stelaż — pod sufitem');
-  const racks = gr.filter((f) => /opony/.test(f.dec || ''));
-  assert.deepEqual(racks.map((f) => f.dec), ['stojak-opony-sufit'], 'tylko stelaż sufitowy (nad bramą)');
+  assert.equal(gr.filter((f) => f.dec === 'stojak-opony-sufit').length, 0, 'brak stelaża sufitowego');
+  assert.equal(gr.filter((f) => f.dec === 'stojak-na-opony').length, 0, 'brak stojaka na podłodze');
+  assert.equal(gr.filter((f) => /opony/.test(f.dec || '')).length, 0, 'żadnych opon w Garażu');
 });
 
 test('S290 Garaż (160319-21e9 + 160401-b029): szafka przy lewej ścianie na całą wysokość (do sufitu)', () => {
@@ -130,8 +97,8 @@ test('S290 Garaż (160341-3484): tablica narzędziowa czarna, perforowana, z cze
   const holeBb = new THREE.Box3().setFromObject(holes);
   assert.ok(holeBb.min.x < -300 && holeBb.max.x > 300, 'siatka otworów na całej szerokości: ' + Math.round(holeBb.min.x) + '..' + Math.round(holeBb.max.x));
   assert.ok(holeBb.min.y > 50 && holeBb.max.y < d.height - 50, 'siatka otworów na całej wysokości: ' + Math.round(holeBb.min.y) + '..' + Math.round(holeBb.max.y));
-  // czerwone akcesoria/wieszaki + stalowe narzędzia
-  assert.ok(red >= 8, 'czerwone akcesoria/wieszaki (meshe): ' + red);
+  // S409: akcesoria/wieszaki czerwone, narzędzia stalowe — użytkownik 20261227-134008-9311: „trzymaczki zwykle sa czerwone, a narzedzia takie jakie sa ;)”
+  assert.ok(red >= 12, 'czerwone akcesoria/wieszaki (meshe): ' + red);
   assert.ok(acc >= 12, 'akcesoria — kołki, listwy, haki: ' + acc);
   assert.ok(tools >= 15, 'narzędzia na tablicy: ' + tools);
   assert.ok(steel >= 8, 'stalowe narzędzia: ' + steel);

@@ -1,5 +1,5 @@
-// S207: przyblizony "color bleed" (kolor odbity) dla trybu ?share=<id> (offline HDRI).
-// Realtime PBR + HDRI (PMREM) nie liczy global illumination - kolorowa sciana/podloga/fronty
+// S207: przyblizony "color bleed" (kolor odbity) dla trybu ?share=<id> (wypieczone oswietlenie offline).
+// Realtime PBR + oswietlenie srodowiskowe (PMREM) nie liczy global illumination - kolorowa sciana/podloga/fronty
 // nie przenosza koloru na sasiednie powierzchnie. Tu liczymy tanie, miekkie swiatla odbite:
 //  - HemisphereLight: sky = kolor scian (z domieszka akcentu i pasa plytek), ground = kolor podlogi,
 //  - 1-2 PointLight (bez cieni): akcent (np. zielone fronty kuchni) i cieplo podlogi.

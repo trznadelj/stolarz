@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import { t } from './i18n.js';
 import * as kitchen from './kitchen.js';
+import { materialTag, filterMaterialsByQuery } from './decor-catalog.js'; // S617: kod producenta przy nazwie + szukanie po kodzie
 
 // Okno wyboru materiału — ulubione (localStorage), kategorie, duże kafle, mało opcji naraz.
 export const FAV_KEY = 'stolarz_fav_materials';
@@ -15,6 +16,7 @@ let pickHandler = null;
 let hintText = '';
 let scopeMode = 'kitchen'; // 'kitchen' = cała kuchnia (gdy zaznaczony element należy do ciągu), 'single' = tylko ten element
 let scopeAllowed = true;
+let searchQuery = ''; // S617: szukajka po nazwie/kodzie (U702, 3025, H3157…)
 
 // Zaznaczony element należy do ciągu kuchennego (grupa z kitchenRun)? Wtedy materiał można zmienić całej kuchni.
 function kitchenTargetForSelection() {
@@ -92,8 +94,9 @@ function catLabel(cat) {
   return t('mp.cat.' + cat);
 }
 
-function materialsInCategory(cat) {
+function materialsInCategory(cat, ignoreSearch) {
   const mats = (store.state && store.state.materials) || [];
+  if (!ignoreSearch && String(searchQuery || '').trim()) return filterMaterialsByQuery(mats, searchQuery); // S617: szukajka po wszystkich kategoriach
   if (cat === 'fav') {
     const favs = getFavorites();
     return mats.filter((m) => favs.indexOf(m.id) >= 0);
@@ -101,16 +104,34 @@ function materialsInCategory(cat) {
   return mats.filter((m) => categoryOf(m) === cat);
 }
 
+// S626: statyczny overlay w index.html nie miał pola szukajki — wstrzykujemy je także do istniejącego DOM (poza ensureDom).
+export function ensureSearchBox(ov) {
+  if (!ov || typeof ov.querySelector !== 'function' || ov.querySelector('#mp-search')) return null;
+  if (typeof document === 'undefined' || !document.createElement) return null;
+  const body = ov.querySelector('.mp-body') || ov;
+  const hint = ov.querySelector('#mp-hint');
+  const wrap = document.createElement('div'); wrap.id = 'mp-search-wrap'; wrap.className = 'mp-search-wrap';
+  const ico = document.createElement('span'); ico.className = 'mp-search-ico'; ico.setAttribute('aria-hidden', 'true'); ico.textContent = '🔍';
+  const inp = document.createElement('input'); inp.id = 'mp-search'; inp.type = 'search'; inp.setAttribute('autocomplete', 'off'); inp.setAttribute('spellcheck', 'false');
+  wrap.appendChild(ico); wrap.appendChild(inp);
+  if (hint && hint.parentNode && hint.parentNode.insertBefore) hint.parentNode.insertBefore(wrap, hint.nextSibling || null);
+  else if (body.insertBefore) body.insertBefore(wrap, body.firstChild || null); else if (body.appendChild) body.appendChild(wrap);
+  inp.addEventListener('input', () => { searchQuery = inp.value || ''; page = 0; render(ov); }); // S626: filtrowanie po nazwie/kodzie/producencie/legacyName
+  return inp;
+}
+
 function ensureDom() {
   let ov = $('overlay-material-picker');
-  if (ov) return ov;
+  if (ov) { ensureSearchBox(ov); return ov; }
   if (typeof document === 'undefined' || !document.body) return null;
   ov = document.createElement('div');
   ov.id = 'overlay-material-picker';
   ov.className = 'overlay hidden';
   ov.innerHTML = '<div class="dialog wide mp-dialog" role="dialog" aria-modal="true" aria-labelledby="mp-title">' +
     '<div class="dialog-head"><h2 id="mp-title"></h2><button class="close" data-close="overlay-material-picker" aria-label="' + store.escapeHtml(t('mp.close')) + '">✕</button></div>' +
-    '<div class="dialog-body mp-body"><div id="mp-hint" class="mp-hint hidden"></div><div id="mp-cats" class="mp-cats" role="tablist"></div>' +
+    '<div class="dialog-body mp-body"><div id="mp-hint" class="mp-hint hidden"></div>' +
+    '<div id="mp-search-wrap" class="mp-search-wrap"><span class="mp-search-ico" aria-hidden="true">🔍</span><input id="mp-search" type="search" autocomplete="off" spellcheck="false"></div>' +
+    '<div id="mp-cats" class="mp-cats" role="tablist"></div>' +
     '<div id="mp-grid" class="mp-grid"></div><div id="mp-empty" class="mp-empty hidden"></div>' +
     '<div id="mp-pager" class="mp-pager hidden"><button id="mp-prev" type="button" class="mp-page-btn"></button><span id="mp-page-info" class="mp-page-info"></span><button id="mp-next" type="button" class="mp-page-btn"></button></div></div></div>';
   document.body.appendChild(ov);
@@ -120,9 +141,12 @@ function ensureDom() {
 function bindOverlay(ov) {
   if (!ov || ov.dataset.mpBound === '1') return;
   ov.dataset.mpBound = '1';
+  ensureSearchBox(ov); // S626: staticzny DOM pickera też dostaje #mp-search
   ov.addEventListener('pointerdown', (e) => { if (e.target === ov) closeMaterialPicker(); });
   const closeBtn = ov.querySelector('[data-close]');
   if (closeBtn) closeBtn.addEventListener('click', () => closeMaterialPicker());
+  const searchEl = ov.querySelector('#mp-search');
+  if (searchEl) searchEl.addEventListener('input', () => { searchQuery = searchEl.value || ''; page = 0; render(ov); }); // S617: szukanie po kodzie/nazwie
 }
 
 function renderCats(ov) {
@@ -130,7 +154,7 @@ function renderCats(ov) {
   if (!box) return;
   const cats = pickerCategories();
   box.innerHTML = cats.map((cat) => {
-    const count = materialsInCategory(cat).length;
+    const count = materialsInCategory(cat, true).length;
     const icon = cat === 'fav' ? '❤ ' : '';
     return '<button type="button" class="mp-cat' + (cat === activeCat ? ' active' : '') + '" role="tab" aria-selected="' + (cat === activeCat ? 'true' : 'false') + '" data-mp-cat="' + store.escapeHtml(cat) + '">' +
       icon + store.escapeHtml(catLabel(cat)) + ' <span class="mp-cat-count">(' + count + ')</span></button>';
@@ -150,10 +174,11 @@ function cardHtml(m) {
   const kind = m.kind === 'wood' ? ' wood' : ((m.kind === 'glass' || m.kind === 'mirror') ? ' glass' : '');
   const cat = categoryOf(m);
   const meta = (m.thickness || 18) + ' mm · ' + catLabel(cat);
+  const catTag = materialTag(m); // S617: „Kronospan 3025” / „Egger U702” przy nazwie
   return '<div class="mp-card' + (sel ? ' selected' : '') + '" data-mat-id="' + store.escapeHtml(m.id) + '">' +
     '<button type="button" class="mp-card-main" data-mp-pick="' + store.escapeHtml(m.id) + '" aria-pressed="' + (sel ? 'true' : 'false') + '">' +
       '<span class="mp-swatch' + kind + '" style="background-color:' + store.escapeHtml(m.color || '#cccccc') + '"></span>' +
-      '<span class="mp-info"><span class="mp-name">' + store.escapeHtml(m.name) + '</span><span class="mp-meta">' + store.escapeHtml(meta) + '</span></span>' +
+      '<span class="mp-info"><span class="mp-name">' + store.escapeHtml(m.name) + (catTag ? '<span class="mp-code">' + store.escapeHtml(catTag) + '</span>' : '') + '</span><span class="mp-meta">' + store.escapeHtml(meta) + '</span></span>' +
       '<span class="mp-check" aria-hidden="true">✓</span>' +
     '</button>' +
     '<button type="button" class="mp-fav' + (fav ? ' active' : '') + '" data-mp-fav="' + store.escapeHtml(m.id) + '" aria-pressed="' + (fav ? 'true' : 'false') + '" aria-label="' + store.escapeHtml(t(fav ? 'mp.favRemove' : 'mp.favAdd')) + '" title="' + store.escapeHtml(t(fav ? 'mp.favRemove' : 'mp.favAdd')) + '">' + (fav ? '❤' : '♡') + '</button>' +
@@ -168,6 +193,12 @@ function render(ov) {
   if (hint) {
     hint.textContent = hintText || '';
     hint.classList.toggle('hidden', !hintText);
+  }
+  const searchEl = ov.querySelector('#mp-search');
+  if (searchEl) {
+    if (searchEl.value !== searchQuery) searchEl.value = searchQuery;
+    searchEl.placeholder = t('mp.searchPh');
+    searchEl.setAttribute('aria-label', t('mp.searchLabel'));
   }
   const scopeBox = ensureScope(ov);
   if (scopeBox) {
@@ -202,7 +233,8 @@ function render(ov) {
   }
   if (empty) {
     const noFav = activeCat === 'fav';
-    empty.textContent = list.length ? '' : t(noFav ? 'mp.emptyFav' : 'mp.empty');
+    const q = String(searchQuery || '').trim();
+    empty.textContent = list.length ? '' : (q ? t('mp.emptySearch').replace('{q}', q) : t(noFav ? 'mp.emptyFav' : 'mp.empty'));
     empty.classList.toggle('hidden', list.length > 0);
   }
   if (pager) {
@@ -236,6 +268,8 @@ export function openMaterialPicker(opts) {
   const ov = ensureDom();
   if (!ov) return;
   bindOverlay(ov);
+  searchQuery = ''; // S617: kazde otwarcie zaczyna od pelnej listy kategorii
+  const searchEl0 = ov.querySelector('#mp-search'); if (searchEl0) searchEl0.value = '';
   currentId = o.currentId || null;
   pickHandler = typeof o.onPick === 'function' ? o.onPick : null;
   hintText = o.hint || '';

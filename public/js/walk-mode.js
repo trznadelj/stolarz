@@ -74,14 +74,44 @@ export function normalizeWalkYaw(yaw) {
 }
 
 // Granice chodzenia: prostokat pokoju (srodek w (0,0), osie X/Z) pomniejszony o margines od scian.
-export function walkBounds(room, margin) {
+export function walkBounds(room, margin, openings) {
   const r = room || {};
   const w = Number(r.width) || 0, d = Number(r.depth) || 0;
   if (w <= 0 || d <= 0) return null;
   const want = margin == null ? WALK_WALL_MARGIN : Number(margin);
   // W bardzo malym pokoju margines sie kurczy, zeby zostalo miejsce na ruch (min. polowa - 100 mm).
   const m = Math.min(want, Math.max(50, Math.min(w, d) / 2 - 100));
-  return { minX: -w / 2 + m, maxX: w / 2 - m, minZ: -d / 2 + m, maxZ: d / 2 - m, margin: m };
+  // S373: otwory (drzwi/brama) pozwalaja podejsc blizej sciany niz margin — mozna stanac pod brama/na progu,
+  // zamiast zatrzymywac sie 30 cm przed nia (uwaga: „nie moge isc dalej — jakby to na suficie mnie blokowalo”).
+  const withOpen = (openings || []).filter((o) => o && (o.type === 'door' || o.type === 'garage')).map((o) => ({
+    type: o.type, wall: o.wall || 'front', pos: o.pos == null ? 0.5 : Number(o.pos), w: Number(o.w) || (o.type === 'garage' ? 2600 : 900)
+  }));
+  return { minX: -w / 2 + m, maxX: w / 2 - m, minZ: -d / 2 + m, maxZ: d / 2 - m, margin: m, w, d, openings: withOpen };
+}
+
+// S373: granice chodzenia w punkcie (x,z) — standardowe z marginesem, a w swietle otworu (drzwi/brama)
+// mozna podejsc do sciany na 60 mm (prog). Zwraca prostokat {minX,maxX,minZ,maxZ}.
+export function walkEdgeLimits(bounds, x, z, radius) {
+  const out = { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.minZ, maxZ: bounds.maxZ };
+  if (!bounds || !bounds.openings || !(bounds.w > 0) || !(bounds.d > 0)) return out;
+  const r = radius == null ? WALK_PLAYER_RADIUS : Number(radius) || 0;
+  const edge = 60;
+  for (const o of bounds.openings) {
+    const half = Math.max(0, o.w / 2 - Math.min(r * 0.6, o.w * 0.25));
+    const pos = o.pos == null ? 0.5 : Number(o.pos);
+    if (o.wall === 'front' || o.wall === 'back') {
+      const cx = (pos - 0.5) * bounds.w;
+      if (Math.abs(x - cx) > half) continue;
+      if (o.wall === 'front') out.maxZ = Math.max(out.maxZ, bounds.d / 2 - edge);
+      else out.minZ = Math.min(out.minZ, -bounds.d / 2 + edge);
+    } else {
+      const cz = (pos - 0.5) * bounds.d;
+      if (Math.abs(z - cz) > half) continue;
+      if (o.wall === 'right') out.maxX = Math.max(out.maxX, bounds.w / 2 - edge);
+      else out.minX = Math.min(out.minX, -bounds.w / 2 + edge);
+    }
+  }
+  return out;
 }
 
 // Kierunek patrzenia z yaw (kamera three: rotation.order YXZ, forward = (-sin yaw, 0, -cos yaw)).
@@ -140,8 +170,40 @@ export function walkStartPose(env) {
   return { x: 0, z: Math.max(b.minZ, hd - 500), yaw: 0, pitch: 0 };
 }
 
-// Zbiera przeszkody (AABB w planie) z brył elementow. Pomija to, co wisi nad glowa (szafki wiszace,
+// S371: siedziska (krzesla, stolki, taborety, fotele, sofy) i drobne dekoracje do przestawienia
+// nie blokuja chodzenia — mozna przejsc obok stolu, miedzy krzeslami i szafkami.
+const WALK_SEATING_RE = /fotel|krzes|hoker|stolik|stolek|stołek|taboret|sofa|kanap|lawka|ławka|chair|stool|seat|armchair|siedz/i;
+const WALK_DECOR_TYPES = ['model', 'decor', 'decoration'];
+const WALK_STRUCT_TYPES = ['panel', 'door', 'drawer', 'frame']; // korpusy, szafki, drzwi, szafy, stoly
+export const WALK_SMALL_MAX_H = 900;    // mm — maks. wysokosc drobnego modelu/dekoracji
+export const WALK_SMALL_MAX_FOOT = 600; // mm — maks. wymiar w planie (brak metadanych) / modelu
+
+// S371: bryla elementu z metadanymi (z scene.js: elementWorldBox + element + grupa) do collectWalkObstacles.
+export function walkObstacleBox(b, el, group) {
+  const box = b || {}, e = el || {}, g = group || {}, min = box.min || {}, max = box.max || {};
+  const kind = String((g.assembly && g.assembly.kind) || '');
+  const type = String(e.type || '');
+  const name = String(e.name || '');
+  const groupName = String(g.name || '');
+  const model = String(e.model || '');
+  const appliance = String(e.appliance || '');
+  const meta = [kind, groupName, type, name, model, appliance].join(' ');
+  return {
+    minX: box.minX != null ? box.minX : min.x,
+    maxX: box.maxX != null ? box.maxX : max.x,
+    minY: box.minY != null ? box.minY : min.y,
+    maxY: box.maxY != null ? box.maxY : max.y,
+    minZ: box.minZ != null ? box.minZ : min.z,
+    maxZ: box.maxZ != null ? box.maxZ : max.z,
+    kind, groupName, type, name, model, appliance,
+    isDecor: WALK_DECOR_TYPES.indexOf(type) >= 0,
+    isSeating: WALK_SEATING_RE.test(meta)
+  };
+}
+
+// Zbiera przeszkody (AABB w planie) z bryl elementow. Pomija to, co wisi nad glowa (szafki wiszace,
 // lampy) i to, co jest plaskie (dywan, prog): liczy sie tylko bryla na wysokosci ciala (0..1,0 m).
+// S371: metadane (kind/type/name/model/flags) pozwalaja pominac krzesla, stolki, taborety i drobne dekoracje.
 export function collectWalkObstacles(boxes) {
   const out = [];
   for (const b of (boxes || [])) {
@@ -157,6 +219,18 @@ export function collectWalkObstacles(boxes) {
     if (minY >= 1000) continue;  // szafki wiszace, lampy, okap — nad glowa
     if (maxY <= 150) continue;   // dywan, listwa, prog — po ziemi
     if (maxX - minX < 80 || maxZ - minZ < 80) continue; // drobiazgi (nogi, uchwyty)
+    const w = maxX - minX, d = maxZ - minZ, h = maxY - minY;
+    const type = String(b.type || '');
+    const meta = [b.kind, b.groupKind, b.groupName, b.type, b.name, b.model, b.appliance].filter(Boolean).join(' ');
+    // S371: siedziska nie blokuja chodzenia (krzesla, stolki, taborety, fotele — mozna je przesunac).
+    if (b.isSeating === true || WALK_SEATING_RE.test(meta)) continue;
+    const isDecor = b.isDecor === true || WALK_DECOR_TYPES.indexOf(type) >= 0;
+    // Drobne dekoracje/modele do przestawienia (niskie) nie blokuja przejscia.
+    if (isDecor && h <= WALK_SMALL_MAX_H) continue;
+    const small = h <= WALK_SMALL_MAX_H && Math.max(w, d) <= WALK_SMALL_MAX_FOOT;
+    const structural = WALK_STRUCT_TYPES.indexOf(type) >= 0; // szafki, szafy, stoly, drzwi, lodowki (stelaż)
+    // Brak metadanych albo male AGD/modele: fallback po wymiarach (h<=900 i max planu<=600).
+    if (!structural && !isDecor && small) continue;
     out.push({ minX, maxX, minZ, maxZ });
   }
   return out;
@@ -199,8 +273,9 @@ export function resolveWalkPosition(x, z, radius, bounds, obstacles) {
   }
   let blockedX = false, blockedZ = false;
   if (bounds) {
-    const cx = clamp(x, bounds.minX, bounds.maxX);
-    const cz = clamp(z, bounds.minZ, bounds.maxZ);
+    const lim = walkEdgeLimits(bounds, x, z, r);
+    const cx = clamp(x, lim.minX, lim.maxX);
+    const cz = clamp(z, lim.minZ, lim.maxZ);
     if (cx !== x) blockedX = true;
     if (cz !== z) blockedZ = true;
     x = cx; z = cz;

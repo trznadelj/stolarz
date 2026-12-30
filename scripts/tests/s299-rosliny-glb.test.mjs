@@ -133,22 +133,22 @@ test('S299: ulepszone rośliny — monstera, kwiatek, wazon z kwiatami, kwiaty w
   }
 });
 
-test('S299: pokoje demo używają nowych roślin (storczyk, fikus, skrzydłokwiat, suchiatki, palma) i nowych modeli monster', () => {
+test('S432: pokoje demo używają zielonych roślin proceduralnych (koniec białych GLB w renderach)', () => {
   const has = (room, dec) => (ROOM_FURNISH[room] || []).some((f) => f && f.dec === dec);
-  assert.ok(has('Sypialnia', 'storczyk'), 'Sypialnia: storczyk na komodzie');
-  assert.ok(has('Sypialnia hotelowa', 'fikus'), 'Sypialnia hotelowa: fikus w narożniku');
-  assert.ok(has('Sypialnia hotelowa', 'storczyk'), 'Sypialnia hotelowa: storczyk na biurku');
-  assert.ok(has('Kuchnia z wyspą', 'skrzydlokwiat'), 'Kuchnia z wyspą: skrzydłokwiat');
-  assert.ok(has('Kuchnia z wyspą', 'palma'), 'Kuchnia z wyspą: palma areka');
-  assert.ok(has('Salon', 'suchiatki'), 'Salon: suchiatki');
-  assert.ok(has('Salon', 'monstera-duza'), 'Salon: duża monstera (nowy model)');
-  // katalog dekoracji nadal wskazuje pliki modeli dla wszystkich roślin użytych w pokojach
+  assert.ok(has('Sypialnia', 'galaz-oliwna'), 'Sypialnia: gałąź oliwna na komodzie');
+  assert.ok(has('Sypialnia hotelowa', 'monstera-srednia'), 'Sypialnia hotelowa: monstera w narożniku');
+  assert.ok(has('Sypialnia hotelowa', 'galaz-oliwna'), 'Sypialnia hotelowa: gałąź oliwna na biurku');
+  assert.ok(has('Kuchnia z wyspą', 'galaz-oliwna'), 'Kuchnia z wyspą: gałęzie oliwne');
+  assert.ok(has('Kuchnia z wyspą', 'monstera-srednia'), 'Kuchnia z wyspą: monstera (zielona proceduralna)');
+  assert.ok(has('Salon', 'galaz-oliwna'), 'Salon: gałąź oliwna (bez pióropuszy)');
+  assert.ok(has('Salon', 'monstera-srednia'), 'Salon: duża monstera proceduralna');
+  // S432: żadnych roślin GLB (białych w renderze) w pokojach przykładowych
+  const glbPlants = ['monstera-duza', 'monstera-mala', 'fikus', 'suchiatki', 'palma', 'skrzydlokwiat', 'storczyk', 'kwiatek'];
   for (const room of Object.keys(ROOM_FURNISH)) {
     for (const f of ROOM_FURNISH[room] || []) {
-      if (f && f.dec && ['storczyk', 'skrzydlokwiat', 'palma', 'fikus', 'suchiatki'].includes(f.dec)) {
-        assert.equal(decorationById(f.dec).model, f.dec + '.glb', room + ': ' + f.dec + ' ma model ' + f.dec + '.glb');
-        assert.ok(existsSync(new URL(decorationById(f.dec).model, MODELS_URL)), room + ': plik modelu istnieje');
-      }
+      if (f && f.dec && glbPlants.includes(f.dec)) assert.fail(room + ': ' + f.dec + ' (GLB renderuje się biało — użyj proceduralnej zieleni)');
     }
   }
+  // katalog nadal ma definicje roślin (modele są w bibliotece, choć pokoje używają procu)
+  for (const id of ['galaz-oliwna', 'monstera-srednia']) assert.ok(decorationById(id), id + ': w katalogu dekoracji');
 });

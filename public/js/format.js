@@ -26,3 +26,7 @@ export function fmt(v, decimals) {
 export function fmt1(v) { return fmt(v, 1); }
 // 2 miejsca po przecinku (mm z dokładnością do 0.01).
 export function fmt2(v) { return fmt(v, 2); }
+// 0 miejsc po przecinku (wymiary całkowite w mm).
+export function fmt0(v) { return fmt(v, 0); }
+// 4 miejsca po przecinku (eksport OBJ — współrzędne i materiały).
+export function fmt4(v) { return fmt(v, 4); }

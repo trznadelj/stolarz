@@ -1,12 +1,21 @@
 import { t, getLang } from './i18n.js';
 import { drillMapSVG, buildPanelDXF, dxfFileName, holeTypeLabel, panelNrPadded, HOLE_TYPE_COLORS, holeTypeMonoColor } from './drilling.js';
-import { buildBTL, buildWoodWop, buildTCN, buildGCode, cncFileName } from './cnc.js';
+import { buildBTL, buildWoodWop, buildTCN, buildGCode, buildHPGL, cncSimulationHTML, cncFileName } from './cnc.js';
 import { edgeBandHTMLFromRows, hardwareCatalogByTypeFromRows, runnerListHTMLFromRows, assemblyExplodedSVGFromRows, panelLabelsHTMLFromRows } from './production.js';
 import { panelWorkingDrawingSVG } from './working-drawing.js';
 import { buildDiagramParts, renderAssemblySVG, partsBounds, partJoinPoints } from './assembly-diagram.js';
 import { buildAssemblySteps, hardwareSummary } from './assembly-steps.js';
 import { jointCompareHTML } from './assembly-joints.js';
 import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ikeaStepCardHTML, ruleIconSVG, goodPracticeHTML, stepTipsHTML } from './assembly-ikea.js';
+import { tfRe as tf, escLite as esc } from './util.js';
+// S427: odświeżanie starej karty instrukcji — listener rejestrowany od razu (zanim cokolwiek narysujemy),
+// żeby stara karta zawsze dogoniła nowy eksport z edytora (także po localStorage.clear()).
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', function (ev) {
+    if (!ev) return;
+    if (ev.key === 'stolarz_assembly_data' || ev.key === null) { try { window.location.reload(); } catch (e) {} }
+  });
+}
 
 (function () {
   // Tryb druku (?print=1): dokument A4 czarno-biały (okładka, BOM, kroki, mapy wierceń, lista kontrolna).
@@ -21,11 +30,6 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
   var metaEl = document.getElementById('meta');
   var lang = getLang();
   function stripEmoji(s) { return String(s == null ? '' : s).replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ''); }
-  function tf(key, vars) {
-    var s = t(key);
-    if (vars) Object.keys(vars).forEach(function (k) { s = s.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k])); });
-    return s;
-  }
   document.documentElement.lang = getLang() === 'en' ? 'en' : 'pl';
   document.title = t('asm.title');
   var h1El = document.querySelector('header h1');
@@ -42,11 +46,10 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
     return;
   }
   var rows = data.rows, hw = data.hardware || {};
+  var isMetalFrame = rows.some(function (r) { return r && r.mechanism === 'metal-frame'; });
   rows.forEach(function (r, i) { if (!r.nr) r.nr = 'P' + (i + 1); });
   var hwText = hardwareSummary(hw);
   metaEl.textContent = (data.name ? tf('asm.metaProject', { name: data.name }) + ' • ' : '') + tf('asm.metaParts', { n: rows.length }) + (hwText ? ' • ' + hwText : '');
-
-  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
   // ---- części z geometrią (do rysowania) — z realnym położeniem części skrzyń szuflad ----
   var parts = buildDiagramParts(rows);
@@ -57,9 +60,9 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
   // S170: litery płyt (A, B, C… wg kolejności P01..Pxx z BOM) — używane w krokach i wierceniu
   var letters = buildLetters(rows);
 
-  function furnOf(r) { return r.furniture && r.furniture !== '-' ? r.furniture : t('asm.otherGroup'); }
+  function furnOf(r) { var f = r && r.furniture != null ? String(r.furniture).trim() : ''; return (f && !/^[-–—\s]+$/.test(f)) ? f : t('asm.step.looseGroup'); }
   var steps = buildAssemblySteps(rows, { hardware: hw });
-  var rememberHtml = goodPracticeHTML();
+  var rememberHtml = isMetalFrame ? '' : goodPracticeHTML({ rows: rows, hardware: hw });
 
   // ---- tryb druku (B&W): narzędzia/okucia na krok, okładka, lista kontrolna ----
   var TOOL_BY_HOLE = {
@@ -71,7 +74,7 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
     'eccentric-tunnel': 'wiertło Ø8 mm (krawędź, gł. 34 mm)',
     'through-face': 'wiertło Ø4 mm',
     'through-edge': 'wiertło Ø4 mm',
-    'hinge-cup': 'śednik Ø35 mm (zawias puszkowy)',
+    'hinge-cup': 'średnik Ø35 mm (zawias puszkowy)',
     'hinge-screw': 'wkrętak PZ2',
     'hinge-plate': 'wiertło Ø10 mm',
     'hinge-plate-10': 'wiertło Ø10 mm',
@@ -106,7 +109,8 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
     });
     var tools = [], seen = {};
     order.forEach(function (tp) { var tx = TOOL_BY_HOLE[tp]; if (tx && !seen[tx]) { seen[tx] = true; tools.push(tx); } });
-    if (TOOL_BY_STEP[s.key]) tools.push(TOOL_BY_STEP[s.key]);
+    var metalTool = isMetalFrame ? { prep: 'asm.metal.toolPrep', metalCut: 'asm.metal.toolCut', metalTack: 'asm.metal.toolTack', metalWeld: 'asm.metal.toolWeld', metalPaint: 'asm.metal.toolPaint', top: 'asm.metal.toolTop', feet: 'asm.metal.toolFeet', finish: 'asm.metal.toolFinish' }[s.key] : '';
+    if (metalTool) tools.push(t(metalTool)); else if (TOOL_BY_STEP[s.key]) tools.push(TOOL_BY_STEP[s.key]);
     var hwList = order.map(function (tp) { return holeTypeLabel(tp, lang) + ' ×' + cnt[tp]; }).join(', ');
     if (!tools.length && !hwList) return '';
     var out = '<div class="pr-step-extra">';
@@ -136,7 +140,7 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
     var fig = coverParts.length ? renderAssemblySVG({ parts: coverParts, highlight: [], mode: 'assembled', mono: true, labels: false, showDims: false }) : '';
     if (fig) out += '<div class="pr-done-fig">' + fig + '</div>';
     out += '<h3>' + esc(t('asm.s170.checkTitle')) + '</h3><div class="pr-check-grid">';
-    ['joints', 'square', 'back', 'moving', 'handles', 'level'].forEach(function (k) {
+    (isMetalFrame ? ['joints', 'square', 'level'] : ['joints', 'square', 'back', 'moving', 'handles', 'level']).forEach(function (k) {
       out += '<div class="pr-check-item"><span class="pr-cb"></span>' + esc(t('asm.s170.chk.' + k)) + '</div>';
     });
     out += '</div>';
@@ -286,7 +290,7 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
         stepsCards += ikeaStepCardHTML(s, ikeaStepNo, { parts: parts, letters: letters, index: i });
       }
     } else {
-      stepsCards += '<div class="card step-card" data-step="' + i + '"><div><span class="step-no">' + (i + 1) + '</span><span class="step-title">' + esc(s.title) + '</span></div><p>' + esc(s.text) + '</p>';
+      stepsCards += '<div class="card step-card" data-step="' + i + '"><div><span class="step-no">' + (i + 1) + '</span><span class="step-title">' + esc(s.title) + '</span></div><p>' + esc(s.text) + (s.jig ? ' <a class="hinge-jig-dl" href="' + esc(s.jig) + '" download>' + esc(t('asm.hingeJig.link')) + '</a>' : '') + '</p>';
       stepsCards += stepTipsHTML(s);
       if (view) {
         stepsCards += '<div class="diag-tools">'
@@ -302,7 +306,7 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
       stepsCards += '</div>';
     }
     // S164: przekrój „Mimośród czy konfirmat?” tuż po kroku „Korpus” (HTML i PDF — wspólny stepsCards).
-    if (!jointCardDone && (s.key === 'carcass' || (!hasCarcassStep && i === 0))) {
+    if (!isMetalFrame && !jointCardDone && (s.key === 'carcass' || (!hasCarcassStep && i === 0))) {
       stepsCards += jointCompareHTML({ mono: PRINT });
       jointCardDone = true;
     }
@@ -327,7 +331,7 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
       prodHtml += '<div class="hw-pos muted">' + g.items.slice(0, 12).map(function (it) { return esc(it.nr) + ': ' + (Math.round(it.x * 10) / 10) + ', ' + (Math.round(it.y * 10) / 10); }).join(' · ') + (g.items.length > 12 ? ' …' : '') + '</div></div>';
     });
   }
-  prodHtml += '<p class="muted jc-hw-link"><a href="#joint-compare">' + esc(t('asm.jc.hwLink')) + '</a></p>';
+  if (!isMetalFrame) prodHtml += '<p class="muted jc-hw-link"><a href="#joint-compare">' + esc(t('asm.jc.hwLink')) + '</a></p>';
   prodHtml += '<h3>' + esc(t('prod.assemblyTitle')) + '</h3>' + assemblyExplodedSVGFromRows(rows, { offset: 60 });
   prodHtml += '<h3>' + esc(t('prod.labelsTitle')) + '</h3><p class="muted">' + esc(t('prod.labelsHint')) + '</p><button id="labels-open">' + esc(t('prod.labelsBtn')) + '</button>';
   prodHtml += '</div>';
@@ -341,9 +345,11 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
   cncHtml += '<button class="cnc-all" data-fmt="woodwop">⬇ WoodWop MPR</button>';
   cncHtml += '<button class="cnc-all" data-fmt="tcn">⬇ TCN</button>';
   cncHtml += '<button class="cnc-all" data-fmt="gcode">⬇ G-code</button>';
+  cncHtml += '<button class="cnc-all" data-fmt="hpgl">⬇ HPGL (ploter)</button>';
   cncHtml += '</div><div class="drill-tools"><select id="cnc-board">';
   cncPanels.forEach(function (p, i) { cncHtml += '<option value="' + i + '">' + esc(panelNrPadded(p.nr) + ' ' + p.name) + '</option>'; });
-  cncHtml += '</select><select id="cnc-fmt"><option value="btl">BTL</option><option value="woodwop">WoodWop</option><option value="tcn">TCN</option><option value="gcode">G-code</option><option value="svg">Rys. wykon. (SVG)</option></select><button id="cnc-one">⬇ ' + esc(t('cnc.download')) + '</button></div></div>';
+  cncHtml += '</select><select id="cnc-fmt"><option value="btl">BTL</option><option value="woodwop">WoodWop</option><option value="tcn">TCN</option><option value="gcode">G-code</option><option value="hpgl">HPGL</option><option value="svg">Rys. wykon. (SVG)</option></select><button id="cnc-one">⬇ ' + esc(t('cnc.download')) + '</button></div></div>';
+  cncHtml += '<h3>' + esc(t('cnc.simTitle')) + '</h3><p class="muted">' + esc(t('cnc.simHint')) + '</p><div id="cnc-sim">' + cncSimulationHTML(cncPanels) + '</div>';
 
   if (PRINT) {
     var drillPrint = drillHtml.replace(/<h2>[^<]*<\/h2>/, '<h2><span class="pr-num">4.</span> ' + esc(t('asm.s170.drillTitle')) + '</h2>' + drillNoteHTML());
@@ -368,11 +374,11 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
     bom += '<p class="pr-note">Okucia wg podsumowania: ' + esc(hwText || '—') + '. Oznaczenia P1–P' + rows.length + ' odpowiadają tabeli płyt.</p></section>';
     var drillSecHtml = drillPlates.length ? '<section class="pr-section pr-drill">' + drillPrint + '</section>' : '';
     // S170: kolejność jak w instrukcji IKEA — okładka → narzędzia/zasady → części (okucia) → płyty (litery) → wiercenie → kroki → gotowe.
-    bom = toolsHTML()
+    bom = toolsHTML({ metalFrame: isMetalFrame })
       + fittingsHTML({ rows: rows, hardware: hw, eccentricVariants: data.eccentricVariants, throughVariants: data.throughVariants, hinges: data.hinges, runners: data.runners, handles: data.handles, sliding: data.sliding })
       + bom + drillSecHtml;
     // S235: karta „Pamiętaj” tuż po okładce (pierwsza strona instrukcji)
-    bom = goodPracticeHTML() + bom;
+    bom = (isMetalFrame ? '' : goodPracticeHTML({ rows: rows, hardware: hw })) + bom;
     var stepsSecP = '<section class="pr-section pr-steps"><h2><span class="pr-num">5.</span> %%STEPS%%</h2>' + stepsCards + '</section>';
     stepsSecP = stepsSecP.replace('%%STEPS%%', esc(t('asm.stepsTitle')));
     var drillSecP = '';
@@ -436,7 +442,8 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
     { id: 'btl', label: 'BTL (Biesse)', ext: 'btl', fn: buildBTL, mime: 'text/plain;charset=utf-8' },
     { id: 'woodwop', label: 'WoodWop MPR (Homag)', ext: 'mpr', fn: buildWoodWop, mime: 'application/xml;charset=utf-8' },
     { id: 'tcn', label: 'TCN', ext: 'tcn', fn: buildTCN, mime: 'text/plain;charset=utf-8' },
-    { id: 'gcode', label: 'G-code', ext: 'nc', fn: buildGCode, mime: 'text/plain;charset=utf-8' }
+    { id: 'gcode', label: 'G-code', ext: 'nc', fn: buildGCode, mime: 'text/plain;charset=utf-8' },
+    { id: 'hpgl', label: 'HPGL (ploter)', ext: 'plt', fn: buildHPGL, mime: 'text/plain;charset=utf-8' }
   ];
   function downloadCnc(fmt, panel) {
     if (fmt === 'svg') {
@@ -462,3 +469,4 @@ import { buildLetters, toolsHTML, fittingsHTML, drillNoteHTML, boardListHTML, ik
     downloadCnc(cncFmtSel ? cncFmtSel.value : 'btl', p);
   };
 })();
+

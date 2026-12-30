@@ -7,11 +7,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const topbarHtml = HTML.slice(HTML.indexOf('<header id="topbar">'), HTML.indexOf('</header>'));
 const navHtml = topbarHtml.slice(topbarHtml.indexOf('id="nav-wrap"'), topbarHtml.indexOf('id="view-rot-right"'));
 const s264Start = CSS.indexOf('/* === S264: paleta');

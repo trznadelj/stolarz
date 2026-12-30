@@ -35,7 +35,7 @@ function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 function wrap01(v) { return v - Math.floor(v); }
 
 // Szybki deterministyczny hash 2D (bez alokacji). Zwraca 0..1.
-function hash2(x, y, seed) {
+export function hash2(x, y, seed) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
@@ -43,7 +43,7 @@ function hash2(x, y, seed) {
 }
 
 // Periodyczny value noise: px/py to liczba komorek w jednym przebiegu tekstury (zawijanie na krawedziach).
-function vnoise(x, y, px, py, seed) {
+export function vnoise(x, y, px, py, seed) {
   const fx0 = x * px, fy0 = y * py;
   const xi = Math.floor(fx0), yi = Math.floor(fy0);
   const fx = fx0 - xi, fy = fy0 - yi;
@@ -57,7 +57,7 @@ function vnoise(x, y, px, py, seed) {
 }
 
 // Frakcyjny szum (fBm) na periodycznym value noise. x,y w [0,1).
-function fbm(x, y, px, py, octaves, seed) {
+export function fbm(x, y, px, py, octaves, seed) {
   let amp = 0.5, sum = 0, norm = 0;
   for (let o = 0; o < octaves; o++) {
     sum += amp * vnoise(x, y, px << o, py << o, seed + o * 1013);
@@ -76,7 +76,23 @@ export function pbrSpec(md) {
   const kind = (md && md.kind) || 'plain';
   const category = (md && md.category) || '';
   const seed = hashString(id || name || 'material');
+  // S443: fluted (żłobkowany front) dla dowolnego materiału (dąb, orzech, oliwka, szałwia) — pionowe reedy.
+  if (md && md.fluted) {
+    return {
+      family: 'wood', subtype: 'fluted', size: PBR_SIZES.wood, seed,
+      normalStrength: 16, normalScale: 1.5, roughnessBase: 0.46, roughnessRange: 0.18,
+      metalness: 0.02, textureScale: 600, flutes: 24
+    };
+  }
   if (kind === 'wood') {
+    // S372: dąb fluted (żłobkowany) — pionowe reedy: własna mapa normalnych (normalStrength) i cieniowanie rowków.
+    if (md && md.fluted) {
+      return {
+        family: 'wood', subtype: 'fluted', size: PBR_SIZES.wood, seed,
+        normalStrength: 16, normalScale: 1.5, roughnessBase: 0.46, roughnessRange: 0.18,
+        metalness: 0.02, textureScale: 600, flutes: 24
+      };
+    }
     return {
       family: 'wood', subtype: 'grain', size: PBR_SIZES.wood, seed,
       normalStrength: 7, normalScale: 0.9, roughnessBase: 0.46, roughnessRange: 0.16,
@@ -84,16 +100,33 @@ export function pbrSpec(md) {
     };
   }
   if (category === 'stone') {
+    // S443: biała cegła malowana — rzędy cegieł z fugą, matowa.
+    if ((md && md.brick) || /brick|cegła|cegla/i.test(id + ' ' + name)) {
+      return {
+        family: 'stone', subtype: 'brick', size: PBR_SIZES.stone, seed,
+        normalStrength: 10, normalScale: 1.0, roughnessBase: 0.84, roughnessRange: 0.12,
+        metalness: 0.0, textureScale: 700
+      };
+    }
+    // S372: lastryko (terrazzo) — okruchy na ciemnym/bazowym tle, matowy kamień.
+    if ((md && md.terrazzo) || /terrazzo|lastryko/i.test(id + ' ' + name)) {
+      return {
+        family: 'stone', subtype: 'terrazzo', size: PBR_SIZES.stone * 2, seed, // S385: 1024 px — chipsy 1–2,5 mm czytelne
+        normalStrength: 2.0, normalScale: 0.5, roughnessBase: 0.38, roughnessRange: 0.09,
+        metalness: 0.0, textureScale: 600 // drobne chipsy <= 25% powierzchni, baza #2E2D2A >= 70%
+      };
+    }
     let subtype = 'concrete';
     if (/marble|marmur|onyx|onyks/i.test(id + ' ' + name)) subtype = 'marble';
     else if (/travertine|trawertyn/i.test(id + ' ' + name)) subtype = 'travertine';
     else if (/slate|lupek/i.test(id + ' ' + name)) subtype = 'slate';
-    const base = { concrete: 0.70, marble: 0.26, travertine: 0.55, slate: 0.60 }[subtype];
-    const range = { concrete: 0.16, marble: 0.07, travertine: 0.14, slate: 0.14 }[subtype];
-    const strength = { concrete: 6, marble: 2.5, travertine: 5, slate: 6 }[subtype];
+    const honed = !!(md && md.honed); // S381: trawertyn honowany (płyta backslash) — łagodne żyłki, półmat
+    const base = { concrete: 0.70, marble: 0.26, travertine: honed ? 0.58 : 0.55, slate: 0.60 }[subtype];
+    const range = { concrete: 0.16, marble: 0.07, travertine: honed ? 0.07 : 0.14, slate: 0.14 }[subtype];
+    const strength = { concrete: 6, marble: 2.5, travertine: honed ? 1.8 : 5, slate: 6 }[subtype];
     return {
-      family: 'stone', subtype, size: PBR_SIZES.stone, seed,
-      normalStrength: strength, normalScale: 0.85, roughnessBase: base, roughnessRange: range,
+      family: 'stone', subtype, size: PBR_SIZES.stone, seed, honed,
+      normalStrength: strength, normalScale: honed ? 0.5 : 0.85, roughnessBase: base, roughnessRange: range,
       metalness: 0.0, textureScale: 900
     };
   }
@@ -137,6 +170,48 @@ function woodParts(x, y, seed) {
   return { h, streak, groove, fine };
 }
 
+// S372: dąb fluted — reedy (półwałki) wzdłuż osi v; height 0 w rowku, 1 na grzbiecie.
+function flutedWoodParts(x, y, seed, flutes) {
+  const n = Math.max(4, Math.floor(flutes || 24));
+  const rib = wrap01(x * n);
+  const reed = Math.pow(Math.max(0, Math.sin(Math.PI * rib)), 0.55);
+  const streak = fbm(x, y, 14, 2, 3, seed + 23);
+  const fine = fbm(x, y, 48, 12, 2, seed + 37);
+  const h = clamp01(0.10 + 0.82 * reed + 0.04 * (streak - 0.5) + 0.02 * (fine - 0.5));
+  return { h, streak, groove: reed, fine, reed };
+}
+
+// S372: okruchy lastryka — deterministyczna siatka komórek (periodyczna), okruch w ~62% komórek.
+function terrazzoChip(x, y, seed) {
+  const G = 96; // S385: gęsta siatka + drobne chipsy 1–2,5 mm (~16% pokrycia — baza #2E2D2A dominuje)
+  const gx = x * G, gy = y * G;
+  const ix = Math.floor(gx), iy = Math.floor(gy);
+  let best = 0, idx = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const cx = ((ix + dx) % G + G) % G, cy = ((iy + dy) % G + G) % G;
+      if (hash2(cx, cy, seed + 201) > 0.95) continue;
+      const ox = cx + 0.25 + 0.5 * hash2(cx, cy, seed + 202);
+      const oy = cy + 0.25 + 0.5 * hash2(cx, cy, seed + 203);
+      let ddx = gx - ox; ddx -= Math.round(ddx / G) * G;
+      let ddy = gy - oy; ddy -= Math.round(ddy / G) * G;
+      const r = 0.16 + 0.16 * hash2(cx, cy, seed + 204);
+      const ang = hash2(cx, cy, seed + 205) * Math.PI;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const rx = ddx * ca + ddy * sa, ry = -ddx * sa + ddy * ca;
+      const asp = 0.7 + 0.5 * hash2(cx, cy, seed + 206);
+      const d = Math.sqrt((rx / r) * (rx / r) + (ry / (r * asp)) * (ry / (r * asp)));
+      if (d < 1) {
+        const edge = Math.min(1, (1 - d) * 5);
+        const hh = hash2(cx, cy, seed + 207); // S381: udziały palety 35/25/20/10/10
+        const pi = hh < 0.35 ? 0 : hh < 0.60 ? 1 : hh < 0.80 ? 2 : hh < 0.90 ? 3 : 4;
+        if (edge > best) { best = edge; idx = pi; }
+      }
+    }
+  }
+  return { chip: best, chipIdx: idx };
+}
+
 function laminateParts(x, y, seed) {
   const n = fbm(x, y, 6, 6, 3, seed + 11);
   const fine = fbm(x, y, 48, 48, 2, seed + 23);
@@ -144,6 +219,18 @@ function laminateParts(x, y, seed) {
 }
 
 function stoneParts(subtype, x, y, seed) {
+  if (subtype === 'brick') {
+    const rows = 6, cols = 3;
+    const row = Math.floor(y * rows);
+    const bx = ((x * cols + (row % 2) * 0.5) % 1 + 1) % 1;
+    const by = ((y * rows) % 1 + 1) % 1;
+    const mortar = (bx < 0.045 || by < 0.11) ? 1 : 0;
+    const n = fbm(x, y, 8, 6, 3, seed + 11);
+    const fine = fbm(x, y, 48, 48, 2, seed + 23);
+    const edge = mortar ? 0 : Math.max(0, Math.min(1, Math.min((bx - 0.045) * 16, (by - 0.11) * 8, (1 - bx) * 16, (1 - by) * 8)));
+    const h = mortar ? 0.18 + 0.04 * (fine - 0.5) : 0.60 + 0.24 * edge + 0.12 * (n - 0.5) + 0.04 * (fine - 0.5);
+    return { h: clamp01(h), mortar, n, fine, edge };
+  }
   if (subtype === 'marble') {
     const n = fbm(x, y, 4, 4, 4, seed + 11);
     const warp = fbm(x, y, 2, 2, 2, seed + 23);
@@ -159,7 +246,16 @@ function stoneParts(subtype, x, y, seed) {
     const band = 0.5 + 0.5 * Math.sin((y * 6 + warp * 0.8) * Math.PI * 2);
     const fine = fbm(x, y, 40, 24, 2, seed + 37);
     const pore = poreNoise(x, y, 40, 24, seed + 53);
-    return { h: clamp01(0.5 + 0.20 * (band - 0.5) + 0.18 * (n - 0.5) - 0.22 * pore), n, band, fine, pore };
+    // S381: delikatne żyłki trawertynu (jądra fbm) — używane w wariancie honowanym (płyta backslash)
+    // S385: żyły 2× mniejsze (gęstsza siatka fbm) i o połowę słabsze — trawertyn honowany, nie „marmur"
+    const vein = Math.pow(Math.max(0, 1 - Math.abs(fbm(x, y, 7, 9, 3, seed + 71) - 0.5) * 46), 4);
+    return { h: clamp01(0.5 + 0.12 * (band - 0.5) + 0.14 * (n - 0.5) - 0.16 * pore - 0.03 * vein), n, band, fine, pore, vein };
+  }
+  if (subtype === 'terrazzo') {
+    const n = fbm(x, y, 5, 5, 4, seed + 11);
+    const fine = fbm(x, y, 42, 42, 2, seed + 23);
+    const c = terrazzoChip(x, y, seed);
+    return { h: clamp01(0.5 + 0.05 * (n - 0.5) + 0.03 * (fine - 0.5) + 0.02 * c.chip), n, fine, chip: c.chip, chipIdx: c.chipIdx };
   }
   if (subtype === 'slate') {
     const n = fbm(x, y, 3, 10, 4, seed + 11);
@@ -180,11 +276,68 @@ function fabricParts(x, y, seed) {
   return { h: clamp01(0.5 + 0.24 * weave + 0.12 * (n - 0.5)), weave, n };
 }
 
-function sampleParts(spec, x, y, seed) {
-  if (spec.family === 'wood') return woodParts(x, y, seed);
+export function sampleParts(spec, x, y, seed) {
+  if (spec.family === 'wood') return spec.subtype === 'fluted' ? flutedWoodParts(x, y, seed, spec.flutes) : woodParts(x, y, seed);
   if (spec.family === 'stone') return stoneParts(spec.subtype, x, y, seed);
   if (spec.family === 'fabric') return fabricParts(x, y, seed);
   return laminateParts(x, y, seed);
+}
+
+// S372: paleta okruchów lastryka (RGB).
+// S381: paleta chipsów wg spec WOW v2 (udziały 35/25/20/10/10): #C8B79C, #8D8B83, #6B675D, #EDE6D8, #A65E3F.
+const TERRAZZO_CHIPS = [
+  [200, 183, 156], [141, 139, 131], [107, 103, 93], [237, 230, 216], [166, 94, 63]
+];
+
+// S485: kolor piksela z probki materialu (wspolny dla generateColorMap i mikrostrktury PBR w materials-pbr.js).
+// Opcjonalny `out` (tablica [r,g,b]) — bez alokacji na piksel w petlach 1024 px.
+export function colorForParts(spec, p, base, out) {
+  const o = out || [0, 0, 0];
+  const sub = spec.subtype;
+  // S372: lastryko — okruchy w palecie (ciepłe biele, beże, terakota, zieleń, grafit) na ciemnym tle.
+  if (spec.family === 'stone' && sub === 'terrazzo') {
+    if (p.chip > 0.5) {
+      const pal = TERRAZZO_CHIPS[p.chipIdx % TERRAZZO_CHIPS.length];
+      const sh = 0.86 + 0.18 * p.fine, kk = 0.68; // S385: kontrast chipsów −30% (mieszanie z bazą #2E2D2A)
+      o[0] = clampByte(base[0] + (pal[0] * sh - base[0]) * kk); o[1] = clampByte(base[1] + (pal[1] * sh - base[1]) * kk); o[2] = clampByte(base[2] + (pal[2] * sh - base[2]) * kk);
+      return o;
+    }
+    const t0 = 0.86 + 0.22 * (p.n - 0.5) + 0.10 * (p.fine - 0.5);
+    o[0] = clampByte(base[0] * t0); o[1] = clampByte(base[1] * t0); o[2] = clampByte(base[2] * t0);
+    return o;
+  }
+  let tone = 1, rShift = 0, gShift = 0, bShift = 0;
+  if (spec.family === 'wood' && sub === 'fluted') {
+    // S372: fluted — grzbiety jaśniejsze, rowki ciemniejsze (głębia żłobka) + delikatne usłojenie.
+    tone = 0.66 + 0.40 * p.groove + 0.10 * (p.streak - 0.5) + 0.04 * (p.fine - 0.5);
+    tone -= 0.05 * Math.max(0, 0.42 - p.streak);
+  } else if (spec.family === 'wood') {
+    tone = 0.84 + 0.24 * p.groove + 0.10 * (p.streak - 0.5) + 0.04 * (p.fine - 0.5);
+    // delikatne ciemniejsze sloje (drobne wlokna)
+    tone -= 0.05 * Math.max(0, 0.42 - p.streak);
+  } else if (spec.family === 'laminate') {
+    tone = 0.985 + 0.03 * (p.n - 0.5) + 0.025 * (p.fine - 0.5);
+  } else if (spec.family === 'fabric') {
+    tone = 0.94 + 0.08 * p.weave + 0.04 * (p.n - 0.5);
+  } else if (sub === 'marble') {
+    tone = 0.95 + 0.08 * (p.n - 0.5) + 0.03 * (p.fine - 0.5) - 0.20 * p.vein;
+    rShift = -12 * p.vein; gShift = -10 * p.vein; bShift = -6 * p.vein;
+  } else if (sub === 'brick') {
+    if (p.mortar) { tone = 0.80 + 0.04 * (p.fine - 0.5); rShift = -2; gShift = -2; bShift = -3; }
+    else tone = 0.93 + 0.055 * p.edge + 0.03 * (p.n - 0.5) + 0.02 * (p.fine - 0.5);
+  } else if (sub === 'travertine') {
+    if (spec.honed) { // S381: trawertyn honowany — jasna, spokojna płyta z delikatnymi żyłkami (#D8C7AE / #C6B497 / #E3D5BF)
+      tone = 0.978 + 0.02 * (p.band - 0.5) + 0.035 * (p.n - 0.5) + 0.015 * (p.fine - 0.5) - 0.025 * p.pore - 0.022 * p.vein;
+      rShift = -4 * p.vein; gShift = -6 * p.vein; bShift = -9 * p.vein; // S385: żyły o połowę słabsze
+    } else tone = 0.88 + 0.10 * (p.band - 0.5) + 0.12 * (p.n - 0.5) + 0.05 * (p.fine - 0.5) - 0.30 * p.pore;
+  } else if (sub === 'slate') {
+    tone = 0.78 + 0.22 * p.ridge + 0.12 * (p.fine - 0.5);
+  } else {
+    // beton
+    tone = 0.82 + 0.34 * p.n + 0.06 * (p.fine - 0.5) - 0.32 * p.pore;
+  }
+  o[0] = clampByte(base[0] * tone + rShift); o[1] = clampByte(base[1] * tone + gShift); o[2] = clampByte(base[2] * tone + bShift);
+  return o;
 }
 
 // Mapa koloru (RGBA, sRGB) - barwa bazowa materialu modulowana tekstura.
@@ -193,37 +346,17 @@ export function generateColorMap(spec, baseColor) {
   const buf = new Uint8ClampedArray(size * size * 4);
   const base = hexToRgb(baseColor);
   const seed = spec.seed >>> 0;
-  const isStone = spec.family === 'stone';
-  const sub = spec.subtype;
+  const rgb = [0, 0, 0];
   for (let py = 0; py < size; py++) {
     const y = (py + 0.5) / size;
     for (let px = 0; px < size; px++) {
       const x = (px + 0.5) / size;
       const p = sampleParts(spec, x, y, seed);
-      let tone = 1, rShift = 0, gShift = 0, bShift = 0;
-      if (spec.family === 'wood') {
-        tone = 0.84 + 0.24 * p.groove + 0.10 * (p.streak - 0.5) + 0.04 * (p.fine - 0.5);
-        // delikatne ciemniejsze sloje (drobne wlokna)
-        tone -= 0.05 * Math.max(0, 0.42 - p.streak);
-      } else if (spec.family === 'laminate') {
-        tone = 0.985 + 0.03 * (p.n - 0.5) + 0.025 * (p.fine - 0.5);
-      } else if (spec.family === 'fabric') {
-        tone = 0.94 + 0.08 * p.weave + 0.04 * (p.n - 0.5);
-      } else if (sub === 'marble') {
-        tone = 0.95 + 0.08 * (p.n - 0.5) + 0.03 * (p.fine - 0.5) - 0.20 * p.vein;
-        rShift = -12 * p.vein; gShift = -10 * p.vein; bShift = -6 * p.vein;
-      } else if (sub === 'travertine') {
-        tone = 0.88 + 0.10 * (p.band - 0.5) + 0.12 * (p.n - 0.5) + 0.05 * (p.fine - 0.5) - 0.30 * p.pore;
-      } else if (sub === 'slate') {
-        tone = 0.78 + 0.22 * p.ridge + 0.12 * (p.fine - 0.5);
-      } else {
-        // beton
-        tone = 0.82 + 0.34 * p.n + 0.06 * (p.fine - 0.5) - 0.32 * p.pore;
-      }
+      colorForParts(spec, p, base, rgb);
       const o = (py * size + px) * 4;
-      buf[o] = clampByte(base[0] * tone + rShift);
-      buf[o + 1] = clampByte(base[1] * tone + gShift);
-      buf[o + 2] = clampByte(base[2] * tone + bShift);
+      buf[o] = rgb[0];
+      buf[o + 1] = rgb[1];
+      buf[o + 2] = rgb[2];
       buf[o + 3] = 255;
     }
   }

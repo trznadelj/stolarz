@@ -5,7 +5,7 @@ export const kind = 'blenda';
 export const icon = '▮';
 export function label() { return tr('tpl.blenda'); }
 export const defaults = {
-  materialId: null, width: 50, height: 720, depth: 18, thickness: 18
+  materialId: null, width: 50, height: 720, thickness: 18
 };
 
 // Blenda (listwa maskująca): pionowy panel przy ścianie / narożniku, wszystkie krawędzie oklejone.

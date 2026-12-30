@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import './helpers.mjs';
 import * as modePanels from '../../public/js/mode-panels.js';
 import * as i18n from '../../public/js/i18n.js';
+import { readInteractionSrc } from './interaction-src.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
@@ -14,7 +16,7 @@ const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 test('S184: kolejność sekcji lewego panelu — Szablony pierwsze, Materiały na końcu, bez osobnych Dekoracji', () => {
   const html = read('public/index.html');
   const left = html.slice(html.indexOf('<aside id="left">'), html.indexOf('</aside>'));
-  const order = ['sec-templates', 'sec-elements', 'sec-hardware', 'sec-room', 'sec-sun', 'sec-lamps', 'sec-shots', 'sec-controls', 'sec-materials'];
+  const order = ['sec-templates', 'sec-elements', 'sec-hardware', 'sec-room', 'sec-sun', 'sec-lamps', 'sec-shots', 'sec-materials'];
   let prev = -1;
   for (const id of order) {
     const i = left.indexOf('id="' + id + '"');
@@ -28,22 +30,18 @@ test('S184: kolejność sekcji lewego panelu — Szablony pierwsze, Materiały n
   assert.ok(!/id="tpl-tab-/.test(left), 'brak przełącznika zakładek Szablony/Dekoracje');
   assert.ok(!/id="tpl-pane-/.test(left), 'brak ukrytych paneli zakładek');
   assert.match(left, /id="sec-templates"[\s\S]*?data-i18n="sec.addElement"[\s\S]*?id="btn-library"[\s\S]*?id="btn-templates"[\s\S]*?id="btn-decorations"/, 'jedna sekcja Dodaj element z widocznymi przyciskami');
-  assert.ok(left.indexOf('id="sec-materials"') > left.indexOf('id="sec-controls"'), 'Materiały na samym dole');
+  assert.ok(left.indexOf('id="sec-materials"') > left.indexOf('id="sec-shots"'), 'Materiały na samym dole');
+  assert.ok(!left.includes('id="sec-controls"'), 'S649: Sterowanie przeniesione do Pomocy (nie ma go w lewym panelu)');
 });
 
-test('S184: tryby — Pomieszczenie tylko w Rzucie, Szablony z Dekoracjami w Prezentacji', () => {
-  assert.deepEqual(modePanels.visibleSections('plan'), ['sec-room']);
-  assert.ok(!modePanels.visibleSections('plan').includes('sec-templates'), 'Rzut bez Szablonów');
-  // S192: sekcja "Dodaj" tylko w Pokoju; w Meblu ukryta, w Prezentacji też.
-  for (const mode of ['construction', 'furniture']) {
-    const s = modePanels.visibleSections(mode);
-    assert.ok(!s.includes('sec-room'), mode + ': bez Pomieszczenia');
-    assert.equal(s.includes('sec-templates'), mode === 'furniture', mode + ': Dodaj tylko w Pokoju');
-  }
-  assert.ok(modePanels.visibleSections('construction').includes('sec-materials'), 'Mebel: Materiały na końcu');
-  assert.ok(!modePanels.visibleSections('furniture').includes('sec-materials'), 'S192: Pokój bez Materiałów');
-  assert.ok(!modePanels.visibleSections('furniture').includes('sec-lamps'), 'S192: Pokój bez Lampek');
-  assert.ok(!modePanels.visibleSections('presentation').includes('sec-templates'), 'S192: Prezentacja bez Dodaj');
+test('S184/S667/S677: tryby — Mebel bez Pomieszczenia/Światła; Rzut Pomieszczenie+Ujęcia; Prezentacja Światło; Pokój wszystko', () => {
+  const all = ['sec-templates', 'sec-elements', 'sec-hardware', 'sec-room', 'sec-sun', 'sec-lamps', 'sec-shots', 'sec-materials'];
+  assert.deepEqual(modePanels.visibleSections('construction'), ['sec-elements', 'sec-hardware'], 'Mebel: tylko mebel');
+  assert.deepEqual(modePanels.visibleSections('plan'), ['sec-room', 'sec-shots'], 'Rzut: Pomieszczenie + Ujęcia');
+  assert.deepEqual(modePanels.visibleSections('furniture'), all, 'Pokój: wszystkie sekcje (W×H×G, światło, elementy)');
+  assert.deepEqual(modePanels.visibleSections('presentation'), ['sec-sun', 'sec-lamps', 'sec-shots'], 'Prezentacja: Światło/Ujęcia');
+  for (const id of ['sec-room', 'sec-sun', 'sec-lamps', 'sec-shots']) assert.equal(modePanels.sectionVisible('construction', id), false, 'Mebel ukrywa ' + id);
+  for (const id of ['sec-elements', 'sec-hardware']) assert.equal(modePanels.sectionVisible('construction', id), true, 'Mebel pokazuje ' + id);
   assert.ok(!modePanels.PANEL_SECTIONS.includes('sec-decorations'));
 });
 
@@ -58,7 +56,7 @@ test('S184: Rzut — pobieranie/import/druk w rozwijanym menu Plik; bez obrotu i
     assert.equal(html.split('id="' + id + '"').length - 1, 1, id + ': tylko jeden przycisk');
   }
   assert.match(html, /id="plan-file-btn"[^>]*aria-haspopup="true"/, 'przycisk Plik z menu');
-  const app = read('public/app.js');
+  const app = readAppSrc();
   const planHide = app.match(/plan:\s*\[([^\]]*)\]/);
   assert.ok(planHide, 'MODE_TOOLBAR_HIDE.plan');
   for (const id of ['view-wrap', 'view-rot-left', 'view-rot-right', 'render-wrap']) {
@@ -75,7 +73,7 @@ test('S184: tryb renderowania zawsze obok widoku (Persp), także w Meblu; obrót
   assert.ok(iView > 0 && iRender > iView && iRender < iRotR, 'render-wrap jest bezpośrednio po view-wrap (przed view-rot-right)');
   const between = html.slice(iView, iRender);
   assert.ok(!between.includes('id="grid-wrap"') && !between.includes('id="layer-wrap"'), 'pomiędzy widokiem a renderem nie ma innych przycisków');
-  const app = read('public/app.js');
+  const app = readAppSrc();
   const constructionHide = app.match(/construction:\s*\[([^\]]*)\]/);
   assert.ok(constructionHide && !/render-wrap/.test(constructionHide[1]), 'Mebel nie ukrywa trybu renderowania');
   const presHide = app.match(/presentation:\s*\[([^\]]*)\]/);
@@ -105,7 +103,7 @@ test('S184: Sterowanie — opis zawiera WASD i aktualne skróty (PL/EN), parytet
 });
 
 test('S184: Metr — taśma krawiecka z podziałką, ΔX/ΔY/ΔZ i sumą, snap i podświetlenie, Esc kończy', () => {
-  const src = read('public/js/interaction.js');
+  const src = readInteractionSrc();
   assert.match(src, /function measurePointFromHit/);
   assert.match(src, /collectSnapPoints\(\)/, 'snap do narożników/krawędzi/środków');
   assert.match(src, /Math\.round\(g\.x \/ 5\) \* 5/, 'siatka 5 mm');
@@ -120,7 +118,7 @@ test('S184: Metr — taśma krawiecka z podziałką, ΔX/ΔY/ΔZ i sumą, snap i
   assert.match(read('public/style.css'), /#measure-label[^}]*background:\s*#f8fafc/, 'jasna etykieta na ciemnym tle (S185)');
   assert.match(src, /measureHover/, 'podświetlenie celu (hover)');
   assert.match(src, /showMeasureStart\(pt\)/, 'pierwszy klik z podświetleniem');
-  assert.match(read('public/app.js'), /store\.tool === 'measure' \|\| store\.tool === 'pencil'\) \{ interaction\.clearMeasure\(\); setToolUI\('move'\)/, 'Esc kończy Metr/Ołówek (S185)');
+  assert.match(readAppSrc(), /store\.tool === 'measure' \|\| store\.tool === 'pencil'\) \{ interaction\.clearMeasure\(\); setToolUI\('move'\)/, 'Esc kończy Metr/Ołówek (S185)');
   const css = read('public/style.css');
   assert.match(css, /#tool-measure\.active/, 'aktywny przycisk Metra wyróżniony');
 });
@@ -132,5 +130,5 @@ test('S184: Przesuń — kierunek przesuwania: przyciski kierunków w jednym rz�
   assert.match(css, /#axis-menu button\.active\s*\{[^}]*background:\s*#3a4a63/, 'aktywny stan');
   const html = read('public/index.html');
   for (const a of ['free', 'dominant', 'x', 'y', 'z']) assert.ok(html.includes('data-axis="' + a + '"'), 'kierunek ' + a);
-  assert.match(read('public/app.js'), /applyAxisLockUI/);
+  assert.match(readAppSrc(), /applyAxisLockUI/);
 });

@@ -1,0 +1,92 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>print arts preview</title>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/","three/examples/jsm/":"/vendor/three/addons/"}}</script>
+<style>html,body{margin:0;background:#5b6778}</style></head><body>
+<script type="module">
+import { createPrintCanvas, parsePrintArt } from '/js/print-art.js';
+
+function mockIcon(art) {
+  const a = parsePrintArt(art);
+  const src = createPrintCanvas(art, { lang: 'pl' });
+  const out = document.createElement('canvas'); out.width = 512; out.height = 512;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#5b6778'; ctx.fillRect(0, 0, 512, 512);
+  const bg = ctx.createRadialGradient(256, 240, 60, 256, 256, 360);
+  bg.addColorStop(0, 'rgba(255,255,255,0.06)'); bg.addColorStop(1, 'rgba(0,0,0,0.14)');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 512, 512);
+  const flat = a.kind === 'newspaper' || a.kind === 'magazine';
+  const tent = a.kind === 'menu';
+  const landscape = src.width / src.height > 1.15;
+  const frameCol = (a.kind === 'poster-film' || a.kind === 'poster-concert') ? '#18181c' : '#6b4a2f';
+  // cien pod obiektem
+  ctx.save();
+  ctx.translate(256, flat ? 384 : 420); ctx.scale(flat ? 1.35 : 1, 0.24);
+  const sh = ctx.createRadialGradient(0, 0, 10, 0, 0, 170);
+  sh.addColorStop(0, 'rgba(0,0,0,0.42)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(0, 0, 170, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  const drawCard = (dx, dy, opts) => {
+    const o = opts || {};
+    const maxW = flat ? 390 : (landscape ? 410 : (tent ? 200 : 300));
+    const maxH = flat ? 300 : (landscape ? 320 : (tent ? 320 : 390));
+    const s = Math.min(maxW / src.width, maxH / src.height);
+    const dw = src.width * s, dh = src.height * s;
+    ctx.save();
+    ctx.translate(256 + dx, (flat ? 262 : 256) + dy);
+    if (flat) { ctx.transform(1, -0.09, 0.16, 0.78, 0, 0); ctx.rotate(-0.03); }
+    else if (tent) { ctx.transform(0.96, -0.08, 0.24, 0.96, 0, 0); ctx.rotate(-0.04); }
+    else { ctx.transform(1, -0.14, 0.32, 0.92, 0, 0); ctx.rotate(-0.045); }
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 26; ctx.shadowOffsetX = 10; ctx.shadowOffsetY = 18;
+    if (!flat) {
+      const fr = a.kind === 'noticeboard' ? 14 : 9;
+      ctx.fillStyle = o.dark ? '#3a2a1c' : frameCol;
+      ctx.fillRect(-dw / 2 - fr, -dh / 2 - fr, dw + fr * 2, dh + fr * 2);
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(dw / 2 + fr - 3, -dh / 2 - fr, 8, dh + fr * 2);
+      ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+      ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.fillRect(dw / 2 - 6, -dh / 2, 6, dh);
+    } else {
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = o.dark ? '#cfc7b6' : '#a8a192';
+      ctx.fillRect(-dw / 2 + 6, -dh / 2 + 10, dw, dh);
+      ctx.fillStyle = '#e9e2d3';
+      ctx.fillRect(-dw / 2 + 3, -dh / 2 + 5, dw, dh);
+      ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+    }
+    ctx.restore();
+  };
+  if (tent) {
+    ctx.save(); ctx.globalAlpha = 0.92; drawCard(-52, -8, { dark: true }); ctx.restore();
+    drawCard(18, 12, {});
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(260, 392, 95, 12, 0, 0, Math.PI * 2); ctx.fill();
+  } else {
+    drawCard(0, 0, {});
+  }
+  return out.toDataURL('image/png');
+}
+
+window.__api = {
+  art: function (art, scale, lang) {
+    const src = createPrintCanvas(art, { lang: lang || 'pl' });
+    if (!scale || scale === 1) return src.toDataURL('image/png');
+    const c = document.createElement('canvas');
+    c.width = Math.round(src.width * scale); c.height = Math.round(src.height * scale);
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png');
+  },
+  icon: function (art) { return mockIcon(art); },
+  sheet: function (arts, h) {
+    const imgs = arts.map(function (a) { return createPrintCanvas(a, { lang: 'pl' }); });
+    const hh = h || 700, gap = 24;
+    const widths = imgs.map(function (im) { return Math.round(im.width * hh / im.height); });
+    const c = document.createElement('canvas');
+    c.width = widths.reduce(function (s, w) { return s + w; }, 0) + gap * (imgs.length + 1); c.height = hh + gap * 2;
+    const x = c.getContext('2d'); x.fillStyle = '#2b2f36'; x.fillRect(0, 0, c.width, c.height);
+    let px = gap;
+    imgs.forEach(function (im, i) { x.drawImage(im, px, gap, widths[i], hh); px += widths[i] + gap; });
+    return c.toDataURL('image/png');
+  }
+};
+window.__ready = true;
+</script></body></html>

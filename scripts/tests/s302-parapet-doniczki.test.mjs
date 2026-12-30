@@ -70,7 +70,7 @@ test('S302: kuchnia szałwiowa — doniczki na parapecie nie przecinają baterii
   assert.ok(sink, 'zlew w demo');
   const sinkFb = faucetPartBoxOf(sink);
   const standaloneFb = faucetPartBoxOf(standalone);
-  const pots = els.filter((e) => ['donica.glb', 'kwiatek.glb', 'monstera-mala.glb'].indexOf(e.model) >= 0);
+  const pots = els.filter((e) => ['donica.glb', 'monstera-mala.glb'].indexOf(e.model) >= 0 || (e.appliance === 'wow-olive-branch' && e.transform && e.transform.y === KUCHNIA_SZAWLOWA_WINDOW.sill - 2)); // S421: gałąź oliwna zamiast kwiatka
   assert.equal(pots.length, 3, 'trzy doniczki na parapecie');
   const sillTop = KUCHNIA_SZAWLOWA_WINDOW.sill - 2;
   const boxes = pots.map((el) => {

@@ -324,12 +324,13 @@ test('pq: requestPhotoQuote z mockiem fetch (sukces, 401, brak klucza, sieć)', 
   assert.equal(authRes.status, 401);
   assert.equal(authRes.message, 'Invalid key');
 
-  let called = false;
-  const spy = async () => { called = true; return { ok: true, status: 200, text: async () => '{}' }; };
+  const probeCalls = [];
+  const spy = async (url, init) => { probeCalls.push({ url, method: init && init.method }); return { ok: true, status: 200, text: async () => '{}' }; };
   const noKey = await pq.requestPhotoQuote({ photoDataUrl: 'data:image/png;base64,AAAA', fetchImpl: spy });
   assert.equal(noKey.ok, false);
   assert.equal(noKey.error, 'no_api_key');
-  assert.equal(called, false);
+  assert.equal(probeCalls.length, 1, 'S650: tylko sonda GET /api/ai, bez POST');
+  assert.equal(probeCalls[0].url, '/api/ai'); assert.equal(probeCalls[0].method, 'GET');
 
   const netRes = await pq.requestPhotoQuote({
     apiKey: 'sk', photoDataUrl: 'data:image/png;base64,AAAA',

@@ -84,7 +84,7 @@ test('S140: elewacja 2D rysuje słupek z oknem piekarnika i (w konfiguracji 2) m
   run.items[0].agdConfig = 'oven+microwave';
   lay = kitchen.computeLayout(kitchen.getKitchenRun());
   svg = kitchen.buildElevationSVG(lay);
-  assert.ok(svg.includes('<rect x="784" y="1427" width="592" height="388"'), 'okno mikrofali nad piekarnikiem w elewacji');
+  assert.ok(svg.includes('<rect x="784" y="1409" width="592" height="388"'), 'okno mikrofali nad piekarnikiem w elewacji');
   const sl2 = templates.tallOvenSlots(2100, 'oven+microwave');
   assert.ok(sl2.mwBottom != null);
   assert.ok(sl2.mwBottom > sl2.ovenTop, 'mikrofala nad piekarnikiem');
@@ -141,7 +141,7 @@ test('S140: konfiguracja piekarnik ↔ piekarnik+mikrofala ↔ mikrofala — ele
   assert.equal(doors.length, 2, 'dwa fronty (dół + góra)');
   const shelfYs = fEls.filter((e) => e.type === 'panel' && Math.abs((e.transform.rx || 0) + Math.PI / 2) < 1e-6).map((e) => e.transform.y).sort((a, b) => a - b);
   assert.ok(shelfYs.some((y) => Math.abs(y - 871) < 0.01), 'półka pod piekarnikiem (881-9): ' + shelfYs);
-  assert.ok(shelfYs.some((y) => Math.abs(y - 1476) < 0.01), 'półka nad piekarnikiem: ' + shelfYs);
+  assert.ok(shelfYs.some((y) => Math.abs(y - 1494) < 0.01), 'półka nad piekarnikiem: ' + shelfYs);
 
   // 2 urządzenia
   kitchen.getKitchenRun().items[0].agdConfig = 'oven+microwave';
@@ -154,7 +154,7 @@ test('S140: konfiguracja piekarnik ↔ piekarnik+mikrofala ↔ mikrofala — ele
   assert.equal(mw.appliance, 'microwave');
   assert.equal(mw.type, 'appliance');
   assert.equal(mw.width, 595); assert.equal(mw.height, 388);
-  assert.equal(mw.transform.y, 1485, 'mikrofala nad piekarnikiem (1485 mm)');
+  assert.equal(mw.transform.y, 1503, 'mikrofala nad piekarnikiem (1503 mm; półka 18 mm nad piekarnikiem)');
   ov = elIn(gs.find((g) => g.kitchenPart === 'agd-oven'))[0];
   assert.equal(ov.transform.y, 880, 'piekarnik bez zmian');
   assert.ok(mw.transform.y > ov.transform.y + 595 - 1, 'mikrofala ponad piekarnikiem');
@@ -163,8 +163,8 @@ test('S140: konfiguracja piekarnik ↔ piekarnik+mikrofala ↔ mikrofala — ele
   // półka między urządzeniami (1485-9) i nad mikrofalą (1884-9)
   fEls = elIn(gs.find((g) => g.kitchenKind === 'slupek-piekarnik'));
   const shelf2 = fEls.filter((e) => e.type === 'panel' && Math.abs((e.transform.rx || 0) + Math.PI / 2) < 1e-6).map((e) => e.transform.y);
-  assert.ok(shelf2.some((y) => Math.abs(y - 1476) < 0.01), 'półka miedzy piekarnikiem a mikrofalą');
-  assert.ok(shelf2.some((y) => Math.abs(y - 1874) < 0.01), 'półka nad mikrofalą');
+  assert.ok(shelf2.some((y) => Math.abs(y - 1494) < 0.01), 'półka miedzy piekarnikiem a mikrofalą');
+  assert.ok(shelf2.some((y) => Math.abs(y - 1910) < 0.01), 'półka nad mikrofalą');
   assert.ok(!gs.some((g) => g.kitchenPart === 'agd-hob'), 'nadal brak płyty');
 
   // sama mikrofala
@@ -190,13 +190,19 @@ test('S140: fronty słupka dziedziczą materiał kuchni i zmieniają się z appl
   kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
   const furn = () => (store.state.groups || []).find((g) => g && g.kitchenRun && g.kitchenItemId === 'k-to' && g.kitchenKind === 'slupek-piekarnik');
   const frontEls = () => elIn(furn()).filter((e) => e.type === 'door' || e.type === 'panel');
-  for (const e of frontEls()) assert.equal(e.materialId, 'm-white18', 'front/płyta w materiale kuchni: ' + e.name);
+  for (const e of frontEls()) {
+    const isMdf = /MDF/i.test(e.name || '');
+    assert.equal(e.materialId, isMdf ? 'm-mdf3' : 'm-white18', (isMdf ? 'plecy MDF 3 mm: ' : 'front/płyta w materiale kuchni: ') + e.name);
+  }
   const ov = (store.state.elements || []).find((e) => e.appliance === 'oven');
   assert.ok(ov, 'piekarnik w projekcie');
   const ovMatBefore = ov.materialId;
   const changed = kitchen.applyRunMaterial('m-green18');
   assert.ok(changed > 0);
-  for (const e of frontEls()) assert.equal(e.materialId, 'm-green18', 'po zmianie materiału kuchni: ' + e.name);
+  for (const e of frontEls()) {
+    const isMdf = /MDF/i.test(e.name || '');
+    assert.equal(e.materialId, isMdf ? 'm-mdf3' : 'm-green18', (isMdf ? 'plecy MDF bez zmian: ' : 'po zmianie materiału kuchni: ') + e.name);
+  }
   assert.equal(ov.materialId, ovMatBefore, 'dekor piekarnika bez zmian materiału kuchni');
   // zmiana konfiguracji na 2 urządzenia i ponowne wstawienie: też zielone fronty
   kitchen.getKitchenRun().items[0].agdConfig = 'oven+microwave';

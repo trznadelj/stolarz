@@ -74,7 +74,7 @@ test('S250: chodzenie w Prezentacji na telefonie — joystick, swipe, W/S+Q/E/A/
     page.setDefaultNavigationTimeout(180000);
 
     await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 180000 });
-    await page.waitForFunction(() => !!(window.__walkState && window.__presNavSet && document.getElementById('btn-room-kuchnia-u')), { timeout: 90000 });
+    await page.waitForFunction(() => !!(window.__walkState && window.__presNavSet && document.getElementById('btn-room-kuchnia-szawlowa')), { timeout: 90000 });
     await sleep(800);
     // Szybki rendering (SwiftShader w CI jest wolny): tryb Szybki + ukrycie overlayow.
     await page.evaluate(async () => {
@@ -83,7 +83,7 @@ test('S250: chodzenie w Prezentacji na telefonie — joystick, swipe, W/S+Q/E/A/
       document.querySelectorAll('.overlay,.coach,.learn-panel,#intro').forEach((el) => el.classList.add('hidden'));
     });
     // Kuchnia w U (demo) — klik karty przykladu (ladowanie przez UI, jak uzytkownik).
-    await page.evaluate(() => { const b = document.getElementById('btn-room-kuchnia-u'); if (b) b.click(); });
+    await page.evaluate(() => { const b = document.getElementById('btn-room-kuchnia-szawlowa'); if (b) b.click(); });
     await page.waitForFunction(() => document.body.dataset.mode === 'presentation', { timeout: 30000 });
     await sleep(600);
     // S250b: w Prezentacji (Szybki) petla renderu musi zyc i rysowac kolejne klatki.

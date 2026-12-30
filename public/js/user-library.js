@@ -2,28 +2,52 @@
 // w localStorage, eksport/import biblioteki do JSON i wstawianie z powrotem do projektu.
 import * as store from './store.js';
 import { t } from './i18n.js';
+import { r1Zero as r1 } from './util.js';
+import { readJson, writeJson } from './storage.js';
 
 export const STORAGE_KEY = 'stolarz_user_library_v1';
 export const MAX_ITEMS = 60;
 
-function r1(n) { const v = Math.round((Number(n) || 0) * 10) / 10; return Object.is(v, -0) ? 0 : v; }
-function getStorage() {
-  try { if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage; } catch (e) {}
-  return null;
-}
-
 function readRaw() {
-  const st = getStorage();
-  if (!st) return [];
-  try {
-    const raw = JSON.parse(st.getItem(STORAGE_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
-  } catch (e) { return []; }
+  const raw = readJson(STORAGE_KEY, [], undefined);
+  return Array.isArray(raw) ? raw : [];
 }
 function writeRaw(list) {
-  const st = getStorage();
-  if (!st) return false;
-  try { st.setItem(STORAGE_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+  return writeJson(STORAGE_KEY, list, undefined);
+}
+
+// S343: materiały używane przez elementy zapisanego mebla (definicje, żeby po wstawieniu
+// w innym projekcie elementy nie wskazywały na nieistniejący materiał).
+function sanitizeMaterials(raw) {
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  const seen = new Set();
+  raw.forEach((m) => {
+    if (!m || typeof m !== 'object') return;
+    const id = String(m.id || '').trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const c = store.clone(m);
+    c.id = id;
+    out.push(c);
+  });
+  return out.slice(0, 64);
+}
+
+// S343: okucia dodane ręcznie (store.state.hardware) — zapisujemy typ + liczbę sztuk.
+function sanitizeHardware(raw) {
+  const byType = new Map();
+  if (!Array.isArray(raw)) return [];
+  raw.forEach((h) => {
+    if (!h || typeof h !== 'object') return;
+    const type = String(h.type || '').trim().slice(0, 40);
+    const count = Math.max(0, Math.round(Number(h.count) || 0));
+    if (!type || count <= 0) return;
+    byType.set(type, (byType.get(type) || 0) + count);
+  });
+  const out = [];
+  byType.forEach((count, type) => out.push({ type, count }));
+  return out.slice(0, 48);
 }
 
 // Przybliżone wymiary gabarytowe (mm) zaznaczenia — na podstawie położenia i wymiarów elementów.
@@ -54,7 +78,8 @@ function sanitizeItem(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const elsRaw = Array.isArray(raw.elements) ? raw.elements : [];
   const elements = [];
-  elsRaw.forEach((e) => {
+  const idxMap = [];
+  elsRaw.forEach((e, oldIdx) => {
     if (!e || typeof e !== 'object' || typeof e.type !== 'string') return;
     const c = store.clone(e);
     delete c.id;
@@ -62,9 +87,22 @@ function sanitizeItem(raw) {
     if (!c.transform || typeof c.transform !== 'object') c.transform = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 };
     ['x', 'y', 'z', 'rx', 'ry', 'rz'].forEach((k) => { c.transform[k] = Number(c.transform[k]) || 0; });
     if (c.groupIndex != null && !Number.isInteger(c.groupIndex)) delete c.groupIndex;
+    idxMap[oldIdx] = elements.length;
     elements.push(c);
   });
   if (!elements.length) return null;
+  // S343: łączniki/okucia wskazują pary płyt przez panelIdx (indeksy w tablicy elements),
+  // bo id elementów nie są zapisywane — po wstawieniu indeksy zamieniamy na nowe id.
+  elements.forEach((e) => {
+    delete e.panelIds; // stare, wiszące id (z wcześniejszych zapisów)
+    if (!Array.isArray(e.panelIdx)) { delete e.panelIdx; return; }
+    const mapped = [];
+    e.panelIdx.forEach((pi) => {
+      const ni = Number.isInteger(pi) ? idxMap[pi] : undefined;
+      if (ni != null && ni >= 0 && ni < elements.length && mapped.indexOf(ni) < 0) mapped.push(ni);
+    });
+    if (mapped.length) e.panelIdx = mapped; else delete e.panelIdx;
+  });
   const name = String(raw.name || t('userlib.defaultName') || 'Mój mebel').trim().slice(0, 120) || 'Mój mebel';
   const groups = [];
   if (Array.isArray(raw.groups)) {
@@ -83,6 +121,8 @@ function sanitizeItem(raw) {
   const dims = (raw.dims && Number(raw.dims.w) > 0 && Number(raw.dims.h) > 0 && Number(raw.dims.d) > 0)
     ? { w: Math.round(Number(raw.dims.w)), h: Math.round(Number(raw.dims.h)), d: Math.round(Number(raw.dims.d)) }
     : computeDims(elements);
+  const materials = sanitizeMaterials(raw.materials);
+  const hardware = sanitizeHardware(raw.hardware);
   return {
     id: String(raw.id || ('u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7))),
     name,
@@ -91,7 +131,9 @@ function sanitizeItem(raw) {
     createdAt: Number(raw.createdAt) || Date.now(),
     dims,
     elements,
-    groups
+    groups,
+    materials,
+    hardware
   };
 }
 
@@ -136,10 +178,21 @@ export function saveSelection(name) {
   const zs = els.map((e) => Number(e.transform && e.transform.z) || 0);
   const cx = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
   const cz = (Math.min.apply(null, zs) + Math.max.apply(null, zs)) / 2;
+  const srcIdx = new Map(els.map((e, i) => [e.id, i]));
   const savedEls = els.map((e) => {
     const c = store.clone(e);
     delete c.id;
     delete c.groupId;
+    // S343: pary płyt łącznika zapisujemy jako indeksy (panelIdx) — id płyt nie są zapisywane.
+    delete c.panelIds;
+    if (Array.isArray(e.panelIds)) {
+      const idxs = [];
+      e.panelIds.forEach((pid) => {
+        const pi = srcIdx.get(pid);
+        if (pi != null && idxs.indexOf(pi) < 0) idxs.push(pi);
+      });
+      if (idxs.length) c.panelIdx = idxs;
+    }
     if (c.transform) {
       c.transform.x = r1((Number(c.transform.x) || 0) - cx);
       c.transform.y = r1(Number(c.transform.y) || 0);
@@ -160,6 +213,18 @@ export function saveSelection(name) {
       rotation: Number(asm && asm.rotation) || 0
     };
   });
+  // S343: materiały używane przez zapisane elementy (żeby mebel wyglądał tak samo w innym projekcie).
+  const matIds = [];
+  savedEls.forEach((e) => { if (e.materialId && matIds.indexOf(e.materialId) < 0) matIds.push(e.materialId); });
+  const materials = [];
+  (Array.isArray(store.state.materials) ? store.state.materials : []).forEach((m) => {
+    if (m && matIds.indexOf(m.id) >= 0) materials.push(store.clone(m));
+  });
+  // S343: okucia dodane ręcznie (store.state.hardware) — kopia typu i liczby sztuk.
+  const hardware = [];
+  (Array.isArray(store.state.hardware) ? store.state.hardware : []).forEach((h) => {
+    if (h && h.type && (Number(h.count) || 0) > 0) hardware.push({ type: h.type, count: Number(h.count) || 0 });
+  });
   const existing = listUserTemplates();
   const item = sanitizeItem({
     id: newItemId(existing),
@@ -168,7 +233,9 @@ export function saveSelection(name) {
     createdAt: Date.now(),
     dims,
     elements: savedEls,
-    groups
+    groups,
+    materials,
+    hardware
   });
   if (!item) return null;
   existing.push(item);
@@ -222,6 +289,32 @@ export function insertUserTemplate(id, opts) {
     }
     return c;
   });
+  // S343: panelIdx (indeksy płyt z zapisu) → panelIds z nowymi id wstawionych elementów.
+  newEls.forEach((c) => {
+    if (Array.isArray(c.panelIdx)) {
+      const ids = c.panelIdx.map((pi) => newEls[pi] && newEls[pi].id).filter(Boolean);
+      if (ids.length) c.panelIds = ids; else delete c.panelIds;
+    }
+    delete c.panelIdx;
+  });
+  // S343: brakujące materiały zapisane z meblem dodajemy do projektu (te same id → ten sam wygląd).
+  if (item.materials && item.materials.length) {
+    if (!Array.isArray(store.state.materials)) store.state.materials = [];
+    const haveMat = new Set(store.state.materials.map((m) => m && m.id));
+    item.materials.forEach((m) => {
+      if (m && m.id && !haveMat.has(m.id)) { store.state.materials.push(store.clone(m)); haveMat.add(m.id); }
+    });
+  }
+  // S343: okucia z szablonu doliczamy do listy okuć projektu (scalane po typie).
+  if (item.hardware && item.hardware.length) {
+    if (!Array.isArray(store.state.hardware)) store.state.hardware = [];
+    item.hardware.forEach((h) => {
+      if (!h || !h.type || !(Number(h.count) > 0)) return;
+      const ex = store.state.hardware.find((x) => x && x.type === h.type);
+      if (ex) ex.count = (Number(ex.count) || 0) + Number(h.count);
+      else store.state.hardware.push({ id: store.newId('h'), type: h.type, count: Number(h.count) });
+    });
+  }
   store.state.elements = store.state.elements.concat(newEls);
   if (!Array.isArray(store.state.groups)) store.state.groups = [];
   const newGroups = [];

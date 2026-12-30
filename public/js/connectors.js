@@ -76,6 +76,32 @@ export function connectorSpec(el) {
   return { kind: 'confirmat', headFlush: true, ...CONFIRMAT_SPEC };
 }
 
+// S337: para płyt/elementów łącznika do listy w panelu właściwości (m.in. rozróżnienie 22 mimośrodów).
+export function connectorPairKey(el) {
+  if (!el || !Array.isArray(el.panelIds)) return '';
+  const ids = el.panelIds.filter(Boolean);
+  return ids.length ? ids.slice().sort().join('|') : '';
+}
+export function connectorPairLabel(el, elements) {
+  if (!el || !isConnType(el.type)) return '';
+  const ids = Array.isArray(el.panelIds) ? el.panelIds.filter(Boolean) : [];
+  if (!ids.length) return '';
+  const all = elements || [];
+  const names = [];
+  ids.forEach((id) => {
+    const p = all.find((e) => e && e.id === id);
+    if (p) names.push(p.name || p.id);
+  });
+  return names.join(' ↔ ');
+}
+
+// S487: nazwa typu połączenia przelotowego do DRC/panelu połączeń, np. „przelotowe M6×60”.
+export function throughLabel(variantOrEl) {
+  const id = variantOrEl && typeof variantOrEl === 'object' ? (variantOrEl.variant != null ? variantOrEl.variant : variantOrEl.id) : variantOrEl;
+  const v = throughVariant(id);
+  return String(t('thr.label')).split('{dia}').join(String(v.boltDia)).split('{len}').join(String(v.length));
+}
+
 export function connectionName(type, variantId) {
   if (type === 'eccentric') {
     const v = eccentricVariant(variantId);

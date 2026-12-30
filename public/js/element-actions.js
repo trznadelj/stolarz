@@ -1,9 +1,12 @@
 import * as store from './store.js';
 import * as selectionDelete from './selection-delete.js';
+import * as i18n from './i18n.js';
 
 // S283: usuwanie/rozgrupowanie elementow i zestawow oraz dodawanie okuc przeniesione 1:1 z public/app.js.
 export function createElementActions(ctx) {
   const afterStateChange = ctx.afterStateChange;
+  const onToast = (ctx && ctx.onToast) || (() => {});
+  const onUndoToast = (ctx && ctx.onUndoToast) || onToast;
   function deleteSelected() {
     const el = store.selectedId ? store.getEl(store.selectedId) : null;
     if (!el) return;
@@ -54,7 +57,6 @@ export function createElementActions(ctx) {
   function deleteAssembly(groupId) {
     const grp = store.getGroup(groupId);
     if (!grp) return;
-    if (!confirm('Usunąć cały zestaw "' + grp.name + '"?')) return;
     store.pushUndo();
     const removedIds = store.state.elements.filter((e) => e.groupId === groupId).map((e) => e.id);
     store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
@@ -63,13 +65,13 @@ export function createElementActions(ctx) {
     store.setSelectedId(null);
     store.setMultiSelect([]);
     afterStateChange();
+    onUndoToast(i18n.t('undo.deleted').replace('{name}', grp.name || '')); // S483: zamiast confirm — toast z Cofnij
   }
 
   // Usuwa cały mebel (wszystkie elementy zestawu) — z potwierdzeniem.
   function deleteGroupAll(groupId) {
     const grp = store.getGroup(groupId);
     if (!grp) return;
-    if (!confirm('Usunąć cały mebel "' + grp.name + '"?')) return;
     store.pushUndo();
     const removedIds = store.state.elements.filter((e) => e.groupId === groupId).map((e) => e.id);
     store.state.elements = store.state.elements.filter((e) => e.groupId !== groupId);
@@ -78,6 +80,7 @@ export function createElementActions(ctx) {
     store.setSelectedId(null);
     store.setMultiSelect([]);
     afterStateChange();
+    onUndoToast(i18n.t('undo.deleted').replace('{name}', grp.name || '')); // S483: zamiast confirm — toast z Cofnij
   }
 
   // Rozgrupowuje wygenerowany zestaw: przestaje być generowany, elementy stają się ręczne (niezależne).
@@ -94,6 +97,20 @@ export function createElementActions(ctx) {
   }
 
   function addHardware(type) {
+    if (type === 'hinge') {
+      // S336: kafelek „Zawias” dodaje zawiasy do zaznaczonych drzwi (domyślnie +2 szt. na skrzydło, strona wg zawiasu drzwi).
+      const ids = [];
+      if (store.selectedId) ids.push(store.selectedId);
+      (store.multiSelect || []).forEach((id) => { if (ids.indexOf(id) < 0) ids.push(id); });
+      const doors = ids.map((id) => store.getEl(id)).filter((e) => e && e.type === 'door' && e.doorType !== 'sliding' && e.doorType !== 'pullout');
+      if (!doors.length) { onToast(i18n.t('hw.hingeNeedDoor')); return; }
+      store.pushUndo('Zawiasy');
+      doors.forEach((d) => { d.hingeCount = Math.min(12, Math.max(0, Number(d.hingeCount) || 0) + 2); });
+      const total = doors.reduce((s, d) => s + (Number(d.hingeCount) || 0), 0);
+      afterStateChange();
+      onToast(i18n.t('hw.hingeAdded').replace('{n}', String(doors.length)).replace('{count}', String(total)));
+      return;
+    }
     store.pushUndo();
     const existing = store.state.hardware.find((h) => h.type === type);
     if (existing) existing.count += 1;

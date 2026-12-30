@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import { buildScene } from './scene.js';
 import { t } from './i18n.js';
+import { materialTag, materialLabel } from './decor-catalog.js'; // S617: producent + kod przy nazwie
 const $ = store.$;
 
 function materialGroup(m) {
@@ -17,6 +18,10 @@ function materialRow(m) {
   sw.type = 'color'; sw.value = m.color; sw.className = 'swatch'; sw.title = t('mat.color');
   const nm = document.createElement('input');
   nm.type = 'text'; nm.value = m.name; nm.className = 'name';
+  nm.title = materialLabel(m);
+  const catTag = document.createElement('span');
+  catTag.className = 'mat-tag'; catTag.textContent = materialTag(m);
+  if (!catTag.textContent) catTag.style.display = 'none';
   const kd = document.createElement('select');
   const o1 = document.createElement('option'); o1.value = 'plain'; o1.textContent = t('mat.plain');
   const o2 = document.createElement('option'); o2.value = 'wood'; o2.textContent = t('mat.wood');
@@ -24,7 +29,7 @@ function materialRow(m) {
   const th = document.createElement('input');
   th.type = 'number'; th.value = m.thickness; th.min = 1; th.style.width = '56px'; th.title = t('mat.thickness');
   const del = document.createElement('button'); del.textContent = '✕'; del.title = t('mat.delete');
-  row.append(sw, nm, kd, th, del);
+  row.append(sw, nm, catTag, kd, th, del);
   if (m.kind === 'wood' && MAT_ICONS[m.id]) {
     const ic = document.createElement('img');
     ic.className = 'mat-icon';

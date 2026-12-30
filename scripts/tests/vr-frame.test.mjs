@@ -1,5 +1,6 @@
 // S106: VR — zrzut klatki XR w mocku WebXR (headless Chrome) sprawdza, że w goglach widać pełne
 // tekstury i kolory pokoju (drewno, płytki, kolor ścian), a nie przepaloną biel / czerwone okleiny i kolizje.
+// @browser — test wymaga headless Chrome/Edge + puppeteer-core (S462: marker jak inne testy *-browser; poza test:batch, w test:browser)
 // Test pomijany, gdy w systemie brak Chrome/Edge (ustaw BROWSER_PATH, żeby wskazać przeglądarkę).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -167,6 +168,9 @@ test('VR XR: klatka z gogli ma tekstury i kolory pokoju (bez przepalonej bieli i
     // VR ma je zneutralizować, a po wyjściu przywrócić (store bez zmian).
     const pre = await page.evaluate(async () => {
       const st = await import('/js/store.js'); const sc = await import('/js/scene.js');
+      // S462: S275 wyłącza X-ray w Prezentacji (a demo ładuje się w Prezentacji) — żeby sprawdzić neutralizowanie
+      // X-ray/kolizji w VR i przywracanie po wyjściu, przechodzimy w tryb ustawiania (VR i tak wymusza AgX/studio env)
+      st.setWorkMode('ustawianie');
       st.setXray(true); st.setEdgeHighlight(true);
       // Wymuś kolizję (jak w projekcie użytkownika): przenieś najmniejszy panel na drugi → w edytorze elementy są czerwone.
       const els = st.state.elements.filter((e) => e.type === 'panel' && e.transform && !e.poly && !e.light);

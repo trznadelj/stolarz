@@ -157,7 +157,10 @@ test('oświetlenie sufitowe: pokoje przykładowe — demo w Salonie boho i Kuchn
   const kw = ceilingLightStrips({ width: 5400, height: 2600, depth: 4400 }, kuchnia);
   assert.equal(sb.length, 4);
   assert.equal(kw.length, 4);
-  assert.equal(Object.keys(SAMPLE_STYLE).filter((n) => SAMPLE_STYLE[n].ceilingLight && SAMPLE_STYLE[n].ceilingLight.enabled).length, 2);
-  const others = Object.keys(SAMPLE_STYLE).filter((n) => n !== 'Salon boho' && n !== 'Kuchnia z wyspą');
+  // S536: Parter (duży dom, wieczorem 4 ujęcia były prawie czarne) — światło sufitowe włączone
+  const parter = SAMPLE_STYLE['Parter'].ceilingLight;
+  assert.ok(parter && parter.enabled === true && parter.variant === 'perimeter' && parter.color === 'warm', 'Parter: cove warm');
+  assert.equal(Object.keys(SAMPLE_STYLE).filter((n) => SAMPLE_STYLE[n].ceilingLight && SAMPLE_STYLE[n].ceilingLight.enabled).length, 3);
+  const others = Object.keys(SAMPLE_STYLE).filter((n) => n !== 'Salon boho' && n !== 'Kuchnia z wyspą' && n !== 'Parter');
   assert.ok(others.every((n) => !SAMPLE_STYLE[n].ceilingLight));
 });

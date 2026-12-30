@@ -25,3 +25,44 @@ export function computeConnectorAttachments(elements, isConnectorType, attachedC
     }
   });
 }
+
+// S337: przezroczystość łącznika w X-ray. 'all' = wszystkie (wybrany łącznik wyróżniony, reszta przygaszona),
+// 'selected' = tylko wybrane, typ = tylko łączniki danego typu. 0.12 = przygaszony (nie znika całkiem).
+export const XRAY_CONN_DIM = 0.12;
+export function xrayConnFactor(mode, el, selectedConnIds) {
+  const m = (mode === 'selected' || mode === 'confirmat' || mode === 'eccentric' || mode === 'through') ? mode : 'all';
+  if (!el) return 1;
+  let sel = selectedConnIds;
+  if (sel && !(typeof sel.has === 'function')) { try { sel = new Set(sel); } catch (e) { sel = null; } }
+  if (m === 'selected' || m === 'confirmat' || m === 'eccentric' || m === 'through') {
+    const hit = m === 'selected' ? !!(sel && sel.has(el.id)) : el.type === m;
+    return hit ? 1 : XRAY_CONN_DIM;
+  }
+  if (sel && sel.size > 0) return sel.has(el.id) ? 1 : XRAY_CONN_DIM;
+  return 1;
+}
+
+let xrayConnFilterMode = 'all';
+export function normalizeXrayConnFilter(mode) {
+  return (mode === 'selected' || mode === 'confirmat' || mode === 'eccentric' || mode === 'through') ? mode : 'all';
+}
+export function setXrayConnFilterMode(mode) { xrayConnFilterMode = normalizeXrayConnFilter(mode); return xrayConnFilterMode; }
+export function getXrayConnFilterMode() { return xrayConnFilterMode; }
+// S337: przygasza w X-ray łączniki spoza filtra (materiały X-ray są per-mesh, więc można zmieniać opacity).
+export function applyXrayConnHighlightImpl(meshes, store, isConnType, vrMode) {
+  const on = !!(store.xray && !vrMode);
+  const sel = new Set();
+  if (on) {
+    [store.selectedId].concat(store.multiSelect || []).forEach((id) => {
+      const e = id ? store.getEl(id) : null;
+      if (e && isConnType(e.type)) sel.add(id);
+    });
+  }
+  (meshes || []).forEach((m) => {
+    const mat = m.material;
+    if (!mat || !mat.userData || !mat.userData.isXrayConn) return;
+    const el = store.getEl(m.userData.elId);
+    const f = on && el ? xrayConnFactor(xrayConnFilterMode, el, sel) : 1;
+    if (mat.opacity !== f) mat.opacity = f;
+  });
+}

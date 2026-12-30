@@ -79,8 +79,7 @@ npm test                   # fast: czysta logika, w trakcie pracy / podagenty
 npm run test:batch         # batch: wszystkie scripts/tests/*.test.mjs, przed commitem
 npm run test:daily         # daily: batch + smoke + e2e, przed squash/push do GitHuba
 npm run smoke              # test dymny: start strony, próbka Kuchnia, komendy, ołówek, kreator
-node scripts/verify-connectors.mjs
-node scripts/verify-assembly.mjs
+# weryfikacja łączników i montażu: testy w scripts/tests (S537: stare verify-connectors/verify-assembly usunięte)
 ```
 
 Wymagany Chrome/Edge (ścieżka `BROWSER_PATH` lub domyślne lokalizacje). Ikony: `EDGE_PATH=... node scripts/render-icons.mjs` (generuje `public/icons/*.png` w trybie `?icon=kind`: ciemne tło + krawędzie). Miniatury pomieszczeń: `node scripts/render-room-icons.mjs` (`public/icons/rooms/*.png`, 900×625, tryb `?room-icon=<slug>`).
@@ -125,4 +124,4 @@ Repo git: `git log --oneline`. Commit-y po każdej większej zmianie (lokalnie; 
 
 ## Wiki
 
-Strony wiki (dokumentacja użytkownika) są w [`docs/wiki/`](docs/wiki/): `Home.md`, `Instalacja.md`, `Funkcje.md`, `Linia-komend.md`, `FAQ.md`. Aby je opublikować, włącz Wiki w ustawieniach repozytorium, skopiuj pliki do repo `trznadelj/stolarz.wiki.git` lub uruchom `node scripts/wiki-publish.mjs` (klonuje wiki do katalogu tymczasowego i kopiuje strony; bez pusha — wypchnij ręcznie).
+Strony wiki (dokumentacja użytkownika) są w [`docs/wiki/`](docs/wiki/): `Home.md`, `Instalacja.md`, `Funkcje.md`, `Linia-komend.md`, `FAQ.md`. Aby je opublikować, włącz Wiki w ustawieniach repozytorium i skopiuj pliki z `docs/wiki/` do repo `trznadelj/stolarz.wiki.git` (S537: skrypt `wiki-publish.mjs` usunięty).

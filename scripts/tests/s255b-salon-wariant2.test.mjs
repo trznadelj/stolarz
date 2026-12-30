@@ -32,7 +32,7 @@ function footprint(f) {
 }
 const sideTable = list.find((f) => f.kind === 'stol' && f.overrides && f.overrides.height >= 480);
 const coffeeTable = list.find((f) => f.kind === 'stol' && f !== sideTable);
-const plant = list.find((f) => f.dec === 'monstera-duza');
+const plant = list.find((f) => f.dec === 'monstera-srednia');
 const sofa = list.find((f) => f.dec === 'sofa-3');
 
 test('S255b Salon — wariant 2: stolik nie koliduje z żadnym meblem (brak czerwonego podświetlenia) i ma drewno', () => {
@@ -47,7 +47,7 @@ test('S255b Salon — wariant 2: stolik nie koliduje z żadnym meblem (brak czer
   assert.equal(sideTable.material, 'm-oak-natural18', 'stolik w tym samym drewnie co ława (Dąb Naturalny)');
   const els = templates.generateFor('stol', Object.assign({}, templates.getTemplate('stol').defaults, sideTable.overrides, { materialId: sideTable.material }));
   assert.ok(els.length > 0, 'elementy stolika');
-  els.forEach((e) => assert.equal(e.materialId, 'm-oak-natural18', 'każda płyta stolika w drewnie: ' + e.name));
+  els.forEach((e) => { if (e.type === 'confirmat' || e.type === 'eccentric' || e.type === 'through') return; assert.equal(e.materialId, 'm-oak-natural18', 'każda płyta stolika w drewnie: ' + e.name); }); // S416: okucia (konfirmaty) osobno
   // monstera w granicach pokoju (wcześniej wychodziła za lewą ścianę)
   const pb = footprint(plant);
   assert.ok(pb.x0 >= -room.w / 2 && pb.x1 <= room.w / 2 && pb.z0 >= -room.d / 2 && pb.z1 <= room.d / 2, 'monstera w granicach pokoju');

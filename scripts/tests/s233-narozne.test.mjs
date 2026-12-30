@@ -1,6 +1,7 @@
 // S233/S233b: narożniki kuchenne jak IKEA METOD — narożna 128×60 z karuzelą 3/4, ślepy narożnik 68×56,
 // mechanizmy LeMans / Magic corner w narożnej 900×900 (BOM, okucia, 3D, wiercenia, animacja drzwi).
 import test from "node:test";
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import "./helpers.mjs";
@@ -116,7 +117,10 @@ test("S233b: narożna 128×60 — korpus 1280×600, 1 skrzydło ~640 + front sta
   assert.equal(sides.length, 2);
   assert.ok(sides.every((p) => p.width === 582 && p.height === 720), "boki korpusu 582 (600 - skrzydło 18: płyta wpuszczona, front licuje z 600)");
   const back = panels.find((e) => /^Tył/.test(e.name));
-  assert.equal(back.width, 1280 - 36, "tył między bokami (1244)");
+  assert.equal(back.thickness, 3, "S592 K-18: plecy MDF 3 mm (była płyta 18 mm)");
+  assert.equal(back.materialId, 'm-mdf3');
+  assert.equal(back.width, 1280, "plecy MDF pełne 1280 (pakowane z tyłu korpusu)");
+  assert.equal(back.height, 720);
   const doors = els.filter((e) => e.type === "door");
   assert.equal(doors.length, 1, "S233d: JEDNO skrzydło ~640 (drugie skrzydło usunięte)");
   assert.ok(Math.abs(doors[0].width - 640) <= 6 && doors[0].height === 714, "skrzydło ~640×714");
@@ -149,23 +153,24 @@ test("S233b: narożna 128×60 — korpus 1280×600, 1 skrzydło ~640 + front sta
   assert.equal(ct.height, 600);
   // BOM: płyty + okucia (karuzela 3/4 900) + wycena
   const b = bom.computeBOM();
-  assert.equal(b.hardware.karuzela34, 1, "BOM: Karuzela 3/4 900 (1 kpl.)");
+  assert.equal(b.hardware.karuzela34_128, 1, "BOM: Karuzela 3/4 128×60 (1 kpl.; S582 K-12)");
+  assert.equal(b.hardware.karuzela34 || 0, 0, "BOM: brak karuzeli 900");
   assert.equal(b.hardware.lemans || 0, 0);
-  assert.ok(b.rows.some((r) => r.w === 1280 - 36 && r.h === 684 && r.t === 18), "BOM: płyta tyłu 1244×684");
+  assert.ok(b.rows.some((r) => r.w === 1280 && r.h === 720 && r.t === 3 && /MDF 3 mm/.test(r.mat)), "BOM: plecy MDF 1280×720×3 (było 1244×684×18)");
   assert.equal(b.rows.filter((r) => r.kind === "Drzwi (Płyta)" && /^Drzwi$/.test(r.name || "")).length >= 1, true, "BOM: 1 skrzydło narożnej");
   assert.ok(b.rows.some((r) => /Front stały/.test(r.name || "") && r.kind === "Płyta"), "BOM: front stały narożnej w płytach");
-  assert.ok(pricing.PRICES.hardware.karuzela34 > 0, "cena karuzeli w cenniku");
-  assert.equal(hardwareSku("karuzela34"), "karuzela-3-4");
-  const fit = fitOf("karuzela34");
+  assert.ok(pricing.PRICES.hardware.karuzela34_128 > 0, "cena karuzeli 128 w cenniku");
+  assert.equal(hardwareSku("karuzela34_128"), "karuzela-3-4-128");
+  const fit = fitOf("karuzela34_128");
   assert.ok(fit, "pozycja wyceny: Karuzela 3/4");
   assert.match(fit.name, /Karuzela 3\/4/);
   assert.equal(fit.qty, 1);
-  assert.equal(fit.unitPrice, pricing.PRICES.hardware.karuzela34);
+  assert.equal(fit.unitPrice, pricing.PRICES.hardware.karuzela34_128);
   const html = bom.bomHTML(false);
-  assert.match(html, /Karuzela 3\/4 900/, "BOM HTML: Karuzela 3/4 900");
+  assert.match(html, /Karuzela 3\/4 128×60/, "BOM HTML: Karuzela 3/4 128×60");
   const shopTxt = shopping.computeShopping().groups.map((gr) => gr.items.map((x) => x.name + ' ' + x.sku).join(' | ')).join(' | ');
   assert.match(shopTxt, /Karuzela 3\/4/, "lista zakupów zawiera karuzelę");
-  assert.match(shopTxt, /karuzela-3-4/, "lista zakupów: SKU karuzeli");
+  assert.match(shopTxt, /karuzela-3-4-128/, "lista zakupów: SKU karuzeli 128");
 });
 
 test("S233c: narożna 900×900 z mechanizmem LeMans — 2 kosze łyżkowe na ramionach, obrót z drzwiami ~100°", () => {
@@ -342,7 +347,7 @@ test("S233f: kreator — narożna 128×60 wpina się w róg; auto-narożna w rog
   const ov = kitchen.buildRunsOverviewSVG(kitchen.getKitchenRuns(), kitchen.getKitchenRun().id);
   assert.ok(ov.length > 500 && ov.includes("<svg"), "plan całej kuchni (L) w kreatorze");
   // panel boczny: pole mechanizmu + drugie ramię
-  const m = read("public/js/kitchen.js");
+  const m = kitchenSource();
   assert.ok(m.includes("'kt-sel-mech'"), "kreator: wybór mechanizmu narożnej");
   assert.ok(m.includes("'kt-sel-mask'"), "kreator: panel maskujący ślepego narożnika");
   assert.ok(kitchen.normalizePaletteText("Narożna 128").length > 0);
@@ -511,7 +516,7 @@ test("S233c: U (3 ciągi) — na obu narożnikach narożna 128×60 (flush 600), 
 
   // BOM: 2× karuzela 3/4, zero LeMans/Magic, blaty 1280×600
   const b = bom.computeBOM();
-  assert.equal(b.hardware.karuzela34, 2, "BOM: 2× Karuzela 3/4 900");
+  assert.equal(b.hardware.karuzela34_128, 2, "BOM: 2× Karuzela 3/4 128×60");
   assert.equal(b.hardware.lemans || 0, 0, "BOM: zero LeMans");
   assert.equal(b.hardware.magicCorner || 0, 0, "BOM: zero Magic corner");
   assert.equal(b.rows.filter((r) => /^Blat/i.test(r.name || "") && Math.round(r.w) === 1280 && Math.round(r.h) === 600).length, 2, "BOM: 2 blaty narożne 1280×600");

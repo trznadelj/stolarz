@@ -5,14 +5,7 @@ import * as store from './store.js';
 import * as cut from './cut.js';
 import { computeShopping } from './shopping.js';
 import { t, getLang } from './i18n.js';
-
-function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
-function qtyFmt(n) { return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 }); }
-function tf(key, vars) {
-  let s = t(key);
-  if (vars) Object.keys(vars).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
-  return s;
-}
+import { r2, qtyFmt, tf } from './util.js';
 
 // S221b: liczba mebli w zakresie — grupy mebli + pojedyncze (niezgrupowane) elementy.
 function furnitureCount(scope) {

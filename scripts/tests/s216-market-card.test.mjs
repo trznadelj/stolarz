@@ -7,11 +7,12 @@ import * as store from '../../public/js/store.js';
 import * as pricing from '../../public/js/pricing.js';
 import * as i18n from '../../public/js/i18n.js';
 import * as marketCard from '../../public/js/market-card.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 const HTML = read('public/index.html');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const CSS = read('public/style.css');
 
 function setup() {
@@ -88,17 +89,17 @@ test('S217: dane karty — formatki z usłojeniem i okleiną, bez cen i sum', ()
   assert.equal(white.total, undefined, 'brak sumy');
 
   const door = boards.rows.find((r) => r.dims === '400×700');
-  assert.ok(door && /Dąb Sonoma/.test(door.type), 'drzwi jako formatka z materiałem');
+  assert.ok(door && /Light Vintage Oak/.test(door.type), 'drzwi jako formatka z materiałem');
   assert.equal(door.grain, 'poziom', 'drzwi: usłojenie poziomo (grain 0)');
   assert.equal(door.edges, 'G, D, L, P', 'drzwi oklejone na 4 krawędzie');
-  assert.equal(door.edgesText, 'G, D, L, P · Dąb Sonoma');
+  assert.equal(door.edgesText, 'G, D, L, P · Light Vintage Oak');
 
   const shelves = boards.rows.filter((r) => r.dims === '500×800');
   assert.equal(shelves.length, 3, 'agregacja rozróżnia usłojenie i okleinę');
   assert.equal(shelves.filter((r) => r.grain === 'pion').length, 1, 'jedna półka z usłojeniem pionowym');
   assert.equal(shelves.filter((r) => r.grain === 'poziom').length, 2, 'dwie półki z usłojeniem poziomym (różna okleina)');
   const vert = shelves.find((r) => r.grain === 'pion');
-  assert.equal(vert.edgesText, 'G · Dąb Sonoma', 'oklejona tylko górna krawędź');
+  assert.equal(vert.edgesText, 'G · Light Vintage Oak', 'oklejona tylko górna krawędź');
   const plainShelf = shelves.find((r) => r.edgesText === 'brak');
   assert.ok(plainShelf, 'wiersz bez okleiny');
   assert.equal(plainShelf.edgeColor, '', 'brak koloru okleiny, gdy nie oklejono');
@@ -136,7 +137,7 @@ test('S217: HTML karty — kolumny usłojenia i okleiny, checkboxy, bez cen', ()
   for (const lab of ['Typ / SKU']) assert.ok(html.includes('>' + lab + '</th>'), 'kolumna ' + lab);
   assert.ok(html.includes('Legenda okleiny') && html.includes('G = góra, D = dół, L = lewo, P = prawo'), 'legenda skrótów okleiny');
   assert.ok(html.includes('<td class="mc-c-grain">pion</td>'), 'kierunek usłojenia w wierszu');
-  assert.ok(html.includes('<td class="mc-c-edges">G, D, L, P · Dąb Sonoma</td>'), 'okleina krawędzi w wierszu');
+  assert.ok(html.includes('<td class="mc-c-edges">G, D, L, P · Light Vintage Oak</td>'), 'okleina krawędzi w wierszu');
   assert.ok(html.includes('<td class="mc-c-grain">poziom</td>'), 'usłojenie poziomo');
   assert.ok(html.includes('Ceny pominięte — sprawdź w sklepie / na liście zakupów w aplikacji.'), 'stopka o cenach');
   // S217: żadnych cen ani sumowań.
@@ -190,7 +191,7 @@ test('S217: EN — angielskie nagłówki, legenda i stopka', () => {
   assert.ok(html.includes('<html lang="en">'));
   assert.ok(html.includes('>Grain</th>') && html.includes('>Edge banding</th>'), 'kolumny EN');
   assert.ok(html.includes('T = top, B = bottom, L = left, R = right'), 'legenda EN');
-  assert.ok(html.includes('T, B, L, R · Dąb Sonoma'), 'kody krawędzi EN');
+  assert.ok(html.includes('T, B, L, R · Light Vintage Oak'), 'kody krawędzi EN');
   assert.ok(html.includes('vertical') && html.includes('horizontal'), 'usłojenie EN');
   assert.ok(html.includes('Prices omitted — check in the store / in the app shopping list.'), 'stopka EN');
   assert.ok(!html.includes('TOTAL') && !html.includes('Net'), 'brak cen EN');
@@ -210,7 +211,7 @@ test('S217: przycisk w oknie Listy zakupów + podgląd i druk w appce', () => {
   assert.ok(ov.includes('id="market-print"') && ov.includes('id="market-content"'), 'przycisk drukuj i podgląd');
   assert.ok(ov.includes('class="dialog-body market-body"') && ov.includes('no-print'), 'toolbar ukrywany na wydruku');
 
-  assert.match(APP, /import \* as marketCard from '.\/js\/market-card.js'/, 'import modułu');
+  assert.ok(APP.includes("lazyLoad('./js/market-card.js')"), 'lazy import modułu (S543)');
   assert.match(APP, /\$\('shop-market'\)\) \$\('shop-market'\)\.onclick = openMarketCard/, 'podpięcie przycisku');
   assert.match(APP, /marketCard\.marketCardBodyHTML\(/, 'podgląd w oknie');
   assert.match(APP, /marketCard\.marketCardHTML\(/, 'dokument do druku');

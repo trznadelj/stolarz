@@ -7,9 +7,10 @@ import './helpers.mjs';
 import * as THREE from 'three';
 import * as sc from './stubs/scene-ar-stub.mjs';
 import * as store from '../../public/js/store.js';
+import { readAppSrc } from './app-src.mjs';
 
 const INDEX_SRC = readFileSync(new URL('../../public/index.html', import.meta.url), 'utf8');
-const APP_SRC = readFileSync(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 const I18N_SRC = readFileSync(new URL('../../public/js/i18n.js', import.meta.url), 'utf8');
 const AR_SRC = readFileSync(new URL('../../public/js/ar.js', import.meta.url), 'utf8');
 const VR_SRC = readFileSync(new URL('../../public/js/vr.js', import.meta.url), 'utf8');

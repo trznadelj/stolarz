@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 const HTML = read('public/index.html');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const CSS = read('public/style.css');
 const PLAN_UI = read('public/js/plan-ui.js');
 const PLAN_RENDER = read('public/js/plan-render.js');

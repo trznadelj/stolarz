@@ -99,14 +99,16 @@ test('S198 Mieszkanie: obraz w salonie, kwiatek na stole, nowe kolory mebli i dr
   const obraz = list.find((f) => typeof f.dec === 'string' && f.dec.indexOf('obraz') === 0 && f.x > 3000 && f.z < 0);
   assert.ok(obraz, 'obraz na ścianie w pokoju dziennym');
   // S286: stół w mieszkaniu przesunięty na (2100, 1950) — kwiatek jadzie razem ze stołem
-  const kwiatek = list.find((f) => f.dec === 'kwiatek' && Math.abs(f.x - 2100) < 150 && Math.abs(f.z - 1950) < 150);
-  assert.ok(kwiatek, 'kwiatek na stole w jadalni');
+  // S421: gałąź oliwna zamiast kwiatka
+  const kwiatek = list.find((f) => f.dec === 'galaz-oliwna' && Math.abs(f.x - 2100) < 150 && Math.abs(f.z - 1950) < 150);
+  assert.ok(kwiatek, 'gałąź oliwna na stole w jadalni');
 
   const living = list.filter((f) => f.kind && ['rtv', 'regal', 'komoda', 'stol'].includes(f.kind) && f.x < 3400 && f.z < 0);
   assert.ok(living.length >= 3, 'meble salonu w mieszkaniu: ' + living.length);
   living.forEach((f) => {
     assert.notEqual(f.material, 'm-walnut18', 'salon: inny kolor drewna niż orzech');
-    assert.equal(f.material, 'm-wenge18', 'salon: meble w ciemnym wenge: ' + f.kind);
+    // S523: szafka RTV jednolity grafit (korpus+blat+fronty), pozostałe meble salonu w ciemnym wenge
+    assert.equal(f.material, f.kind === 'rtv' ? 'm-grafit18' : 'm-wenge18', 'salon: ' + (f.kind === 'rtv' ? 'RTV grafit' : 'meble w ciemnym wenge') + ': ' + f.kind);
   });
 
   const kitchenKinds = ['szafka-cargo', 'szafka-cargo-wysoka', 'szafka-kuchenna', 'szafka-pod-piekarnik', 'szuflady-kuchnia', 'szafka-wiszaca'];
@@ -121,7 +123,7 @@ test('S198 Mieszkanie: obraz w salonie, kwiatek na stole, nowe kolory mebli i dr
 
   const salonDoor = MIESZKANIE_DOORS.find((d) => d.x === 400 && d.z === 500);
   assert.ok(salonDoor, 'drzwi przedpokój → pokój dzienny');
-  assert.equal(salonDoor.ry, 0, 'skrzydło otwiera się w drugą stronę (ry=0)');
+  assert.equal(salonDoor.ry, Math.PI, 'S460: skrzydło otwiera się do pokoju dziennego (ry=π)');
 });
 
 test('S198 Pokój nastolatka: inny obraz i okno jednoskrzydłowe', () => {
@@ -159,7 +161,7 @@ test('S198/S230 Kuchnia i Kuchnia z wyspą: lodówka, stojak, gniazdka, kafelki 
   assert.ok(blat && !blat.overrides.cutType && blat.overrides.width === 2000 && blat.overrides.depth === 900, 'blat wyspy 2000×900 bez wycięcia');
   assert.equal(kw.filter((f) => f.kind === 'szafka-kuchenna').length, 1, 'szafka 800 w wyspie');
   assert.equal(kw.filter((f) => f.kind === 'szuflady-kuchnia').length, 1, 'szuflady 800 w wyspie');
-  assert.ok(decs(kw, 'deska-do-krojenia').length && decs(kw, 'chleb').length && decs(kw, 'wazon-kwiaty').length, 'dekoracje na wyspie zostają');
+  assert.ok(decs(kw, 'deska-do-krojenia').length && decs(kw, 'chleb').length && decs(kw, 'galaz-oliwna').length, 'dekoracje na wyspie zostają');
   const kws = kw.filter((f) => f.dec === 'gniazdko' || f.dec === 'gniazdko-podwojne');
   assert.ok(kws.length >= 4, 'Kuchnia z wyspą: więcej gniazdek: ' + kws.length);
 
@@ -173,6 +175,6 @@ test('S198/S230 Kuchnia i Kuchnia z wyspą: lodówka, stojak, gniazdka, kafelki 
   const runEnd2 = -5400 / 2 + 20 + lay2.lowerLen;
   assert.ok(Math.abs(kwb.spans.back[1] - runEnd2) <= 1, 'Kuchnia z wyspą: kafelki kończą się z ciągiem: ' + kwb.spans.back[1] + ' vs ' + runEnd2);
   assert.equal(kwb.height, 1450, 'Kuchnia z wyspą: kafelki do 1450');
-  assert.ok(MIESZKANIE_STYLE.band && MIESZKANIE_STYLE.band.height === 1500 && MIESZKANIE_STYLE.band.spans.right[0] === 740 && MIESZKANIE_STYLE.band.spans.right[1] === 2840, 'Mieszkanie: kafelki wzdłuż aneksu 740..2840 do 1500');
+  assert.ok(MIESZKANIE_STYLE.band && MIESZKANIE_STYLE.band.height === 1500 && MIESZKANIE_STYLE.band.spans.right[0] === 790 && MIESZKANIE_STYLE.band.spans.right[1] === 2890, 'Mieszkanie: kafelki wzdłuż aneksu 740..2840 do 1500');
   assert.notEqual(MIESZKANIE_STYLE.band.color.toLowerCase(), MIESZKANIE_STYLE.wall.toLowerCase(), 'Mieszkanie: kolor płytek odcina się od ściany');
 });

@@ -231,7 +231,7 @@ test('S170: instrukcja (HTML/PDF) używa modułu IKEA, sekcji narzędzi/części
   assert.ok(src.includes('class="pr-drill-head"'), 'nagłówek płyty z literą w sekcji wiercenia');
   assert.ok(src.includes("t('asm.s170.drillTitle')") && src.includes('drillNoteHTML()'), 'nagłówek „Wiercenie otworów” + nota CNC');
   assert.ok(src.includes('+ bom + drillSecHtml'), 'wiercenie przed krokami (po częściach)');
-  assert.ok(src.includes('bom = toolsHTML()') && src.includes('fittingsHTML({ rows: rows, hardware: hw'), 'sekcje narzędzi i części w dokumencie');
+  assert.ok(src.includes('bom = toolsHTML({ metalFrame: isMetalFrame })') && src.includes('fittingsHTML({ rows: rows, hardware: hw'), 'sekcje narzędzi (metalowe dla stol-stelaz) i części w dokumencie');
   assert.ok(src.includes("t('asm.s170.boardsTitle')") && src.includes('boardListHTML(rows, letters)'), 'sekcja płyt z literami');
   assert.ok(src.includes('ikeaStepCardHTML(s, ikeaStepNo, { parts: parts, letters: letters, index: i })'), 'kroki IKEA w trybie druku');
   assert.ok(!src.includes('if (PRINT) stepsCards += stepExtraHtml(s);'), 'brak starych rozbudowanych opisów narzędzi w kroku');

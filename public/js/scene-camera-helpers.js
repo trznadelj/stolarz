@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bodyBox } from './scene-mesh-helpers.js';
 
 export function makeOrthoCam() { return new THREE.OrthographicCamera(-1000, 1000, 1000, -1000, 10, 40000); }
 
@@ -55,11 +56,14 @@ export function focusElement(id, elementGroups, perspCam, controls, activeView) 
   }
 }
 
+
 export function elementAnchor(id, elementGroups, getEl) {
   const g = elementGroups.get(id);
   const el = getEl(id);
   if (!g || !el) return null;
-  const b = new THREE.Box3().setFromObject(g);
+  // S336/S337: X/Y/Z = czysty bbox elementu (bez okuć: zawiasy, uchwyty, bolce podpółkowe, prowadnice nie przesuwają narożnika).
+  let b = bodyBox(g);
+  if (b.isEmpty()) b = new THREE.Box3().setFromObject(g);
   return {
     corner: { x: b.min.x, y: b.min.y, z: b.min.z },
     offset: { x: el.transform.x - b.min.x, y: el.transform.y - b.min.y, z: el.transform.z - b.min.z }

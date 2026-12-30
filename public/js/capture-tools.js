@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import * as scene from './scene.js';
 import * as THREE from 'three';
+import { visualBox } from './scene-mesh-helpers.js';
 const $ = store.$;
 
 // Zamienia Uint8Array na base64 (chunkami — bez przepełnienia stosu przy dużych scenach).
@@ -37,7 +38,7 @@ function openTechDraw() {
     const m = store.getEl(id);
     if (!m || ['panel', 'door', 'drawer', 'frame'].indexOf(m.type) < 0) return;
     const g = scene.elementGroups.get(id);
-    if (g) { box.union(new THREE.Box3().setFromObject(g)); any = true; }
+    if (g) { const bb = visualBox(g); if (bb && !bb.isEmpty()) { box.union(bb); any = true; } }
   });
   if (!any) return;
   const size = box.getSize(new THREE.Vector3());
@@ -62,7 +63,7 @@ function openTechDraw() {
   const html = '<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>' + store.escapeHtml(name) + ' — rysunek</title>' +
     '<style>body{font-family:Arial,sans-serif;padding:16px;color:#111}button{padding:7px 14px;font-size:13px;margin-bottom:10px}p{font-size:12px;color:#444}@media print{button{display:none}}</style></head><body>' +
     '<button onclick="window.print()">🖨 Drukuj / zapisz PDF</button>' + svg +
-    '<p>Wymiary gabarytowe: ' + W + ' × ' + H + ' × ' + D + ' mm (szer. × wys. × gł.) · Projekt: ' + store.escapeHtml((store.state && store.state.name) || '') + ' · ' + new Date().toLocaleDateString('pl-PL') + '</p></body></html>';
+    '<p>Wymiary gabarytowe (z frontami): ' + W + ' × ' + H + ' × ' + D + ' mm (szer. × wys. × gł.) · Projekt: ' + store.escapeHtml((store.state && store.state.name) || '') + ' · ' + new Date().toLocaleDateString('pl-PL') + '</p></body></html>';
   const w = window.open('', '_blank');
   if (!w) { alert('Zablokowano okno rysunku'); return; }
   w.document.write(html);

@@ -9,8 +9,9 @@ import * as store from '../../public/js/store.js';
 import * as scene from '../../public/js/scene.js';
 import { isCatElement, resetCatSoundState, CAT_SOUND_FILES } from '../../public/js/cat-walk.js';
 import { buildKuchniaSzawlowa, KUCHNIA_SZAWLOWA_ROOM } from '../../public/js/demo-kuchnia-szawlowa.js';
+import { readInteractionSrc } from './interaction-src.mjs';
 
-const INTERACTION_SRC = fs.readFileSync(new URL('../../public/js/interaction.js', import.meta.url), 'utf8');
+const INTERACTION_SRC = readInteractionSrc();
 const SCENE_SRC = fs.readFileSync(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
 
 test('S268: pokeCat na kocie odtwarza meow (mock audio) i ustawia reakcje', () => {

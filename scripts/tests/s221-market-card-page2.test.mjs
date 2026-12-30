@@ -87,7 +87,7 @@ test('S221: HTML — druga strona A4 z miniaturami i rzutem, bez cen i checkbox�
   assert.ok(p2.includes('class="mc-mini-cut"'), 'wycięcie w miniaturowej płytce');
   assert.ok(p2.includes('class="mc-mini-edge"'), 'gruba linia oklejonej krawędzi');
   assert.ok(p2.includes('Szafka testowa'), 'nazwa mebla w podpisie rzutu');
-  assert.ok(p2.includes('G, D') && p2.includes('Dąb Sonoma'), 'okleina i kolor w podpisie');
+  assert.ok(p2.includes('G, D') && p2.includes('Light Vintage Oak'), 'okleina i kolor w podpisie');
   assert.ok(p2.includes('>P1</text>'), 'etykieta P1 w rzucie (SVG)');
   assert.ok(p2.includes('>P2</text>') && p2.includes('>P3</text>'), 'kolejne etykiety w rzucie');
   assert.match(p2, /<svg class="mc-plan-svg"[^>]*viewBox="0 0 \d+ \d+"/, 'rzut jako czysty SVG');

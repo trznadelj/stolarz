@@ -1,18 +1,15 @@
-// photo-quote-ui.js — okno „Wycena ze zdjęcia (eksperymentalne)”.
+// photo-quote-ui.js — okno „Szacunek ze zdjęcia (eksperymentalne)”.
 // Warstwa DOM: wybór zdjęcia, ustawienia AI (BYOK w localStorage), analiza, edytowalna tabela
 // modułów, dopasowanie do ściany, prowizoryczna wycena i opcjonalne wstawienie kuchni do projektu.
 // Logika (prompt, walidacja, wycena) jest w photo-quote.js — testowalna bez DOM i sieci.
 import * as pq from './photo-quote.js';
 import * as i18n from './i18n.js';
 import { showBusy, hideBusy } from './busy.js';
+import { createAiSettingsUI, initAiSettingsPanel } from './ai-settings-ui.js';
+import { escHtml as esc } from './util.js';
+import { hasLocalAi } from './ai-http.js';
 
 const $ = (id) => document.getElementById(id);
-
-function esc(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 function t(key, vars) {
   let s = i18n.t(key);
@@ -94,82 +91,12 @@ function setAnalyzeBusy(busy) {
   btn.textContent = busy ? t('pq.analyzing') : t('pq.analyze');
 }
 
-// ── Ustawienia AI (BYOK) ──────────────────────────────────────────────
-function populateModelList(presetId) {
-  const dl = $('pq-model-list');
-  if (!dl) return;
-  const preset = presetId ? pq.presetById(presetId) : null;
-  const seen = new Set();
-  const names = [];
-  (preset ? preset.models : []).concat(pq.MODEL_SUGGESTIONS).forEach((m) => {
-    if (m && !seen.has(m)) { seen.add(m); names.push(m); }
-  });
-  dl.innerHTML = names.map((m) => '<option value="' + esc(m) + '"></option>').join('');
-}
-
-function fillSettingsInputs(settings) {
-  const s = settings || pq.DEFAULT_SETTINGS;
-  const base = $('pq-api-base');
-  const model = $('pq-api-model');
-  const key = $('pq-api-key');
-  const presetSel = $('pq-api-preset');
-  if (base) base.value = s.baseUrl || pq.DEFAULT_SETTINGS.baseUrl;
-  if (model) model.value = s.model || pq.DEFAULT_SETTINGS.model;
-  if (key) key.value = s.apiKey || '';
-  const preset = pq.findPresetByBaseUrl(base ? base.value : s.baseUrl);
-  if (presetSel) presetSel.value = preset ? preset.id : 'custom';
-  populateModelList(preset ? preset.id : null);
-}
-
-function readSettingsInputs() {
-  const base = $('pq-api-base');
-  const model = $('pq-api-model');
-  const key = $('pq-api-key');
-  return {
-    baseUrl: base ? String(base.value || '').trim() : '',
-    model: model ? String(model.value || '').trim() : '',
-    apiKey: key ? String(key.value || '').trim() : ''
-  };
-}
-
-function onPresetChange() {
-  const sel = $('pq-api-preset');
-  if (!sel) return;
-  const preset = pq.presetById(sel.value);
-  if (!preset) { populateModelList(null); return; }
-  const base = $('pq-api-base');
-  const model = $('pq-api-model');
-  if (base) base.value = preset.baseUrl;
-  if (model && (!model.value || pq.MODEL_SUGGESTIONS.indexOf(model.value) >= 0 || (pq.presetById('deepseek').models.indexOf(model.value) >= 0) || (pq.presetById('openrouter').models.indexOf(model.value) >= 0))) {
-    model.value = preset.models[0] || model.value;
-  }
-  populateModelList(preset.id);
-}
-
-function onBaseInput() {
-  const base = $('pq-api-base');
-  const sel = $('pq-api-preset');
-  if (!base || !sel) return;
-  const preset = pq.findPresetByBaseUrl(base.value);
-  sel.value = preset ? preset.id : 'custom';
-  populateModelList(preset ? preset.id : null);
-}
-
-function onSaveSettings() {
-  const saved = pq.saveSettings(readSettingsInputs());
-  fillSettingsInputs(saved);
-  const st = $('pq-api-status');
-  if (st) st.textContent = t('pq.apiSaved');
-  setStatus('', '');
-}
-
-function onClearKey() {
-  pq.clearApiKey();
-  const key = $('pq-api-key');
-  if (key) key.value = '';
-  const st = $('pq-api-status');
-  if (st) st.textContent = t('pq.apiCleared');
-}
+// ── Ustawienia AI (BYOK) — wspólny panel z ai-designer-ui.js (ai-settings-ui.js) ─────────────
+const aiSettings = createAiSettingsUI({ prefix: 'pq', pq, t, esc, setStatus });
+const {
+  populateModelList, fillSettingsInputs, readSettingsInputs, onPresetChange,
+  onBaseInput, onSaveSettings, onClearKey, errorMessage
+} = aiSettings;
 
 // ── Zdjęcie ───────────────────────────────────────────────────────────
 function shrinkDataUrl(dataUrl, maxDim) {
@@ -257,22 +184,12 @@ function syncWallFromInput() {
 }
 
 // ── Analiza ───────────────────────────────────────────────────────────
-function errorMessage(res) {
-  if (!res) return t('pq.errParse');
-  const err = String(res.error || '');
-  if (err === 'http_401' || err === 'http_403') return t('pq.errAuth', { status: res.status || err.split('_')[1] });
-  if (err === 'network') return t('pq.errNetwork');
-  if (err.indexOf('http_') === 0) return t('pq.errApi', { msg: res.message || err });
-  if (err === 'parse_error' || err === 'invalid_schema' || err === 'empty_response' || err === 'bad_api_json') return t('pq.errParse');
-  return t('pq.errApi', { msg: res.message || err || '' });
-}
-
 async function onAnalyze() {
   if (state.analyzing) return;
   if (!state.photoDataUrl) { setStatus(t('pq.needPhoto'), 'error'); return; }
   const settings = pq.saveSettings(readSettingsInputs());
   fillSettingsInputs(settings);
-  if (!settings.apiKey) {
+  if (!settings.apiKey && !(await hasLocalAi())) {
     setStatus(t('pq.needKey'), 'error');
     const adv = $('pq-advanced');
     if (adv) adv.open = true;
@@ -718,14 +635,7 @@ function bindEvents() {
   if (wall) wall.addEventListener('input', syncWallFromInput);
   const analyze = $('pq-analyze');
   if (analyze) analyze.onclick = onAnalyze;
-  const preset = $('pq-api-preset');
-  if (preset) preset.onchange = onPresetChange;
-  const base = $('pq-api-base');
-  if (base) base.addEventListener('input', onBaseInput);
-  const save = $('pq-api-save');
-  if (save) save.onclick = onSaveSettings;
-  const clear = $('pq-api-clear');
-  if (clear) clear.onclick = onClearKey;
+  aiSettings.bindSettingsEvents();
   const add = $('pq-add-row');
   if (add) add.onclick = addModuleRow;
   const addManual = $('pq-add-manual');
@@ -746,11 +656,10 @@ function bindEvents() {
   if (insert) insert.onclick = onInsert;
   const langSel = $('lang-select');
   if (langSel) langSel.addEventListener('change', () => {
-    populateModelList(($('pq-api-preset') && $('pq-api-preset').value) || null);
+    aiSettings.refreshModels();
     populateMaterialSelect();
     setAnalyzeBusy(state.analyzing);
-    const apiSt = $('pq-api-status');
-    if (apiSt) apiSt.textContent = '';
+    aiSettings.clearStatusText();
     setQuoteStatus('', '');
     setStatus(state.analyzing ? t('pq.analyzing') : '', state.analyzing ? 'info' : '');
     renderAll();
@@ -759,13 +668,14 @@ function bindEvents() {
 
 export function init(opts) {
   state.callbacks = opts || {};
-  if (state.bound) return api;
-  if (!$('overlay-photo-quote')) return api;
-  state.bound = true;
-  bindEvents();
-  fillSettingsInputs(pq.loadSettings());
-  populateModelList(null);
-  return api;
+  return initAiSettingsPanel({
+    state,
+    api,
+    overlayId: 'overlay-photo-quote',
+    bindEvents,
+    panel: aiSettings,
+    loadSettings: pq.loadSettings
+  });
 }
 
 export const api = {

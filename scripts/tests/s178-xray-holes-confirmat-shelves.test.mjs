@@ -196,6 +196,7 @@ test('S178: półki na bolcach podpółkowych — BOM/SKU/cena/wycena/lista zaku
   const sc = await import('../../public/js/scene.js');
   const g = sc.elementGroup(shelf);
   g.updateMatrixWorld(true);
+  // S481: bolce mogą być InstancedMesh (2 instancje po 4 szt. zamiast 8 osobnych meshy) — liczymy sztuki, nie meshe.
   const pins = [], heads = [];
   g.traverse((o) => {
     if (!o.isMesh) return;
@@ -203,10 +204,18 @@ test('S178: półki na bolcach podpółkowych — BOM/SKU/cena/wycena/lista zaku
     else if (o.userData.isShelfPin) pins.push(o);
     assert.ok(!o.userData.isDowel, 'brak kołków w półce');
   });
-  assert.equal(pins.length, 4, '4 bolce podpółkowe w 3D');
-  assert.equal(heads.length, 4, '4 kołnierzy bolców');
+  const countParts = (list) => list.reduce((a, m) => a + (m.isInstancedMesh ? m.count : 1), 0);
+  assert.equal(countParts(pins), 4, '4 bolce podpółkowe w 3D');
+  assert.equal(countParts(heads), 4, '4 kołnierzy bolców');
   assert.ok(g.userData.hasShelfPins, 'grupa półki oznacza bolce');
-  const xs = pins.map((m) => Math.abs(m.position.x));
+  const xs = [];
+  pins.forEach((m) => {
+    if (m.isInstancedMesh) {
+      const mm = new THREE.Matrix4(); const v = new THREE.Vector3();
+      for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, mm); v.setFromMatrixPosition(mm); xs.push(Math.abs(v.x)); }
+    } else xs.push(Math.abs(m.position.x));
+  });
+  assert.equal(xs.length, 4, '4 pozycje bolców (instancje)');
   assert.ok(xs.every((x) => x > shelf.width / 2), 'bolce w bokach (poza krawędzią półki)');
   assert.ok(pins.every((m) => m.material && m.material.metalness > 0.5), 'bolce metalowe');
 

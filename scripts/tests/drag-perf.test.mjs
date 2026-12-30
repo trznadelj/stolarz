@@ -8,8 +8,9 @@ import * as THREE from 'three';
 import * as store from '../../public/js/store.js';
 import { resetStore } from './helpers.mjs';
 import { findSupportTop, isSupportElement, shouldAutoHeight, SUPPORT_HYSTERESIS } from '../../public/js/drag-height.js';
+import { readInteractionSrc } from './interaction-src.mjs';
 
-const SRC = await readFile(new URL('../../public/js/interaction.js', import.meta.url), 'utf8');
+const SRC = readInteractionSrc();
 
 const RECT = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
 const CANVAS = { getBoundingClientRect: () => RECT, style: {}, addEventListener() {} };
@@ -77,6 +78,7 @@ function makeHarness() {
     'markShadowsDirty', 'elementWorldBox', 'positionElementGroup', 'threeScene', 'rotateAssembly', 'rotateGroup',
     'i18nText', 'findSupportTop', 'isSupportElement', 'shouldAutoHeight', 'SUPPORT_HYSTERESIS',
     'isCoverElement', 'snapCoverToOpening', 'applyCoverFit',
+    'kitchenRunIdOf', 'membersForScope', 'nextClickScope', 'defaultScopeFor', 'clickLevelFor', 'kitchenRunMembersOf', // S693: zaznaczanie hierarchiczne
     src + '\nreturn { onPointerDown, onPointerMove, onPointerUp, setAxisLock, clearMeasure, pick };'
   )(
     THREE, store, new THREE.Raycaster(), new THREE.Vector2(), elementGroups, raycasterMeshes, connectionMeshes, panelMeshes,
@@ -85,7 +87,8 @@ function makeHarness() {
     () => null, () => {}, () => {}, () => {}, () => {}, () => false, () => false,
     markShadowsDirty, elementWorldBox, positionElementGroup, scene3, () => {}, () => {},
     (k) => k, findSupportTop, isSupportElement, shouldAutoHeight, SUPPORT_HYSTERESIS,
-    () => false, () => null, () => {}
+    () => false, () => null, () => {},
+    () => null, (el) => (el ? [el] : []), () => 'element', (el) => (el && el.groupId ? 'group' : 'element'), () => 'element', (el) => (el ? [el] : []) // S693
   );
 
   const addEl = (id, x, y, z, extra) => {

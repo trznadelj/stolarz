@@ -1,3 +1,4 @@
+import { readAppSrc } from './app-src.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -226,7 +227,7 @@ test('S133: integracja - panel Pomieszczenie, i18n, wyszukiwanie dekoracji i iko
   for (const f of catalog.TILE_FORMATS) assert.ok(html.includes('value="' + f.id + '"'), 'opcja formatu: ' + f.id);
   for (const s of catalog.TILE_STYLES) assert.ok(html.includes('value="' + s.id + '"'), 'opcja stylu: ' + s.id);
   for (const g of ['light', 'dark']) assert.ok(html.includes('value="' + g + '"'), 'opcja fugi: ' + g);
-  const appSrc = fs.readFileSync(new URL('public/app.js', ROOT), 'utf8');
+  const appSrc = readAppSrc();
   assert.ok(/function syncBandControls\(/.test(appSrc), 'app.js: syncBandControls');
   assert.ok(/style: \$\('tile-style'\)/.test(appSrc) && /grout: \$\('tile-grout'\)/.test(appSrc), 'applyBand zbiera pola kafelków');
   assert.ok(/dec\.faucetType/.test(appSrc), 'app.js: dekoracja baterii przekazuje faucetType');

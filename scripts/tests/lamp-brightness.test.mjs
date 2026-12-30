@@ -7,9 +7,11 @@ import * as THREE from 'three';
 import * as realStore from '../../public/js/store.js';
 import { normalizeCeilingLight, ceilingLightStrips, ceilingLightAreas, ceilingLightFills, ceilingLightPoints, ceilingLightColor } from '../../public/js/ceiling-light.js';
 import { sunInfo } from '../../public/js/sun.js';
+import { screenNightOn } from '../../public/js/light-kit.js';
+import { readAppSrc } from './app-src.mjs';
 
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
-const APP_SRC = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 const HTML_SRC = await readFile(new URL('../../public/index.html', import.meta.url), 'utf8');
 const I18N_SRC = await readFile(new URL('../../public/js/i18n.js', import.meta.url), 'utf8');
 
@@ -91,13 +93,14 @@ function makeHarness(opts) {
   const fn = new Function(
     'THREE', 'store', 'scene', 'hemiLight', 'ambientLight', 'dirLight', 'raytrace', 'isNightNow', 'sunInfo',
     'markShadowsDirty', 'photoreal', 'iconMode', 'normalizeCeilingLight', 'ceilingLightStrips', 'ceilingLightAreas', 'ceilingLightFills', 'ceilingLightPoints',
-    'ceilingLightColor', 'buildScene', 'isLampElement', 'isCurtainElement', 'CEILING_LIGHT_MAX_FILLS', 'ensureRectAreaLightLib', 'sceneBuildIncomplete', 'buildSceneSteps', 'updateNightLightsSteps', 'withLightBusy',
+    'ceilingLightColor', 'buildScene', 'isLampElement', 'isCurtainElement', 'CEILING_LIGHT_MAX_FILLS', 'ensureRectAreaLightLib', 'sceneBuildIncomplete', 'buildSceneSteps', 'updateNightLightsSteps', 'withLightBusy', 'screenNightOn', 'hdriMode',
     ...Object.keys(consts),
     src + '\nreturn { lampFactor, lampIntensity, setLampBrightness, applyLampBrightness, updateNightLights, applyCeilingLight, updateScreenGlow, nightLights: () => nightLightsGroup };'
   )(
     THREE, store, scene, hemiLight, ambientLight, dirLight, raytrace, () => O.night, sunInfo,
     () => { shadowDirty++; }, false, false, normalizeCeilingLight, ceilingLightStrips, ceilingLightAreas, ceilingLightFills, ceilingLightPoints,
     ceilingLightColor, () => {}, () => false, () => false, constsExtra.CEILING_LIGHT_MAX_FILLS, () => {}, false, function* () { yield; }, function* () { yield; }, (fn) => { const r = fn(); if (r && typeof r.next === 'function') { for (const _ of r) {} } },
+    screenNightOn, false,
     ...Object.values(consts)
   );
   return {

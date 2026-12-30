@@ -18,6 +18,7 @@ public/models-llm/
 *.safetensors
 *.wasm
 !public/vendor/transformers/*.wasm
+!public/wasm/tinyasr/*.wasm
 .certs/
 scripts/eval/failures.jsonl
 BACKLOG.md

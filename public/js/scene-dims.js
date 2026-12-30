@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as store from './store.js';
+import { visualBox } from './scene-mesh-helpers.js';
 
 export function makeTextSprite(text, color, k) {
   // Czytelny wymiar: wysokiej rozdzielczości tekst; wysokość w mm zależna od wielkości obiektu (k = 0.4..1).
@@ -30,13 +31,13 @@ export function makeTextSprite(text, color, k) {
 
 export function dimensionLine(p1, p2, label, labelPos, k, colorOverride) {
   const g = new THREE.Group();
-  const color = colorOverride == null ? 0xff4444 : colorOverride;
+  const color = colorOverride == null ? 0x3b82f6 : colorOverride; // S420: stonowane niebieskie wymiary zamiast czerwonych
   const dir = new THREE.Vector3().subVectors(p2, p1).normalize();
   const len = p1.distanceTo(p2);
   const head = Math.min(40, len * 0.4);
   const bodyStart = p1.clone().addScaledVector(dir, head);
   const bodyEnd = p2.clone().addScaledVector(dir, -head);
-  const lineMat = new THREE.LineBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true });
+  const lineMat = new THREE.LineBasicMaterial({ color, depthTest: false, depthWrite: false, transparent: true, opacity: 0.8 });
   const body = new THREE.Line(new THREE.BufferGeometry().setFromPoints([bodyStart, bodyEnd]), lineMat);
   body.renderOrder = 1000;
   g.add(body);
@@ -143,12 +144,9 @@ export function solidBox(ids, getEl, groups) {
     if (['panel', 'door', 'drawer', 'frame'].indexOf(mel.type) < 0) return;
     const g = groups.get(id);
     if (!g) return;
-    let b;
-    if (mel.type === 'door') {
-      b = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(mel.transform.x, mel.transform.y, mel.transform.z), new THREE.Vector3(mel.width, mel.height, mel.thickness));
-    } else {
-      b = new THREE.Box3().setFromObject(g);
-    }
+    // S468: gabaryt z bryły bez pasków okleiny/okuć (dawniej setFromObject dawał +0.6/+0.8 mm: 901/801/419).
+    const b = visualBox(g);
+    if (!b || b.isEmpty()) return;
     box = box ? box.union(b) : b;
   });
   return box;

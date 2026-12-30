@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import { enhanceFloatMenu } from '../../public/js/float-menu.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 const HTML = read('public/index.html');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const CSS = read('public/style.css');
 const FLOAT = read('public/js/float-menu.js');
 
@@ -35,7 +36,7 @@ test('S208: typografia palety - naglowek uppercase/letter-spacing, podpisy ukryt
 });
 
 test('S208: narzedzia - 4 kwadraty ze skrotami V/X/P/M', () => {
-  assert.match(FLOAT, /'tool-move':\s*'V',\s*'tool-resize':\s*'X',\s*'tool-pencil':\s*'P',\s*'tool-measure':\s*'M'/);
+  assert.match(FLOAT, /'tool-move':\s*'V',\s*'tool-resize':\s*'X',\s*'tool-rotate':\s*'R',\s*'tool-pencil':\s*'P',\s*'tool-measure':\s*'M'/);
   assert.match(FLOAT, /className = 'pal-key'/);
   assert.match(CSS, /\.float-dialog\.palette \.pal-key\s*\{/);
   for (const id of ['tool-move', 'tool-resize', 'tool-pencil', 'tool-measure']) {

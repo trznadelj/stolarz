@@ -73,7 +73,9 @@ test('przykłady: meble z kreatora generują się bez ostrzeżeń układu i maj�
     assert.equal(r.lay.warnings.length, 0, room + ': ostrzeżenia układu ' + JSON.stringify(r.lay.warnings));
     assert.ok(r.sections >= 1 && r.els.length > 10, room + ': mebel pusty');
     assert.ok(r.doors >= 1, room + ': brak drzwi');
-    assert.ok(r.shelves + r.rails + r.drawers + r.baskets >= 2, room + ': zbyt ubogie wnętrze');
+    // S462: niskie szafki sufitowe (<=450 mm, np. 2×600×350×360 w Mieszkaniu po S421) mają 1 półkę i 1 skrzydło
+    const lowCeil = Number(f.cabinet.height) <= 450 && r.shelves >= 1;
+    assert.ok(r.shelves + r.rails + r.drawers + r.baskets >= 2 || lowCeil, room + ': zbyt ubogie wnętrze');
     for (const w of r.secWidths) assert.ok(w >= cm.SECTION_MIN_W, room + ': za wąska sekcja ' + w);
   }
 });
@@ -111,11 +113,12 @@ test('Poddasze — szafa pod skos: jawne moduły wnętrza (drążki, półki, sz
   const f = ROOM_FURNISH['Poddasze — szafa pod skos'].find((x) => x.kind === 'szafa-przesuwna');
   assert.ok(f && Array.isArray(f.overrides.interiorModules), 'moduły wnętrza w parametrach szafy');
   const mods = f.overrides.interiorModules;
-  assert.equal(mods.length, 3);
+  assert.equal(mods.length, 4, '4 piony (S374: szafa na całą ścianę)');
   assert.ok(mods[0].some((m) => m.type === 'rail'));
   assert.ok(mods[1].some((m) => m.type === 'drawer' && m.count >= 3));
   assert.ok(mods[1].filter((m) => m.type === 'shelf').length >= 2);
   assert.ok(mods[2].some((m) => m.type === 'rail'));
+  assert.ok(mods[3].filter((m) => m.type === 'shelf').length >= 2, '4. pion: półki');
   const tpl = templates.getTemplate('szafa-przesuwna');
   const els = templates.generateFor('szafa-przesuwna', Object.assign({}, tpl.defaults, f.overrides, { materialId: f.material }));
   assert.ok(els.filter((e) => e.type === 'panel' && /półk|shelf/i.test(e.name || '')).length >= 4, 'półki');
@@ -273,7 +276,8 @@ test('Łazienka: kafelki na ścianach (do sufitu) + kosze w logicznych miejscach
   // Mieszkanie w bloku: łazienka też ma kosze obok pralki i WC
   const mPralka = byDec(MIESZKANIE_FURNISH, 'pralka'), mKosz = byDec(MIESZKANIE_FURNISH, 'kosz-na-pranie');
   const mWc = byDec(MIESZKANIE_FURNISH, 'wc'), mSmieci = byDec(MIESZKANIE_FURNISH, 'kosz-na-smieci');
-  assert.ok(mPralka && mKosz && dist(mPralka, mKosz) < 800, 'Mieszkanie: kosz na pranie obok pralki');
+  // S609: kosz przeniesiony pod okno (poza strefą otwarcia drzwi pralki — wcześniej stał przed drzwiami)
+  assert.ok(mPralka && mKosz && mKosz.x < -1760 && mKosz.z > 1600, 'Mieszkanie: kosz na pranie w łazience pod oknem, poza strefą drzwi pralki');
   assert.ok(mWc && mSmieci && dist(mWc, mSmieci) < 800, 'Mieszkanie: kosz na śmieci obok WC');
 });
 
@@ -336,7 +340,7 @@ test('Łazienka i Pralnia: szafki wiszące nad pralkami (Łazienka 1180×800×32
   });
   // S321: Łazienka wyższa w górę (uwaga 20261225-204236-8004) — 800 mm, góra 2250, zapas do sufitu 250; Pralnia bez zmian
   assert.equal(laz[0].overrides.height, 800, 'Łazienka: wysokość 800 (S321)');
-  assert.equal(laz[0].overrides.shelfCount, 3, 'Łazienka: 3 półki (S321)');
+  assert.equal(laz[0].overrides.shelfCount, 2, 'Łazienka: 2 półki (S410: 3 przegrody, usunięta dolna)');
   assert.equal(pr[0].overrides.height, 500, 'Pralnia: wysokość 500');
   assert.equal(pr[0].overrides.shelfCount, 2, 'Pralnia: 2 półki');
   const lroom = ROOM_PRESETS.find((p) => p.name === 'Łazienka');
@@ -416,37 +420,27 @@ test('Pokój nastolatka: szafa przesuwna na wymiar w narożniku pod sufit, rega�
   assert.ok(sz0 >= 550, 'regał schodkowy za łóżkiem (z ≥ 550): ' + sz0);
 });
 
-test('Garaż: opony tylko pod sufitem nad bramą (stelaż 1-poziomowy), bez stojaka na podłodze (S290)', () => {
+test('Garaż: bez stelaża z oponami pod sufitem (S532) i bez stojaka na podłodze (S290)', () => {
   const gr = ROOM_FURNISH['Garaż'];
-  const room = ROOM_PRESETS.find((p) => p.name === 'Garaż');
-  // S290 (uwaga 20261225-160401-b029): stojak na opony z podłogi usunięty — opony są pod sufitem
+  // S290: stojak na opony z podłogi usunięty; S532: stelaż z oponami pod sufitem też usunięty
   assert.equal(gr.filter((f) => f.dec === 'stojak-na-opony').length, 0, 'brak stojaka na opony na podłodze');
+  assert.equal(gr.filter((f) => f.dec === 'stojak-opony-sufit').length, 0, 'brak stelaża z oponami pod sufitem (S532)');
   // katalog: stojak na opony (rama w kolorze regału m-grey18) nadal dostępny w menu Dekoracje
   const dec = decorations.decorationById('stojak-na-opony');
   assert.ok(dec && dec.proc === 'tire-rack', 'dekoracja proceduralna w menu Dekoracje');
   assert.equal(dec.materialId, 'm-grey18', 'materiał/kolor jak regał w garażu');
   const regal = gr.find((f) => f.kind === 'regal');
-  assert.ok(regal && regal.material === 'm-grey18', 'regał w garażu jest szary (m-grey18)');
-  // stelaż pod sufitem: niski (1 opona wysokości), nad bramą garażową (przy ścianie frontowej, nad otworem bramy)
-  const rack = gr.find((f) => f.dec === 'stojak-opony-sufit');
-  assert.ok(rack, 'stelaż na opony pod sufitem w Garażu');
-  const rd = decorations.decorationById('stojak-opony-sufit');
-  assert.ok(rd && rd.proc === 'tire-rack-ceiling' && rd.hanging, 'stelaż sufitowy (hanging)');
-  assert.ok(rd.height <= 220, 'stelaż niski — 1 opona wysokości: ' + rd.height);
-  const bottomY = room.h - rd.height;
-  assert.ok(bottomY > 2200, 'stelaż nad otworem bramy (spód ' + bottomY + ' > 2200)');
-  assert.ok(rack.z - rd.depth / 2 > 0 && rack.z + rd.depth / 2 <= room.d / 2, 'stelaż przy ścianie frontowej (nad bramą): ' + rack.z);
-  assert.ok(Math.abs(rack.x) <= 100, 'wyśrodkowany nad bramą: ' + rack.x);
+  assert.ok(regal && regal.material === 'm-anthracite18', 'regał w garażu jest antracytowy (m-anthracite18, S409)');
 });
 
-test('Przedpokój: szafa przesuwna pod sufit, szuflady wewnętrzne, półki pod buty, środkowe skrzydło lustrem', () => {
+test('Przedpokój: szafa przesuwna pod sufit, szuflady wewnętrzne, półki pod buty, bez lustrzanego skrzydła (S523)', () => {
   resetStore(store);
   const entry = ROOM_FURNISH['Przedpokój'].find((f) => f.cabinet && f.cabinet.type === 'przesuwna');
   assert.ok(entry, 'szafa przesuwna w Przedpokoju');
   assert.equal(entry.cabinet.height, 2500, 'wysokość pod sufit (2500)');
   const cfg = cm.normalizeCabinetConfig(entry.cabinet);
   assert.equal(cfg.height, 2500, 'wysokość pod sufit po normalizacji');
-  assert.equal(cfg.sliding.mirrorLeaf, 2, 'środkowe skrzydło (2.) lustrzane');
+  assert.equal(cfg.sliding.mirrorLeaf, 0, 'S523: bez lustrzanego skrzydła w szafie przedpokoju');
   const r = inspect(entry.cabinet);
   assert.equal(r.doors, 3, '3 skrzydła przesuwne');
   assert.ok(r.drawers >= 2, 'szuflady wewnętrzne: ' + r.drawers);
@@ -454,7 +448,7 @@ test('Przedpokój: szafa przesuwna pod sufit, szuflady wewnętrzne, półki pod 
   assert.ok(r.rails >= 1 && r.baskets >= 1, 'drążek i kosze');
   const els = templates.generateFor('mebel-generyczny', cfg);
   const doors = els.filter((e) => e.type === 'door' && e.doorType === 'sliding');
-  assert.deepEqual(doors.map((d) => !!d.mirror), [false, true, false], 'tylko środkowe skrzydło ma taflę lustra');
+  assert.deepEqual(doors.map((d) => !!d.mirror), [false, false, false], 'S523: żadne skrzydło szafy przedpokoju nie ma tafli lustra');
   cfg.sections.forEach((sec, i) => assert.equal(drc.modulesHaveShelfAboveDrawers(sec.modules, false), true, 'półka nad szufladami, pion ' + (i + 1)));
   // szuflady dostępne przy skrzydłach (DRC slidingDrawerCovered)
   const lvs = doors.map((l) => ({ x0: l.transform.x - l.width / 2, x1: l.transform.x + l.width / 2, slideDir: l.slideDir, slideTravel: l.slideTravel }));
@@ -472,19 +466,20 @@ test('Przedpokój: szafa przesuwna pod sufit, szuflady wewnętrzne, półki pod 
   assert.equal(cm.sampleConfig('przesuwna').sliding.mirrorLeaf, 0);
 });
 
-test('Mieszkanie w bloku: wąska szafka sufitowa nad kuchnią i szafa przesuwna z lustrzanym skrzydłem', () => {
+test('Mieszkanie w bloku: 2 szafki sufitowe (2×600×350×360) nad kuchnią i szafa przesuwna z lustrzanym skrzydłem', () => {
   const list = MIESZKANIE_FURNISH;
-  const ceil = list.find((f) => f.cabinet && f.cabinet.type === 'wiszaca' && f.cabinet.width >= 1500 && f.cabinet.height <= 450);
-  assert.ok(ceil, 'wąska szafka sufitowa (wiszaca 1800×350×360)');
+  const ceils = list.filter((f) => f.cabinet && f.cabinet.type === 'wiszaca' && f.cabinet.height <= 450);
+  const ceil = ceils[0];
+  assert.ok(ceil && ceils.length === 2, 'szafka sufitowa 2×600 nad szafkami górnymi (S421)');
   assert.ok(ceil.cabinet.height <= 450 && ceil.cabinet.depth <= 400, 'wąska (niska i płytka): ' + ceil.cabinet.width + '×' + ceil.cabinet.height + '×' + ceil.cabinet.depth);
   assert.ok(ceil.y + ceil.cabinet.height <= MIESZKANIE.h && ceil.y + ceil.cabinet.height >= MIESZKANIE.h - 30, 'pod sufitem 2600: ' + (ceil.y + ceil.cabinet.height));
   const z0 = ceil.z - ceil.cabinet.width / 2, z1 = ceil.z + ceil.cabinet.width / 2;
-  assert.ok(z0 >= 740 && z1 <= 2540, 'nad szafkami górnymi (z 740..2540): ' + z0 + '..' + z1);
+  assert.ok(z0 >= 790 && z1 <= 2590, 'nad szafkami górnymi (z 790..2590): ' + z0 + '..' + z1);
   assert.ok(ceil.y > 1490, 'powyżej okapu (góra okapu ~1490)');
   const r = inspect(ceil.cabinet);
   assert.equal(r.lay.warnings.length, 0, 'bez ostrzeżeń układu: ' + JSON.stringify(r.lay.warnings));
-  assert.equal(r.doors, 3, '3 drzwi (po 1 na pion)');
-  assert.ok(r.shelves >= 3, 'półki w szafce sufitowej: ' + r.shelves);
+  assert.equal(r.doors, 1, '1 drzwi w odcinku 600 (po 1 na pion)');
+  assert.ok(r.shelves >= 1, 'półki w szafce sufitowej: ' + r.shelves);
   // nad szafkami górnymi (1500..2220) — szafka sufitowa od 2240
   assert.ok(ceil.y >= 2220 && ceil.y <= 2290, 'montaż nad szafkami górnymi: y=' + ceil.y);
   // szafa przesuwna z lustrzanym skrzydłem
@@ -503,19 +498,19 @@ test('Salony i Mieszkanie: monstery (GLB) w pokojach dziennych — w granicach i
   const inside = (b, w, d) => b.x0 >= -w / 2 && b.x1 <= w / 2 && b.z0 >= -d / 2 && b.z1 <= d / 2;
   const overlap = (a, b) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.z1, b.z1) > Math.max(a.z0, b.z0);
   const salon = ROOM_FURNISH['Salon'];
-  const sBig = salon.find((f) => f.dec === 'monstera-duza');
-  assert.ok(sBig && inside(decBox(sBig), 5000, 4000), 'Salon: monstera-duża w granicach pokoju');
+  const sBig = salon.find((f) => f.dec === 'monstera-srednia');
+  assert.ok(sBig && inside(decBox(sBig), 5000, 4000), 'Salon: monstera w granicach pokoju');
   const w2 = ROOM_FURNISH['Salon — wariant 2'];
-  const wBig = w2.find((f) => f.dec === 'monstera-duza');
-  assert.ok(wBig, 'Salon — wariant 2: monstera-duża');
+  const wBig = w2.find((f) => f.dec === 'monstera-srednia');
+  assert.ok(wBig, 'Salon — wariant 2: monstera');
   assert.ok(inside(decBox(wBig), 5000, 4000), 'Salon — wariant 2: monstera w granicach pokoju');
   const sofa2 = w2.find((f) => f.dec === 'sofa-3');
   assert.equal(overlap(decBox(wBig), decBox(sofa2)), false, 'Salon — wariant 2: monstera nie zasłania kanapy');
   const mi = MIESZKANIE_FURNISH;
   const mid = mi.find((f) => f.dec === 'monstera-srednia');
   assert.ok(mid && inside(decBox(mid), MIESZKANIE.w, MIESZKANIE.d), 'Mieszkanie: monstera-średnia w pokoju dziennym, w granicach');
-  const small = mi.find((f) => f.dec === 'monstera-mala');
-  assert.ok(small, 'Mieszkanie: monstera-mała w sypialni');
+  const small = mi.find((f) => f.dec === 'galaz-oliwna');
+  assert.ok(small, 'Mieszkanie: gałąź oliwna w sypialni');
   assert.ok(inside(decBox(small), MIESZKANIE.w, MIESZKANIE.d), 'Mieszkanie: mała monstera w granicach mieszkania');
   const bed = mi.find((f) => f.kind === 'lozko');
   const bedTpl = templates.getTemplate('lozko').defaults;
@@ -537,7 +532,7 @@ test('nowe przykłady: Salon boho, Sypialnia hotelowa, Kuchnia z wyspą — komp
   const sb = ROOM_FURNISH['Salon boho'];
   assert.ok(sb.find((f) => f.kind === 'lamele') && sb.find((f) => f.kind === 'panel-tv'), 'Salon boho: ściana TV (lamele + panel)');
   assert.ok(sb.find((f) => f.dec === 'sofa-2'), 'Salon boho: sofa 2-osobowa');
-  assert.ok(sb.find((f) => f.dec === 'monstera-duza') && sb.find((f) => f.dec === 'monstera-srednia') && sb.find((f) => f.dec === 'monstera-mala'), 'Salon boho: 3 monstery');
+  assert.ok(sb.find((f) => f.dec === 'monstera-srednia') && sb.find((f) => f.dec === 'galaz-oliwna'), 'Salon boho: monstera + gałęzie oliwne (zielone proc)');
   assert.ok(sb.find((f) => f.dec === 'lampa-wiszaca') && sb.find((f) => f.dec === 'kot'), 'Salon boho: lampa wisząca i kot');
   const sbArt = sb.filter((f) => typeof f.dec === 'string' && f.dec.indexOf('obraz') === 0);
   assert.ok(sbArt.length >= 2 && sbArt.some((f) => f.art) && sbArt.some((f) => f.frame), 'Salon boho: obrazy w ramie (warianty graficzne) na ścianie');
@@ -570,7 +565,8 @@ test('nowe przykłady: Salon boho, Sypialnia hotelowa, Kuchnia z wyspą — komp
   assert.equal(r.lay.warnings.length, 0, 'bez ostrzeżeń układu: ' + JSON.stringify(r.lay.warnings));
   assert.ok(r.sections === 3 && r.shelves >= 6 && r.rails >= 2 && r.drawers >= 2 && r.baskets >= 2, 'wnętrze szafy: półki, drążki, szuflady, kosze — ' + JSON.stringify({ shelves: r.shelves, rails: r.rails, drawers: r.drawers, baskets: r.baskets }));
   const bed = sh.find((f) => f.kind === 'lozko-pojemnik');
-  assert.ok(bed && bed.overrides && bed.overrides.drawers === 2 && bed.overrides.headboardHeight >= 1000, 'łóżko z pojemnikiem i wysokim zagłówkiem');
+  // S374: łóżko hotelowe bez szuflad (drawers: 0), z wysokim zagłówkiem i orzechem
+  assert.ok(bed && bed.overrides && bed.overrides.drawers === 0 && bed.overrides.headboardHeight >= 1000, 'łóżko hotelowe bez szuflad (S374) i wysokim zagłówkiem');
   assert.equal(sh.filter((f) => f.kind === 'nocna').length, 2, '2 szafki nocne');
   assert.equal(sh.filter((f) => f.dec === 'lampka' && Math.abs(f.x) === 1130).length, 2, '2 lampki przy łóżku');
   assert.ok(sh.find((f) => f.dec === 'dywan') && sh.find((f) => f.dec === 'zaslony'), 'dywan i zasłony');
@@ -600,7 +596,7 @@ test('nowe przykłady: Salon boho, Sypialnia hotelowa, Kuchnia z wyspą — komp
   assert.equal(kw.filter((f) => f.dec === 'lodowka').length, 0, 'brak samotnej deko-lodówki poza ciągiem');
   assert.ok(kw.find((f) => typeof f.dec === 'string' && f.dec.indexOf('obraz') === 0), 'obrazy');
   // runda 3: fotel gamingowy w Pokoju nastolatka, kot GLB i zasłony w Salon/Salon boho
-  assert.ok(ROOM_FURNISH['Pokój nastolatka'].find((f) => f.dec === 'fotel-gamingowy'), 'Pokój nastolatka: fotel gamingowy');
+  assert.ok(ROOM_FURNISH['Pokój nastolatka'].find((f) => f.dec === 'fotel-nowoczesny'), 'Pokój nastolatka: fotel w palecie (oliwka/ecru)');
   assert.ok(ROOM_FURNISH['Salon'].find((f) => f.dec === 'zaslony') && ROOM_FURNISH['Salon'].find((f) => typeof f.dec === 'string' && f.dec.indexOf('obraz') === 0), 'Salon: zasłony i obrazy');
   // kuchnia po wstawieniu do projektu: szafka wysoka ma >= 6 półek, 2 szuflady i 1 drzwi
   resetStore(store);
@@ -650,8 +646,9 @@ test('Kuchnia z wyspą: lodówka wciągnięta w ciąg wysokich szafek, szafki g�
   assert.ok(upper.length >= 5, 'co najmniej 5 szafek górnych nad blatem: ' + upper.length);
   assert.ok(upper.every((i) => i.shelfCount >= 2), 'każda szafka górna ma półki');
   const total = upper.reduce((a, i) => a + i.width, 0);
-  assert.ok(run.upperOffset + total <= run.wallLength + 1, 'szafki mieszczą się w ciągu: ' + (run.upperOffset + total) + ' <= ' + run.wallLength);
-  assert.ok(run.upperOffset - tall.width >= 20, 'odstęp szafek górnych od słupka: ' + (run.upperOffset - tall.width));
+  const gap = ((run.items.find((i) => i.type === 'empty-top') || {}).width) || 0; // S719: dawne upperOffset jako puste miejsce górne
+  assert.ok(gap + total <= run.wallLength + 1, 'szafki mieszczą się w ciągu: ' + (gap + total) + ' <= ' + run.wallLength);
+  assert.ok(gap - tall.width >= 20, 'odstęp szafek górnych od słupka: ' + (gap - tall.width));
   // S258: lodówka jest elementem ciągu — zaraz za słupkiem, po lewej stronie zlewu; brak samotnej deko-lodówki
   const idx = run.items.findIndex((i) => i.type === 'fridge');
   assert.ok(idx > 0, 'lodówka w ciągu');
@@ -663,16 +660,16 @@ test('Kuchnia z wyspą: lodówka wciągnięta w ciąg wysokich szafek, szafki g�
   assert.equal(kw.filter((x) => x.dec === 'lodowka').length, 0, 'brak samotnej deko-lodówki poza ciągiem');
   const lay = kitchen.computeLayout(run);
   const tallEnd = Math.max(...lay.baseItems.filter((b) => b.tall).map((b) => b.x1));
-  assert.ok(run.upperOffset >= tallEnd, 'szafki górne startują za blokiem wysokich szafek: ' + run.upperOffset + ' >= ' + tallEnd);
-  assert.ok(lay.wallItems.every((w) => w.x0 >= tallEnd - 0.5), 'żadna szafka górna nie wchodzi w blok wysokich szafek');
+  assert.ok(gap >= tallEnd, 'szafki górne startują za blokiem wysokich szafek: ' + gap + ' >= ' + tallEnd);
+  assert.ok(lay.wallItems.filter((w) => !(w.type && w.type.empty)).every((w) => w.x0 >= tallEnd - 0.5), 'żadna szafka górna nie wchodzi w blok wysokich szafek');
   const kuchniaTall = ROOM_KITCHEN_RUN['Kuchnia'].items.find((i) => i.type === 'tall');
   assert.equal(kuchniaTall.doorOpenDir, 'left', 'Kuchnia: słupek też zawiasami od ściany');
 });
 
 test('Salon: wejście wolne, monstera przy tylnej ścianie między regałem a witryną, kanapa przy ścianie', () => {
   const list = ROOM_FURNISH['Salon'];
-  const plant = list.find((f) => f.dec === 'monstera-duza');
-  const pd = decorations.decorationById('monstera-duza');
+  const plant = list.find((f) => f.dec === 'monstera-srednia');
+  const pd = decorations.decorationById('monstera-srednia');
   assert.ok(plant && pd, 'monstera w Salonie');
   const pb = aabb(plant, pd.width, pd.depth);
   assert.ok(pb.z1 < 0, 'monstera z dala od wejścia (front z=+2000): z1=' + Math.round(pb.z1));
@@ -708,8 +705,8 @@ test('Salon — wariant 2: dwa stoły (ława kawowa + stolik pomocniczy), kanapa
   const overlap = (a, b) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.z1, b.z1) > Math.max(a.z0, b.z0);
   assert.equal(overlap(sbSide, sb), false, 'stolik pomocniczy nie nachodzi na kanapę');
   [cb, sbSide].forEach((b) => assert.ok(b.x0 >= -2500 && b.x1 <= 2500 && b.z0 >= -2000 && b.z1 <= 2000, 'stół w granicach pokoju'));
-  const plant = w2.find((f) => f.dec === 'monstera-duza');
-  const pd = decorations.decorationById('monstera-duza');
+  const plant = w2.find((f) => f.dec === 'monstera-srednia');
+  const pd = decorations.decorationById('monstera-srednia');
   const pb = aabb(plant, pd.width, pd.depth);
   assert.ok(pb.x1 < 0, 'monstera w lewym narożniku, poza oknem po prawej: x1=' + Math.round(pb.x1));
   assert.equal(overlap(pb, sb), false, 'monstera nie zasłania kanapy');
@@ -857,9 +854,7 @@ test('Łazienka z wanną: przestronna łazienka z wanną wolnostojącą, mozaik�
   const wd = decorations.decorationById('wanna');
   assert.ok(wanna && wd && wd.proc === 'bathtub' && wd.width === 1700 && wd.depth === 750 && wd.height === 580, 'wanna 1700×750×580');
   assert.ok(wanna.z < -1000, 'wanna przy tylnej ścianie');
-  const moz = by('mozaika')[0];
-  assert.ok(moz && moz.z < -2000 && moz.w >= 1500 && moz.h >= 1400, 'mozaika za wanną');
-  assert.ok(Math.abs((moz.x || 0) - (wanna.x || 0)) < 300, 'mozaika wycentrowana za wanną');
+  assert.equal(by('mozaika').length, 0, 'bez mozaikowej siatki (S432: pas trawertynu do sufitu)');
   // szafka pod umywalką (szablon z 2 szufladami) + zlew + duże lustro
   const van = list.find((f) => f.kind === 'szafka-pod-umywalke');
   assert.ok(van && van.overrides.width >= 1000, 'szafka pod umywalką 1000+');
@@ -874,9 +869,9 @@ test('Łazienka z wanną: przestronna łazienka z wanną wolnostojącą, mozaik�
   assert.ok(by('kosz-na-smieci').length >= 1 && by('kosz-na-pranie').length === 0, 'kosz na śmieci, bez kosza na pranie');
   assert.ok(by('gniazdko').length === 0 && by('gniazdko-podwojne').length === 0, 'bez gniazdek');
   assert.ok(by('wieszak-reczniki').length >= 2, 'ręczniki na wieszakach (2+)');
-  assert.ok(by('kosmetyki').length >= 1 && by('monstera-mala').length >= 1, 'kosmetyki i roślina');
+  assert.ok(by('kosmetyki').length >= 1 && by('galaz-oliwna').length >= 1, 'kosmetyki i roślina');
   assert.ok(by('plafon').length >= 2 && by('lampa-wiszaca').length >= 1, 'plafony + lampa wisząca');
-  assert.ok(by('dywanik').length >= 2 && by('roleta').length >= 1 && list.some((f) => typeof f.dec === 'string' && f.dec.indexOf('obraz') === 0), 'dywaniki, roleta, obraz');
+  assert.ok(by('dywanik').length === 1 && by('roleta').length >= 1 && list.some((f) => typeof f.dec === 'string' && f.dec.indexOf('obraz') === 0), 'dywaniki, roleta, obraz');
   // wanna po lewej stronie na wprost wejścia; strefa wejścia (środek ściany frontowej) wolna od dużych mebli
   assert.ok(wanna.x < -200, 'wanna po lewej stronie');
   for (const f of list) {
@@ -970,7 +965,7 @@ test('kuchnie: kafelki (backsplash) nad blatem tylko na ścianie ciągu roboczeg
   const mb = MIESZKANIE_STYLE && MIESZKANIE_STYLE.band;
   assert.ok(mb && mb.enabled && mb.walls && mb.walls.length === 1 && mb.walls[0] === 'right', 'Mieszkanie: kafelki tylko na prawej ścianie aneksu');
   assert.ok(mb.bottom >= 850 && mb.bottom <= 900 && mb.height >= 1400 && mb.height <= 1600, 'Mieszkanie: kafelki 859..1500');
-  assert.ok(Array.isArray(mb.spans.right) && mb.spans.right[0] === 740 && mb.spans.right[1] === 2840, 'Mieszkanie: zakres kafelków wzdłuż aneksu 740..2840');
+  assert.ok(Array.isArray(mb.spans.right) && mb.spans.right[0] === 790 && mb.spans.right[1] === 2890, 'Mieszkanie: zakres kafelków wzdłuż aneksu 790..2890');
   const blat = MIESZKANIE_FURNISH.find((f) => f.kind === 'blat');
   assert.ok(blat && Math.abs((blat.z - blat.overrides.width / 2) - mb.spans.right[0]) <= 1, 'Mieszkanie: kafelki od końca blatu');
   assert.ok(!MIESZKANIE_OPENINGS.some((o) => o.wall === 'right'), 'Mieszkanie: brak okna na prawej ścianie (kafelki nie kolidują z oknem)');
@@ -1021,26 +1016,22 @@ test('S124: Pokój nastolatka — bez dywanu, plecy szafy przesuwnej odsunięte 
   assert.ok(ward.x + ward.cabinet.depth / 2 <= 3600 / 2, 'korpus szafy nie wchodzi w ścianę');
 });
 
-test('S124: Kuchnia — szafki górne nie zasłaniają okna, gniazdko nie leży na oknie', () => {
+test('S124/S645/S667: Kuchnia - okno wrocilo na tylna sciane (nad blatem, zero konfliktow) + okno na prawej scianie zostaje', () => {
   resetStore(store);
   store.setRoom({ width: 4000, height: 2500, depth: 3500 });
-  const win = ROOM_OPENINGS['Kuchnia'].find((o) => o.type === 'window');
-  const c = (win.pos - 0.5) * 4000, half = win.w / 2;
-  const winX0 = c - half, winX1 = c + half;
-  const lay = kitchen.computeLayout(ROOM_KITCHEN_RUN['Kuchnia']);
-  const x0 = -4000 / 2 + 20;
-  lay.wallItems.forEach((it) => {
-    const a = x0 + it.x0, b = x0 + it.x1;
-    const ov = Math.min(b, winX1) - Math.max(a, winX0);
-    assert.ok(ov <= 0, 'szafka górna ' + it.item.id + ' nie zasłania okna: [' + Math.round(a) + ',' + Math.round(b) + '] vs okno [' + Math.round(winX0) + ',' + Math.round(winX1) + ']');
-  });
-  // okno nadal nad zlewem (środek zlewu w świetle okna)
-  const sink = lay.baseItems.find((b) => b.item.id === 'k-ex-sink');
-  const sinkCx = x0 + (sink.x0 + sink.x1) / 2;
-  assert.ok(sinkCx > winX0 && sinkCx < winX1, 'zlew pod oknem: ' + Math.round(sinkCx));
-  ROOM_FURNISH['Kuchnia'].filter((f) => f.dec === 'gniazdko' || f.dec === 'gniazdko-podwojne').forEach((g) => {
-    assert.ok(!(g.x > winX0 && g.x < winX1), 'gniazdko nie na oknie: ' + g.dec + ' @' + g.x);
-  });
+  const wins = ROOM_OPENINGS['Kuchnia'].filter((o) => o.type === 'window');
+  const backWin = wins.find((w) => w.wall === 'back');
+  const rightWin = wins.find((w) => w.wall === 'right');
+  assert.ok(backWin, 'S667: okno na tylnej scianie wrocilo');
+  assert.equal(backWin.pos, 0.2675, 'pozycja jak przed S645');
+  assert.equal(backWin.w, 1200, 'szerokosc 1200');
+  assert.ok(rightWin, 'S645: prawe okno zostaje');
+  (ROOM_OPENINGS['Kuchnia'] || []).forEach((o) => store.addOpening(o.type, o.wall, o.pos, o.w, o));
+  const lay = kitchen.computeLayout({ wall: 'back', ...ROOM_KITCHEN_RUN['Kuchnia'] });
+  assert.ok(lay.wallItems.length >= 3, 'szafki gorne w ciagu tylnym');
+  assert.equal((lay.openingConflicts || []).length, 0, 'zero konfliktow ciagu z oknami: ' + JSON.stringify(lay.openingConflicts || []));
+  const backItemsOverlap = lay.wallItems.filter((w) => !(w.type && w.type.empty)).filter((w) => Math.min(w.x1, 1670) - Math.max(w.x0, 470) > 1);
+  assert.equal(backItemsOverlap.length, 0, 'gorne szafki nie zaslaniaja okna na tylnej scianie (1670..3130 vs okno 470..1670)');
 });
 
 test('S124: zlew w blacie szafki pod umywalkę — wycięcie w topie i misa przechodzi przez otwór (DRC bez kolizji)', () => {

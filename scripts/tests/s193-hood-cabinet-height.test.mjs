@@ -1,5 +1,6 @@
 // S193: szafka nad okapem w kreatorze kuchni — 700 mm jak inne szafki wiszące, jeden rząd frontów, hoodFull ignorowane.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
@@ -62,7 +63,7 @@ test('S193: hoodFull ignorowane w układzie, elewacji i 3D — jeden rząd front
   const svg1 = kitchen.buildElevationSVG(lay1);
   assert.equal(lay1.wallItems[0].height, 700);
   assert.equal(lay1.wallItems[0].effH, 700);
-  assert.equal(lay1.wallItems[0].hoodFull, false);
+  assert.equal(lay1.wallItems[0].hoodFull, undefined, 'brak pola hoodFull w układzie (S491)');
   assert.equal(svg1, svg0, 'włączenie hoodFull nic nie zmienia w elewacji');
   // 3D: 2 fronty, nie 4
   kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
@@ -94,15 +95,14 @@ test('S193: stare projekty z hoodFull i 360 mm działają — migracja do 700, j
   assert.equal(run.items[0].height, 700, '360 → 700');
   const lay = kitchen.computeLayout(run);
   assert.equal(lay.wallItems[0].height, 700);
-  assert.equal(lay.wallItems[0].hoodFull, false);
+  assert.equal(lay.wallItems[0].hoodFull, undefined, 'brak pola hoodFull w układzie (S491)');
   kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
   const gh = (store.state.groups || []).find((g) => g && g.kitchenRun && g.kitchenItemId === 'k-old');
   assert.ok(gh, 'grupa w 3D');
   const els = store.state.elements.filter((e) => e.groupId === gh.id);
   assert.equal(els.filter((e) => e.type === 'door').length, 2, '2 fronty zamiast 4');
   assert.ok(els.some((e) => e.appliance === 'hoodbuilt'));
-  // checkbox nadal w UI (do usunięcia później), ale nic nie zmienia
-  const kSrc = fs.readFileSync(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
-  assert.match(kSrc, /id="kt-sel-hoodfull"/);
-  assert.match(kSrc, /it\.hoodFull = v/);
+  // S425: martwy checkbox usunięty z panelu
+  const kSrc = kitchenSource();
+  assert.ok(!kSrc.includes('kt-sel-hoodfull') && !kSrc.includes('it.hoodFull = v'), 'brak checkboxa hoodFull (S425)');
 });

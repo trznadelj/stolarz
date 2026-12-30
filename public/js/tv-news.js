@@ -206,41 +206,50 @@ function clockText(now) {
   } catch (e) { return '20:45'; }
 }
 
-// Podpina teksturę newsa do siatki ekranu TV (S317): remap UV z atlasu na 0..1 + materiał emisyjny.
-// Zwraca { canvas, texture } do animacji w pętli renderu albo null.
+// Podpina teksturę newsa do telewizora (S317/S333).
+// Model telewizor.glb ma PRAWDZIWY ekran na lokalnej +Z (przód bryły, mat17), a mat16 to lekko wpuszczony
+// panel TYLNY (normalna -Z, z tyłu są wystające wsporniki/porty) — dlatego news nie może iść na mat16.
+// Nakładamy cienką planszę 16:9 tuż przed przednią ścianką TV (+Z); dziedziczy skalę i obrót klona.
+// Zwraca { canvas, texture, mesh } (mesh = plansza newsa) do animacji w pętli renderu albo null.
 export function setupTvNewsScreen(mesh, mat) {
-  if (!mesh || !mat || !mesh.geometry || !mesh.geometry.clone) return null;
-  const geo = mesh.geometry.clone();
-  const pos = geo.getAttribute ? geo.getAttribute('position') : null;
-  const uv = geo.getAttribute ? geo.getAttribute('uv') : null;
-  if (pos && uv && pos.count > 0) {
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i);
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (y < minY) minY = y; if (y > maxY) maxY = y;
+  if (!mesh || !mesh.geometry) return null;
+  const root = mesh.parent || mesh;
+  try { root.updateWorldMatrix(true, true); } catch (e) {}
+  const inv = new THREE.Matrix4();
+  try { inv.copy(root.matrixWorld).invert(); } catch (e) { inv.identity(); }
+  const box = new THREE.Box3();
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    if (!o.geometry.boundingBox) return;
+    const b = o.geometry.boundingBox.clone();
+    if (o !== root) {
+      const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+      b.applyMatrix4(m);
     }
-    const dw = Math.max(1e-6, maxX - minX), dh = Math.max(1e-6, maxY - minY);
-    for (let i = 0; i < pos.count; i++) {
-      // Ekran jest na lokalnej -Z: widz patrzy w +Z, więc lewa krawędź obrazu (u=0) pada na +X.
-      uv.setXY(i, (maxX - pos.getX(i)) / dw, (pos.getY(i) - minY) / dh);
-    }
-    uv.needsUpdate = true;
-    mesh.geometry = geo;
-  }
+    box.union(b);
+  });
+  if (box.isEmpty()) return null;
+  const W = Math.max(1e-6, box.max.x - box.min.x);
+  const H = Math.max(1e-6, box.max.y - box.min.y);
+  const D = Math.max(1e-6, box.max.z - box.min.z);
+  // Plansza 16:9 wpisana w przednią ściankę (z lekkim marginesem na ramkę).
+  const ph = Math.min(H * 0.93, W * 9 / 16);
+  const pw = ph * 16 / 9;
   const cv = createTvNewsCanvas();
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  mat.map = tex;
-  mat.emissiveMap = tex;
-  if (mat.color && mat.color.setHex) mat.color.setHex(0xffffff);
-  if (mat.emissive && mat.emissive.setHex) mat.emissive.setHex(0xffffff);
-  mat.emissiveIntensity = TV_NEWS_EMISSIVE;
-  if ('roughness' in mat) mat.roughness = 0.35;
-  if ('metalness' in mat) mat.metalness = 0;
-  mat.needsUpdate = true;
-  return { canvas: cv, texture: tex };
+  const smat = new THREE.MeshStandardMaterial({
+    map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: TV_NEWS_EMISSIVE,
+    color: 0xffffff, roughness: 0.35, metalness: 0
+  });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), smat); // PlaneGeometry jest skierowana w +Z
+  plane.name = 'tvNewsScreen';
+  plane.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z + Math.max(0.004, D * 0.015));
+  plane.userData.tvNewsPlane = true;
+  root.add(plane);
+  return { canvas: cv, texture: tex, mesh: plane };
 }
 
 // Animacja: ticker przewija się, zegar tyka (wywoływane z pętli renderowania).
@@ -256,12 +265,13 @@ let tvNewsLastPaint = 0;
 export function registerTvNewsScreen(news) { if (news) tvNewsScreens.push(news); }
 export function clearTvNewsScreens() { tvNewsScreens.length = 0; }
 export function animateTvNewsScreens() {
-  if (!tvNewsScreens.length) return;
+  if (!tvNewsScreens.length) return false;
   const now = Date.now();
-  if (now - tvNewsLastPaint < 120) return;
+  if (now - tvNewsLastPaint < 120) return false;
   tvNewsLastPaint = now;
   for (let i = 0; i < tvNewsScreens.length; i++) {
     updateTvNewsCanvas(tvNewsScreens[i].canvas, now);
     tvNewsScreens[i].texture.needsUpdate = true;
   }
+  return true; // S665: odmalowano kanwę TV — bramka renderu wymaga kolejnej klatki
 }

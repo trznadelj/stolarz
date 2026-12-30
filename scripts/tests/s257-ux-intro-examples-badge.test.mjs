@@ -6,11 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const i18nSrc = read('public/js/i18n.js');
 
 const introStart = HTML.indexOf('id="overlay-intro"');
@@ -18,11 +19,10 @@ const introHtml = HTML.slice(introStart, HTML.indexOf('<!-- Projects overlay -->
 const introBody = introHtml.slice(introHtml.indexOf('class="dialog-body"'));
 const topbarHtml = HTML.slice(HTML.indexOf('<header id="topbar">'), HTML.indexOf('</header>'));
 
-test('S257 (A): #btn-intro-examples jest pierwszym klikalnym elementem w ciele intro, nad profilem i start-grid', () => {
+test('S257 (A): #btn-intro-examples jest pierwszym klikalnym elementem w ciele intro, nad start-grid (S404: bez profilu w intro)', () => {
   assert.ok(introStart >= 0, 'overlay-intro istnieje');
   const btn = introBody.indexOf('id="btn-intro-examples"');
   assert.ok(btn >= 0, 'przycisk w .dialog-body intro');
-  assert.ok(btn < introBody.indexOf('intro-profiles-wrap'), 'przycisk przed profilem');
   assert.ok(btn < introBody.indexOf('start-grid'), 'przycisk przed start-grid');
   const firstButton = introBody.search(/<(button|a|input|select)\b/);
   assert.ok(btn < firstButton || introBody.slice(btn, btn + 40).includes('btn-intro-examples'), 'pierwszy klikalny');

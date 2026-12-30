@@ -5,6 +5,10 @@ import * as bom from './bom.js';
 import { assemblyStepsForAR, arStepHeadline, tf } from './assembly-steps.js';
 import { t } from './i18n.js';
 import { updateXrCameraUnion } from './xr-camera.js';
+import {
+  showUnsupported as showXrUnsupported,
+  setupXrRig, cleanupXrRig, restoreXrSaved, finishXrSession
+} from './xr-session.js';
 
 // S109: AR na telefonie (WebXR immersive-ar) — podgląd pokoju 1:1 na podłodze rzeczywistego pomieszczenia.
 // Scena jest w milimetrach; rig ma skalę 1000 (1 m XR = 1000 mm), a arCam jest dzieckiem riga (pozycja w metrach).
@@ -89,7 +93,7 @@ export async function isARSupported() {
   } catch (e) { return false; }
 }
 
-function showUnsupported() { try { alert(t('ar.unsupported')); } catch (e) {} }
+function showUnsupported() { showXrUnsupported('ar.unsupported'); }
 function showError(key) { try { alert(t(key)); } catch (e) {} }
 
 function markUi() { uiGuardUntil = (lastTime || 0) + 450; }
@@ -832,39 +836,36 @@ function onSelect() {
 }
 
 function setupRig() {
-  rig = new THREE.Group();
-  rig.name = 'ar-rig';
-  rig.scale.setScalar(1000); // 1 m XR = 1000 mm sceny (skala 1:1)
-  scene.scene.add(rig);
-
-  arCam = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
-  arCam.position.set(0, 1.6, 0);
-  rig.add(arCam);
-
-  reticle = new THREE.Mesh(
-    new THREE.RingGeometry(RING_IN, RING_OUT, 40),
-    new THREE.MeshBasicMaterial({ color: 0x44ff88, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
-  );
-  reticle.name = 'ar-reticle';
-  reticle.rotation.x = -Math.PI / 2;
-  reticle.position.y = 4;
-  reticle.visible = false;
-  reticle.layers.set(LAYER_RETICLE);
-  scene.scene.add(reticle);
+  const r = setupXrRig(scene, 'ar-rig', () => {
+    reticle = new THREE.Mesh(
+      new THREE.RingGeometry(RING_IN, RING_OUT, 40),
+      new THREE.MeshBasicMaterial({ color: 0x44ff88, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+    );
+    reticle.name = 'ar-reticle';
+    reticle.rotation.x = -Math.PI / 2;
+    reticle.position.y = 4;
+    reticle.visible = false;
+    reticle.layers.set(LAYER_RETICLE);
+    scene.scene.add(reticle);
+  });
+  rig = r.rig;
+  arCam = r.cam;
 }
 
 function cleanupRig() {
-  if (hitTestSource && hitTestSource.cancel) { try { hitTestSource.cancel(); } catch (e) {} }
-  hitTestSource = null;
-  if (rig && rig.parent) rig.parent.remove(rig);
+  cleanupXrRig(rig, () => {
+    if (hitTestSource && hitTestSource.cancel) { try { hitTestSource.cancel(); } catch (e) {} }
+    hitTestSource = null;
+  }, () => {
+    if (reticle) {
+      if (reticle.parent) reticle.parent.remove(reticle);
+      if (reticle.geometry) reticle.geometry.dispose();
+      if (reticle.material) reticle.material.dispose();
+      reticle = null;
+    }
+  });
   rig = null;
   arCam = null;
-  if (reticle) {
-    if (reticle.parent) reticle.parent.remove(reticle);
-    if (reticle.geometry) reticle.geometry.dispose();
-    if (reticle.material) reticle.material.dispose();
-    reticle = null;
-  }
 }
 
 function arFrame(time, frame) {
@@ -938,76 +939,78 @@ function arFrame(time, frame) {
 
 function restoreSaved() {
   if (!saved) return;
-  const R = scene.renderer;
-  const C = scene.controls;
   const s = saved;
   saved = null;
-  resetDiag(); // S112: przywróć wygląd po diagnostyce (env/światła/tonemap/overrideMaterial)
-  cleanupAssembly();
-  try { R.shadowMap.type = s.shadowType; } catch (e) {}
-  for (const sh of s.shadows) {
-    try {
-      sh.light.shadow.mapSize.set(sh.w, sh.h);
-      if (sh.light.shadow.map) { sh.light.shadow.map.dispose(); sh.light.shadow.map = null; }
-    } catch (e) {}
-  }
-  try { if (scene.setVrMode) scene.setVrMode(false); } catch (e) {}
-  try { if (scene.setPhotoreal) scene.setPhotoreal(s.photoreal); } catch (e) {}
-  try { if (scene.buildScene) scene.buildScene(); } catch (e) {}
-  try { R.setPixelRatio(s.pixelRatio); } catch (e) {}
-  try { if (C) C.enabled = s.controlsEnabled; } catch (e) {}
-  try { if (s.camState && scene.setCamState) scene.setCamState(s.camState); } catch (e) {}
-  try { R.xr.cameraAutoUpdate = true; } catch (e) {}
-  try { R.xr.enabled = s.xrEnabled; } catch (e) {}
-  // AR: przywróć tło i przezroczystość bufora (passthrough)
-  try {
-    if (scene.scene) scene.scene.background = s.background;
-  } catch (e) {}
-  try {
-    if (R.setClearColor) R.setClearColor(s.clearColor, s.clearAlpha);
-    else if (R.setClearAlpha) R.setClearAlpha(s.clearAlpha);
-  } catch (e) {}
-  arMode = 'room';
-  // S145: po przywróceniu sceny (buildScene przebudowuje grupy) tryb Mebel może ponownie nałożyć izolację.
-  try { window.dispatchEvent(new Event('stolarz-xr-restored')); } catch (e) {}
+  restoreXrSaved(s, scene, {
+    restoredEvent: 'stolarz-xr-restored',
+    before: () => {
+      resetDiag(); // S112: przywróć wygląd po diagnostyce (env/światła/tonemap/overrideMaterial)
+      cleanupAssembly();
+    },
+    restoreLook: (s) => {
+      try { if (scene.setVrMode) scene.setVrMode(false); } catch (e) {}
+      try { if (s.fastRender && scene.setFastRender) scene.setFastRender(true); } catch (e) {} // S462: przywróć tryb Szybki, jeśli był przed AR
+      try { if (scene.setPhotoreal) scene.setPhotoreal(s.photoreal); } catch (e) {}
+      try { if (scene.buildScene) scene.buildScene(); } catch (e) {}
+    },
+    after: (s, R) => {
+      // AR: przywróć tło i przezroczystość bufora (passthrough)
+      try {
+        if (scene.scene) scene.scene.background = s.background;
+      } catch (e) {}
+      try {
+        if (R.setClearColor) R.setClearColor(s.clearColor, s.clearAlpha);
+        else if (R.setClearAlpha) R.setClearAlpha(s.clearAlpha);
+      } catch (e) {}
+      arMode = 'room';
+    }
+  });
 }
 
 function finishSession() {
-  if (!active && !session && !saved) return;
-  active = false;
-  placed = false;
-  anchor = null;
-  currentHit = null;
-  viewerPos = null;
-  viewerBackward = null;
-  lastTime = 0;
-  frameCount = 0;
-  lastStatus = '';
-  uiGuardUntil = 0;
-  arMode = 'room';
-  xrCamState = null;
-  aimTarget = null; lastAimTime = 0;
-  floorVisible = true; // S113: po wyjściu z AR podłoga zawsze wraca
-  wallsVisible = true; // S113: po wyjściu z AR ściany też wracają
-  try { if (scene.setFloorVisible) scene.setFloorVisible(true); } catch (e) {}
-  try { if (scene.setWallsVisible) scene.setWallsVisible(true); } catch (e) {}
-  if (overlayAim) overlayAim.style.display = 'none';
-  try { scene.renderer.setAnimationLoop(null); } catch (e) {}
-  cleanupRig();
-  try { cleanupAssembly(); } catch (e) {}
-  try { resetDiag(); } catch (e) {}
-  restoreSaved();
-  if (session) {
-    try { session.removeEventListener('end', onSessionEnd); } catch (e) {}
-    try { session.removeEventListener('select', onSelect); } catch (e) {}
-  }
-  session = null;
-  viewerSpace = null;
-  localSpace = null;
-  hideOverlay();
-  document.body.classList.remove('ar-active');
-  try { scene.updateSize(); } catch (e) {}
-  try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+  finishXrSession({
+    scene,
+    isActive: active,
+    session,
+    saved,
+    reset() {
+      active = false;
+      placed = false;
+      anchor = null;
+      currentHit = null;
+      viewerPos = null;
+      viewerBackward = null;
+      lastTime = 0;
+      frameCount = 0;
+      lastStatus = '';
+      uiGuardUntil = 0;
+      arMode = 'room';
+      xrCamState = null;
+      aimTarget = null; lastAimTime = 0;
+      floorVisible = true; // S113: po wyjściu z AR podłoga zawsze wraca
+      wallsVisible = true; // S113: po wyjściu z AR ściany też wracają
+      try { if (scene.setFloorVisible) scene.setFloorVisible(true); } catch (e) {}
+      try { if (scene.setWallsVisible) scene.setWallsVisible(true); } catch (e) {}
+      if (overlayAim) overlayAim.style.display = 'none';
+    },
+    cleanupRig() { cleanupRig(); },
+    beforeRestore() {
+      try { cleanupAssembly(); } catch (e) {}
+      try { resetDiag(); } catch (e) {}
+    },
+    restoreSaved() { restoreSaved(); },
+    afterRestore() {
+      if (session) {
+        try { session.removeEventListener('end', onSessionEnd); } catch (e) {}
+        try { session.removeEventListener('select', onSelect); } catch (e) {}
+      }
+      session = null;
+      viewerSpace = null;
+      localSpace = null;
+      hideOverlay();
+    },
+    bodyClass: 'ar-active'
+  });
 }
 
 function onSessionEnd() {
@@ -1038,6 +1041,7 @@ export async function enterAR(options) {
     controlsEnabled: scene.controls ? scene.controls.enabled : true,
     camState: scene.getCamState ? scene.getCamState() : null,
     photoreal: scene.isPhotoreal ? scene.isPhotoreal() : false,
+    fastRender: scene.isFastRender ? scene.isFastRender() : false,
     shadowType: R.shadowMap.type,
     shadows: [],
     xrEnabled: R.xr.enabled,
@@ -1053,6 +1057,8 @@ export async function enterAR(options) {
     }
   });
   R.shadowMap.type = THREE.PCFShadowMap;
+  // S462: AR zawsze ma wygląd prezentacji (AgX/studio env) — wyłącz tymczasowo tryb Szybki (auto na słabym GPU), przywróć po wyjściu
+  try { if (saved.fastRender && scene.setFastRender) scene.setFastRender(false); } catch (e) {}
   // Wygląd jak w prezentacji (AgX + studio env + czyste materiały PBR, bez czerwonych oznaczeń) — jak w VR.
   try { if (scene.setVrMode) scene.setVrMode(true); } catch (e) {}
   try { if (scene.setPhotoreal) scene.setPhotoreal(true); } catch (e) {}

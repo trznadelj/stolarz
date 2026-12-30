@@ -10,9 +10,10 @@ import {
 } from '../../public/js/cat-walk.js';
 import { isCatElement as isCatElementDecor } from '../../public/js/decorations.js';
 import { tIn } from '../../public/js/i18n.js';
+import { readInteractionSrc } from './interaction-src.mjs';
 
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
-const INTERACTION_SRC = await readFile(new URL('../../public/js/interaction.js', import.meta.url), 'utf8');
+const INTERACTION_SRC = readInteractionSrc();
 const PROPS_SRC = await readFile(new URL('../../public/js/props.js', import.meta.url), 'utf8');
 
 const ROOM = { width: 4000, height: 2500, depth: 3500 };

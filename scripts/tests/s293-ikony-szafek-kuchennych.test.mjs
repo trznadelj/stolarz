@@ -1,8 +1,10 @@
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as kitchen from '../../public/js/kitchen.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 
@@ -36,14 +38,14 @@ test('S293: ktIconHTML zwraca <img> z renderem, a dla nieznanego typu emoji (fal
 });
 
 test('S293: paleta desktop i kafelki mobilne używają ktIconHTML (rendery zamiast emoji)', () => {
-  const src = fs.readFileSync(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
+  const src = kitchenSource();
   assert.ok(src.includes('export function ktIconHTML'), 'eksport ktIconHTML');
   assert.ok(/class="kt-pal-ico">' \+ ktIconHTML\(t\)/.test(src), 'paleta desktop: ktIconHTML');
   assert.ok(/KT_ICON\[t\.key\] \? ktIconHTML\(t\)/.test(src), 'kafelki mobilne: ktIconHTML');
 });
 
 test('S293: ikony kuchenne renderują się z krawędziami (?icon=kind w bootIcon)', () => {
-  const app = fs.readFileSync(new URL('../../public/app.js', import.meta.url), 'utf8');
+  const app = readAppSrc();
   assert.ok(app.includes('kitchen.KITCHEN_TYPES.some((t) => t.kind === iconKind)'), 'bootIcon dopuszcza kind ekranu kuchni');
   assert.ok(/function bootIcon[\s\S]*store\.setEdgeHighlight\(true\)/.test(app), 'ikony z krawędziami');
 });

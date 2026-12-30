@@ -1,3 +1,4 @@
+import { readAppSrc } from './app-src.mjs';
 // S244: PRZYKLAD — kuchnia szawlowa w U (3 sciany) ze zdjecia jako demo ?demo=kuchnia-szawlowa.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,7 +44,7 @@ test('S244: slug kuchnia-szawlowa w rejestrze dem (demo-link) + tryby', () => {
   assert.equal(parseDemoParams('?demo=kuchnia-szawlowa&mode=rzut', ROOM_PRESETS).mode, 'plan');
   assert.equal(parseDemoParams('?demo=kuchnia-szawlowa&mode=ustawianie', ROOM_PRESETS).mode, 'furniture');
   assert.equal(buildDemoUrl('https://example.com/', 'kuchnia-szawlowa', 'presentation'), 'https://example.com/?demo=kuchnia-szawlowa&mode=prezentacja');
-  assert.equal(resolveDemoTarget('kuchnia-u', ROOM_PRESETS).kind, 'kuchnia-u');
+  assert.equal(resolveDemoTarget('kuchnia-u', ROOM_PRESETS).kind, 'kuchnia-szawlowa'); // S549: stare demo kuchnia-u → alias do szałwiowej
   assert.equal(resolveDemoTarget('kuchnia', ROOM_PRESETS).kind, 'preset');
 });
 
@@ -82,12 +83,17 @@ test('S244: 3 ciągi U + 2× narożna 128×60 (LeMans II + Magic Corner II, bez 
   assert.equal(runs[1].offset, 600, 'tył odsunięty o 600 (drugie ramię narożnej 128×60)');
   assert.equal(runs[2].alignEnd, true);
   assert.equal(runs[2].offset, 0);
-  assert.deepEqual(runs[0].items.map((i) => i.type + ':' + i.width), ['corner-128-lemans:1280', 'sink:800', 'drawers:600', 'drawers:600', 'base-door:480', 'wall-door:700']);
-    assert.equal(runs[0].upperOffset, 600, 'S248: górna szafka lewa przesunięta 600 od rogu (przed oknem)');
-  assert.deepEqual(runs[1].items.map((i) => i.type + ':' + i.width), ['drawers:600', 'base-door:600', 'wall-door:500', 'wall-door:490', 'wall-door:472']);
+  assert.deepEqual(runs[0].items.map((i) => i.type + ':' + i.width), ['corner-128-lemans:1280', 'sink:800', 'drawers:600', 'drawers:600', 'base-door:480', 'empty-top:600', 'wall-door:700']);
+  assert.equal(runs[0].upperOffset, 0, 'S719: odsunięcie 600 jako puste miejsce górne');
+  assert.equal(runs[0].items.find((i) => i.type === 'empty-top').width, 600, 'S248: górna szafka lewa przesunięta 600 od rogu (przed oknem)');
+  // S410+S413: + bezdrzwiowa szafka w prawym górnym rogu (przedłużenie rzędu do ściany), zamknięta stałym frontem (ślepy róg)
+  assert.deepEqual(runs[1].items.map((i) => i.type + ':' + i.width), ['drawers:600', 'base-door:600', 'wall-door:500', 'wall-door:490', 'wall-door:472', 'wall-door:336']);
+  assert.equal(runs[1].items[5].doors, 0, 'szafka w rogu bez drzwi');
+  assert.equal(runs[1].items[5].shelfCount, 0, 'S413: bez otwartych półek (ślepy róg)');
   assert.equal(runs[1].upperOffset, 0);
-  assert.deepEqual(runs[2].items.map((i) => i.type + ':' + i.width), ['fridge:600', 'tall:680', 'drawers:600', 'oven:600', 'corner-128-magic:1280', 'wall-door:530', 'wall-door:530', 'wall-door:530', 'wall-door:530']);
-    assert.equal(runs[2].upperOffset, 1280);
+  assert.deepEqual(runs[2].items.map((i) => i.type + ':' + i.width), ['fridge:600', 'tall:680', 'drawers:600', 'oven:600', 'corner-128-magic:1280', 'empty-top:1280', 'wall-door:530', 'hood:530', 'wall-door:530', 'wall-door:530']);
+  assert.equal(runs[2].upperOffset, 0, 'S719: odsunięcie 1280 jako puste miejsce górne');
+  assert.equal(runs[2].items.find((i) => i.type === 'empty-top').width, 1280);
   assert.equal(runs[2].items[1].doors, 2, 'wysoka szafka 2-skrzydłowa');
   assert.equal(corner128Groups().length, 2, '2× narożna 128×60');
   assert.equal(kJGroups().filter((g) => g.kitchenKind === 'szafka-narozna-128-lemans').length, 1, 'lewy narożnik: LeMans II');
@@ -172,15 +178,16 @@ test('S244: szafki górne do sufitu (1450..2500) + ciepły LED COB pod szafkami'
   for (const r of runs) {
     const lay = kitchen.computeLayout(r);
     lay.wallItems.forEach((w) => {
+      if (w.type.empty) return; // S719: puste miejsce górne nie jest szafką
       uppers++;
       assert.equal(w.effH, 1050, r.wall + ': szafka górna 1050 mm');
       assert.equal(kitchen.WALL_BASE_Y + w.effH, KUCHNIA_SZAWLOWA_ROOM.height, 'góra szafki = sufit 2500');
       assert.equal(w.item.underLightType, 'cob', 'ciepła taśma COB');
     });
   }
-  assert.equal(uppers, 8, '8 szafek górnych (1 lewa + 3 tył + 4 prawa)');
+  assert.equal(uppers, 9, '9 szafek górnych (1 lewa + 4 tył z bezdrzwiową w rogu + 4 prawa)');
   const leds = (store.state.elements || []).filter((e) => e && e.light);
-  assert.equal(leds.length, 8, 'po taśmie LED pod każdą szafką górną');
+  assert.equal(leds.length, 8, 'taśma LED COB pod szafkami górnymi (bez szafki z okapem — S206/S421)');
   assert.ok(leds.every((e) => e.lightKind === 'cob'), 'LED COB (ciepły)');
 });
 
@@ -190,8 +197,11 @@ test('S248: szafki górne — wolne skrzydła w narożnikach (min. 30 mm luzu, b
   const layOf = (wall) => kitchen.computeLayout(runs.find((r) => r.wall === wall));
   const L = layOf('left'), B = layOf('back'), R = layOf('right');
   // Ściana lewa: szafka 700 przesunięta na s=600 → z -1280..-580, 30 mm przed oknem (okno z -550..+550).
-  const lu = L.wallItems[0];
-  assert.equal(L.wallItems.length, 1);
+  const Lreal = L.wallItems.filter((w) => !w.type.empty);
+  const lu = Lreal[0];
+  assert.equal(L.wallItems.length, 2, 'puste miejsce 600 + szafka 700');
+  assert.equal(L.wallItems[0].type.key, 'empty-top');
+  assert.equal(L.wallItems[0].width, 600);
   assert.equal(lu.width, 700);
   const leftZ0 = -D / 2 + T + runs[0].offset + lu.x0;
   const leftZ1 = -D / 2 + T + runs[0].offset + lu.x1;
@@ -201,16 +211,26 @@ test('S248: szafki górne — wolne skrzydła w narożnikach (min. 30 mm luzu, b
   const backFrontZ = -D / 2 + T + 320;
   assert.ok(leftZ0 >= backFrontZ + 100, 'skrzydło lewej górnej (zawias od tyłu) otwiera się przed szafkami ciągu tył (luz ' + Math.round(leftZ0 - backFrontZ) + ' mm)');
   // Prawa: 4×530 kończy się na s=3400 → z=-1520 (40 mm przed frontem szafek tył).
-  const ru = R.wallItems[R.wallItems.length - 1];
-  assert.equal(R.wallItems.length, 4);
-  assert.ok(R.wallItems.every((w) => w.width === 530), '4 szafki po 530');
+  const Rreal = R.wallItems.filter((w) => !w.type.empty);
+  const ru = Rreal[Rreal.length - 1];
+  assert.equal(R.wallItems.length, 5, 'puste miejsce 1280 + 4 szafki');
+  assert.equal(R.wallItems[0].type.key, 'empty-top');
+  assert.equal(R.wallItems[0].width, 1280);
+  assert.equal(Rreal.length, 4);
+  assert.ok(Rreal.every((w) => w.width === 530), '4 szafki po 530');
   const rightZ1 = D / 2 - T - (runs[2].offset + ru.x1);
   assert.ok(Math.abs(rightZ1 + 1520) < 1, 'ostatnia prawa górna kończy się na z=-1520');
   assert.ok(rightZ1 >= backFrontZ + 30, 'zawias ostatniego skrzydła 30+ mm przed frontem szafek tył (było 1 mm → blokada)');
-  // Ciąg tył bez zmian: 3 szafki 500/490/472, koniec x=862 (przed frontem skrzydeł prawej ściany).
-  assert.deepEqual(B.wallItems.map((w) => w.width), [500, 490, 472]);
+  // Ciąg tył: 3 szafki 500/490/472 + S410/S413: bezdrzwiowa szafka w rogu (do ściany prawej, bez skrzydeł - nie koliduje z prawą ścianą).
+  assert.deepEqual(B.wallItems.map((w) => w.width), [500, 490, 472, 336]);
+  assert.equal(B.wallItems[3].item.doors, 0, 'szafka w rogu bez drzwi');
+  assert.equal(B.wallItems[3].item.shelfCount, 0, 'S413: bez otwartych półek (ślepy róg)');
   const backEndX = -W / 2 + T + runs[1].offset + B.wallItems[B.wallItems.length - 1].x1;
-  assert.ok(backEndX <= 865, 'tył kończy się przed skrzydłami prawej ściany (x=' + Math.round(backEndX) + ')');
+  assert.ok(backEndX <= W / 2 - T + 1 && backEndX >= W / 2 - T - 5, 'tył dochodzi do ściany prawej (x=' + Math.round(backEndX) + ')');
+  const front = (store.state.elements || []).find((e) => e && e.name === 'Front rogu (ślepy)');
+  assert.ok(front, 'S413: stały front zamyka ślepy róg');
+  assert.ok(Math.abs(front.transform.x - 1030) < 1 && Math.abs(front.transform.z + 1551) < 1, 'front w płaszczyźnie drzwi (z=-1551), na środku rogu');
+  assert.ok(front.width >= 320 && front.width <= 336, 'szerokość frontu: ' + front.width);
 });
 
 test('S244: podłoga marmur, ściany biel, lamele za blatem, okno nad zlewem', () => {
@@ -249,16 +269,20 @@ test('S244: dekoracje — owoce, słoiki, deski, czajnik, zioła na parapecie, l
   buildDemo();
   const els = store.state.elements || [];
   const models = decoModels();
-  ['miska-z-owocami.glb', 'deska-do-krojenia.glb', 'chleb.glb', 'ekspres-przelewowy.glb', 'donica.glb', 'kwiatek.glb', 'monstera-mala.glb'].forEach((m) => {
+  ['deska-do-krojenia.glb', 'chleb.glb', 'ekspres-przelewowy.glb', 'donica.glb'].forEach((m) => {
     assert.ok(models.includes(m), 'deko ' + m);
   });
+  // S421: oliwki w misie (wow-bowl) i gałąź oliwna (wow-olive-branch) zamiast owoców RGB i białych kwiatów
+  const procs = els.filter((e) => e.type === 'appliance').map((e) => e.appliance);
+  assert.ok(procs.includes('wow-bowl'), 'miska z oliwkami (bez owoców RGB)');
+  assert.ok(procs.includes('wow-olive-branch'), 'gałąź oliwna zamiast kwiatków');
   // S299 f2: czajnik to teraz własny model GLB (czajnik.glb) zamiast proceduralnego sprzętu
   assert.ok(els.some((e) => e.appliance === 'kettle' || e.model === 'czajnik.glb'), 'czajnik elektryczny');
   assert.ok(els.some((e) => e.appliance === 'knifeblock'), 'stojak na noże');
   assert.ok(models.filter((m) => m === 'sloik.glb').length >= 9, 'słoiki (3 pojemniki + półki z przyprawami)');
   const jars = els.filter((e) => e.model === 'sloik.glb');
   assert.ok(jars.some((e) => e.transform.y > 1300), 'słoiczki na półkach pod szafkami');
-  const sillPots = els.filter((e) => ['donica.glb', 'kwiatek.glb', 'monstera-mala.glb'].indexOf(e.model) >= 0);
+  const sillPots = els.filter((e) => ['donica.glb', 'monstera-mala.glb'].indexOf(e.model) >= 0 || e.appliance === 'wow-olive-branch');
   assert.equal(sillPots.length, 3);
   sillPots.forEach((e) => {
     assert.equal(e.transform.y, KUCHNIA_SZAWLOWA_WINDOW.sill - 2);
@@ -313,7 +337,7 @@ test('S244: project-schema — zapis/wczytanie projektu z kuchnią szałwiową',
 });
 
 test('S244: app.js — karta przykładu, loader i deep link dla kuchnia-szawlowa', () => {
-  const app = fs.readFileSync(new URL('../../public/app.js', import.meta.url), 'utf8');
+  const app = readAppSrc();
   assert.ok(app.includes("from './js/demo-kuchnia-szawlowa.js'"), 'import modułu demo');
   assert.ok(app.includes('btn-room-kuchnia-szawlowa'), 'karta w Przykładowych pomieszczeniach');
   assert.ok(app.includes('loadKuchniaSzawlowaSample'), 'loader przykładu');
@@ -429,7 +453,7 @@ test('S244d: szafka górna przy lodówce — zawias w lewo; lodówka w zabudowie
   const els = store.state.elements || [];
   const gs = (store.state.groups || []).filter((g) => g && g.kitchenRun);
   // 1) wąska szafka górna 300 przy lodówce — skrzydło z zawiasem po LEWEJ (uchwyt przy lodówce)
-  const narrow = gs.find((g) => g.kitchenKind === 'szafka-wiszaca' && /Wisz\. 300/.test(g.name || ''));
+  const narrow = gs.find((g) => g.kitchenKind === 'szafka-wiszaca' && /Szafka wisząca wąska/.test(g.name || ''));
   assert.ok(narrow, 'wąska szafka górna 300');
   const nd = els.filter((e) => e.groupId === narrow.id && e.type === 'door');
   assert.equal(nd.length, 1);
@@ -515,7 +539,7 @@ test('S244e: lodowka w zabudowie ma widoczne wnetrze za skrzydlami (komora, polk
   assert.ok(box.max.z <= frEl.depth / 2 + 1, 'wnetrze w obrysie deko lodowki (lokalnie): maxZ=' + box.max.z.toFixed(1));
 });
 
-test('S244e: listwa nad piekarnikiem domyka front piekarnika do blatu', () => {
+test('S566 (K-02): szafka pod piekarnik — bez listwy, piekarnik 595 nad półką nośną, 3 mm pod blatem', () => {
   resetStore(store);
   i18n.setLang('pl');
   const p = ROOM_PRESETS.find((x) => x.name === 'Kuchnia');
@@ -524,34 +548,32 @@ test('S244e: listwa nad piekarnikiem domyka front piekarnika do blatu', () => {
   kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
   const els = store.state.elements || [];
   const gs = (store.state.groups || []).filter((g) => g && g.kitchenRun);
-  const railGrp = gs.find((g) => g.kitchenPart === 'c-oven-rail');
-  assert.ok(railGrp, 'grupa listwy nad piekarnikiem');
-  assert.ok(/Listwa nad piekarnikiem/.test(railGrp.name || ''), 'nazwa listwy: ' + railGrp.name);
-  const rail = els.find((e) => e.groupId === railGrp.id && e.type === 'panel');
-  assert.ok(rail, 'panel listwy');
-  assert.ok(Math.abs(rail.width - 594) <= 1, 'szerokosc listwy ~ front piekarnika: ' + rail.width);
-  assert.ok(rail.height >= 40 && rail.height <= 70, 'wysokosc listwy 40-60 mm: ' + rail.height);
-  assert.equal(rail.thickness, 18, 'grubosc listwy 18 mm');
-  assert.equal(rail.materialId, 'm-white18', 'material kuchni (front jak szafki)');
-  const railTop = rail.transform.y + rail.height / 2;
-  const railBottom = rail.transform.y - rail.height / 2;
-  // blat: dolna krawedz
-  const topEls = els.filter((e) => e.isCountertop && e.groupId && gs.some((g) => g.id === e.groupId));
-  assert.ok(topEls.length >= 1, 'blat w projekcie');
-  const topBottom = Math.min.apply(null, topEls.map((t) => t.transform.y - (t.thickness || t.height || 0) / 2));
-  assert.ok(Math.abs(railTop - topBottom) <= 1.5, 'góra listwy = dół blatu: ' + railTop.toFixed(1) + ' ~ ' + topBottom.toFixed(1));
-  // piekarnik: gorna krawedz frontu
+  assert.equal(gs.some((g) => g.kitchenPart === 'c-oven-rail'), false, 'brak listwy nad piekarnikiem (S566: piekarnik 595 wypełnia strefę)');
   const ovGrp = gs.find((g) => g.kitchenPart === 'agd-oven');
   assert.ok(ovGrp, 'grupa piekarnika');
   const ovEl = els.find((e) => e.groupId === ovGrp.id && e.appliance === 'oven');
   assert.ok(ovEl, 'deko piekarnika');
+  assert.equal(ovEl.height, 595, 'piekarnik 595 mm');
+  const ovenBottom = ovEl.transform.y;
   const ovTop = ovEl.transform.y + ovEl.height;
-  // 3 mm szczelina montazowa miedzy frontem piekarnika a listwa (cien/podzial), bez pustej dziury
-  assert.ok(railBottom <= ovTop + 4, 'listwa tuz nad gora piekarnika (max 3 mm szczeliny): ' + railBottom.toFixed(1) + ' vs ' + ovTop.toFixed(1));
-  assert.ok(ovTop < topBottom, 'piekarnik konczy sie pod blatem');
-  assert.ok(rail.transform.z + rail.thickness / 2 >= ovEl.transform.z, 'czolo listwy z przodu lub rowno z panelem piekarnika: ' + (rail.transform.z + rail.thickness / 2) + ' vs ' + ovEl.transform.z);
+  assert.equal(ovenBottom, 222, 'dół piekarnika na 222 mm (nad szufladą i półką)');
+  const shelf = els.find((e) => e.ovenShelf);
+  assert.ok(shelf, 'półka nośna pod piekarnikiem');
+  assert.ok(/Półka/.test(shelf.name || ''), 'nazwa półki: ' + shelf.name);
+  const shTop = shelf.transform.y + shelf.thickness / 2;
+  const shBottom = shelf.transform.y - shelf.thickness / 2;
+  assert.equal(shTop, ovenBottom, 'góra półki = dół piekarnika (222)');
+  assert.equal(shBottom, 204, 'spód półki 204 (nad szufladą 201: 3 mm)');
+  const dr = els.find((e) => e.type === 'drawer' && e.groupId === shelf.groupId);
+  assert.ok(dr, 'szuflada pod piekarnikiem');
+  assert.ok(dr.transform.y + dr.height / 2 <= shBottom + 0.01, 'szuflada nie wchodzi w półkę/piekarnik');
+  // blat: dolna krawedz 820, piekarnik konczy sie 3 mm pod blatem
+  const topEls = els.filter((e) => e.isCountertop && e.groupId && gs.some((g) => g.id === e.groupId));
+  assert.ok(topEls.length >= 1, 'blat w projekcie');
+  const topBottom = Math.min.apply(null, topEls.map((t) => t.transform.y - (t.thickness || t.height || 0) / 2));
+  assert.equal(topBottom, 820, 'dół blatu 820 (S566 K-15)');
+  assert.ok(Math.abs(ovTop - (topBottom - 3)) <= 0.5, 'piekarnik 3 mm pod blatem: ovTop=' + ovTop + ' topBottom=' + topBottom);
 });
-
 test('S244e: slupek K1 ma 2 szuflady na dole i skrzydlo z polkami nad nimi', () => {
   resetStore(store);
   i18n.setLang('pl');

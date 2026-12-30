@@ -1,9 +1,16 @@
 import * as store from './store.js';
 import * as render from './plan-render.js';
 import * as openingGeom from './plan-openings.js';
+import * as windowTypes from './window-types.js'; // S687: domyslny typ okna przy wstawianiu z menu Dodaj
 import * as i18n from './i18n.js';
+import { svgToPNGDataURL } from './svg-export.js';
+import * as topRender from './plan-top-render.js'; // S651: renderowany podkład top w rzucie
 
 let planTool = 'select';
+let planOpeningKind = 'door'; // S687: rodzaj otworu wstawianego narzędziem 'opening'
+let planDimEditCb = null; // S685: klik w cyfrę wymiaru
+let planToolChangeCb = null;
+const dimHitsMap = new Map(); // S685: canvas -> [{axis,x,y,r}]
 let wallDraft = null;
 let selectedOpeningId = null; // zaznaczony otwór (okno/drzwi) w rzucie
 let openingSelectCb = null;
@@ -26,6 +33,10 @@ export function isBgCalib() { return !!bgCalib; }
 export function redrawPlans() { redrawAll(); }
 const redrawAll = () => planCanvases.forEach((cv) => drawPlan(cv));
 export function setPlanDims(v) { planDims = !!v; redrawAll(); }
+export function setPlanDimEditCb(cb) { planDimEditCb = cb; } // S685
+export function setPlanToolChangeCb(cb) { planToolChangeCb = cb; } // S687
+export function getPlanOpeningKind() { return planOpeningKind; } // S687
+export function getDimHits(canvas) { return (dimHitsMap.get(canvas) || []).slice(); } // S685
 export function getPlanDims() { return planDims; }
 export function setPlanGrid(v) { planGrid = !!v; redrawAll(); }
 export function getPlanGrid() { return planGrid; }
@@ -316,8 +327,9 @@ function installWallKeys() {
   }, true);
 }
 
-export function setPlanTool(t) {
-  planTool = (t === 'wall' || t === 'label') ? t : 'select';
+export function setPlanTool(t, kind) {
+  if (t === 'opening') { planOpeningKind = (kind === 'window' || kind === 'roof') ? kind : 'door'; }
+  planTool = (t === 'wall' || t === 'label' || t === 'opening') ? t : 'select';
   wallDraft = null;
   hoverWall = null;
   if (planTool !== 'select' && selectedOpeningId) {
@@ -329,6 +341,7 @@ export function setPlanTool(t) {
     if (wallSelectCb) wallSelectCb(null);
   }
   planCanvases.forEach((cv) => drawPlan(cv));
+  if (planToolChangeCb) planToolChangeCb(planTool, planOpeningKind);
 }
 export function getPlanTool() { return planTool; }
 export function cancelWallDraft() { wallDraft = null; planCanvases.forEach((cv) => drawPlan(cv)); }
@@ -690,16 +703,33 @@ export function drawPlan(canvas) {
   const ctx = canvas.getContext('2d');
   const v = view(canvas);
   const model = render.computePlanModel();
+  // S685: hit-testy cyfr wymiarów (góra = szerokość, lewa = głębokość; jak w plan-render DIM_OFF_TOTAL + 82)
+  const dimHits = [];
+  if (planDims) {
+    const off = (render.DIM_OFF_TOTAL || 410) + 82;
+    const wallT = render.WALL_T || 120;
+    dimHits.push({ axis: 'width', value: model.w, x: v.px(0), y: v.pz(-(model.d / 2 + wallT) - off), r: 24 });
+    dimHits.push({ axis: 'depth', value: model.d, x: v.px(-(model.w / 2 + wallT) - off), y: v.pz(0), r: 24 });
+  }
+  dimHitsMap.set(canvas, dimHits);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = render.PLAN.paper;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // S651: tryb renderowany — podkład z 3D (top overlay) pod schematem; schemat na wierzchu z przezroczystością.
+  const topOverlay = topRender.isPlanRenderMode();
+  const schemaAlpha = topOverlay ? topRender.drawPlanTopOverlay(ctx, canvas, v) : 1;
   const bg = store.planBg;
   const prims = render.buildPlanPrimitives({
     model, dims: planDims, grid: planGrid,
-    bg: bg || null, bgImg: getBgImage(bg), title: true
+    bg: bg || null, bgImg: getBgImage(bg), title: !topOverlay, overlay: topOverlay
   });
-  render.drawPlanPrimitives(ctx, prims, v.s, v.px(0), v.pz(0));
+  if (topOverlay && schemaAlpha < 1) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, schemaAlpha);
+    render.drawPlanPrimitives(ctx, prims, v.s, v.px(0), v.pz(0));
+    ctx.restore();
+  } else render.drawPlanPrimitives(ctx, prims, v.s, v.px(0), v.pz(0));
   // nakładki edycji (podgląd rysowanej ściany, kalibracja tła) w pikselach canvas
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawWallPreview(ctx, v);
@@ -715,30 +745,30 @@ export function exportSVGString(opts) {
   return render.buildPlanSVG({ model, dims: planDims, grid: planGrid, bg: store.planBg || null, width: 1800, print: !!o.print });
 }
 
-function svgDataURL(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
-
 export async function exportPNGDataURL(targetW) {
-  const svg = exportSVGString();
-  const m = svg.match(/viewBox="0 0 ([\d.\-]+) ([\d.\-]+) ([\d.]+) ([\d.]+)"/);
-  const vbW = m ? Math.abs(parseFloat(m[3])) : 1800;
-  const vbH = m ? Math.abs(parseFloat(m[4])) : 1200;
-  const Wd = targetW || 2200;
-  const Hd = Math.max(200, Math.round(Wd * vbH / vbW));
-  const img = new Image();
-  await new Promise((res, rej) => {
-    img.onload = () => res();
-    img.onerror = () => rej(new Error('svg load'));
-    img.src = svgDataURL(svg);
+  return svgToPNGDataURL(exportSVGString(), {
+    targetW: targetW || 2200,
+    fallbackW: 1800,
+    fallbackH: 1200,
+    background: render.PLAN.paper,
+    signedViewBox: true
   });
-  const cv = document.createElement('canvas');
-  cv.width = Wd; cv.height = Hd;
-  const cx = cv.getContext('2d');
-  cx.fillStyle = render.PLAN.paper; cx.fillRect(0, 0, Wd, Hd);
-  cx.drawImage(img, 0, 0, Wd, Hd);
-  return cv.toDataURL('image/png');
 }
 
 export { computePlanModel } from './plan-render.js';
+
+function hitDimAt(canvas, mx, my) {
+  const list = dimHitsMap.get(canvas) || [];
+  let rectW = 0;
+  try { const r = canvas.getBoundingClientRect && canvas.getBoundingClientRect(); rectW = r && r.width ? r.width : 0; } catch (e) {}
+  const k = rectW > 0 ? (canvas.width / rectW) : 1;
+  for (const h of list) {
+    const rad = Math.max(h.r || 24, 22) * k;
+    if (Math.hypot(mx - h.x, my - h.y) <= rad) return h;
+  }
+  return null;
+}
+export function hitPlanDimension(canvas, mx, my) { return hitDimAt(canvas, mx, my); } // S685 (test)
 
 export function initPlan(canvas, onChange) {
   if (planCanvases.indexOf(canvas) < 0) planCanvases.push(canvas);
@@ -852,6 +882,39 @@ export function initPlan(canvas, onChange) {
     if (e.shiftKey || diff <= (7 * Math.PI / 180)) ang = near;
     return [Math.round(last[0] + Math.cos(ang) * len), Math.round(last[1] + Math.sin(ang) * len)];
   };
+  // S687: wstawianie otworu z menu + Dodaj (drzwi/okno/okno dachowe) — klik na ścianie (lub w planie dla dachowego).
+  const placeOpeningAt = (e) => {
+    const v = view(canvas);
+    const p = rawWorld(e);
+    const room = store.room || {};
+    const w = Math.max(600, Number(room.width) || 3000), d = Math.max(600, Number(room.depth) || 4000);
+    const kind = planOpeningKind;
+    store.pushUndo(i18n.t('opening.undoAdd'));
+    let op = null;
+    if (kind === 'roof') {
+      const pos = Math.max(0.1, Math.min(0.9, 0.5 + p[0] / w));
+      op = store.addOpening('roof', 'roof', Math.round(pos * 1000) / 1000);
+    } else {
+      const wv = hitWallAt(p[0], p[1], { walls: store.planWalls, room: store.room, wallT: render.WALL_T, scale: v.s, marginPx: 26 });
+      let side = (wv && wv.kind === 'roomWall') ? wv.side : null;
+      if (!side) {
+        const cands = [['back', Math.abs(p[1] + d / 2)], ['front', Math.abs(p[1] - d / 2)], ['left', Math.abs(p[0] + w / 2)], ['right', Math.abs(p[0] - w / 2)]];
+        cands.sort((a, b2) => a[1] - b2[1]);
+        side = cands[0][0];
+      }
+      const L = (side === 'back' || side === 'front') ? w : d;
+      const along = (side === 'back' || side === 'front') ? p[0] + w / 2 : p[1] + d / 2;
+      const margin = Math.min(0.45, (kind === 'door' ? 500 : 400) / Math.max(1, L));
+      const pos = Math.max(margin, Math.min(1 - margin, along / Math.max(1, L)));
+      if (kind === 'window') op = store.addOpening('window', side, Math.round(pos * 10000) / 10000, 0, { winType: windowTypes.DEFAULT_WINDOW_TYPE });
+      else op = store.addOpening('door', side, Math.round(pos * 10000) / 10000);
+    }
+    if (!op) return;
+    setPlanTool('select');
+    selectPlanOpening(op.id);
+    if (onChange) onChange();
+    redrawAll();
+  };
   const handleDown = (e) => {
     activeCanvas = canvas;
     if (bgCalib && e.button === 0) {
@@ -897,6 +960,11 @@ export function initPlan(canvas, onChange) {
       if (e.preventDefault) e.preventDefault();
       return;
     }
+    if (planTool === 'opening' && e.button === 0) {
+      placeOpeningAt(e);
+      if (e.preventDefault) e.preventDefault();
+      return;
+    }
     if (planTool === 'wall') {
       if (e.button !== 0) return;
       installWallKeys();
@@ -929,6 +997,12 @@ export function initPlan(canvas, onChange) {
     }
     if (e.button === 0 && planTool === 'select') {
       const [mx, my] = toCanvas(e);
+      const dimHit = hitDimAt(canvas, mx, my); // S685: klik w cyfrę wymiaru pomieszczenia
+      if (dimHit) {
+        if (planDimEditCb) planDimEditCb({ axis: dimHit.axis, value: dimHit.value, canvas, clientX: e.clientX, clientY: e.clientY });
+        if (e.preventDefault) e.preventDefault();
+        return;
+      }
       const op = hit(mx, my);
       if (op) {
         startOpeningDrag(e, op);
@@ -1047,6 +1121,7 @@ export function initPlan(canvas, onChange) {
       return;
     }
     // S147: hover — kursor i delikatne podświetlenie ściany pod kursorem w trybie Zaznacz.
+    if (planTool === 'opening') { if (canvas.style) canvas.style.cursor = 'crosshair'; return; } // S687
     if (planTool !== 'select' || pan || drag || bgDrag || wallDrag) return;
     const [mx, my] = toCanvas(e);
     let cursor = '';
@@ -1142,6 +1217,7 @@ export function initPlan(canvas, onChange) {
     let startPan = false;
     if (planTool === 'select' && !bgCalib) {
       startPan = !hit(mx, my);
+      if (startPan && hitDimAt(canvas, mx, my)) startPan = false; // S685: tap w cyfrę wymiaru edytuje zamiast przesuwać plan
       if (startPan) {
         const curSel = getSelectedWall();
         if (curSel && curSel.kind === 'planWall') {

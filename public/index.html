@@ -3,26 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Stolarz — darmowy projektant mebli 3D: kuchnie, szafy, komody</title>
-<meta name="description" content="Zaprojektuj kuchnię lub mebel na wymiar w przeglądarce: wizualizacja 3D, lista części, rozkrój płyt, wycena i instrukcja montażu. Za darmo, bez rejestracji.">
+<title>Stolarz — projektant mebli 3D online za darmo: kuchnie, szafki</title>
+<meta name="description" content="Zaprojektuj kuchnię, szafkę pod skos lub do wnęki w 3D — za darmo, bez rejestracji. 50 szablonów, AI mebel, import CSV/DXF, lista części i rozkrój płyt.">
+<meta name="keywords" content="projektant mebli 3D, projektant mebli online za darmo, kuchnia na wymiar, szafka pod skos, szafka do wnęki, kuchnia na wymiar w bloku, szafki na wymiar, rozkrój płyt, lista części, import listy cięcia CSV, CutList, OptiCut, OpenCutList, import DXF, 50 szablonów mebli, AI mebel, Linia Wyciągnij push pull">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://stolarz.app/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.json">
+<!-- S527: modulepreload najcięższych modułów startowych — pobierane równolegle zamiast kaskady importów (tylko podpowiedź, normalny tryb bez zmian) -->
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="vendor/three/three.module.js">
+<link rel="modulepreload" href="js/scene.js">
+<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/i18n.js">
+<link rel="modulepreload" href="js/templates.js">
+<link rel="modulepreload" href="js/materials.js">
+<link rel="modulepreload" href="js/bom.js">
+<link rel="modulepreload" href="js/rooms-data.js">
+<link rel="modulepreload" href="js/interaction.js">
+<link rel="modulepreload" href="js/decorations.js">
+<link rel="modulepreload" href="js/cabinet.js">
+<link rel="modulepreload" href="js/wardrobe.js">
+<link rel="modulepreload" href="js/kitchen.js">
 <meta name="theme-color" content="#1e1f24">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Stolarz">
 <meta property="og:locale" content="pl_PL">
-<meta property="og:title" content="Stolarz — darmowy projektant mebli 3D: kuchnie, szafy, komody">
-<meta property="og:description" content="Zaprojektuj kuchnię lub mebel na wymiar w przeglądarce: wizualizacja 3D, lista części, rozkrój płyt, wycena i instrukcja montażu. Za darmo, bez rejestracji.">
+<meta property="og:title" content="Stolarz — projektant mebli 3D online za darmo: kuchnie, szafki">
+<meta property="og:description" content="Zaprojektuj kuchnię, szafkę pod skos lub do wnęki w 3D — za darmo, bez rejestracji. 50 szablonów, AI mebel, import CSV/DXF, lista części i rozkrój płyt.">
 <meta property="og:url" content="https://stolarz.app/">
 <meta property="og:image" content="https://stolarz.app/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Stolarz — darmowy projektant mebli 3D: wizualizacja kuchni na wymiar">
+<meta property="og:image:alt" content="Stolarz — darmowy projektant mebli 3D online: wizualizacja kuchni na wymiar">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Stolarz — darmowy projektant mebli 3D: kuchnie, szafy, komody">
-<meta name="twitter:description" content="Zaprojektuj kuchnię lub mebel na wymiar w przeglądarce: 3D, lista części, rozkrój płyt, wycena i instrukcja montażu. Za darmo, bez rejestracji.">
+<meta name="twitter:title" content="Stolarz — projektant mebli 3D online za darmo: kuchnie, szafki">
+<meta name="twitter:description" content="Zaprojektuj kuchnię, szafkę pod skos lub do wnęki w 3D — za darmo, bez rejestracji. 50 szablonów, AI mebel, import CSV/DXF, lista części i rozkrój płyt.">
 <meta name="twitter:image" content="https://stolarz.app/og-image.png">
 <script type="application/ld+json">
 {
@@ -33,7 +49,7 @@
       "@id": "https://stolarz.app/#app",
       "name": "Stolarz",
       "url": "https://stolarz.app/",
-      "description": "Darmowy projektant mebli na wymiar w przeglądarce: kuchnie, szafy przesuwne, komody. Wizualizacja 3D, lista części, rozkrój płyt, eksport DXF/CNC, wycena i instrukcja montażu.",
+      "description": "Darmowy projektant mebli na wymiar w przeglądarce: kuchnie, szafy przesuwne, komody. Wizualizacja 3D, 50 szablonów, AI mebel (także bez klucza), import listy cięcia CSV/TSV i DXF 2D, lista części, rozkrój płyt, eksport DXF/CNC, wycena i instrukcja montażu z wierceniami.",
       "applicationCategory": "DesignApplication",
       "operatingSystem": "Web",
       "browserRequirements": "Wymaga przeglądarki z JavaScript i WebGL",
@@ -47,12 +63,21 @@
       "featureList": [
         "Kreator kuchni 3D",
         "Kreator szafy przesuwnej",
+        "Szafka pod skos",
+        "Zabudowa wnęki",
+        "Kuchnia na wymiar w bloku",
+        "50 szablonów mebli",
+        "AI mebel (opis lub formularz bez klucza)",
+        "Import listy cięcia CSV/TSV (CutList, OptiCut, OpenCutList)",
+        "Import DXF 2D → płyty",
+        "Linia, auto-twarz i Wyciągnij (push/pull)",
         "Lista części (BOM)",
         "Rozkrój płyt",
         "Eksport DXF/CNC",
         "Podgląd VR/AR",
-        "Instrukcja montażu",
-        "Wycena i oferta"
+        "Instrukcja montażu z wierceniami",
+        "Wycena i oferta",
+        "Darmowe bez rejestracji"
       ],
       "creator": {
         "@id": "https://stolarz.app/#organization"
@@ -64,6 +89,108 @@
       "name": "Stolarz",
       "url": "https://stolarz.app/",
       "logo": "https://stolarz.app/icons/app-512.png"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://stolarz.app/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Czy Stolarz jest darmowy?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. Stolarz jest darmowy i nie wymaga rejestracji ani instalacji. Działa w przeglądarce na komputerze, tablecie i telefonie."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Ile kosztuje kuchnia na wymiar?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Typowa zabudowa kuchni o długości 4–6 mb kosztuje w Polsce zwykle 12–35 tys. zł, czyli około 1–6 tys. zł za metr bieżący — w zależności od frontów, blatu, okuć i sprzętu AGD. W Stolarzu policzysz koszt materiałów dla własnego projektu."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy mogę sam zamówić cięcie płyt?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. Stolarz generuje listę części (BOM) i rozkrój płyt z formatkami oraz eksport DXF/CNC. Z takim zestawieniem zamówisz cięcie i oklejanie w tartaku lub hurtowni płyt — usługa cięcia to zwykle 1–9 zł za metr bieżący, a wiercenie 2–7 zł za otwór."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy Stolarz działa na telefonie?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. To aplikacja przeglądarkowa (PWA), która działa na komputerze, tablecie i telefonie. Po dodaniu do ekranu głównego możesz korzystać z niej jak z aplikacji."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy zaprojektuję szafkę pod skos?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. W Stolarzu ustawisz wysokość i kąt skosu pomieszczenia, a program sprawdzi, czy szafka mieści się pod skosem, i ostrzeże o kolizjach. Gotowy projekt zamienisz na listę części i rozkrój płyt."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy Stolarz sprawdzi, czy mebel zmieści się we wnęce?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. Wpisujesz wymiary pomieszczenia i wnęki co do milimetra, a Stolarz sprawdza kolizje i generuje listę części dopasowaną do Twoich wymiarów."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy muszę umieć rysować, żeby zaprojektować mebel?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Nie. Możesz zacząć od gotowego szablonu lub przykładu (kuchnia, szafa, szafka) i zmieniać wymiary, materiały oraz okucia."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy mogę zaimportować listę cięcia z CutList, OptiCut lub OpenCutList?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. Wczytasz plik CSV lub TSV z listą cięcia — Stolarz rozpoznaje nagłówki polskie, angielskie i hiszpańskie, ilości, materiał, słój i oklejanie krawędzi (canto_*/okleina_*/edge_*). Z wierszy powstaje grupa „Import listy cięcia” z płytami gotowymi do rozkroju."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy zaimportuję płyty z pliku DXF 2D?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. Import DXF 2D tworzy płyty z zamkniętych polilinii (LWPOLYLINE, POLYLINE) i prostokątów z czterech linii, a teksty w rysunku stają się nazwami płyt. Jednostki są przeliczane na milimetry według $INSUNITS, a koła, łuki i splajny są pomijane."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy mogę narysować własny kształt i wyciągnąć go w płytę?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. Narzędzie Linia (L) rysuje krawędzie z przyciąganiem do osi i punktów, z zamkniętej pętli automatycznie powstaje twarz, a Wyciągnij (P, push/pull) zamienia ją w płytę o podanej grubości. Krawędzie i płyty można później zaznaczać, przesuwać i usuwać."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Czy AI mebel działa bez klucza API?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tak. Bez klucza użyjesz formularza (typ mebla, szerokość, wysokość, głębokość, półki, drzwi, szuflady, cokół) — ten sam silnik zbuduje mebel z płyt bez internetu. Z kluczem API możesz dodatkowo opisać mebel słowami, a AI wypełni brief."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Ile szablonów mebli ma Stolarz?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "50 szablonów: kuchnie, szafy, komody, regały, biurka, stoły, łóżka i meble pod schody. Każdy szablon można zmieniać parametrami, a projekt dostaje listę części, rozkrój i instrukcję składania z wierceniami."
+          }
+        }
+      ]
     }
   ]
 }
@@ -98,6 +225,80 @@
   setTimeout(function () { try { window.__hideSplash(); } catch (e) {} }, 15000);
 })();
 </script>
+<script>
+// S428: globalny straznik startu — widoczny komunikat + "Zgloś uwagę" zamiast cichej smierci modulu app.js.
+(function () {
+  window.__stolarzBooted = false;
+  function isEn() { try { return localStorage.getItem('stolarz_lang') === 'en'; } catch (e) { return false; } }
+  function ensureVisible() {
+    if (document.getElementById('boot-error')) return;
+    try { if (window.__hideSplash) window.__hideSplash(); var sp = document.getElementById('splash'); if (sp && sp.style) sp.style.display = 'none'; } catch (e) {}
+    var wrap = document.createElement('div');
+    wrap.id = 'boot-error';
+    wrap.setAttribute('role', 'alert');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(18,19,22,.96);display:flex;align-items:center;justify-content:center;padding:20px;font:15px/1.5 system-ui,Segoe UI,Roboto,sans-serif;color:#e8e9ec;';
+    var box = document.createElement('div');
+    box.style.cssText = 'max-width:560px;width:100%;background:#24262d;border:2px solid #e0a33b;border-radius:14px;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.55);text-align:center;';
+    var h = document.createElement('div');
+    h.style.cssText = 'font-size:19px;font-weight:800;margin-bottom:8px;color:#fff;';
+    h.textContent = isEn() ? 'The editor could not start — reload the page / report an issue' : 'Nie udało się uruchomić edytora — odśwież stronę / zgłoś uwagę';
+    var note = document.createElement('div');
+    note.style.cssText = 'opacity:.8;font-size:13px;margin-bottom:14px;';
+    note.textContent = isEn() ? 'Your project draft is saved locally. Reload the page; if the problem returns, report it.' : 'Szkic projektu jest zapisany lokalnie. Odśwież stronę; jeśli błąd wróci, zgłoś uwagę.';
+    var btns = document.createElement('div');
+    btns.style.cssText = 'display:flex;gap:10px;justify-content:center;flex-wrap:wrap;';
+    var reload = document.createElement('button');
+    reload.type = 'button'; reload.id = 'boot-error-reload';
+    reload.style.cssText = 'min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid #4a4d59;background:#2f323b;color:#fff;font:700 14px system-ui,sans-serif;cursor:pointer;';
+    reload.textContent = isEn() ? 'Reload page' : 'Odśwież stronę';
+    reload.addEventListener('click', function () { try { window.location.reload(); } catch (e) {} });
+    var report = document.createElement('button');
+    report.type = 'button'; report.id = 'boot-error-report';
+    report.style.cssText = 'min-height:44px;padding:10px 16px;border-radius:10px;border:0;background:#e0a33b;color:#1e1f24;font:700 14px system-ui,sans-serif;cursor:pointer;';
+    report.textContent = isEn() ? 'Report an issue' : 'Zgłoś uwagę';
+    report.addEventListener('click', openFeedback);
+    btns.appendChild(reload); btns.appendChild(report);
+    box.appendChild(h); box.appendChild(note); box.appendChild(btns);
+    wrap.appendChild(box);
+    (document.body || document.documentElement).appendChild(wrap);
+  }
+  var fbBusy = false;
+  function openFeedback() {
+    if (fbBusy) return;
+    function openState(st) {
+      if (st && typeof st.open === 'function') { try { st.open(); return true; } catch (e) {} }
+      return false;
+    }
+    if (openState(window.__s256Feedback)) return;
+    var existing = document.getElementById('btn-feedback');
+    if (existing && typeof existing.click === 'function') { try { existing.click(); return; } catch (e) {} }
+    if (fbBusy) return;
+    fbBusy = true;
+    import('./js/feedback.js').then(function (m) {
+      return m.initFeedback().then(function (st) {
+        if (openState(st)) return st;
+        return m.initFeedback({ probe: false }).then(function (st2) { openState(st2); return st2; });
+      });
+    }).catch(function () {}).then(function () { fbBusy = false; });
+  }
+  window.__showEditorBootError = function (err) {
+    try { if (window.console && window.console.error) window.console.error('[stolarz boot]', err); } catch (e) {}
+    ensureVisible();
+  };
+  window.addEventListener('error', function (ev) {
+    if (window.__stolarzBooted) return;
+    var msg = ev && (ev.error || ev.message);
+    var tgt = ev && ev.target;
+    if (!msg && tgt && tgt.tagName === 'SCRIPT' && String(tgt.src || '').indexOf('app.js') >= 0) msg = 'app.js load error';
+    if (!msg) return;
+    window.__showEditorBootError(ev && (ev.error || ev.message || ev));
+  }, true);
+  window.addEventListener('unhandledrejection', function (ev) {
+    if (window.__stolarzBooted) return;
+    window.__showEditorBootError(ev && (ev.reason || 'unhandledrejection'));
+  });
+})();
+</script>
 <style id="seo-style">
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 #site-footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 2px 16px; flex-wrap: wrap; padding: 5px 12px; background: #17181c; border-top: 1px solid var(--border, #3a3d47); color: #9aa0ad; font-size: 11px; line-height: 1.4; }
@@ -106,6 +307,19 @@
 #site-footer a:hover { text-decoration: underline; }
 body.cinema #site-footer { display: none; }
 @media (max-width: 640px) { #site-footer { font-size: 10px; gap: 0 10px; padding: 4px 8px; } #site-footer nav { gap: 10px; } }
+#seo-content { flex: 0 0 auto; max-height: 38vh; overflow-y: auto; padding: 16px 20px 18px; background: #17181c; border-top: 1px solid var(--border, #3a3d47); color: #c8ccd4; font-size: 13px; line-height: 1.55; }
+#seo-content h2 { margin: 0 0 6px; font-size: 17px; color: var(--text, #e8e9ec); }
+#seo-content h3 { margin: 12px 0 4px; font-size: 14px; color: var(--text, #e8e9ec); }
+#seo-content p { margin: 0 0 8px; max-width: 900px; }
+#seo-content a { color: #e0a33b; text-decoration: none; }
+#seo-content a:hover { text-decoration: underline; }
+#seo-content .seo-faq { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 2px 18px; margin-top: 4px; }
+#seo-content details { border-top: 1px solid #2a2d34; padding: 5px 0; }
+#seo-content summary { cursor: pointer; color: #e8e9ec; font-weight: 600; }
+#seo-content details p { margin: 4px 0 2px; color: #9aa0ad; }
+body.app-mode #seo-content { display: none !important; }
+body.cinema #seo-content { display: none; }
+@media (max-width: 640px) { #seo-content { max-height: 30vh; padding: 12px 12px 14px; font-size: 12px; } }
 </style>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
@@ -128,15 +342,18 @@ body.cinema #site-footer { display: none; }
   <div class="splash-sub" data-i18n="splash.loading">Wczytywanie komponentów…</div>
   <div class="splash-spinner" aria-hidden="true"></div>
 </div>
-<h1 class="sr-only">Stolarz — darmowy projektant mebli 3D: kuchnie, szafy i komody na wymiar</h1>
+<h1 class="sr-only">Stolarz — darmowy projektant mebli 3D online: kuchnie, szafki pod skos i do wnęki</h1>
 <noscript>
   <style>body { display: block; height: auto; min-height: 100vh; overflow: auto; } #topbar, #layout, #cmd-bar, #splash, #site-footer, .overlay, #ctx-menu, #coach, #learn-panel, #toast { display: none !important; }</style>
   <main id="seo-noscript" style="max-width:760px;margin:0 auto;padding:32px 20px;color:#e8e9ec;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;line-height:1.55">
     <h2>Stolarz — darmowy projektant mebli 3D w przeglądarce</h2>
-    <p>Stolarz to darmowy kreator mebli na wymiar działający w przeglądarce: zaprojektujesz kuchnię, szafę przesuwną, komodę lub regał, a program policzy części, rozkrój płyt, okucia i koszt materiałów. Nie wymaga rejestracji ani instalacji.</p>
+    <p>Stolarz to darmowy kreator mebli na wymiar działający w przeglądarce: zaprojektujesz kuchnię, szafę przesuwną, komodę lub regał, a program policzy części, rozkrój płyt, okucia i koszt materiałów. Nie wymaga rejestracji ani instalacji. Masz 50 szablonów, AI mebel (także bez klucza API), import listy cięcia CSV/TSV (CutList, OptiCut, OpenCutList), import DXF 2D → płyty, narzędzia Linia i Wyciągnij (push/pull) oraz instrukcję składania z wierceniami.</p>
     <ul>
       <li><a href="kuchnia-na-wymiar.html">Kuchnia na wymiar — projektant 3D</a></li>
+      <li><a href="kuchnia-na-wymiar-w-bloku.html">Kuchnia na wymiar w bloku — jak zmierzyć i zaprojektować</a></li>
       <li><a href="szafa-przesuwna.html">Szafa przesuwna na wymiar — projektant 3D</a></li>
+      <li><a href="szafka-pod-skos.html">Szafka pod skos — projekt na poddasze</a></li>
+      <li><a href="szafka-do-wneki.html">Szafka do wnęki — wymiary i projekt</a></li>
       <li><a href="rozkroj-plyt.html">Rozkrój płyt i lista części</a></li>
     </ul>
     <p>Pełny projektant (widok 3D, edycja, eksport DXF/CNC, wydruk instrukcji montażu) wymaga włączonego JavaScriptu i WebGL. <a href="./" style="color:#e0a33b">Otwórz projektanta Stolarz</a>.</p>
@@ -170,30 +387,42 @@ body.cinema #site-footer { display: none; }
       <div class="fm-view fm-view-root" data-fm-view="root">
         <button class="fm-group-btn" type="button" data-fm-group="project" data-icon="📁" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.project">Projekt</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <hr class="file-sep fm-root-sep">
-        <button class="fm-group-btn" type="button" data-fm-group="examples" data-icon="🏠" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.examples">Przykłady</span><span class="fm-chevron" aria-hidden="true">›</span></button>
+        <button class="fm-group-btn" type="button" id="btn-examples-menu" data-icon="🏠" role="menuitem"><span data-i18n="menu.root.examples">Przykłady</span></button>
         <hr class="file-sep fm-root-sep">
         <button class="fm-group-btn" type="button" data-fm-group="export" data-icon="📤" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.export">Eksport</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <hr class="file-sep fm-root-sep">
-        <button class="fm-group-btn" type="button" data-fm-group="workshop" data-icon="🛠️" role="menuitem" aria-haspopup="false"><span data-i18n="menu.root.workshop">Warsztat</span></button>
+        <button class="fm-group-btn" type="button" id="btn-workshop-root" data-icon="🛠️" role="menuitem"><span data-i18n="menu.root.workshop">Warsztat</span></button>
         <hr class="file-sep fm-root-sep">
         <button class="fm-group-btn" type="button" data-fm-group="help" data-icon="❓" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.help">Pomoc</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <hr class="file-sep fm-root-sep">
         <button class="fm-group-btn" type="button" data-fm-group="account" data-icon="👤" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.account">Konto</span><span class="fm-chevron" aria-hidden="true">›</span></button>
-        <hr class="file-sep fm-root-sep">
-        <button class="fm-group-btn" type="button" data-fm-group="ai" data-icon="✨" role="menuitem" aria-haspopup="true" aria-expanded="false"><span data-i18n="menu.root.ai">✨ AI</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <div class="file-menu-exp" data-i18n="menu.experimental">⚠️ Wersja eksperymentalna — w trakcie rozwoju, funkcje mogą się zmieniać.</div>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="project" role="group" aria-label="Projekt">
         <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
         <div class="file-menu-label" data-i18n="menu.project">Projekt</div>
+        <div id="save-status" class="save-status" role="status" aria-live="polite" data-i18n="save.none">Jeszcze nie zapisano lokalnie</div>
         <div class="file-menu-group" data-menu-group="project">
           <button id="btn-new" data-icon="📄" data-i18n="btn.new">Nowy</button>
           <button id="btn-open" data-icon="📂" data-i18n="btn.open">Otwórz</button>
           <button id="btn-save" data-icon="💾" data-i18n="btn.save">Zapisz</button>
+          <button id="btn-save-copy" data-icon="🗂️" data-i18n="btn.saveCopy">Zapisz kopię</button>
           <button id="btn-restore-draft" data-icon="♻️" class="hidden" data-i18n="btn.restoreDraft">Przywróć szkic</button>
-          <button id="btn-draft-history" data-icon="🕘" class="hidden" data-i18n="btn.draftHistory">Historia szkiców…</button>
+          <details class="fm-more" id="project-more"><summary data-i18n="menu.more">Więcej</summary>
+            <div class="file-menu-group" data-menu-group="project-more">
+              <button id="btn-draft-history" data-icon="🕘" class="hidden" data-i18n="btn.draftHistory">Historia szkiców…</button>
+            </div>
+          </details>
           <button id="btn-version" data-icon="🏷️" data-i18n="ver.menu">🏷️ Wersja i zatwierdzenie</button>
           <button id="btn-readonly-link" data-icon="🔗" data-i18n="readonly.menu">🔗 Link podglądu (read-only)</button>
+          <hr class="file-sep">
+          <div class="file-menu-label" data-i18n="menu.root.ai">✨ AI</div>
+          <div class="file-menu-group" data-menu-group="ai" id="project-ai-group">
+            <!-- S689: dawna grupa AI z root menu przeniesiona na koniec podmenu Projekt (te same idki i handlery) -->
+            <button id="btn-ai-toggle" class="fm-ai-toggle hidden" data-icon="🤖" type="button" role="menuitemcheckbox" aria-checked="false"><span data-i18n="ai.menu">Asystent AI (eksperymentalny)</span><span class="fm-ai-check" aria-hidden="true">✓</span></button>
+            <button id="btn-ai-designer" data-icon="✨" type="button" role="menuitem" data-i18n="ad.menu">✨ Zaprojektuj wnętrze (AI)</button>
+            <button id="btn-photo-quote" data-icon="📷" class="fm-pq-toggle hidden" type="button" role="menuitem"><span data-i18n="pq.menu">📷 Szacunek ze zdjęcia (eksperymentalne)</span></button>
+          </div>
         </div>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="export" role="group" aria-label="Eksport">
@@ -205,28 +434,10 @@ body.cinema #site-footer { display: none; }
           <button id="btn-gltf" data-icon="🧊" data-i18n="photo.glb">GLB/GLTF (PBR)</button>
         <button id="btn-obj" data-icon="🧱" data-i18n="btn.obj">Eksport OBJ</button>
           <button id="btn-render" data-icon="🖼️" data-i18n="photo.render">Render Blender (PNG)</button>
-          <label class="file-item" id="file-import-label" data-icon="⬆️"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
-        </div>
-      </div>
-      <div class="fm-view fm-view-sub hidden" data-fm-view="workshop" role="group" aria-label="Warsztat">
-        <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
-        <div class="file-menu-label" data-i18n="menu.root.workshop">Warsztat</div>
-        <div class="file-menu-group" data-menu-group="workshop">
-          <button id="btn-workshop" data-icon="🛠️" data-i18n="ws.open">🛠️ Warsztat (wszystko)</button>
-          <button id="btn-elevations" data-icon="📋" data-i18n="elv.open">📋 Elewacje ścian (na płasko)</button>
-          <button id="btn-order-quote" data-icon="📨" class="hidden" data-i18n="order.menu">📨 Zamów wycenę</button>
-          <!-- S269: stare przyciski zostaja ukryte jako wyzwalacze (te same handlery, brak duplikacji logiki; testy klikaja #btn-bom itd.) -->
-          <div class="ws-legacy hidden" aria-hidden="true">
-            <button id="btn-bom" data-icon="📃" data-i18n="btn.bom">Lista części</button>
-            <button id="btn-quote-menu" data-icon="🧾" data-i18n="quote.btn">🧾 Wycena projektu</button>
-            <button id="btn-cut-menu" data-icon="📐" data-i18n="btn.cutMenu">📐 Rozkrój</button>
-            <button id="btn-assembly-menu" data-icon="🧩" data-i18n="btn.assemblyMenu">🧩 Instrukcja składania</button>
-            <button id="btn-shop" data-icon="🛒" data-i18n="shop.btn">🛒 Lista zakupów</button>
-            <button id="btn-drc" data-icon="✅" data-i18n="btn.drc">Kontrola</button>
-            <button id="btn-price-list-menu" data-icon="💰" data-i18n="prices.title">💰 Cennik warsztatu</button>
-            <button id="btn-measure-menu" data-icon="📏" data-i18n="meas.menu">📏 Karta pomiaru</button>
-            <button id="btn-package-menu" data-icon="📦" data-i18n="pkg.menu">📦 Paczka produkcyjna (ZIP)</button>
-          </div>
+          <label class="file-item ah-dup" id="file-import-label" data-icon="⬆️"><span data-i18n="btn.import">Wgraj</span><input id="file-import" type="file" accept=".json,application/json"></label>
+          <label class="file-item" id="file-import-cutlist-label" data-icon="📋"><span data-i18n="btn.importCutlist">Import listy cięcia (CSV)</span><input id="file-import-cutlist" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+          <label class="file-item" id="file-import-dxf-panels-label" data-icon="📐"><span data-i18n="btn.importDxfPanels">Import DXF płyt (2D)</span><input id="file-import-dxf-panels" type="file" accept=".dxf"></label>
+          <label class="file-item" id="file-import-model-label" data-icon="🧊"><span data-i18n="modelImport.menu">Import modelu 3D (OBJ/FBX/GLB/GLTF)</span><input id="file-import-model" type="file" accept=".obj,.mtl,.fbx,.glb,.gltf,.bin" multiple></label>
         </div>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="help" role="group" aria-label="Pomoc">
@@ -237,30 +448,6 @@ body.cinema #site-footer { display: none; }
           <!-- S269/S293: Linia komend zostaje w Pomocy; Elewacje i Zamow wycene -> Warsztat -->
           <button id="btn-cmd" data-icon="⌨️" data-i18n="cmd.toggle">Linia komend</button>
           <button id="btn-help" data-icon="❓" data-i18n="btn.help">Pomoc</button>
-        </div>
-      </div>
-      <div class="fm-view fm-view-sub hidden" data-fm-view="examples" role="group" aria-label="Przykłady">
-        <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
-        <div id="share-menu-section" class="hidden">
-          <div class="file-menu-label" data-i18n="menu.share.title">Prezentacje (HDRI)</div>
-          <div class="file-menu-group" data-menu-group="share" id="share-menu-group"></div>
-          <hr class="file-sep">
-        </div>
-        <div class="file-menu-label" data-i18n="menu.root.examples">Przykłady</div>
-        <div class="file-menu-group" data-menu-group="examples" id="examples-menu-group"></div>
-        <hr class="file-sep">
-        <div class="file-menu-group" data-menu-group="examples-all">
-          <button id="btn-demo-link" data-icon="🔗" data-i18n="demo.copy">Kopiuj link do demo</button>
-          <button id="btn-room-presets" data-icon="🏠" data-i18n="menu.examples.all">Wszystkie przykłady…</button>
-        </div>
-      </div>
-      <div class="fm-view fm-view-sub hidden" data-fm-view="ai" role="group" aria-label="AI">
-        <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
-        <div class="file-menu-label" data-i18n="menu.root.ai">✨ AI</div>
-        <div class="file-menu-group" data-menu-group="ai">
-        <button id="btn-ai-toggle" class="fm-ai-toggle" data-icon="🤖" type="button" role="menuitemcheckbox" aria-checked="false"><span data-i18n="ai.menu">Asystent AI (eksperymentalny)</span><span class="fm-ai-check" aria-hidden="true">✓</span></button>
-          <button id="btn-ai-designer" data-icon="✨" type="button" role="menuitem" data-i18n="ad.menu">✨ Zaprojektuj wnętrze (AI)</button>
-          <button id="btn-photo-quote" data-icon="📷" class="fm-pq-toggle" type="button" role="menuitem"><span data-i18n="pq.menu">📷 Wycena ze zdjęcia (eksperymentalne)</span></button>
         </div>
       </div>
       <div class="fm-view fm-view-sub hidden" data-fm-view="account" role="group" aria-label="Konto">
@@ -293,9 +480,25 @@ body.cinema #site-footer { display: none; }
       <div id="tool-menu" class="file-menu-items hidden" role="menu">
         <button id="tool-move" class="tool-item active" role="menuitem" data-i18n-title="tool.move" title="Przesuń (V)"><span class="menu-main">✥ <span data-i18n="tool.move">Przesuń</span></span><span class="menu-sub" data-i18n="tool.desc.move">przesuwanie zaznaczenia (V)</span></button>
         <button id="tool-resize" class="tool-item" role="menuitem" data-i18n-title="tool.resize" title="Rozciągnij (X)"><span class="menu-main">⇔ <span data-i18n="tool.resize">Rozciągnij</span></span><span class="menu-sub" data-i18n="tool.desc.resize">zmiana wymiarów (X)</span></button>
-        <button id="tool-pencil" class="tool-item" role="menuitem" data-i18n-title="tool.pencil" title="Ołówek (P)"><span class="menu-main">✏️ <span data-i18n="tool.pencil">Ołówek</span></span><span class="menu-sub" data-i18n="tool.desc.pencil">narysuj płytę na powierzchni (P)</span></button>
+        <button id="tool-rotate" class="tool-item" role="menuitem" data-i18n-title="tool.rotate" title="Obróć (R)"><span class="menu-main">🔄 <span data-i18n="tool.rotate">Obróć</span></span><span class="menu-sub" data-i18n="tool.desc.rotate">obrót wokół osi (R)</span></button>
+        <button id="tool-pencil" class="tool-item" role="menuitem" data-i18n-title="tool.pencil" title="Ołówek (O)"><span class="menu-main">✏️ <span data-i18n="tool.pencil">Ołówek</span></span><span class="menu-sub" data-i18n="tool.desc.pencil">narysuj płytę na powierzchni (P)</span></button>
         <button id="tool-measure" class="tool-item" role="menuitem" data-i18n-title="tool.measure" title="Metr (M)"><span class="menu-main">📏 <span data-i18n="tool.measure">Metr</span></span><span class="menu-sub" data-i18n="tool.desc.measure">zmierz odległość (M)</span></button>
+        <button id="tool-guide" class="tool-item" role="menuitem" data-i18n-title="tool.guideTitle" title="Linia pomocnicza (G)"><span class="menu-main">📐 <span data-i18n="tool.guide">Linia pomocnicza</span></span><span class="menu-sub" data-i18n="tool.desc.guide">linia pomocnicza w odstępie od krawędzi (G)</span></button>
+        <button id="tool-offset" class="tool-item" role="menuitem" data-i18n-title="tool.offsetTitle" title="Offset (F)"><span class="menu-main">⤢ <span data-i18n="tool.offset">Offset</span></span><span class="menu-sub" data-i18n="tool.desc.offset">odsuń obrys płyty równolegle (F)</span></button>
+        <button id="tool-line" class="tool-item" role="menuitem" data-i18n-title="tool.lineTitle" title="Linia (L)"><span class="menu-main">╱ <span data-i18n="tool.line">Linia</span></span><span class="menu-sub" data-i18n="tool.lineDesc">krawędzie i twarze — jak w SketchUpie (L)</span></button>
+        <button id="tool-pushpull" class="tool-item" role="menuitem" data-i18n-title="tool.pushpullTitle" title="Wyciągnij (P)"><span class="menu-main">⬆ <span data-i18n="tool.pushpull">Wyciągnij</span></span><span class="menu-sub" data-i18n="tool.pushpullDesc">push/pull zaznaczonej twarzy w płytę (P)</span></button>
+<button id="tool-followme" class="tool-item" role="menuitem" data-i18n-title="tool.followmeTitle" title="Follow Me"><span class="menu-main">⟳ <span data-i18n="tool.followme">Follow Me</span></span><span class="menu-sub" data-i18n="tool.followmeDesc">wyciągnij zamknięty profil z linii wzdłuż prowadnicy lub prostych linii</span></button>
       </div>
+    </div>
+    <div class="tb-quick" id="tool-quick" role="group" aria-label="Narzędzia">
+      <button type="button" class="tb-quick-btn" id="toolq-move" data-tool="move" title="Przesuń (V)" data-i18n-title="tool.move"><span class="tb-ico">✥</span><span class="tb-label" data-i18n="tool.move">Przesuń</span></button>
+      <button type="button" class="tb-quick-btn" id="toolq-resize" data-tool="resize" title="Rozciągnij (X)" data-i18n-title="tool.resize"><span class="tb-ico">⇔</span><span class="tb-label" data-i18n="tool.resize">Rozciągnij</span></button>
+      <button type="button" class="tb-quick-btn" id="toolq-rotate" data-tool="rotate" title="Obróć (R)" data-i18n-title="tool.rotate"><span class="tb-ico">🔄</span><span class="tb-label" data-i18n="tool.rotate">Obróć</span></button>
+      <button type="button" class="tb-quick-btn" id="toolq-pencil" data-tool="pencil" title="Ołówek (O)" data-i18n-title="tool.pencil"><span class="tb-ico">✏️</span><span class="tb-label" data-i18n="tool.pencil">Ołówek</span></button>
+        <button type="button" class="tb-quick-btn" id="toolq-pushpull" data-tool="pushpull" title="Wyciągnij (P)" data-i18n-title="tool.pushpullTitle"><span class="tb-ico">⬆</span><span class="tb-label" data-i18n="tool.pushpull">Wyciągnij</span></button>
+      <button type="button" class="tb-quick-btn" id="toolq-guide" data-tool="guide" title="Linia pomocnicza (G)" data-i18n-title="tool.guideTitle"><span class="tb-ico">📐</span><span class="tb-label" data-i18n="tool.guide">Linia pomocnicza</span></button>
+        <button type="button" class="tb-quick-btn" id="toolq-line" data-tool="line" title="Linia (L)" data-i18n-title="tool.lineTitle"><span class="tb-ico">╱</span><span class="tb-label" data-i18n="tool.line">Linia</span></button>
+      <button type="button" class="tb-quick-btn" id="toolq-measure" data-tool="measure" title="Metr (M)" data-i18n-title="tool.measure"><span class="tb-ico">📏</span><span class="tb-label" data-i18n="tool.measure">Metr</span></button>
     </div>
     <div class="tb-menu">
       <button id="axis-lock" class="axis-btn" data-axis="free" title="Ruch po"><span class="tb-ico"><span id="axis-icon">✥</span><span class="tb-caret">▾</span></span><span id="axis-label" data-i18n="axis.free">Swobodnie</span></button>
@@ -315,7 +518,6 @@ body.cinema #site-footer { display: none; }
         <div class="file-menu-label" data-i18n="assist.label">Opcje</div>
         <button id="collision-label" class="tb-toggle on" data-i18n-title="collision.resist" title="Kolizje"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="collision.resist">Kolizje</span></button>
         <button id="snap-label" class="tb-toggle on" data-i18n-title="snap.enabled" title="Przyciąganie do krawędzi"><span class="tb-ico">☑</span><span class="tb-label" data-i18n="snap.short">Przyciąganie</span></button>
-        <button id="dims-label" class="tb-toggle" data-i18n-title="dims.hint" title="Wymiary mebli — w widokach izo, góra, przód, bok (tryb Ustawianie)"><span class="tb-ico">☐</span><span class="tb-label" data-i18n="dims.furniture">Wymiary mebli</span></button>
       </div>
     </div>
     <div class="tb-menu plan-file-menu" id="plan-file-wrap">
@@ -333,6 +535,14 @@ body.cinema #site-footer { display: none; }
       <button id="plan-opts-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Widok rzutu"><span class="tb-ico"><span id="plan-opts-icon">👁</span><span class="tb-caret">▾</span></span><span class="tb-label" data-i18n="plan.view">Widok</span></button>
       <div id="plan-opts-menu" class="file-menu-items hidden" role="menu">
         <div class="file-menu-label" data-i18n="plan.viewGroup">Widok rzutu</div>
+        <div class="plan-view-seg" role="group" aria-label="Widok rzutu: schemat lub render" data-i18n-aria-label="plan.viewAria">
+          <button id="plan-render-schema" type="button" class="plan-view-mode active" data-plan-view="schema" aria-pressed="true" data-i18n="plan.viewSchema">Schemat</button>
+          <button id="plan-render-top" type="button" class="plan-view-mode" data-plan-view="render" aria-pressed="false" data-i18n="plan.viewRender" data-i18n-title="plan.viewRenderHint" title="Renderowany widok z góry z 3D (podkład pod schemat)">Renderowany</button>
+        </div>
+        <label class="plan-render-mix-row" id="plan-render-mix-wrap" for="plan-render-mix">
+          <span data-i18n="plan.viewMix">Schemat na wierzchu</span>
+          <input type="range" id="plan-render-mix" min="0" max="100" step="5" value="55" aria-label="Krycie schematu" data-i18n-aria-label="plan.viewMix">
+        </label>
         <button id="plan-dims-toggle" class="active" role="menuitem" data-i18n="plan.dims">📏 Wymiary</button>
         <button id="plan-grid-toggle" class="active" role="menuitem" data-i18n="plan.grid">⊞ Siatka 1 m</button>
         <hr class="file-sep">
@@ -340,9 +550,19 @@ body.cinema #site-footer { display: none; }
         <button id="btn-plan-elev" role="menuitem"><span aria-hidden="true">📋</span> <span data-i18n="elv.open">Elewacje ścian (na płasko)</span></button>
       </div>
     </div>
+    <div class="tb-menu plan-add-menu" id="plan-add-wrap">
+      <button id="plan-add-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Dodaj element do rzutu" data-i18n-title="plan.addAria"><span class="tb-label" data-i18n="plan.add">+ Dodaj</span><span class="tb-caret">▾</span></button>
+      <div id="plan-add-menu" class="file-menu-items hidden" role="menu">
+        <div class="file-menu-label" data-i18n="plan.addGroup">Dodaj do rzutu</div>
+        <button id="plan-add-door" role="menuitem" data-plan-tool="opening" data-plan-kind="door" data-icon="🚪" data-i18n="plan.addDoor">Drzwi</button>
+        <button id="plan-add-window" role="menuitem" data-plan-tool="opening" data-plan-kind="window" data-icon="🪟" data-i18n="plan.addWindow">Okno</button>
+        <button id="plan-add-roof" role="menuitem" data-plan-tool="opening" data-plan-kind="roof" data-icon="🏠" data-i18n="plan.addRoof">Okno dachowe</button>
+        <button id="plan-add-wall" role="menuitem" data-plan-tool="wall" data-icon="🧱" data-i18n="plan.addWall">Ściana</button>
+      </div>
+    </div>
     <button id="view-rot-left" class="view-rot-btn" data-i18n-title="view.rotLeft" data-i18n-aria-label="view.rotLeftShort" title="Obróć widok w lewo o 15° (przytrzymaj, aby obracać dalej)" aria-label="Obróć widok w lewo">↺</button>
     <div class="tb-menu" id="view-wrap">
-      <button id="view-btn" title="Widok"><span class="tb-ico"><span id="view-icon">👁</span><span class="tb-caret">▾</span></span><span id="view-label" data-i18n="view.persp">Persp</span></button>
+      <button id="view-btn" title="Widok"><span class="tb-ico"><span id="view-icon">👁</span><span class="tb-caret">▾</span></span><span id="view-label" data-i18n="view.persp">Persp</span><span class="m-lbl" data-i18n="mo.view">Widok</span></button>
       <div id="view-select-menu" class="file-menu-items hidden">
         <button data-view="persp"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🎥</span><span data-i18n="view.persp">Persp</span></span><span class="menu-sub" data-i18n="view.desc.persp">widok perspektywiczny</span></button>
         <button data-view="iso"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🧊</span><span data-i18n="view.iso">Izo</span></span><span class="menu-sub" data-i18n="view.desc.iso">rzut izometryczny</span></button>
@@ -350,20 +570,17 @@ body.cinema #site-footer { display: none; }
         <button data-view="top"><span class="menu-main"><span class="menu-ico" aria-hidden="true">⬆️</span><span data-i18n="view.top">Góra</span></span><span class="menu-sub" data-i18n="view.desc.top">rzut z góry</span></button>
         <button data-view="front"><span class="menu-main"><span class="menu-ico" aria-hidden="true">➡️</span><span data-i18n="view.front">Przód</span></span><span class="menu-sub" data-i18n="view.desc.front">rzut z przodu</span></button>
         <button data-view="side"><span class="menu-main"><span class="menu-ico" aria-hidden="true">↔️</span><span data-i18n="view.side">Bok</span></span><span class="menu-sub" data-i18n="view.desc.side">rzut z boku</span></button>
-        <hr class="file-sep">
-        <button id="btn-xray" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">👁</span><span data-i18n="btn.xray">X-ray</span></span><span class="menu-sub" data-i18n="btn.xray.desc">półprzezroczyste płyty</span></button>
-        <button id="btn-edges" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">▦</span><span data-i18n="btn.edges">Krawędzie</span></span><span class="menu-sub" data-i18n="btn.edges.desc">podświetl krawędzie</span></button>
+        
       </div>
     </div>
     <div class="tb-menu" id="render-wrap">
-      <button id="render-btn" title="Tryb renderowania: Normalny, Szybki (bez świateł), HDRI, Foto, Ray tracing"><span class="tb-ico"><span id="render-icon">◐</span><span class="tb-caret">▾</span></span><span id="render-label" data-i18n="render.normal">Normalny</span></button>
+      <button id="render-btn" title="Tryb renderowania: Normalny, Szybki (bez świateł), Foto, Ray tracing"><span class="tb-ico"><span id="render-icon">◐</span><span class="tb-caret">▾</span></span><span id="render-label">Normalny</span><span class="m-lbl" data-i18n="mo.render">Render</span></button>
       <div id="render-menu" class="file-menu-items hidden">
         <button data-render="auto"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🪄</span><span data-i18n="render.auto">Auto</span></span><span class="menu-sub" data-i18n="render.desc.auto">automatyczny wybór trybu</span></button>
-        <button data-render="fast"><span class="menu-main"><span class="menu-ico" aria-hidden="true">⚡</span><span data-i18n="render.fast">Szybki (bez świateł)</span></span><span class="menu-sub" data-i18n="render.desc.fast">bez cieni, HDRI i lamp</span></button>
+        <button data-render="fast"><span class="menu-main"><span class="menu-ico" aria-hidden="true">⚡</span><span data-i18n="render.fast">Szybki (bez świateł)</span></span><span class="menu-sub" data-i18n="render.desc.fast">bez cieni, oświetlenia środowiskowego i lamp</span></button>
         <button data-render="normal"><span class="menu-main"><span class="menu-ico" aria-hidden="true">◐</span><span data-i18n="render.normal">Normalny</span></span><span class="menu-sub" data-i18n="render.desc.normal">szybki podgląd</span></button>
-        <button data-render="hdri"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🌅</span><span data-i18n="render.hdri">HDRI</span></span><span class="menu-sub" data-i18n="render.desc.hdri">czyste światło z mapy HDRI (bez lamp i cieni)</span></button>
         <button data-render="photo"><span class="menu-main"><span class="menu-ico" aria-hidden="true">📷</span><span data-i18n="render.photo">Foto</span></span><span class="menu-sub" data-i18n="render.desc.photo">pełne światło + SSAO + cienie</span></button>
-        <button id="render-ray-item" type="button" class="file-submenu-btn" aria-haspopup="true" aria-expanded="false"><span class="menu-main"><span class="menu-ico" aria-hidden="true">✨</span><span data-i18n="render.raytracing">Raytracing</span></span><span class="menu-sub" data-i18n="render.rayDesc">poziomy jakości</span><span class="fm-chevron" aria-hidden="true">›</span></button>
+        <button id="render-ray-item" type="button" aria-haspopup="true" aria-expanded="false"><span class="menu-main"><span class="menu-ico" aria-hidden="true">✨</span><span data-i18n="render.raytracing">Raytracing</span></span><span class="menu-sub" data-i18n="render.rayDesc">poziomy jakości</span><span class="fm-chevron" aria-hidden="true">›</span></button>
         <div id="render-ray-sub" class="render-submenu hidden" role="menu">
           <button data-render="ray-fast"><span class="menu-main"><span class="menu-ico" aria-hidden="true">⚡</span><span data-i18n="render.rayFast">szybki</span></span><span class="menu-sub" data-i18n="render.sub.sppd">1 spp + odszumianie</span></button>
           <button data-render="ray-smooth"><span class="menu-main"><span class="menu-ico" aria-hidden="true">✨</span><span data-i18n="render.raySmooth">wygładzony</span></span><span class="menu-sub" data-i18n="render.sub.spp3d">3 spp + odszumianie</span></button>
@@ -375,23 +592,48 @@ body.cinema #site-footer { display: none; }
         <hr class="file-sep">
         <button id="btn-bw" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">◐</span><span data-i18n="btn.bw">Czarno-biały</span></span><span class="menu-sub" data-i18n="btn.bw.desc">szkic techniczny — białe materiały, czarne krawędzie</span></button>
         <hr class="file-sep">
-        <div class="file-menu-label" data-i18n="quality.title">Jakość obrazu</div>
-        <button data-quality="auto" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🪄</span><span data-i18n="quality.auto">Auto (adaptacyjna)</span></span><span class="menu-sub" data-i18n="quality.desc.auto">dobiera DPR, SSAO i cienie do FPS</span></button>
-        <button data-quality="high" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🔍</span><span data-i18n="quality.high">Wysoka</span></span><span class="menu-sub" data-i18n="quality.desc.high">MSAA 4×, DPR do 2, SSAO, cienie 2048</span></button>
-        <button data-quality="low" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🪶</span><span data-i18n="quality.low">Niska</span></span><span class="menu-sub" data-i18n="quality.desc.low">DPR 1.0, FXAA, bez SSAO, cienie 1024</span></button>
+        <!-- S718/S728: X-ray (+ filtr w podmenu), Krawędzie, Linie pomocnicze i Wymiary mebli — ujednolicone wiersze menu trybu renderowania -->
+        <div id="xray-row" class="render-row-split">
+          <button id="btn-xray" class="view-toggle menu-row-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">👁</span><span data-i18n="btn.xray">X-ray</span></span><span class="menu-sub" data-i18n="btn.xray.desc">półprzezroczyste płyty</span></button>
+          <button id="xray-more" type="button" class="render-row-more" aria-haspopup="true" aria-expanded="false" aria-label="X-ray — łączniki" data-i18n-aria-label="xray.filter" title="X-ray — łączniki" data-i18n-title="xray.filter"><span class="render-row-caret" aria-hidden="true">›</span></button>
+        </div>
+        <div id="render-xray-sub" class="render-submenu hidden" role="menu">
+          <label id="xray-conn-filter-wrap" class="xray-conn-filter"><span data-i18n="xray.filter">X-ray — łączniki</span>
+            <select id="xray-conn-filter">
+              <option value="all" data-i18n="xray.filter.all">Wszystkie</option>
+              <option value="selected" data-i18n="xray.filter.selected">Tylko wybrane</option>
+              <option value="eccentric" data-i18n="xray.filter.eccentric">Mimośród</option>
+              <option value="confirmat" data-i18n="xray.filter.confirmat">Konfirmat</option>
+              <option value="through" data-i18n="xray.filter.through">Przelotowe</option>
+            </select>
+          </label>
+        </div>
+        <button id="btn-edges" class="view-toggle menu-row-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">▦</span><span data-i18n="btn.edges">Krawędzie</span></span><span class="menu-sub" data-i18n="btn.edges.desc">podświetl krawędzie</span></button>
+        <label class="view-check menu-row-check" for="chk-guides"><span class="menu-main"><span class="menu-ico menu-ico-check"><input type="checkbox" id="chk-guides" checked></span><span data-i18n="btn.guides">Linie pomocnicze</span></span><span class="menu-sub" data-i18n="btn.guides.desc">pokaż linie pomocnicze</span></label>
+        <button id="dims-label" class="view-toggle menu-row-toggle" data-i18n-title="dims.hint" title="Wymiary mebli — w widokach izo, góra, przód, bok (tryb Ustawianie)"><span class="menu-main"><span class="menu-ico" aria-hidden="true">☐</span><span data-i18n="dims.furniture">Wymiary mebli</span></span><span class="menu-sub" data-i18n="dims.desc">w widokach izo, góra, przód, bok</span></button>
+                <button id="fps-toggle" type="button" class="view-toggle menu-row-toggle" aria-pressed="false"><span class="menu-main"><span class="menu-ico" aria-hidden="true">📊</span><span data-i18n="fps.label">FPS</span></span><span class="menu-sub" data-i18n="fps.desc">licznik klatek w rogu</span></button>
+<hr class="file-sep">
+        <button id="render-quality-item" type="button" class="file-submenu-btn" aria-haspopup="true" aria-expanded="false"><span class="menu-main"><span class="menu-ico" aria-hidden="true">⚙️</span><span data-i18n="quality.title">Jakość obrazu</span></span><span class="menu-sub" id="quality-current-label"></span></button>
+        <div id="render-quality-sub" class="render-submenu hidden" role="menu">
+          <button data-quality="auto" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🪄</span><span data-i18n="quality.auto">Auto (adaptacyjna)</span></span><span class="menu-sub" data-i18n="quality.desc.auto">dobiera DPR, SSAO i cienie do FPS</span></button>
+          <button data-quality="high" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🔍</span><span data-i18n="quality.high">Wysoka</span></span><span class="menu-sub" data-i18n="quality.desc.high">MSAA 4×, DPR do 2, SSAO, cienie 2048</span></button>
+          <button data-quality="low" class="view-toggle"><span class="menu-main"><span class="menu-ico" aria-hidden="true">🪶</span><span data-i18n="quality.low">Niska</span></span><span class="menu-sub" data-i18n="quality.desc.low">DPR 1.0, FXAA, bez SSAO, cienie 1024</span></button>
+        </div>
+        <hr class="file-sep">
       </div>
     </div>
     <!-- S264: paleta "Nawigacja" zamiast przyciskow obracania na belce: obrot widoku + Orbita/Chodzenie (Prezentacja) -->
     <div class="tb-menu" id="nav-wrap">
       <button id="nav-btn" type="button" aria-haspopup="true" aria-expanded="false" data-i18n-title="nav.title" title="Nawigacja: obrot widoku / tryb chodzenia"><span class="tb-ico"><span id="nav-icon" aria-hidden="true">🧭</span><span class="tb-caret" aria-hidden="true">▾</span></span><span id="nav-label" data-i18n="nav.label">Nawigacja</span></button>
       <div id="nav-menu" class="file-menu-items hidden" role="menu" data-i18n-aria-label="nav.title" aria-label="Nawigacja">
-        <div class="file-menu-label" data-i18n="nav.rotate">Obrót widoku</div>
-        <button type="button" id="nav-rot-left" role="menuitem" data-i18n-title="view.rotLeft" title="Obróć widok w lewo o 15° (przytrzymaj, aby obracać dalej)"><span class="menu-main">↺ <span data-i18n="nav.rotLeft">Obróć w lewo</span></span><span class="menu-sub" data-i18n="nav.rotLeftSub">o 15°; przytrzymaj, aby obracać dalej</span></button>
-        <button type="button" id="nav-rot-right" role="menuitem" data-i18n-title="view.rotRight" title="Obróć widok w prawo o 15° (przytrzymaj, aby obracać dalej)"><span class="menu-main">↻ <span data-i18n="nav.rotRight">Obróć w prawo</span></span><span class="menu-sub" data-i18n="nav.rotRightSub">o 15°; przytrzymaj, aby obracać dalej</span></button>
-        <hr class="file-sep nav-pres-only hidden" id="nav-mode-sep">
+        <!-- S736: tryb nawigacji (Orbita/Chodzenie) na górze menu, obracanie widoku na dole -->
         <div class="file-menu-label nav-pres-only hidden" data-i18n="nav.mode">Tryb nawigacji</div>
         <button type="button" id="nav-orbit" class="nav-mode-item nav-pres-only hidden" data-nav-mode="orbit" role="menuitemradio" aria-checked="true"><span class="menu-main">🔄 <span data-i18n="presnav.orbit">Orbita</span></span><span class="menu-sub" data-i18n="nav.orbitSub">obrót wokół sceny</span></button>
         <button type="button" id="nav-walk" class="nav-mode-item nav-pres-only hidden" data-nav-mode="walk" role="menuitemradio" aria-checked="false"><span class="menu-main">🚶 <span data-i18n="presnav.walk">Chodzenie</span></span><span class="menu-sub" data-i18n="nav.walkSub">pierwsza osoba (WASD, joystick)</span></button>
+        <hr class="file-sep nav-pres-only hidden" id="nav-mode-sep">
+        <div class="file-menu-label" data-i18n="nav.rotate">Obrót widoku</div>
+        <button type="button" id="nav-rot-left" role="menuitem" data-i18n-title="view.rotLeft" title="Obróć widok w lewo o 15° (przytrzymaj, aby obracać dalej)"><span class="menu-main">↺ <span data-i18n="nav.rotLeft">Obróć w lewo</span></span><span class="menu-sub" data-i18n="nav.rotLeftSub">o 15°; przytrzymaj, aby obracać dalej</span></button>
+        <button type="button" id="nav-rot-right" role="menuitem" data-i18n-title="view.rotRight" title="Obróć widok w prawo o 15° (przytrzymaj, aby obracać dalej)"><span class="menu-main">↻ <span data-i18n="nav.rotRight">Obróć w prawo</span></span><span class="menu-sub" data-i18n="nav.rotRightSub">o 15°; przytrzymaj, aby obracać dalej</span></button>
       </div>
     </div>
     <button id="view-rot-right" class="view-rot-btn" data-i18n-title="view.rotRight" data-i18n-aria-label="view.rotRightShort" title="Obróć widok w prawo o 15° (przytrzymaj, aby obracać dalej)" aria-label="Obróć widok w prawo">↻</button>
@@ -416,29 +658,95 @@ body.cinema #site-footer { display: none; }
       </div>
     </div>
     <button id="btn-daynight" class="tb-toggle" data-i18n-title="daynight.title" title="Dzień / noc"><span class="tb-ico" id="daynight-icon">☀️</span><span class="tb-label" id="daynight-label">Dzień</span></button>
-    <button id="btn-cinema" class="tb-toggle" data-i18n-title="cinema.title" title="Tryb kinowy — ukryj interfejs (H)"><span class="tb-ico">⛶</span><span class="tb-label" data-i18n="cinema.short">Tryb kinowy</span></button>
+    <button id="btn-cinema" class="tb-toggle" data-i18n-title="cinema.title" title="Tryb kinowy — ukryj interfejs (H)"><span class="tb-ico">⛶</span><span class="tb-label" data-i18n="cinema.short">Tryb kinowy</span><span class="mm-desc" data-i18n="more.cinemaDesc">Ukrywa interfejs aplikacji (H)</span></button>
     <button id="btn-shot-png" class="tb-toggle" title="Zapisz zrzut prezentacji (PNG)"><span class="tb-ico">📷</span><span class="tb-label" data-i18n="shot.short">Zrzut PNG</span></button>
   </div>
   <div class="spacer"></div>
-  <button id="btn-more" class="mobile-only" title="Więcej narzędzi" aria-label="Więcej narzędzi">⋯</button>
-  <button id="btn-panel-right" class="mobile-only" title="Właściwości" aria-label="Właściwości">⚙️</button>
+  <button id="btn-more" class="mobile-only" title="Więcej" aria-label="Więcej" data-i18n-title="mo.more" data-i18n-aria-label="mo.more"><span class="m-ico" aria-hidden="true">⋯</span><span class="m-lbl" data-i18n="mo.more">Więcej</span></button>
+  <button id="btn-panel-right" class="mobile-only" title="Właściwości" aria-label="Właściwości" data-i18n-title="mo.properties" data-i18n-aria-label="mo.properties"><span class="m-ico" aria-hidden="true">⚙️</span><span class="m-lbl" data-i18n="mo.properties">Właściwości</span></button>
 </header>
 <button id="fab-add" class="mobile-only" type="button" aria-label="Dodaj element" title="Dodaj element"><span class="fab-plus" aria-hidden="true">+</span><span class="fab-lbl" data-i18n="fab.add">Dodaj</span></button>
+<button id="undo-fab" class="undo-fab mobile-only" type="button" aria-label="Cofnij" title="Cofnij" data-i18n-aria-label="undo.btn" data-i18n-title="undo.btn" disabled><span class="uf-ico" aria-hidden="true">↶</span><span class="uf-lbl" data-i18n="undo.short">Cofnij</span></button>
+<!-- S470: pasek "Co dalej?" po zbudowaniu mebla z kreatora - stale widoczne wejscia w Warsztat (istniejace widoki) -->
+<div id="build-next" class="build-next hidden" role="region" aria-label="Co dalej z projektem" data-i18n-aria-label="bn.aria" aria-hidden="true">
+  <span class="bn-title" data-i18n="bn.title">Mebel gotowy — co dalej?</span>
+  <div class="bn-actions">
+    <button type="button" class="bn-btn" id="bn-bom" data-bn-target="btn-bom"><span class="bn-ico" aria-hidden="true">📋</span><span data-i18n="btn.bom">Lista części</span></button>
+    <button type="button" class="bn-btn" id="bn-shop" data-bn-target="btn-shop"><span class="bn-ico" aria-hidden="true">🛒</span><span data-i18n="shop.btn">Lista zakupów</span></button>
+    <button type="button" class="bn-btn" id="bn-cut" data-bn-target="btn-cut-menu"><span class="bn-ico" aria-hidden="true">✂️</span><span data-i18n="btn.cutMenu">Rozkrój</span></button>
+    <button type="button" class="bn-btn" id="bn-assembly" data-bn-target="btn-assembly-menu"><span class="bn-ico" aria-hidden="true">🛠️</span><span data-i18n="btn.assemblyMenu">Instrukcja składania</span></button>
+  </div>
+  <button type="button" class="bn-close" id="bn-close" aria-label="Zamknij" data-i18n-aria-label="bn.close" title="Zamknij">✕</button>
+</div>
 <div id="readonly-banner" class="readonly-banner hidden" role="status">👁 <span data-i18n="readonly.banner">Podgląd — tylko do odczytu</span></div>
 
 <div id="panel-backdrop" class="hidden"></div>
 
 <div id="mobile-more" class="mobile-more hidden" aria-hidden="true">
   <div class="mobile-more-backdrop" id="mobile-more-backdrop"></div>
-  <div class="mobile-more-sheet" role="dialog" aria-label="Więcej narzędzi">
-    <div class="mobile-more-head"><b data-i18n="more.title">Więcej narzędzi</b><button type="button" id="mobile-more-close" aria-label="Zamknij">✕</button></div>
+  <div class="mobile-more-sheet" role="dialog" aria-label="Więcej narzędzi" data-i18n-aria-label="more.title">
+    <div class="mobile-more-head"><b data-i18n="more.title">Więcej</b><button type="button" id="mobile-more-close" aria-label="Zamknij">✕</button></div>
+    <div id="mm-project-name" class="mm-project-name" aria-live="polite"></div>
     <div id="mobile-more-body" class="mobile-more-body">
       <button type="button" class="mm-extra-btn" id="mm-panel-left"><span class="mm-ico" aria-hidden="true">◧</span><span data-i18n="more.elements">Elementy</span></button>
       <button type="button" class="mm-extra-btn" id="mm-panel-right"><span class="mm-ico" aria-hidden="true">⚙️</span><span data-i18n="more.properties">Właściwości</span></button>
       <button type="button" class="mm-extra-btn" id="mm-save"><span class="mm-ico" aria-hidden="true">💾</span><span data-i18n="more.save">Zapisz projekt</span></button>
-      <button type="button" class="mm-extra-btn" id="btn-fullscreen"><span class="mm-ico" aria-hidden="true">⛶</span><span id="btn-fullscreen-lbl" data-i18n="fs.label">Pełny ekran</span></button>
+      <button type="button" class="mm-extra-btn" id="mm-cmd"><span class="mm-ico" aria-hidden="true">⌨️</span><span data-i18n="more.cmd">Linia komend</span></button>
+      <button type="button" class="mm-extra-btn" id="btn-fullscreen"><span class="mm-ico" aria-hidden="true">⛶</span><span id="btn-fullscreen-lbl" data-i18n="fs.label">Pełny ekran</span><span class="mm-desc" data-i18n="more.fsDesc">Ukrywa paski przeglądarki (pełny ekran)</span></button>
+      <button type="button" class="mm-extra-btn" id="mm-pres-light"><span class="mm-ico" aria-hidden="true">💡</span><span data-i18n="more.presLight">Światło i ujęcia</span><span class="mm-desc" data-i18n="more.presLightDesc">Lampki, słońce, ujęcia kamery</span></button>
+        <button type="button" class="mm-extra-btn" id="mm-no-handles" aria-pressed="false"><span class="mm-ico" aria-hidden="true">🚪</span><span data-i18n="handle.noAll.label">Fronty bez uchwytów (cały projekt)</span></button>
     </div>
   </div>
+</div>
+
+<div id="add-hub" class="add-hub hidden" aria-hidden="true">
+  <div class="add-hub-backdrop" id="add-hub-backdrop"></div>
+  <div class="add-hub-sheet" role="dialog" aria-modal="true" aria-labelledby="add-hub-title">
+    <div class="add-hub-head"><b id="add-hub-title" data-i18n="ah.title">Co dodajemy?</b><button type="button" id="ah-open-panel" class="ah-panel-btn" data-i18n="ah.panel" title="Otwórz pełny panel boczny" data-i18n-title="ah.panelTitle">Panel</button><button type="button" id="add-hub-close" class="ah-close" aria-label="Zamknij" data-i18n-aria-label="ah.close">✕</button></div>
+    <div class="add-hub-grid" id="add-hub-grid" role="group" aria-label="Co dodajemy?" data-i18n-aria-label="ah.title">
+      <button type="button" class="ah-tile" id="ah-template" data-ah-target="btn-templates"><span class="ah-ico" aria-hidden="true">📐</span><span class="ah-tx"><b data-i18n="ah.template">Mebel</b><span data-i18n="ah.templateSub">Gotowe meble</span></span></button>
+      <button type="button" class="ah-tile" id="ah-ai" data-ah-target="btn-ai-furniture"><span class="ah-ico" aria-hidden="true">🤖</span><span class="ah-tx"><b data-i18n="ah.ai">AI mebel</b><span data-i18n="ah.aiSub">Mebel z opisu</span></span></button>
+      <button type="button" class="ah-tile" id="ah-import" data-ah-target="file-import"><span class="ah-ico" aria-hidden="true">📥</span><span class="ah-tx"><b data-i18n="ah.import">Import</b><span data-i18n="ah.importSub">Wgraj projekt .json</span></span></button>
+      <button type="button" class="ah-tile" id="ah-closet" data-ah-target="btn-closet"><span class="ah-ico" aria-hidden="true">🚪</span><span class="ah-tx"><b data-i18n="tpl.closet">Szafa</b><span data-i18n="ah.closetSub">Wnęka, wnętrze, drzwi</span></span></button>
+      <button type="button" class="ah-tile" id="ah-elements" data-ah-panel="sec-elements,sec-hardware"><span class="ah-ico" aria-hidden="true">🧱</span><span class="ah-tx"><b data-i18n="ah.elements">Elementy mebla</b><span data-i18n="ah.elementsSub">Płyty, drzwi</span></span></button>
+      <button type="button" class="ah-tile" id="ah-light" data-ah-panel="sec-sun,sec-lamps,sec-shots"><span class="ah-ico" aria-hidden="true">💡</span><span class="ah-tx"><b data-i18n="ah.light">Jasność i ujęcia</b><span data-i18n="ah.lightSub">Lampki i ujęcia</span></span></button>
+      <button type="button" class="ah-tile" id="ah-wardrobe-wizard" data-ah-target="btn-wardrobe-wizard"><span class="ah-ico" aria-hidden="true">🧭</span><span class="ah-tx"><b data-i18n="tpl.creatorWizard">Kreator wnętrza szafy</b><span data-i18n="tpl.creatorWizardDesc">Skos i wnętrze</span></span></button>
+      <button type="button" class="ah-tile" id="ah-wardrobe-2d" data-ah-target="btn-wardrobe-2d"><span class="ah-ico" aria-hidden="true">👔</span><span class="ah-tx"><b data-i18n="tpl.creatorWardrobe">Szafa przesuwna</b><span data-i18n="wiz.open2dDesc">Wymiary i moduły</span></span></button>
+      <button type="button" class="ah-tile" id="ah-kitchen" data-ah-target="btn-kitchen"><span class="ah-ico" aria-hidden="true">🍳</span><span class="ah-tx"><b data-i18n="ah.kitchen">Kuchnia</b><span data-i18n="ah.kitchenSub">Ciąg mebli i AGD</span></span></button>
+      <button type="button" class="ah-tile hidden" id="ah-kitchen-resume" data-ah-target="btn-kitchen-resume"><span class="ah-ico" aria-hidden="true">✏️</span><span class="ah-tx"><b data-i18n="ah.kitchenResume">Edytuj kuchnię</b><span data-i18n="ah.kitchenResumeSub">Zapisany ciąg</span></span></button>
+    </div>
+  </div>
+</div>
+<!-- S538: ukryte wyzwalacze (idki dla handlerów/testów) — duplikaty usunięte z menu ☰; widoczne wejścia: hub FAB (mobile) i panel Dodaj (desktop) -->
+<div id="legacy-triggers" class="hidden" aria-hidden="true">
+  <!-- S679: podmenu Przykłady usunięte; ukryte przyciski pokazów share (aktywne z galerii S675) -->
+  <div id="share-menu-group" class="hidden" aria-hidden="true"></div>
+  <!-- S666: kreatory wnętrz szafy przywrócone do Kreatorów i huba (S652 schowało je tutaj) — legacy tylko na pozostałe wyzwalacze -->
+  <button id="btn-room-presets" class="ah-dup" data-icon="🏠" data-i18n="menu.examples.all">Wszystkie przykłady…</button>
+  <button id="btn-ai-furniture-menu" class="ah-dup" data-icon="✨" type="button" role="menuitem" data-i18n="aiF.menu" data-open-ai-furniture>✨ AI mebel</button>
+  <!-- S688: podmenu Produkcja przeniesione do ukrytych wyzwalaczy; wejście "Warsztat" w root menu otwiera #overlay-workshop -->
+<div class="fm-view fm-view-sub hidden" data-fm-view="production" role="group" aria-label="Produkcja">
+        <button class="fm-back" type="button" data-fm-back role="menuitem"><span class="fm-chevron" aria-hidden="true">‹</span><span data-i18n="menu.back">Wstecz</span></button>
+        <div class="file-menu-label" data-i18n="menu.root.production">🧾 Produkcja</div>
+        <!-- S547: jedno menu „🧾 Produkcja" zamiast 8 osobnych wejsc; te same idki i handlery (testy klikaja #btn-bom, #btn-cut-menu itd.) -->
+        <div class="file-menu-group" data-menu-group="production">
+          <button id="btn-workshop" data-icon="🛠️" data-i18n="ws.open">🛠️ Warsztat (wszystko)</button>
+          <hr class="file-sep">
+          <button id="btn-bom" data-icon="📃" data-i18n="btn.bom">Lista części</button>
+          <button id="btn-cut-menu" data-icon="📐" data-i18n="btn.cutMenu">📐 Rozkrój</button>
+          <button id="btn-assembly-menu" data-icon="🧩" data-i18n="btn.assemblyMenu">🧩 Instrukcja składania</button>
+          <button id="btn-quote-menu" data-icon="🧾" data-i18n="quote.btn">🧾 Wycena projektu</button>
+          <button id="btn-drc" data-icon="✅" data-i18n="btn.drc">Kontrola</button>
+          <button id="btn-shop" data-icon="🛒" data-i18n="shop.btn">🛒 Lista zakupów</button>
+          <button id="btn-price-list-menu" data-icon="💰" data-i18n="prices.title">💰 Cennik warsztatu</button>
+          <button id="btn-measure-menu" data-icon="📏" data-i18n="meas.menu">📏 Karta pomiaru</button>
+          <button id="btn-package-menu" data-icon="📦" data-i18n="pkg.menu">📦 Paczka produkcyjna (ZIP)</button>
+          <hr class="file-sep">
+          <button id="btn-elevations" data-icon="📋" data-i18n="elv.open">📋 Elewacje ścian (na płasko)</button>
+          <button id="btn-order-quote" data-icon="📨" class="hidden" data-i18n="order.menu">📨 Zamów wycenę</button>
+        </div>
+      </div>
+      
 </div>
 
 <div id="layout">
@@ -448,14 +756,16 @@ body.cinema #site-footer { display: none; }
       <summary data-i18n="sec.addElement">Dodaj</summary>
       <button id="btn-library" class="wide" style="margin-bottom:6px">📚 <span data-i18n="add.library">Biblioteka</span></button>
       <button id="btn-templates" class="wide" style="margin-bottom:6px">🪟 <span data-i18n="add.templates">Szablony</span></button>
+      <button id="btn-ai-furniture-dodaj" class="wide" style="margin-bottom:6px" data-i18n="aiF.menu" data-open-ai-furniture>✨ AI mebel</button>
       <button id="btn-decorations" class="wide">🛋️ <span data-i18n="add.decorations">Dekoracje</span></button>
     </details>
 
     <details class="side-sec" id="sec-elements" open>
-      <summary><span data-i18n="sec.elements">Elementy</span><span class="side-badge" id="badge-elements" title="Elementy w projekcie">0</span></summary>
+      <summary><span data-i18n="sec.elements">Elementy</span><span class="side-badge" id="badge-elements" title="Elementy w projekcie" data-i18n-title="side.elementsTitle">0</span></summary>
       <div class="side-group-label" data-i18n="side.add">Dodaj</div>
       <div class="grid2">
         <button class="elbtn el-tile" data-add="panel"><span class="el-ico" aria-hidden="true">▭</span><span data-i18n="el.panel">Płyta</span></button>
+        <button class="elbtn el-tile" data-add="shelf"><span class="el-ico" aria-hidden="true">☰</span><span data-i18n="el.shelf">Półka</span></button>
         <button class="elbtn el-tile" data-add="door"><span class="el-ico" aria-hidden="true">◫</span><span data-i18n="el.door">Drzwi</span></button>
         <button class="elbtn el-tile" data-add="drawer"><span class="el-ico" aria-hidden="true">▤</span><span data-i18n="el.drawer">Szuflada</span></button>
         <button class="elbtn el-tile" data-add="frame"><span class="el-ico" aria-hidden="true">▥</span><span data-i18n="el.frame">Rama</span></button>
@@ -469,11 +779,11 @@ body.cinema #site-footer { display: none; }
     </details>
 
     <details class="side-sec" id="sec-hardware" open>
-      <summary><span data-i18n="sec.hardware">Okucia i połączenia</span><span class="side-badge" id="badge-hardware" title="Sztuk okuć">0</span></summary>
+      <summary><span data-i18n="sec.hardware">Okucia i połączenia</span><span class="side-badge" id="badge-hardware" title="Sztuk okuć" data-i18n-title="side.hardwareTitle">0</span><button type="button" id="btn-glossary" class="glossary-q" title="Słownik pojęć" aria-label="Słownik pojęć">?</button></summary>
       <div class="side-group-label" data-i18n="side.connectors">Łączniki</div>
       <div class="grid2">
-        <button class="elbtn el-tile hw-tile" data-add="confirmat"><span class="el-ico" aria-hidden="true">✚</span><span data-i18n="hw.confirmat">Konfirmat</span></button>
-        <div class="el-tile hw-tile has-sel"><span class="el-ico" aria-hidden="true">◎</span><button class="elt-add" data-add="eccentric"><span data-i18n="hw.eccentric">Mimośród</span></button><select id="add-ecc-variant" aria-label="Rozmiar mimośrodu"><option value="ecc-15-34">Ø15 × 34 mm</option><option value="ecc-15-16">Ø15 × 16 mm</option><option value="ecc-15-24">Ø15 × 24 mm</option><option value="ecc-15-44">Ø15 × 44 mm</option><option value="ecc-12-24">Ø12 × 24 mm</option><option value="ecc-12-34">Ø12 × 34 mm</option></select></div>
+        <button class="elbtn el-tile hw-tile" data-add="confirmat" title="Konfirmat — wkręt łączący płyty (standard)" data-i18n-title="glossary.confirmatTitle"><span class="el-ico" aria-hidden="true">✚</span><span data-i18n="hw.confirmat">Konfirmat</span></button>
+        <div class="el-tile hw-tile has-sel"><span class="el-ico" aria-hidden="true">◎</span><button class="elt-add" data-add="eccentric" title="Mimośród — złącze meblowe (tarcza + śruba)" data-i18n-title="glossary.eccentricTitle"><span data-i18n="hw.eccentric">Mimośród</span></button><select id="add-ecc-variant" aria-label="Rozmiar mimośrodu"><option value="ecc-15-34">Ø15 × 34 mm</option><option value="ecc-15-16">Ø15 × 16 mm</option><option value="ecc-15-24">Ø15 × 24 mm</option><option value="ecc-15-44">Ø15 × 44 mm</option><option value="ecc-12-24">Ø12 × 24 mm</option><option value="ecc-12-34">Ø12 × 34 mm</option></select></div>
         <button class="elbtn el-tile hw-tile" data-add="through"><span class="el-ico" aria-hidden="true">⌾</span><span data-i18n="hw.throughShort">Przelot</span></button>
         <button class="hwbtn el-tile hw-tile" data-hw="dowel"><span class="el-ico" aria-hidden="true">⬡</span><span data-i18n="hw.dowelShort">Kołek</span></button>
       </div>
@@ -560,6 +870,10 @@ body.cinema #site-footer { display: none; }
       <details class="side-sub" id="sec-room-look">
         <summary><span class="room-ico" aria-hidden="true">🎨</span><span data-i18n="room.grp.look">Wygląd</span></summary>
         <label class="axis-lock"><span data-i18n="room.wallColor">Kolor ścian</span> <input type="color" id="wall-color" value="#e9e3d6"></label>
+        <label class="axis-lock"><span data-i18n="handle.mode.label">Uchwyty (cały projekt)</span> <select id="project-handle-mode"><option value="auto" data-i18n="handle.mode.auto">Jak w elemencie</option><option value="none" data-i18n="handle.mode.none">Bez uchwytów</option><option value="push" data-i18n="handle.mode.push">Push-to-open (tip-on)</option></select></label>
+        <div class="hint" style="margin:0 0 6px" data-i18n="handle.mode.hint">Dotyczy elementów z domyślnym uchwytem; uchwyt ustawiony w elemencie ma pierwszeństwo.</div>
+        <label class="axis-lock"><input type="checkbox" id="project-no-handles"> <span data-i18n="handle.noAll.label">Fronty bez uchwytów (cały projekt)</span></label>
+        <div class="hint" style="margin:0 0 6px" data-i18n="handle.noAll.hint">Ukrywa wszystkie uchwyty (także wybrane w elemencie) i usuwa je z BOM, okuć i wyceny.</div>
         <div class="floor-head"><span data-i18n="room.floorType">Podłoga</span><span class="floor-current" id="floor-current-name"></span></div>
         <div id="floor-lib" class="floor-lib" role="radiogroup" data-i18n-aria-label="floor.libAria"></div>
         <div id="floor-custom" class="floor-custom hidden">
@@ -606,7 +920,11 @@ body.cinema #site-footer { display: none; }
       </details>
     </details>
 
-    <details class="side-sec" id="sec-sun">
+    <details class="side-sec" id="sec-sun" open>
+      <div class="props-field" id="baked-light-field">
+        <label><input type="checkbox" id="baked-light-toggle"> <span data-i18n="baked.toggle">Oświetlenie wypieczone (lightmap)</span></label>
+        <p class="hint" id="baked-light-hint" data-i18n="baked.none">brak lightmapy dla tego pokoju</p>
+      </div>
       <summary data-i18n="sun.title">Słońce</summary>
       <div class="props-field">
         <label><input type="checkbox" id="sun-enabled" checked> <span data-i18n="sun.enabled">Słońce</span></label>
@@ -633,7 +951,7 @@ body.cinema #site-footer { display: none; }
       </div>
     </details>
 
-    <details class="side-sec" id="sec-lamps">
+    <details class="side-sec" id="sec-lamps" open>
       <summary data-i18n="lamp.title">Oświetlenie lampek</summary>
       <div class="props-field">
         <label><span data-i18n="lamp.brightness">Jasność lampek</span>: <span id="lamp-brightness-val">100%</span></label>
@@ -653,15 +971,7 @@ body.cinema #site-footer { display: none; }
       </div>
     </details>
 
-    <details class="side-sec" id="sec-controls">
-      <summary data-i18n="sec.controls">Sterowanie</summary>
-      <div class="hint">
-        <p data-i18n-html="hint.controls"><b>Sterowanie:</b> LPM — zaznacz, przeciągnij — przesuń; LPM na pustym tle + przeciągnij — przesuń widok; PPM — obrót widoku (przyciąga do 90°); kółko — zoom; <b>WASD</b> — ruch kamery, <b>Q/E</b> — góra/dół, <b>spacja</b> — podskok, <b>F</b> — kadruj, <b>G</b> — siatka, <b>R</b> — obrót 90°, <b>K</b> — krawędzie, <b>C</b> — kolizje, <b>H</b> — tryb kinowy, <b>1–4</b> — tryby pracy; <b>Ctrl+klik</b> — zaznaczanie wielu; <b>Ctrl+Z/Y</b> — cofnij/ponów; <b>Del</b> — usuń; <b>Esc</b> — anuluj/zamknij.</p>
-        <p data-i18n-html="hint.joints"><b>Łączenia</b> (konfirmat/mimośród) — dodawane w miejscu zaznaczonej płyty, półprzezroczyste, przeciągnij na miejsce.</p>
-        <p data-i18n-html="hint.grain">Płyta drewnopodobna — ustaw kierunek usłojenia w panelu właściwości.</p>
-      </div>
-    </details>
-
+    
     <details class="side-sec" id="sec-materials">
       <summary data-i18n="sec.materials">Materiały</summary>
       <div id="materials-list"></div>
@@ -672,15 +982,26 @@ body.cinema #site-footer { display: none; }
 
   <main id="viewport-wrap">
     <canvas id="canvas"></canvas>
-    <div id="empty-hint" data-i18n="empty.hint">Dodaj element z lewego panelu lub wybierz szablon.</div>
+    <div id="empty-hint">
+      <div class="empty-card">
+        <button type="button" id="btn-empty-close" class="empty-close" title="Zamknij" data-i18n-title="empty.close" aria-label="Zamknij" data-i18n-aria-label="empty.close">✕ <span data-i18n="empty.close">Zamknij</span></button>
+        <div class="empty-ico" aria-hidden="true">🪚</div>
+        <h2 data-i18n="empty.title">Zacznij od pierwszej rzeczy</h2>
+        <p data-i18n="empty.hint">Wybierz szablon, opisz mebel przez AI albo wczytaj gotowy przykład.</p>
+        <div class="empty-actions">
+          <button type="button" class="empty-act" id="btn-empty-template"><span class="empty-act-ico" aria-hidden="true">🪟</span><b data-i18n="empty.act.template">Wybierz szablon</b><span data-i18n="empty.act.templateDesc">Gotowe meble i kreatory</span></button>
+          <button type="button" class="empty-act" id="btn-empty-ai"><span class="empty-act-ico" aria-hidden="true">✨</span><b data-i18n="empty.act.ai">AI mebel</b><span data-i18n="empty.act.aiDesc">Opisz lub wypełnij brief</span></button>
+          <button type="button" class="empty-act" id="btn-empty-example"><span class="empty-act-ico" aria-hidden="true">🏠</span><b data-i18n="empty.act.example">Zobacz przykład</b><span data-i18n="empty.act.exampleDesc">Gotowa kuchnia lub pokój</span></button>
+        </div>
+      </div>
+    </div>
     <div id="raytrace-status" class="hidden">✨ Generowanie sceny ray tracing…</div>
     <div id="plan-full" class="hidden">
       <canvas id="plan-full-canvas"></canvas>
+<div id="plan-dim-editor" class="plan-dim-editor" aria-live="polite"><input id="plan-dim-input" class="plan-dim-input hidden" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Wpisz wymiar (mm)" data-i18n-aria-label="plan.dimEditAria"></div>
       <div id="plan-tool-status" class="plan-tool-status hidden" role="status"></div>
       <div id="plan-zoom-ctl" class="plan-zoom-ctl" role="group" aria-label="Zoom rzutu">
-        <button id="plan-zoom-in" type="button" title="Przybliż (pinch / kółko)" aria-label="Przybliż">&#43;</button>
-        <button id="plan-zoom-out" type="button" title="Oddal" aria-label="Oddal">&minus;</button>
-        <button id="plan-zoom-reset" type="button" title="Reset zoomu (100%)" aria-label="Reset zoomu">&#8635;</button>
+        <button id="plan-zoom-reset" type="button" title="Wyśrodkuj / reset zoomu (100%)" aria-label="Wyśrodkuj i zresetuj zoom" data-i18n-title="plan.zoomReset" data-i18n-aria-label="plan.zoomResetAria">&#8635;</button>
       </div>
       <div id="plan-bg-panel" class="plan-bg-panel hidden">
         <div class="plan-bg-head"><b data-i18n="plan.bg.title">Tło rysunku</b><button id="plan-bg-close" title="Zamknij">✕</button></div>
@@ -722,6 +1043,7 @@ body.cinema #site-footer { display: none; }
       </div>
       <div id="plan-wall-panel" class="plan-opening-panel plan-wall-panel hidden">
         <div class="plan-bg-head"><b id="wall-panel-title">Ściana</b><button id="wall-panel-close" title="Zamknij" data-i18n-title="elv.close">✕</button></div>
+        <div class="plan-opening-row"><button id="wall-elev-btn" data-i18n="elv.showWallBtn">Pokaż elewację ściany</button></div>
         <div id="wall-plan-fields">
           <div class="plan-opening-row"><span data-i18n="plan.wall.length">Długość</span><b id="wall-len">0 mm</b></div>
           <div class="plan-opening-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
@@ -754,13 +1076,24 @@ body.cinema #site-footer { display: none; }
 <button id="btn-float-left" class="side-float left" title="Pokaż panel boczny">◧</button>
 <button id="btn-float-right" class="side-float right" title="Pokaż panel właściwości">◨</button>
 <div id="sel-toolbar" class="sel-toolbar hidden">
+  <button data-selact="saveuserlib" id="btn-save-userlib" data-i18n-title="userlib.saveAction" title="Zapisz do moich szkiców…">💾</button>
   <button data-selact="dup" data-i18n-title="sel.dup" title="Duplikuj">⧉</button>
   <button data-selact="rotleft" data-i18n-title="sel.rotLeft" title="Obróć w lewo o 90°">⟲</button>
   <button data-selact="rotright" data-i18n-title="sel.rotRight" title="Obróć w prawo o 90°">⟳</button>
   <button data-selact="floor" data-i18n-title="sel.floor" title="Na podłogę">⤓</button>
   <button data-selact="tech" title="Rysunek techniczny (front + bok z wymiarami)">📐</button>
+  <button data-selact="conntoggle" id="btn-conn-toggle" class="hidden" title="Zamień typ połączenia">⇄</button>
   <button data-selact="detail" id="btn-furniture-detail" data-i18n-title="fd.btn" title="Szczegóły mebla">🔍</button>
   <button data-selact="del" data-i18n-title="sel.del" title="Usuń">🗑</button>
+  <button type="button" data-selact="dismiss" id="btn-selbar-close" class="selbar-close" aria-label="Zamknij pasek" data-i18n-aria-label="selbar.close" title="Zamknij pasek (Esc)" data-i18n-title="selbar.closeTitle">✕</button>
+  <span id="sel-level" class="sel-level hidden" aria-live="polite"></span>
+</div>
+<!-- S573: pasek operacji logicznych (CSG) — widoczny przy >= 2 zaznaczonych bryłach (Suma / Odejmij A−B / Przecięcie) -->
+<div id="bool-bar" class="bool-bar hidden" role="group" data-i18n-aria-label="bool.ui.group" aria-label="Operacje logiczne na zaznaczonych bryłach">
+  <span class="bool-bar-hint" id="bool-bar-hint" title="A = pierwszy zaznaczony, B = drugi (A−B = A bez B)" data-i18n-title="bool.ui.hint">A: pierwszy · B: drugi (A−B = A bez B)</span>
+  <button type="button" class="bool-btn" id="btn-bool-union" data-bool="union" data-i18n-title="bool.ui.unionTitle" title="Suma (A + B)"><span class="bool-ico" aria-hidden="true">∪</span><span data-i18n="bool.ui.union">Suma</span></button>
+  <button type="button" class="bool-btn" id="btn-bool-diff" data-bool="diff" data-i18n-title="bool.ui.diffTitle" title="Odejmij: A − B (A = pierwszy zaznaczony, B = drugi)"><span class="bool-ico" aria-hidden="true">−</span><span data-i18n="bool.ui.diff">A−B</span></button>
+  <button type="button" class="bool-btn" id="btn-bool-intersect" data-bool="intersect" data-i18n-title="bool.ui.intersectTitle" title="Przecięcie (A ∩ B)"><span class="bool-ico" aria-hidden="true">∩</span><span data-i18n="bool.ui.intersect">Przecięcie</span></button>
 </div>
 <button id="btn-cinema-exit" title="Wyjdź z trybu kinowego (Esc)" data-i18n-title="cinema.exit">⛶ Wyjdź</button>
 
@@ -780,8 +1113,11 @@ body.cinema #site-footer { display: none; }
 
 <div id="cmd-bar" class="hidden">
   <span class="cmd-prompt">»</span>
-  <input id="cmd-input" type="text" data-i18n-ph="cmd.placeholder" placeholder="Komenda / JS — np. panel, szafka, store.state.elements.length" autocomplete="off" spellcheck="false">
+  <input id="cmd-input" type="text" data-i18n-ph="cmd.placeholder" placeholder="Komenda / JS — np. panel, szafka, pomoc" autocomplete="off" spellcheck="false">
   <span id="cmd-output"></span>
+  <button type="button" id="cmd-mic" class="cmd-mic hidden" title="Dyktuj głosowo (PL)" data-i18n-title="voice.mic" aria-label="Dyktuj głosowo (PL)" data-i18n-aria-label="voice.micAria" aria-pressed="false"><svg class="mic-ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg></button>
+  <span id="cmd-voice-note" class="cmd-voice-note hidden" role="status" aria-live="polite"></span>
+  <button type="button" id="cmd-close" class="cmd-close" title="Zamknij" data-i18n-title="elv.close" aria-label="Zamknij" data-i18n-aria-label="a11y.close">✕</button>
 </div>
 
 
@@ -819,11 +1155,11 @@ body.cinema #site-footer { display: none; }
   </div>
 </div>
 
-<!-- Wycena ze zdjęcia (eksperymentalne) — zdjęcie + szerokość ściany -> edytowalna tabela modułów -> wycena wstępna -->
+<!-- Szacunek ze zdjęcia (eksperymentalne) — zdjęcie + szerokość ściany -> edytowalna tabela modułów -> szacunek wstępny -->
 <div id="overlay-photo-quote" class="overlay hidden">
   <div class="dialog wide pq-dialog" role="dialog" aria-modal="true" aria-labelledby="pq-title">
     <div class="dialog-head">
-      <h2 id="pq-title" data-i18n="pq.title">📷 Wycena ze zdjęcia (eksperymentalne)</h2>
+      <h2 id="pq-title" data-i18n="pq.title">📷 Szacunek ze zdjęcia (eksperymentalne)</h2>
       <button class="close" data-close="overlay-photo-quote" aria-label="Zamknij" data-i18n-aria-label="ai.close">✕</button>
     </div>
     <div class="dialog-body pq-body">
@@ -933,7 +1269,7 @@ body.cinema #site-footer { display: none; }
   </div>
 </div>
 
-<!-- Zaprojektuj wnętrze (AI) — Etap 1: prompt -> rozmieszczenie mebli w pokoju (BYOK, te same ustawienia co wycena ze zdjęcia) -->
+<!-- Zaprojektuj wnętrze (AI) — Etap 1: prompt -> rozmieszczenie mebli w pokoju (BYOK, te same ustawienia co szacunek ze zdjęcia) -->
 <div id="overlay-ai-designer" class="overlay hidden">
   <div class="dialog wide pq-dialog" role="dialog" aria-modal="true" aria-labelledby="ad-title">
     <div class="dialog-head">
@@ -959,7 +1295,7 @@ body.cinema #site-footer { display: none; }
         <details id="ad-advanced" class="pq-advanced">
           <summary data-i18n="ad.advanced">Zaawansowane: ustawienia AI (API)</summary>
           <div class="pq-adv-body">
-            <p class="pq-hint" data-i18n="ad.apiHint">Te same ustawienia co „Wycena ze zdjęcia”: klucz jest zapisywany tylko w tej przeglądarce (localStorage) i nie trafia do repozytorium. Użyj własnego klucza (BYOK).</p>
+            <p class="pq-hint" data-i18n="ad.apiHint">Te same ustawienia co „Szacunek ze zdjęcia”: klucz jest zapisywany tylko w tej przeglądarce (localStorage) i nie trafia do repozytorium. Użyj własnego klucza (BYOK).</p>
             <label class="pq-field"><span data-i18n="pq.apiPreset">Dostawca (preset)</span>
               <select id="ad-api-preset">
                 <option value="custom">—</option>
@@ -991,6 +1327,134 @@ body.cinema #site-footer { display: none; }
   </div>
 </div>
 
+<!-- AI mebel (S369): opis -> brief (LLM BYOK) -> plan (silnik S368) -> elementy projektu -->
+<div id="overlay-ai-furniture" class="overlay hidden">
+  <div class="dialog wide pq-dialog" role="dialog" aria-modal="true" aria-labelledby="aif-title">
+    <div class="dialog-head">
+      <h2 id="aif-title" data-i18n="aiF.title">✨ AI mebel</h2>
+      <button class="close" data-close="overlay-ai-furniture" aria-label="Zamknij" data-i18n-aria-label="ai.close">✕</button>
+    </div>
+    <div class="dialog-body pq-body">
+      <p class="pq-intro" data-i18n="aiF.intro">Opisz mebel, którego potrzebujesz (np. „szafka 800×720×500, 2 półki, 2 drzwi”). Model AI wypełni brief, a aplikacja deterministycznie zbuduje płyty, drzwi, szuflady i okucia. Nie masz klucza? Użyj formularza bez sieci — ten sam silnik zbuduje mebel bez internetu.</p>
+      <div id="aif-no-key" class="aif-key-note" role="note">
+        <b data-i18n="aiF.noKeyTitle">Tryb bez klucza API</b>
+        <span data-i18n="aiF.noKeyHint">Pełne AI z opisu wymaga klucza API. Poniżej zbudujesz mebel bez klucza i bez internetu — ten sam silnik.</span>
+      </div>
+      <section class="pq-card">
+        <label class="pq-label" for="aif-prompt" data-i18n="aiF.promptLabel">Opisz mebel</label>
+        <textarea id="aif-prompt" class="ad-prompt" rows="3" maxlength="800" placeholder="np. szafka 800×720×500, 2 półki, 2 drzwi, 1 szuflada" data-i18n-ph="aiF.promptPh"></textarea>
+        <div class="ad-actions">
+          <button id="aif-describe" class="pq-primary" type="button" data-i18n="aiF.describe">✨ Zaproponuj mebel</button>
+          <button id="aif-settings-link" type="button" data-i18n="aiF.settingsLink">⚙ Ustawienia AI</button>
+          <button id="aif-form-toggle" class="hidden" type="button" data-i18n="aiF.formToggle">Formularz bez klucza API</button>
+          <div id="aif-status" class="pq-status" aria-live="polite"></div>
+        </div>
+        <details id="aif-advanced" class="pq-advanced">
+          <summary data-i18n="ad.advanced">Zaawansowane: ustawienia AI (API)</summary>
+          <div class="pq-adv-body">
+            <p class="pq-hint" data-i18n="ad.apiHint">Te same ustawienia co „Szacunek ze zdjęcia”: klucz jest zapisywany tylko w tej przeglądarce (localStorage) i nie trafia do repozytorium. Użyj własnego klucza (BYOK).</p>
+            <label class="pq-field"><span data-i18n="pq.apiPreset">Dostawca (preset)</span>
+              <select id="aif-api-preset">
+                <option value="custom">—</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="openrouter">OpenRouter</option>
+              </select>
+            </label>
+            <label class="pq-field"><span data-i18n="pq.apiBaseUrl">Adres API (base URL)</span>
+              <input id="aif-api-base" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com">
+            </label>
+            <label class="pq-field"><span data-i18n="pq.apiModel">Model</span>
+              <input id="aif-api-model" type="text" list="aif-model-list" spellcheck="false" autocomplete="off" placeholder="deepseek-flash">
+              <datalist id="aif-model-list"></datalist>
+            </label>
+            <label class="pq-field"><span data-i18n="pq.apiKey">Klucz API</span>
+              <input id="aif-api-key" type="password" spellcheck="false" autocomplete="off" placeholder="wklej klucz API" data-i18n-ph="pq.apiKeyPh">
+            </label>
+            <div class="pq-adv-actions">
+              <button id="aif-api-save" type="button" data-i18n="pq.apiSave">Zapisz ustawienia</button>
+              <button id="aif-api-clear" type="button" data-i18n="pq.apiClearKey">Usuń klucz</button>
+            </div>
+            <div id="aif-api-status" class="pq-hint" aria-live="polite"></div>
+          </div>
+        </details>
+      </section>
+
+      <section id="aif-form" class="pq-card">
+        <div class="aif-sec-title" data-i18n="aiF.formTitle">Tryb bez klucza API — wypełnij brief ręcznie</div>
+        <p class="pq-hint" data-i18n="aiF.formHint">Wymiary, półki, drzwi, szuflady i wnęka — bez AI i bez internetu. Pełne AI z opisu wymaga klucza API.</p>
+        <div class="aif-grid">
+          <label class="pq-field"><span data-i18n="aiF.kind">Rodzaj</span>
+            <select id="aif-kind">
+              <option value="cabinet" data-i18n="aiF.kind.cabinet">Szafka</option>
+              <option value="wardrobe" data-i18n="aiF.kind.wardrobe">Szafa</option>
+              <option value="shelf" data-i18n="aiF.kind.shelf">Regał</option>
+              <option value="drawer-unit" data-i18n="aiF.kind.drawer-unit">Komoda</option>
+              <option value="bench" data-i18n="aiF.kind.bench">Ławka</option>
+              <option value="closet" data-i18n="aiF.kind.closet">Szafa wnękowa</option>
+              <option value="sloped" data-i18n="aiF.kind.sloped">Szafa pod skos</option>
+              <option value="corner" data-i18n="aiF.kind.corner">Narożna (L)</option>
+            </select>
+          </label>
+          <label class="pq-field"><span data-i18n="aiF.w">Szerokość (mm)</span><input id="aif-f-w" type="number" inputmode="decimal" enterkeyhint="done" min="100" max="4000" step="1"></label>
+          <label class="pq-field"><span data-i18n="aiF.h">Wysokość (mm)</span><input id="aif-f-h" type="number" inputmode="decimal" enterkeyhint="done" min="100" max="4000" step="1"></label>
+          <label class="pq-field"><span data-i18n="aiF.d">Głębokość (mm)</span><input id="aif-f-d" type="number" inputmode="decimal" enterkeyhint="done" min="50" max="1200" step="1"></label>
+          <label class="pq-field"><span data-i18n="aiF.shelves">Półki</span><input id="aif-f-shelves" type="number" inputmode="decimal" enterkeyhint="done" min="0" max="12" step="1"></label>
+          <label class="pq-field"><span data-i18n="aiF.doors">Drzwi</span><input id="aif-f-doors" type="number" inputmode="decimal" enterkeyhint="done" min="0" max="2" step="1"></label>
+          <label class="pq-field"><span data-i18n="aiF.drawers">Szuflady</span><input id="aif-f-drawers" type="number" inputmode="decimal" enterkeyhint="done" min="0" max="6" step="1"></label>
+          <label class="pq-field"><span data-i18n="aiF.plinth">Cokół (mm)</span> <span class="help-q" role="img" tabindex="0" title="Cokół — podstawa szafki (0–300 mm); 0 = brak cokołu." data-i18n-title="help.q.plinth" aria-label="Cokół — podstawa szafki (0–300 mm); 0 = brak cokołu." data-i18n-aria-label="help.q.plinth">?</span><input id="aif-f-plinth" type="number" inputmode="decimal" enterkeyhint="done" min="0" max="300" step="1"></label>
+        </div>
+        <div class="aif-alcove">
+          <div class="aif-sec-title" data-i18n="aiF.alcoveTitle">Wnęka (opcjonalnie)</div>
+          <div class="aif-grid">
+            <label class="pq-field"><span data-i18n="aiF.alcoveW">Szerokość wnęki (mm)</span><input id="aif-alc-w" type="number" inputmode="decimal" enterkeyhint="done" min="100" max="6000" step="1"></label>
+            <label class="pq-field"><span data-i18n="aiF.alcoveH">Wysokość wnęki (mm)</span><input id="aif-alc-h" type="number" inputmode="decimal" enterkeyhint="done" min="100" max="4000" step="1"></label>
+            <label class="pq-field"><span data-i18n="aiF.alcoveD">Głębokość wnęki (mm)</span><input id="aif-alc-d" type="number" inputmode="decimal" enterkeyhint="done" min="50" max="2000" step="1"></label>
+            <label class="pq-field"><span data-i18n="aiF.alcoveSlope">Skos sufitu (°)</span><input id="aif-alc-slope" type="number" inputmode="decimal" enterkeyhint="done" min="0" max="70" step="1"></label>
+          </div>
+          <p class="pq-hint" id="aif-alcove-info" data-i18n="aiF.alcoveHint">Wymiary wnęki w mm — mebel musi zmieścić się z luzem montażowym 10 mm.</p>
+          <div class="pq-adv-actions"><button id="aif-alcove-clear" type="button" data-i18n="aiF.alcoveClear">Wyczyść wnękę</button></div>
+        </div>
+        <label class="aif-check"><input id="aif-f-back" type="checkbox" checked> <span data-i18n="aiF.hasBack">Plecy (HDF 4)</span></label> <span class="help-q" role="img" tabindex="0" title="HDF 4 mm — cienka płyta na plecy szafki (tańsza i lżejsza od płyty T)." data-i18n-title="help.q.hdf" aria-label="HDF 4 mm — cienka płyta na plecy szafki (tańsza i lżejsza od płyty T)." data-i18n-aria-label="help.q.hdf">?</span>
+        <div class="ad-actions">
+          <button id="aif-form-build" class="pq-primary" type="button" data-i18n="aiF.formBuild">Zbuduj z formularza</button>
+        </div>
+      </section>
+
+      <section id="aif-questions" class="pq-card hidden">
+        <div class="pq-meta-title" data-i18n="aiF.questionsTitle">AI potrzebuje kilku informacji:</div>
+        <ul id="aif-questions-list" class="aif-list"></ul>
+        <label class="pq-label" for="aif-answer" data-i18n="aiF.answerLabel">Twoja odpowiedź</label>
+        <input id="aif-answer" class="aif-input" type="text" maxlength="400" autocomplete="off" placeholder="np. szerokość 800 mm" data-i18n-ph="aiF.answerPh">
+        <div class="ad-actions">
+          <button id="aif-answer-send" class="pq-primary" type="button" data-i18n="aiF.answerSend">Odpowiedz</button>
+        </div>
+      </section>
+
+      <section id="aif-errors" class="pq-card hidden">
+        <div class="pq-meta-title" data-i18n="aiF.errorsTitle">Czego brakuje / co jest źle</div>
+        <ul id="aif-errors-list" class="aif-list"></ul>
+        <div id="aif-suggestions"></div>
+      </section>
+
+      <section id="aif-preview" class="pq-card hidden">
+        <div class="pq-meta-title" data-i18n="aiF.previewTitle">Podgląd mebla</div>
+        <div id="aif-preview-body"></div>
+        <div class="ad-actions">
+          <button id="aif-build" class="pq-primary" type="button" data-i18n="aiF.build">Zbuduj</button>
+          <button id="aif-cancel-preview" type="button" data-i18n="aiF.cancel">Anuluj</button>
+        </div>
+        <label class="pq-label" for="aif-fix" data-i18n="aiF.fixLabel">Co poprawić?</label>
+        <input id="aif-fix" class="aif-input" type="text" maxlength="400" autocomplete="off" placeholder="np. podnieś półkę o 50 mm, dodaj szufladę, zmniejsz szerokość do 780" data-i18n-ph="aiF.fixPh">
+        <div class="ad-actions">
+          <button id="aif-fix-send" class="pq-primary" type="button" data-i18n="aiF.fixSend">Popraw</button>
+        </div>
+      </section>
+
+      <div id="aif-result" class="pq-meta" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
 <!-- BOM overlay -->
 <div id="overlay-bom" class="overlay hidden">
   <div class="dialog wide bom-dialog">
@@ -998,20 +1462,20 @@ body.cinema #site-footer { display: none; }
       <h2 data-i18n="bom.title">Lista części</h2>
       <span id="bom-scope-pill" class="bom-scope-pill"></span>
       <span class="spacer"></span>
-      <button class="close" data-close="overlay-bom">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-bom">✕</button>
     </div>
     <div class="dialog-body bom-body">
       <div id="bom-kpis" class="bom-kpis"></div>
       <div class="bom-tabs" id="bom-tabs" role="tablist">
-        <button class="bom-tab active" data-bom-tab="plyty" role="tab"><span data-i18n="bom.tab.parts">Płyty</span> <span class="bom-tab-cnt" id="bom-cnt-parts"></span></button>
-        <button class="bom-tab" data-bom-tab="okucia" role="tab"><span data-i18n="bom.tab.fittings">Okucia</span> <span class="bom-tab-cnt" id="bom-cnt-fittings"></span></button>
-        <button class="bom-tab" data-bom-tab="laczenia" role="tab"><span data-i18n="bom.tab.joints">Łączenia</span> <span class="bom-tab-cnt" id="bom-cnt-joints"></span></button>
-        <button class="bom-tab" data-bom-tab="wycena" role="tab"><span data-i18n="bom.tab.price">Wycena</span> <span class="bom-tab-cnt" id="bom-cnt-price"></span></button>
+        <button class="bom-tab active" data-bom-tab="plyty" role="tab" data-i18n-title="bom.tab.partsTitle" title="Elementy mebla: płyty, drzwi, szuflady, ramy"><span data-i18n="bom.tab.parts">Płyty</span> <span class="bom-tab-cnt" id="bom-cnt-parts"></span></button>
+        <button class="bom-tab" data-bom-tab="okucia" role="tab" data-i18n-title="bom.tab.fittingsTitle" title="Okucia: łączna liczba sztuk"><span data-i18n="bom.tab.fittings">Okucia</span> <span class="bom-tab-cnt" id="bom-cnt-fittings"></span></button>
+        <button class="bom-tab" data-bom-tab="laczenia" role="tab" data-i18n-title="bom.tab.jointsTitle" title="Łączenia: liczba par"><span data-i18n="bom.tab.joints">Łączenia</span> <span class="bom-tab-cnt" id="bom-cnt-joints"></span></button>
+        <button class="bom-tab" data-bom-tab="wycena" role="tab" data-i18n-title="bom.tab.priceTitle" title="Wycena brutto"><span data-i18n="bom.tab.price">Wycena</span> <span class="bom-tab-cnt" id="bom-cnt-price"></span></button>
       </div>
 
       <div class="bom-tabpanel" data-bom-panel="plyty">
         <div class="bom-panel-bar">
-          <label class="axis-lock"><input type="checkbox" id="bom-group"> <span data-i18n="bom.group">Grupuj identyczne (ilość)</span></label>
+          <label class="axis-lock"><input type="checkbox" id="bom-group" checked> <span data-i18n="bom.group">Grupuj identyczne (ilość)</span></label>
           <label class="axis-lock"><input type="checkbox" id="bom-selection"> <span data-i18n="bom.selection">Tylko zaznaczenie (całe meble)</span></label>
         </div>
         <div id="bom-content"></div>
@@ -1042,18 +1506,30 @@ body.cinema #site-footer { display: none; }
               <summary data-i18n="offer.party">Dane oferty</summary>
               <label class="bom-field"><span data-i18n="offer.client">Klient</span><input type="text" id="offer-client"></label>
               <label class="bom-field"><span data-i18n="offer.contractor">Wykonawca</span><input type="text" id="offer-contractor"></label>
+              <label class="bom-field"><span data-i18n="offer.nip">NIP</span><input type="text" id="offer-nip"></label>
+              <label class="bom-field"><span data-i18n="offer.phone">Telefon</span><input type="text" id="offer-phone"></label>
+              <label class="bom-field"><span data-i18n="offer.number">Nr oferty</span><input type="text" id="offer-number" data-i18n-ph="offer.numberPh" placeholder="auto: projekt + data"></label>
+              <label class="bom-field"><span data-i18n="offer.delivery">Termin dostawy/montażu</span><input type="date" id="offer-delivery"></label>
+              <label class="bom-field"><span data-i18n="offer.deposit">Zadatek (%)</span><input type="number" id="offer-deposit" min="0" max="100" step="5" inputmode="decimal" enterkeyhint="done" value="30"></label>
+              <label class="bom-field"><span data-i18n="offer.validUntil">Ważna do</span><input type="date" id="offer-valid"></label>
+              <label class="bom-field bom-offer-check"><input type="checkbox" id="offer-install"><span data-i18n="offer.withInstall">Z montażem</span></label>
+              <label class="bom-field bom-offer-check"><input type="checkbox" id="offer-workshop"><span data-i18n="offer.forWorkshop">Dla warsztatu (pełna struktura)</span></label>
+              <label class="bom-field"><span data-i18n="doc.audience">Przeznaczenie</span><select id="export-audience"><option value="client" data-i18n="doc.mode.client">Klient</option><option value="workshop" data-i18n="doc.mode.workshop">Warsztat</option></select></label>
+              <div class="hint" id="offer-mode-info"></div>
+              <div class="hint" id="offer-scope-info"></div>
             </details>
           </div>
         </div>
       </div>
 
       <div class="bom-actions bom-actions-s189">
-        <button id="bom-copy" class="bom-icon-btn" data-i18n-title="bom.copy" title="Kopiuj tekst" aria-label="Kopiuj tekst">⧉</button>
-        <button id="bom-csv" class="bom-icon-btn" data-i18n-title="bom.csv" title="Pobierz CSV" aria-label="Pobierz CSV">⇩</button>
+        <button id="bom-copy" class="bom-icon-btn" data-i18n-title="bom.copy" title="Kopiuj tekst" aria-label="Kopiuj tekst">📋 <span data-i18n="bom.copyShort">Kopiuj</span></button>
+        <button id="bom-csv" class="bom-icon-btn" data-i18n-title="bom.csv" title="Pobierz CSV" aria-label="Pobierz CSV">⬇ <span data-i18n="bom.csvShort">CSV</span></button>
         <span class="spacer"></span>
         <button id="btn-bom-labels2" data-i18n="prod.labelsBtn">🏷 Etykiety</button>
         <button id="btn-cut" data-i18n="cut.btn">Rozkrój</button>
         <button id="btn-assembly" data-i18n="bom.assemblyShort">Instrukcja</button>
+<button id="btn-bom-pdf" data-ws-pdf="1" data-i18n="ws.item.pdf">🖨 PDF warsztatu</button>
         <div class="bom-more">
           <button id="bom-more-btn" data-i18n="bom.more">Więcej ▾</button>
           <div id="bom-more-menu" class="bom-more-menu hidden">
@@ -1063,6 +1539,8 @@ body.cinema #site-footer { display: none; }
             <button id="btn-bom-measure" data-i18n="meas.menu">📏 Karta pomiaru</button>
             <button id="bom-print" data-i18n="bom.print">🖨 Drukuj</button>
             <button id="btn-shop-bom" data-i18n="shop.btn">🛒 Lista zakupów</button>
+            <button id="btn-supplier-order" data-i18n="supplier.btn">🧾 Zamówienie do hurtowni</button>
+            <button id="btn-supplier-csv" data-i18n="supplier.csv">⬇ CSV zamówienia</button>
             <button id="btn-price-list" data-i18n="prices.title">💰 Cennik warsztatu</button>
             <button id="btn-quote" data-i18n="quote.btn">🧾 Wycena projektu</button>
           </div>
@@ -1083,7 +1561,7 @@ body.cinema #site-footer { display: none; }
         <button type="button" id="fd-tab-3d" class="fd-tab active" role="tab" aria-selected="true" aria-controls="fd-canvas" data-i18n="fd.view3d">3D</button>
         <button type="button" id="fd-tab-2d" class="fd-tab" role="tab" aria-selected="false" aria-controls="fd-drawing" data-i18n="fd.view2d">Rysunek 2D</button>
       </div>
-      <button class="close" data-close="overlay-furniture-detail" data-i18n-title="fd.close" title="Zamknij">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-furniture-detail" data-i18n-title="fd.close" title="Zamknij">✕</button>
     </div>
     <div class="dialog-body fd-body">
       <div class="fd-viewport">
@@ -1109,6 +1587,10 @@ body.cinema #site-footer { display: none; }
         <summary><span data-i18n="fd.connectorsList">Łączniki</span> <span id="fd-connectors-count" class="fd-count"></span></summary>
         <div id="fd-connectors-table" class="fd-table-wrap"></div>
       </details>
+      <details class="fd-sec">
+        <summary><span data-i18n="fd.fittingsList">Okucia</span> <span id="fd-fittings-count" class="fd-count"></span></summary>
+        <div id="fd-fittings-table" class="fd-table-wrap"></div>
+      </details>
       <details class="fd-sec" open>
         <summary><span data-i18n="fd.drillsList">Miejsca wiercenia</span> <span id="fd-drills-count" class="fd-count"></span></summary>
         <div id="fd-drills-table" class="fd-table-wrap"></div>
@@ -1122,7 +1604,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="shop.title">Lista zakupów (materiały)</h2>
-      <button class="close" data-close="overlay-shop">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-shop">✕</button>
     </div>
     <div class="dialog-body">
       <div class="bom-actions" style="margin:0 0 10px">
@@ -1146,7 +1628,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide market-dialog">
     <div class="dialog-head">
       <h2 data-i18n="shop.market.title">Karta do marketu</h2>
-      <button class="close" data-close="overlay-market">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-market">✕</button>
     </div>
     <div class="dialog-body market-body">
       <div class="bom-actions market-actions no-print" style="margin:0 0 10px">
@@ -1198,13 +1680,14 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="quote.title">Wycena projektu</h2>
-      <button class="close" data-close="overlay-quote">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-quote">✕</button>
     </div>
     <div class="dialog-body">
       <div class="quote-controls">
         <label class="quote-field"><span data-i18n="quote.margin">Marża (%)</span><input type="number" id="quote-margin" min="0" max="300" step="1" inputmode="decimal" enterkeyhint="done"></label>
         <label class="quote-field"><span data-i18n="quote.discount">Rabat (%)</span><input type="number" id="quote-discount" min="0" max="100" step="1" inputmode="decimal" enterkeyhint="done"></label>
         <label class="quote-field"><span data-i18n="quote.vat">VAT (%)</span><input type="number" id="quote-vat" min="0" max="100" step="1" inputmode="decimal" enterkeyhint="done"></label>
+        <label class="quote-field quote-labor-toggle" data-i18n-title="quote.laborToggleHint"><input type="checkbox" id="quote-labor" checked><span data-i18n="quote.laborToggle">Doliczaj robociznę (roboty własne)</span></label>
         <div class="quote-actions">
           <button id="quote-save-variant" data-i18n="variants.save">💾 Zapisz wariant</button>
           <button id="quote-compare" data-i18n="variants.compare">📊 Porównaj warianty</button>
@@ -1224,7 +1707,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="prod.reportTitle">Raport produkcyjny</h2>
-      <button class="close" data-close="overlay-production">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-production">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" data-i18n="prod.reportHint">Raport dla warsztatu z listy elementów (BOM): płyty, okleina, okucia i rysunek złożeniowy.</p>
@@ -1244,7 +1727,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide meas-dialog">
     <div class="dialog-head">
       <h2 data-i18n="meas.title">Karta pomiaru pomieszczenia</h2>
-      <button class="close" data-close="overlay-measure">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-measure">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" data-i18n="meas.hint">Wpisz wymiary pomieszczenia z kilku miejsc, otwory i instalacje. Dane zapisują się w projekcie.</p>
@@ -1263,7 +1746,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide ver-dialog">
     <div class="dialog-head">
       <h2 data-i18n="ver.title">Wersja projektu</h2>
-      <button class="close" data-close="overlay-version">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-version">✕</button>
     </div>
     <div class="dialog-body">
       <div id="ver-meta" class="ver-meta"></div>
@@ -1276,6 +1759,12 @@ body.cinema #site-footer { display: none; }
       <div id="ver-link-out" class="ver-link-out"></div>
       <h3 data-i18n="ver.history">Historia wersji</h3>
       <div id="ver-history" class="ver-history"></div>
+      <!-- S630: snapshoty szkicu (limit + kompresja + ostrzeżenie o pamięci) -->
+      <h3 data-i18n="draftHist.snapshots">Snapshoty szkicu</h3>
+      <p id="ver-snap-stats" class="draft-hist-stats"></p>
+      <div id="ver-snap-warn" class="snap-warn hidden"></div>
+      <div class="prod-controls ver-actions"><button id="ver-snap-save" data-i18n="draftHist.save">Zapisz wersję teraz</button></div>
+      <div id="ver-snapshots" class="draft-hist-list"></div>
     </div>
   </div>
 </div>
@@ -1285,7 +1774,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="prices.title">Cennik warsztatu</h2>
-      <button class="close" data-close="overlay-prices">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-prices">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" data-i18n="prices.hint">Ceny netto, orientacyjne (PL 2026). Zmiany zapisują się w przeglądarce i są używane w wycenie, ofercie i liście zakupów.</p>
@@ -1317,7 +1806,7 @@ body.cinema #site-footer { display: none; }
   </div>
 </div>
 
-<!-- S269: Warsztat — jedno okno z zakładkami (kafle otwierają dotychczasowe okna przez przyciski-wyzwalacze) -->
+<!-- S404: Warsztat — 4 grupy: Lista części / Rozkrój / Kontrola projektu / Paczka produkcyjna -->
 <div id="overlay-workshop" class="overlay hidden">
   <div class="dialog ws-dialog" role="dialog" aria-modal="true" aria-labelledby="ws-title">
     <div class="dialog-head ws-head">
@@ -1325,28 +1814,34 @@ body.cinema #site-footer { display: none; }
       <button class="close" type="button" data-close="overlay-workshop" data-i18n-aria-label="ws.close" aria-label="Zamknij">✕</button>
     </div>
     <div class="ws-tabs" role="tablist" data-i18n-aria-label="ws.tabsAria" aria-label="Zakładki warsztatu">
-      <button type="button" class="ws-tab active" role="tab" data-ws-tab="cut" aria-selected="true" aria-controls="ws-panel-cut" id="ws-tab-cut"><span class="ws-ico" aria-hidden="true">📐</span><span data-i18n="ws.tab.cut">Płyty i rozkrój</span></button>
-      <button type="button" class="ws-tab" role="tab" data-ws-tab="buy" aria-selected="false" aria-controls="ws-panel-buy" id="ws-tab-buy"><span class="ws-ico" aria-hidden="true">🛒</span><span data-i18n="ws.tab.buy">Zakupy i cena</span></button>
-      <button type="button" class="ws-tab" role="tab" data-ws-tab="install" aria-selected="false" aria-controls="ws-panel-install" id="ws-tab-install"><span class="ws-ico" aria-hidden="true">🧩</span><span data-i18n="ws.tab.install">Montaż</span></button>
-      <button type="button" class="ws-tab" role="tab" data-ws-tab="check" aria-selected="false" aria-controls="ws-panel-check" id="ws-tab-check"><span class="ws-ico" aria-hidden="true">✅</span><span data-i18n="ws.tab.check">Kontrola</span><span id="ws-drc-badge" class="ws-badge" aria-hidden="true"></span></button>
+      <button type="button" class="ws-tab active" role="tab" data-ws-tab="parts" aria-selected="true" aria-controls="ws-panel-parts" id="ws-tab-parts"><span class="ws-ico" aria-hidden="true">📃</span><span class="ws-tab-lbl ws-tab-lbl-full" data-i18n="ws.tab.parts">Lista części</span><span class="ws-tab-lbl ws-tab-lbl-short" data-i18n="ws.tab.partsShort">Części</span></button>
+      <button type="button" class="ws-tab" role="tab" data-ws-tab="cut" aria-selected="false" aria-controls="ws-panel-cut" id="ws-tab-cut"><span class="ws-ico" aria-hidden="true">📐</span><span class="ws-tab-lbl ws-tab-lbl-full" data-i18n="ws.tab.cut">Rozkrój</span><span class="ws-tab-lbl ws-tab-lbl-short" data-i18n="ws.tab.cutShort">Rozkrój</span></button>
+      <button type="button" class="ws-tab" role="tab" data-ws-tab="check" aria-selected="false" aria-controls="ws-panel-check" id="ws-tab-check"><span class="ws-ico" aria-hidden="true">✅</span><span class="ws-tab-lbl ws-tab-lbl-full" data-i18n="ws.tab.check">Kontrola projektu</span><span class="ws-tab-lbl ws-tab-lbl-short" data-i18n="ws.tab.checkShort">Kontrola</span><span id="ws-drc-badge" class="ws-badge" aria-hidden="true"></span></button>
+      <button type="button" class="ws-tab" role="tab" data-ws-tab="package" aria-selected="false" aria-controls="ws-panel-package" id="ws-tab-package"><span class="ws-ico" aria-hidden="true">📦</span><span class="ws-tab-lbl ws-tab-lbl-full" data-i18n="ws.tab.package">Paczka produkcyjna</span><span class="ws-tab-lbl ws-tab-lbl-short" data-i18n="ws.tab.packageShort">Paczka</span></button>
     </div>
     <div class="dialog-body ws-body">
-      <div class="ws-panel" id="ws-panel-cut" data-ws-panel="cut" role="tabpanel" aria-labelledby="ws-tab-cut">
-        <button type="button" class="ws-tile" data-ws-open="btn-cut-menu"><span class="ws-tile-ico" aria-hidden="true">📐</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.cut">Rozkrój</span><span class="ws-tile-desc" data-i18n="ws.item.cutDesc">Ułóż płyty na arkuszach</span></span></button>
-        <button type="button" class="ws-tile" data-ws-open="btn-bom"><span class="ws-tile-ico" aria-hidden="true">📃</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.bom">Lista części (BOM)</span><span class="ws-tile-desc" data-i18n="ws.item.bomDesc">Płyty, okucia, łączenia</span></span></button>
-        <button type="button" class="ws-tile" data-ws-open="btn-package-menu"><span class="ws-tile-ico" aria-hidden="true">📦</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.package">Paczka produkcyjna (ZIP)</span><span class="ws-tile-desc" data-i18n="ws.item.packageDesc">Wszystkie pliki warsztatu w jednym ZIP</span></span></button>
-      </div>
-      <div class="ws-panel hidden" id="ws-panel-buy" data-ws-panel="buy" role="tabpanel" aria-labelledby="ws-tab-buy">
-        <button type="button" class="ws-tile" data-ws-open="btn-shop"><span class="ws-tile-ico" aria-hidden="true">🛒</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.shop">Lista zakupów</span><span class="ws-tile-desc" data-i18n="ws.item.shopDesc">Co kupić i ile</span></span></button>
+      <div class="ws-panel" id="ws-panel-parts" data-ws-panel="parts" role="tabpanel" aria-labelledby="ws-tab-parts">
+        <div class="ws-pair">
+          <button type="button" class="ws-tile ws-pair-main" data-ws-open="btn-bom"><span class="ws-tile-ico" aria-hidden="true">📃</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.bom">Lista części</span><span class="ws-tile-desc" data-i18n="ws.item.bomDesc">Płyty, okucia, łączenia</span></span></button>
+          <button type="button" class="ws-tile ws-pair-link" data-ws-open="btn-shop"><span aria-hidden="true">🛒</span><span data-i18n="ws.item.shopLink">🛒 Lista zakupów</span><span class="ws-pair-arrow" aria-hidden="true">›</span></button>
+        </div>
         <button type="button" class="ws-tile" data-ws-open="btn-quote-menu"><span class="ws-tile-ico" aria-hidden="true">🧾</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.quote">Wycena projektu</span><span class="ws-tile-desc" data-i18n="ws.item.quoteDesc">Marża, rabat, VAT</span></span></button>
         <button type="button" class="ws-tile" data-ws-open="btn-price-list-menu"><span class="ws-tile-ico" aria-hidden="true">💰</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.prices">Cennik warsztatu</span><span class="ws-tile-desc" data-i18n="ws.item.pricesDesc">Ceny materiałów i robocizny</span></span></button>
+        <button type="button" class="ws-tile" data-ws-open="btn-assembly-menu"><span class="ws-tile-ico" aria-hidden="true">🧩</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.assembly">Instrukcja składania</span><span class="ws-tile-desc" data-i18n="ws.item.assemblyDesc">Krok po kroku</span></span></button>
+        <button type="button" class="ws-tile" data-ws-pdf="1"><span class="ws-tile-ico" aria-hidden="true">🖨</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.pdf">PDF warsztatu</span><span class="ws-tile-desc" data-i18n="ws.item.pdfDesc">Lista części gotowa do zapisania jako PDF</span></span></button>
       </div>
-      <div class="ws-panel hidden" id="ws-panel-install" data-ws-panel="install" role="tabpanel" aria-labelledby="ws-tab-install">
+      <div class="ws-panel hidden" id="ws-panel-cut" data-ws-panel="cut" role="tabpanel" aria-labelledby="ws-tab-cut">
+        <button type="button" class="ws-tile" data-ws-open="btn-cut-menu"><span class="ws-tile-ico" aria-hidden="true">📐</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.cut">Rozkrój płyt</span><span class="ws-tile-desc" data-i18n="ws.item.cutDesc">Ułóż płyty na arkuszach</span></span></button>
         <button type="button" class="ws-tile" data-ws-open="btn-assembly-menu"><span class="ws-tile-ico" aria-hidden="true">🧩</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.assembly">Instrukcja składania</span><span class="ws-tile-desc" data-i18n="ws.item.assemblyDesc">Krok po kroku</span></span></button>
         <button type="button" class="ws-tile" data-ws-open="btn-measure-menu"><span class="ws-tile-ico" aria-hidden="true">📏</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.measure">Karta pomiaru</span><span class="ws-tile-desc" data-i18n="ws.item.measureDesc">Wymiary z pomieszczenia</span></span></button>
+        <button type="button" class="ws-tile" data-ws-open="btn-elevations"><span class="ws-tile-ico" aria-hidden="true">📋</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.elev">Elewacje ścian</span><span class="ws-tile-desc" data-i18n="ws.item.elevDesc">Rysunek na płasko</span></span></button>
       </div>
       <div class="ws-panel hidden" id="ws-panel-check" data-ws-panel="check" role="tabpanel" aria-labelledby="ws-tab-check">
-        <button type="button" class="ws-tile" data-ws-open="btn-drc"><span class="ws-tile-ico" aria-hidden="true">✅</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.drc">Kontrola projektu (DRC)</span><span class="ws-tile-desc" id="ws-drc-desc">Błędy i ostrzeżenia</span></span></button>
+        <button type="button" class="ws-tile" data-ws-open="btn-drc"><span class="ws-tile-ico" aria-hidden="true">✅</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.drc">Kontrola projektu</span><span class="ws-tile-desc" id="ws-drc-desc">Błędy i ostrzeżenia</span></span></button>
+      </div>
+      <div class="ws-panel hidden" id="ws-panel-package" data-ws-panel="package" role="tabpanel" aria-labelledby="ws-tab-package">
+        <button type="button" class="ws-tile" data-ws-open="btn-package-menu"><span class="ws-tile-ico" aria-hidden="true">📦</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.package">Paczka produkcyjna (ZIP)</span><span class="ws-tile-desc" data-i18n="ws.item.packageDesc">Wszystkie pliki warsztatu w jednym ZIP</span></span></button>
+        <button type="button" class="ws-tile" id="ws-pdf" data-ws-pdf="1"><span class="ws-tile-ico" aria-hidden="true">📄</span><span class="ws-tile-txt"><span class="ws-tile-name" data-i18n="ws.item.pdf">PDF warsztatu</span><span class="ws-tile-desc" data-i18n="ws.item.pdfDesc">Lista części gotowa do zapisania jako PDF</span></span></button>
       </div>
     </div>
   </div>
@@ -1357,7 +1852,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="drc.title">Kontrola projektu (DRC)</h2>
-      <button class="close" data-close="overlay-drc">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-drc">✕</button>
     </div>
     <div class="dialog-body">
       <div id="drc-content"></div>
@@ -1371,7 +1866,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="render.blender.title">Render Blender</h2>
-      <button class="close" data-close="overlay-render">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-render">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" id="render-status" data-i18n="render.blender.hint">Renderuje scenę w Blenderze (Cycles) na serwerze…</p>
@@ -1442,7 +1937,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="help.title">Pomoc — komendy</h2>
-      <button class="close" data-close="overlay-help">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-help">✕</button>
     </div>
     <div class="dialog-body">
       <div class="help-tutorial">
@@ -1459,32 +1954,24 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="intro.title">Witaj w Stolarzu</h2>
-      <button class="close" id="btn-intro-close">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" id="btn-intro-close">✕</button>
     </div>
     <div class="dialog-body">
       <p data-i18n="intro.subtitle">Projektuj meble i aranżuj pomieszczenia w 3D.</p>
-<p class="hint intro-exp" data-i18n="intro.experimental">Wersja eksperymentalna — funkcje mogą się jeszcze zmieniać.</p>
       <button type="button" id="btn-intro-examples" class="primary intro-examples-btn"><span class="ie-ico" aria-hidden="true">🏠</span><span data-i18n="intro.examples">Zobacz przykłady</span></button>
-      <div class="intro-profiles-wrap">
-        <div class="intro-profiles-title" data-i18n="profile.ask">Dla kogo projektujesz?</div>
-        <div id="intro-profiles" class="profile-grid intro-profiles"></div>
-      </div>
       <div class="intro-profiles-title" data-i18n="intro.pick">Co chcesz zrobić?</div>
-      <div class="start-grid">
-        <button class="start-card" id="btn-start-kuchnia"><span class="start-ico">🍳</span><b data-i18n="start.kuchnia">Zaprojektuj kuchnię</b><span data-i18n="start.kuchniaDesc">Ciąg mebli 2D z wymiarami, skos, 3D</span></button>
-        <button class="start-card" id="btn-start-szafa"><span class="start-ico">🚪</span><b data-i18n="start.szafa">Szafa przesuwna</b><span data-i18n="start.szafaDesc">Szafa 2D z wymiarami, skos, 3D</span></button>
-        <button class="start-card" id="btn-start-mebel"><span class="start-ico">🛠</span><b data-i18n="start.mebel">Mebel na wymiar</b><span data-i18n="start.mebelDesc">Szablony, płyty, okucia, DRC</span></button>
-        <button class="start-card" id="btn-start-pokoj"><span class="start-ico">📦</span><b data-i18n="start.pokoj">Urządź pokój</b><span data-i18n="start.pokojDesc">Przykłady i meble w 3D</span></button>
-        <button class="start-card" id="btn-start-rzut"><span class="start-ico">📐</span><b data-i18n="start.rzut">Rysuj rzut</b><span data-i18n="start.rzutDesc">Ściany, drzwi, okna, schody</span></button>
+      <div class="start-grid intro-start-3">
+        <button class="start-card" id="btn-start-projektuj" type="button"><span class="start-ico" aria-hidden="true">🛠</span><b data-i18n="start.projektuj">Projektuj</b><span data-i18n="start.projektujDesc">Pusty projekt — rysuj płyty i meble w 3D</span></button>
+        <button class="start-card" id="btn-start-szablon" type="button"><span class="start-ico" aria-hidden="true">🪟</span><b data-i18n="start.szablon">Szablon</b><span data-i18n="start.szablonDesc">Gotowy mebel z biblioteki</span></button>
+        <button class="start-card" id="btn-start-ai" type="button"><span class="start-ico" aria-hidden="true">✨</span><b data-i18n="start.ai">AI mebel</b><span data-i18n="start.aiDesc">Opisz albo wypełnij brief — także bez klucza</span></button>
       </div>
-      <p class="hint" data-i18n-html="intro.controls"><b>Sterowanie:</b> LPM przeciągnij = przesuń, LPM na pustym tle = przesuń widok, PPM = obrót (przyciąga do 90°), kółko = zoom, przyciski ↺/↻ lub strzałki ←/→ = obrót o 15°, WASD + spacja = kamera. Linia komend: <code>panel</code>, <code>szafka</code>, <code>up</code>, <code>help</code>.</p>
-      <div class="intro-fs-row">
-        <button type="button" id="btn-fullscreen-intro" class="fs-toggle" aria-pressed="false"><span class="fs-ico" aria-hidden="true">⛶</span><span id="btn-fullscreen-intro-lbl" data-i18n="fs.label">Pełny ekran</span></button>
-      </div>
-      <div class="bom-actions">
-        <button id="btn-intro-sample" data-i18n="intro.sample">Wczytaj przykład (Kuchnia)</button>
+      <div class="intro-legacy hidden" aria-hidden="true">
+        <button type="button" id="btn-intro-sample" data-i18n="intro.sample">Wczytaj przykład (Kuchnia)</button>
         <button id="btn-intro-blank" data-i18n="intro.blank">Zacznij pusty projekt</button>
         <button id="btn-intro-tour" data-i18n="btn.tour">▶ Samouczek</button>
+        <div class="intro-fs-row">
+          <button type="button" id="btn-fullscreen-intro" class="fs-toggle" aria-pressed="false"><span class="fs-ico" aria-hidden="true">⛶</span><span id="btn-fullscreen-intro-lbl" data-i18n="fs.label">Pełny ekran</span></button>
+        </div>
       </div>
     </div>
   </div>
@@ -1495,7 +1982,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="projects.title">Moje projekty</h2>
-      <button class="close" data-close="overlay-projects">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-projects">✕</button>
     </div>
     <div class="dialog-body">
       <div id="projects-content"><p data-i18n="projects.empty">Zaloguj się, aby zapisywać projekty na serwerze.</p></div>
@@ -1508,13 +1995,13 @@ body.cinema #site-footer { display: none; }
   <div class="dialog small">
     <div class="dialog-head">
       <h2 id="auth-title" data-i18n="auth.login">Logowanie</h2>
-      <button class="close" data-close="overlay-auth">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-auth">✕</button>
     </div>
     <div class="dialog-body">
       <form id="auth-form">
         <label><span data-i18n="auth.user">Użytkownik</span><input id="auth-user" type="text" autocomplete="username"></label>
         <label><span data-i18n="auth.pass">Hasło</span><input id="auth-pass" type="password" autocomplete="current-password"></label>
-        <div id="auth-error" class="error hidden"></div>
+        <div id="auth-error" class="error hidden" role="alert" aria-live="assertive"></div>
         <button type="submit" class="wide" id="auth-submit" data-i18n="auth.login">Zaloguj</button>
       </form>
     </div>
@@ -1526,7 +2013,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="sec.decorations">Dekoracje</h2>
-      <button class="close" data-close="overlay-decorations">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-decorations">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="dec.hint">Wybierz dekorację, aby dodać ją do projektu.</p>
@@ -1559,12 +2046,12 @@ body.cinema #site-footer { display: none; }
   <div class="dialog small">
     <div class="dialog-head">
       <h2 data-i18n="lang.title">Język</h2>
-      <button class="close" data-close="overlay-lang">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-lang">✕</button>
     </div>
     <div class="dialog-body">
       <div class="lang-grid">
-        <button class="lang-card" data-lang="pl"><span class="lang-flag">🇵🇱</span><b>Polski</b></button>
-        <button class="lang-card" data-lang="en"><span class="lang-flag">🇬🇧</span><b>English</b></button>
+        <button class="lang-card" data-lang="pl"><span class="lang-flag" aria-hidden="true">PL</span><b>Polski</b></button>
+        <button class="lang-card" data-lang="en"><span class="lang-flag" aria-hidden="true">GB</span><b>English</b></button>
       </div>
       <select id="lang-select" class="hidden" title="Język / Language">
         <option value="pl">PL</option>
@@ -1579,7 +2066,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="profile.title">Profil / Dla kogo projektujesz?</h2>
-      <button class="close" data-close="overlay-profile">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-profile">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="profile.hint">Wybierz profil — interfejs dopasuje się do Twoich potrzeb. Pełny widok warsztatu jest zawsze dostępny w profilu „Stolarz”.</p>
@@ -1593,10 +2080,13 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="draftHist.title">Historia szkiców</h2>
-      <button class="close" data-close="overlay-draft-history">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-draft-history">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 10px" data-i18n="draftHist.hint">Autozapisane wersje szkicu — najnowsze na górze.</p>
+      <p id="draft-hist-stats" class="draft-hist-stats"></p>
+      <div id="draft-hist-warn" class="snap-warn hidden"></div>
+      <div class="prod-controls ver-actions"><button id="draft-hist-save" data-i18n="draftHist.save">Zapisz wersję teraz</button></div>
       <div id="draft-history-list" class="draft-hist-list"></div>
     </div>
   </div>
@@ -1607,10 +2097,24 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="room.presetTitle">Przykładowe pomieszczenia</h2>
-      <button class="close" data-close="overlay-rooms">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-rooms">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="room.presetHint">Wybierz przykładowe pomieszczenie lub rzut, aby wczytać je z umeblowaniem.</p>
+      <!-- S612: filtry/tagi + wyszukiwarka w Przykładach -->
+      <div id="rooms-filter" class="rooms-filter" role="search" aria-label="Filtry przykładów" data-i18n-aria-label="rooms.filterLabel">
+        <div class="rooms-filter-row">
+          <span class="rfs-ico" aria-hidden="true">🔍</span>
+          <input id="rooms-search" type="search" autocomplete="off" spellcheck="false" placeholder="Szukaj przykładu… (np. kuchnia, nastolatek)" data-i18n-ph="rooms.searchPh" aria-label="Szukaj przykładu" data-i18n-aria-label="rooms.searchLabel">
+          <button type="button" id="rooms-search-clear" class="rfs-clear hidden" title="Wyczyść" data-i18n-title="rooms.clear" aria-label="Wyczyść" data-i18n-aria-label="rooms.clear">✕</button>
+        </div>
+        <div id="rooms-tags" class="rooms-tags" role="group" aria-label="Kategorie" data-i18n-aria-label="rooms.tagsLabel"></div>
+        <div id="rooms-meta" class="rooms-meta"><span id="rooms-count" class="rooms-count" aria-live="polite"></span></div>
+      </div>
+      <div id="rooms-empty" class="rooms-empty hidden">
+        <div data-i18n="rooms.empty">Brak przykładów dla wybranego filtra.</div>
+        <button type="button" id="rooms-filter-reset" data-i18n="rooms.reset">Wyczyść filtry</button>
+      </div>
       <div id="rooms-grid" class="templates-grid"></div>
     </div>
   </div>
@@ -1621,7 +2125,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="room.new.title">Nowe pomieszczenie</h2>
-      <button class="close" data-close="overlay-room-new">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-room-new">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 10px" data-i18n="room.new.hint">Podaj wymiary pomieszczenia. Zostanie utworzony pusty pokój — meble możesz dodać od razu z szablonów.</p>
@@ -1630,7 +2134,7 @@ body.cinema #site-footer { display: none; }
         <div class="props-field"><label data-i18n="room.new.depth">Głębokość (mm)</label><input type="number" id="rn-d" value="3500" min="1500" max="12000" step="50" inputmode="decimal" enterkeyhint="done"></div>
         <div class="props-field"><label data-i18n="room.new.height">Wysokość (mm)</label><input type="number" id="rn-h" value="2500" min="2000" max="4500" step="50" inputmode="decimal" enterkeyhint="done"></div>
       </div>
-      <div id="rn-err" class="hint" style="color:#ff6b6b;display:none"></div>
+      <div id="rn-err" class="hint" style="color:#ff6b6b;display:none" role="alert" aria-live="polite"></div>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
         <button id="rn-cancel" data-i18n="room.new.cancel">Anuluj</button>
         <button id="rn-create" class="primary" data-i18n="room.new.create">Utwórz</button>
@@ -1644,20 +2148,40 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="tpl.title">Szablony</h2>
-      <button class="close" data-close="overlay-templates">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-templates">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="tpl.hint">Wybierz szablon, aby dodać go do projektu.</p>
       <div class="tpl-user-tools">
         <button id="userlib-save-btn" type="button" data-i18n="userlib.save">💾 Zapisz zaznaczony mebel</button>
         <button id="userlib-export-btn" type="button" data-i18n="userlib.export">⬇ Eksport biblioteki (JSON)</button>
-        <label class="tpl-user-import"><span data-i18n="userlib.import">⬆ Import biblioteki (JSON)</span><input id="userlib-import-input" type="file" accept=".json,application/json"></label>
+        <label class="tpl-user-import"><span data-i18n="userlib.import">⬆ Import biblioteki (JSON)</span><input id="userlib-import-input" type="file" accept=".json,application/json" aria-label="Import biblioteki (JSON)" data-i18n-aria-label="userlib.import"></label>
         <span id="userlib-status" class="hint" aria-live="polite"></span>
       </div>
       <section id="tpl-creators" class="tpl-creators" aria-labelledby="tpl-creators-title">
         <div id="tpl-creators-title" class="tpl-cat-title" data-i18n="tpl.creators">Kreatory</div>
         <p class="tpl-creators-hint" data-i18n="tpl.creatorsHint">Kreatory 2D prowadzą krok po kroku przez wymiary, skos i moduły wnętrza.</p>
         <div class="templates-grid tpl-creator-grid">
+          <button id="btn-quick-cabinet" class="tpl-card creator-card primary" type="button" data-tpl-quick-cabinet>
+            <span class="creator-head"><span class="tpl-icon">🧩</span><b data-i18n="tpl.quickCabinet">Szafka z płyt — kreator</b></span>
+            <span class="tpl-sub" data-i18n="tpl.quickCabinetDesc">Wybierz W/H/D, półki, drzwi i okucia — gotowa szafka z płyt</span>
+          </button>
+          <button id="btn-closet" class="tpl-card creator-card primary" type="button" data-tpl-closet>
+            <span class="creator-head"><span class="tpl-icon">🚪</span><b data-i18n="tpl.closet">Szafa</b></span>
+            <span class="tpl-sub" data-i18n="tpl.closetDesc">Wnęka, wnętrze, drzwi</span>
+          </button>
+          <button id="btn-wardrobe-wizard" class="tpl-card creator-card primary" type="button">
+            <span class="creator-head"><span class="tpl-icon">🧭</span><b data-i18n="tpl.creatorWizard">Kreator wnętrza szafy</b></span>
+            <span class="tpl-sub" data-i18n="tpl.creatorWizardDesc">Skos i wnętrze</span>
+          </button>
+          <button id="btn-wardrobe-2d" class="tpl-card creator-card type="button">
+            <span class="creator-head"><span class="tpl-icon">👔</span><b data-i18n="tpl.creatorWardrobe">Szafa przesuwna</b></span>
+            <span class="tpl-sub" data-i18n="wiz.open2dDesc">Wymiary i moduły</span>
+          </button>
+          <button id="btn-ai-furniture" class="tpl-card creator-card primary" type="button" data-tpl-ai-furniture>
+            <span class="creator-head"><span class="tpl-icon">✨</span><b data-i18n="aiF.creator">AI mebel — z opisu</b></span>
+            <span class="tpl-sub" data-i18n="aiF.creatorDesc">Opisz mebel — AI dobierze wymiary, a silnik zbuduje go z płyt</span>
+          </button>
           <button id="btn-kitchen" class="tpl-card creator-card" type="button">
             <span class="creator-head"><span class="tpl-icon">🍳</span><b data-i18n="tpl.creatorKitchen">Kuchnia — kreator 2D</b></span>
             <span class="tpl-sub" data-i18n="tpl.creatorKitchenDesc">Ciąg mebli z wymiarami, skosem, AGD i podglądem 3D</span>
@@ -1666,15 +2190,7 @@ body.cinema #site-footer { display: none; }
             <span class="creator-head"><span class="tpl-icon">🍳</span><b data-i18n="tpl.creatorKitchenResume">Edytuj kuchnię (2D)</b></span>
             <span class="tpl-sub" data-i18n="tpl.creatorKitchenResumeDesc">Wróć do zapisanego ciągu kuchni</span>
           </button>
-          <button id="btn-wardrobe-2d" class="tpl-card creator-card primary" type="button">
-            <span class="creator-head"><span class="tpl-icon">👔</span><b data-i18n="tpl.creatorWardrobe">Szafa przesuwna — kreator 2D</b></span>
-            <span class="tpl-sub" data-i18n="wiz.open2dDesc">Wymiary, skos (także częściowy), lista modułów wnętrza i podgląd 3D</span>
-          </button>
-          <button id="btn-wardrobe-wizard" class="tpl-card creator-card" type="button">
-            <span class="creator-head"><span class="tpl-icon">🧭</span><b data-i18n="tpl.creatorWizard">Kreator szafy — wnętrze i skos</b></span>
-            <span class="tpl-sub" data-i18n="tpl.creatorWizardDesc">Sekcje wnętrza, szuflady, wieszaki i skos sufitu</span>
-          </button>
-        </div>
+          </div>
           <button id="btn-cabinet" class="tpl-card creator-card" type="button">
             <span class="creator-head"><span class="tpl-icon">🗄️</span><b data-i18n="tpl.creatorCabinet">Kreator mebla — uniwersalny</b></span>
             <span class="tpl-sub" data-i18n="tpl.creatorCabinetDesc">Szafy, szafki wiszące i dolne — piony, lista elementów, drzwi z podziałem</span>
@@ -1691,7 +2207,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="lib.title">Biblioteka modułów</h2>
-      <button class="close" data-close="overlay-library">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-library">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 12px" data-i18n="lib.hint">Kliknij kafelek, aby wstawić gotowy moduł do projektu.</p>
@@ -1706,7 +2222,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="wiz.title">Kreator szafy przesuwnej</h2>
-      <button class="close" data-close="overlay-wizard">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-wizard">✕</button>
     </div>
     <div class="dialog-body">
       <p class="hint" style="margin:0 0 10px" data-i18n="wiz.hintNext">Uzupełnij wymiary i kliknij Dodaj szafę.</p>
@@ -1745,7 +2261,7 @@ body.cinema #site-footer { display: none; }
   <div class="dialog">
     <div class="dialog-head">
       <h2 data-i18n="btn.connect">Połącz</h2>
-      <button class="close" data-close="overlay-connect">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-connect">✕</button>
     </div>
     <div class="dialog-body">
       <p id="connect-info" class="hint" style="margin:0 0 12px"></p>
@@ -1761,12 +2277,114 @@ body.cinema #site-footer { display: none; }
   </div>
 </div>
 
+<!-- S336: dialog nowej płyty (Dodaj → Płyta) -->
+<div id="overlay-add-panel" class="overlay hidden">
+  <div class="dialog">
+    <div class="dialog-head">
+      <h2 data-i18n="p.addPanel">Nowa płyta</h2>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-add-panel">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint" style="margin:0 0 12px" data-i18n="p.addPanelHint">Podaj wymiary płyty (mm).</p>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="shape.label">Kształt</label><select id="ap-shape" autocomplete="off"><option value="rect" data-i18n="shape.rect">Prostokąt</option><option value="triangle" data-i18n="shape.triangle">Trójkąt</option><option value="trapez" data-i18n="shape.trapez">Trapez pod skos</option><option value="corner" data-i18n="shape.corner">Narożnik wycięty</option></select></div>
+      </div>
+      <div class="props-row" id="ap-dims-row" style="flex-wrap:wrap">
+        <div class="props-field"><label id="ap-w-label" data-i18n="p.width">Szerokość (mm)</label><input type="number" id="ap-w" min="20" step="1" value="600" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label id="ap-h-label" data-i18n="p.height">Wysokość (mm)</label><input type="number" id="ap-h" min="20" step="1" value="400" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field" id="ap-top-wrap" style="display:none"><label data-i18n="shape.top">Szerokość górna (mm)</label><input type="number" id="ap-top" min="20" step="1" value="400" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field" id="ap-cutx-wrap" style="display:none"><label data-i18n="shape.cutX">Cięcie X (mm)</label><input type="number" id="ap-cutx" min="1" step="1" value="150" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field" id="ap-cuty-wrap" style="display:none"><label data-i18n="shape.cutY">Cięcie Y (mm)</label><input type="number" id="ap-cuty" min="1" step="1" value="150" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label data-i18n="p.thickness">Grubość (mm)</label><input type="number" id="ap-t" min="1" step="1" value="18" inputmode="decimal" enterkeyhint="done"></div>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;margin:2px 0 8px">
+        <svg id="ap-shape-prev" viewBox="-160 -110 320 220" width="150" height="103" style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;flex:none" aria-label="Podgląd kształtu"><polygon id="ap-shape-prev-poly" points="" fill="rgba(255,193,7,.25)" stroke="#ffc107" stroke-width="4" vector-effect="non-scaling-stroke"></polygon></svg>
+        <div><div style="font-size:12px;color:var(--muted)" data-i18n="shape.preview">Podgląd kształtu</div><div id="ap-shape-err" style="font-size:12px;color:var(--danger);margin-top:4px"></div></div>
+      </div>
+      <div class="bom-actions" style="margin-top:12px">
+        <button id="btn-ap-add" data-i18n="p.addPanelOk">Dodaj płytę</button>
+        <button id="btn-ap-cancel" data-i18n="connect.cancel">Anuluj</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- S338: kreator „Szybka szafka z płyt” (Dodaj → Szafka z płyt) -->
+<div id="overlay-quick-cabinet" class="overlay hidden">
+  <div class="dialog">
+    <div class="dialog-head">
+      <h2 data-i18n="qc.title">Szybka szafka z płyt</h2>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-quick-cabinet">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint" style="margin:0 0 12px" data-i18n="qc.hint">Podaj wymiary zewnętrzne (mm). Płyty powstaną jako edytowalne luźne elementy z łącznikami i zawiasami.</p>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="qc.width">Szerokość W (mm)</label><input type="number" id="qc-w" min="200" step="10" value="600" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label data-i18n="qc.height">Wysokość H (mm)</label><input type="number" id="qc-h" min="200" step="10" value="720" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label data-i18n="qc.depth">Głębokość D (mm)</label><input type="number" id="qc-d" min="200" step="10" value="500" inputmode="decimal" enterkeyhint="done"></div>
+      </div>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="qc.thickness">Grubość płyty T (mm)</label><input type="number" id="qc-t" min="12" max="25" step="1" value="18" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label data-i18n="qc.shelves">Półki</label><input type="number" id="qc-shelves" min="0" max="10" step="1" value="1" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label><span data-i18n="qc.plinth">Cokół (mm, 0 = brak)</span> <span class="help-q" role="img" tabindex="0" title="Cokół — podstawa szafki (0–300 mm); 0 = brak cokołu." data-i18n-title="help.q.plinth" aria-label="Cokół — podstawa szafki (0–300 mm); 0 = brak cokołu." data-i18n-aria-label="help.q.plinth">?</span></label><input id="qc-plinth" min="0" max="300" step="10" value="0" inputmode="decimal" enterkeyhint="done"></div>
+      </div>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="qc.doors">Drzwi</label><select id="qc-doors"><option value="0">0</option><option value="1">1</option><option value="2" selected>2</option></select></div>
+        <div class="props-field"><label data-i18n="qc.openSide">Strona otwierania (1 drzwi)</label><select id="qc-open"><option value="left" selected data-i18n="qc.openLeft">Lewa (L)</option><option value="right" data-i18n="qc.openRight">Prawa (P)</option></select></div>
+        <div class="props-field"><label><span data-i18n="qc.back">Plecy</span> <span class="help-q" role="img" tabindex="0" title="HDF 4 mm — cienka płyta na plecy szafki (tańsza i lżejsza od płyty T)." data-i18n-title="help.q.hdf" aria-label="HDF 4 mm — cienka płyta na plecy szafki (tańsza i lżejsza od płyty T)." data-i18n-aria-label="help.q.hdf">?</span></label><select id="qc-back"><option value="none" data-i18n="qc.backNone">Brak</option><option value="board" selected data-i18n="qc.backBoard">Płyta T</option><option value="hdf" data-i18n="qc.backHdf">HDF 4 mm</option></select></div>
+      </div>
+      <div class="props-row">
+        <div class="props-field"><label><span data-i18n="qc.connTop">Łączniki góra</span> <span class="help-q" role="img" tabindex="0" title="Mimośród — złącze meblowe (tarcza + śruba). Konfirmat — wkręt łączący płyty." data-i18n-title="help.q.connectors" aria-label="Mimośród — złącze meblowe (tarcza + śruba). Konfirmat — wkręt łączący płyty." data-i18n-aria-label="help.q.connectors">?</span></label><select id="qc-conn-top"><option value="eccentric" selected data-i18n="qc.connEccentric">Mimośród</option><option value="confirmat" data-i18n="qc.connConfirmat">Konfirmat</option></select></div>
+        <div class="props-field"><label><span data-i18n="qc.connBottom">Łączniki dół</span> <span class="help-q" role="img" tabindex="0" title="Mimośród — złącze meblowe (tarcza + śruba). Konfirmat — wkręt łączący płyty." data-i18n-title="help.q.connectors" aria-label="Mimośród — złącze meblowe (tarcza + śruba). Konfirmat — wkręt łączący płyty." data-i18n-aria-label="help.q.connectors">?</span></label><select id="qc-conn-bottom"><option value="eccentric" selected data-i18n="qc.connEccentric">Mimośród</option><option value="confirmat" data-i18n="qc.connConfirmat">Konfirmat</option></select></div>
+      </div>
+      <div id="qc-preview" class="hint" style="margin:10px 0 0"></div>
+      <div class="bom-actions" style="margin-top:12px">
+        <button id="btn-qc-build" data-i18n="qc.build">Zbuduj szafkę</button>
+        <button id="btn-qc-cancel" data-i18n="connect.cancel">Anuluj</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- S597/S652: jeden kreator szafy (Dodaj → Szafa…) — drzwi otwierane lub przesuwne (doorMode) -->
+<div id="overlay-closet" class="overlay hidden">
+  <div class="dialog">
+    <div class="dialog-head">
+      <h2 data-i18n="closet.title">Szafa</h2>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-closet">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="hint" style="margin:0 0 12px" data-i18n="closet.hint">Podaj wymiary wnęki (mm). Kreator dobierze sekcje 600–1000 mm, drążki, półki co ~350 mm, szuflady, cokół i drzwi — otwierane lub przesuwne (przełącznik „Rodzaj drzwi”).</p>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="closet.width">Szerokość wnęki W (mm)</label><input type="number" id="cl-w" min="500" max="6000" step="10" value="2400" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label data-i18n="closet.height">Wysokość wnęki H (mm)</label><input type="number" id="cl-h" min="1500" max="3600" step="10" value="2600" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label data-i18n="closet.depth">Głębokość wnęki G (mm)</label><input type="number" id="cl-d" min="350" max="900" step="10" value="600" inputmode="decimal" enterkeyhint="done"></div>
+      </div>
+      <div class="props-row">
+        <div class="props-field"><label data-i18n="closet.plinth">Cokół (mm, 0 = brak)</label><input type="number" id="cl-plinth" min="0" max="200" step="10" value="100" inputmode="decimal" enterkeyhint="done"></div>
+        <div class="props-field"><label data-i18n="closet.drawers">Szuflady (w sekcji z szufladami)</label><select id="cl-drawers"><option value="0" data-i18n="closet.none">0 — bez szuflad</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>
+        <div class="props-field" id="cl-doors-field"><label data-i18n="closet.doors">Drzwi</label><select id="cl-doors"><option value="1" selected data-i18n="closet.yes">Tak</option><option value="0" data-i18n="closet.no">Nie</option></select></div>
+        <div class="props-field"><label data-i18n="closet.hangMode">Tryb wieszania</label><select id="cl-hang"><option value="mix" selected data-i18n="closet.hang.mix">Mix (długie + podwójne)</option><option value="long" data-i18n="closet.hang.long">Długie wieszanie (1 drążek)</option><option value="double" data-i18n="closet.hang.double">Podwójny drążek</option></select></div>
+        <div class="props-field"><label data-i18n="closet.doorMode">Rodzaj drzwi</label><select id="cl-door-mode"><option value="hinge" selected data-i18n="closet.doorHinge">Otwierane</option><option value="sliding" data-i18n="closet.doorSliding">Przesuwne</option></select></div>
+        <div class="props-field" id="cl-slide-leaves-field"><label data-i18n="closet.slideLeaves">Skrzydła przesuwne</label><select id="cl-slide-leaves"><option value="2" selected>2</option><option value="3">3</option></select></div>
+        <div class="props-field"><label data-i18n="closet.cargo">Kosze cargo (szt.)</label><select id="cl-cargo"><option value="0" data-i18n="closet.noneCargo">0 — bez koszy</option><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></div>
+        <div class="props-field"><label data-i18n="closet.widths">Szerokości sekcji (mm, po przecinku)</label><input type="text" id="cl-widths" placeholder="np. 700, 828, 800 (puste = auto)" data-i18n-ph="closet.widthsPh"></div>
+      </div>
+      <div id="cl-preview" class="hint" style="margin:10px 0 0"></div>
+      <div class="bom-actions" style="margin-top:12px">
+        <button id="btn-cl-build" data-i18n="closet.build">Zbuduj szafę</button>
+        <button id="btn-cl-cancel" data-i18n="connect.cancel">Anuluj</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Plan 2D overlay -->
 <div id="overlay-plan" class="overlay hidden">
   <div class="dialog wide">
     <div class="dialog-head">
       <h2 data-i18n="plan.title">Rzut pomieszczenia (2D)</h2>
-      <button class="close" data-close="overlay-plan">✕</button>
+      <button class="close" aria-label="Zamknij" data-i18n-aria-label="a11y.close" data-close="overlay-plan">✕</button>
     </div>
     <div class="dialog-body">
       <canvas id="plan-canvas" width="800" height="500" style="background:#1b1c21;border-radius:6px;width:100%"></canvas>
@@ -1796,12 +2414,14 @@ body.cinema #site-footer { display: none; }
     <div class="elev-head">
       <b data-i18n="elv.title">Elewacje ścian</b>
       <div class="elev-actions">
+        <select id="elev-wall-select" title="Wybierz ścianę" data-i18n-title="elv.wall.pick" aria-label="Ściana"></select>
         <button id="elev-svg" data-i18n="elv.exportSvg">⬇ Pobierz SVG</button>
         <button id="elev-png" data-i18n="elv.exportPng">⬇ Pobierz PNG</button>
         <button id="elev-print" data-i18n="elv.print">🖨 Drukuj</button>
         <button id="elev-close" class="elev-close" data-i18n-title="elv.close" title="Zamknij">✕</button>
       </div>
     </div>
+    <div id="elev-empty" class="elev-empty hidden" role="note"></div>
     <div id="elev-canvas" class="elev-canvas"></div>
   </div>
 </div>
@@ -1815,6 +2435,7 @@ body.cinema #site-footer { display: none; }
     </div>
     <div class="dialog-body mp-body">
       <div id="mp-hint" class="mp-hint hidden"></div>
+      <div id="mp-search-wrap" class="mp-search-wrap"><span class="mp-search-ico" aria-hidden="true">🔍</span><input id="mp-search" type="search" autocomplete="off" spellcheck="false" placeholder="Szukaj po nazwie lub kodzie (np. U702, 3025)…" data-i18n-ph="mp.searchPh" aria-label="Szukaj materiału po nazwie lub kodzie" data-i18n-aria-label="mp.searchLabel"></div>
       <div id="mp-cats" class="mp-cats" role="tablist"></div>
       <div id="mp-grid" class="mp-grid"></div>
       <div id="mp-empty" class="mp-empty hidden"></div>
@@ -1829,16 +2450,6 @@ body.cinema #site-footer { display: none; }
 
 <div id="ctx-menu" class="ctx-menu hidden"></div>
 
-<!-- Coach marks (samouczek) -->
-<div id="coach" class="coach hidden">
-  <div id="coach-hole"></div>
-  <div id="coach-tip" class="coach-tip">
-    <div class="coach-head"><span id="coach-step" class="coach-step">1/7</span><b id="coach-title"></b><button id="coach-skip" class="coach-x" title="Pomiń">✕</button></div>
-    <p id="coach-text"></p>
-    <div class="coach-actions"><button id="coach-prev">Wstecz</button><button id="coach-next" class="primary">Dalej</button></div>
-  </div>
-</div>
-
 <!-- Tryb nauki -->
 <div id="learn-panel" class="learn-panel hidden">
   <div class="learn-head"><b>🎓 <span id="learn-title">Tryb nauki</span></b><span id="learn-count">0/7</span><button id="learn-close" title="Zamknij">✕</button></div>
@@ -1846,12 +2457,40 @@ body.cinema #site-footer { display: none; }
   <div class="learn-foot"><button id="learn-reset">Reset postępu</button></div>
 </div>
 
-<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<section id="seo-content" aria-label="Co potrafi Stolarz">
+  <h2 id="co-potrafi-stolarz">Co potrafi Stolarz — darmowy projektant mebli 3D online</h2>
+  <p>Stolarz to polski projektant mebli w przeglądarce: od pomysłu do listy cięcia. Zaprojektujesz <a href="kuchnia-na-wymiar.html">kuchnię na wymiar</a>, <a href="szafka-pod-skos.html">szafkę pod skos</a>, <a href="szafka-do-wneki.html">szafkę do wnęki</a> oraz <a href="kuchnia-na-wymiar-w-bloku.html">kuchnię do mieszkania w bloku</a> i od razu zobaczysz efekt w 3D. Masz 50 szablonów, AI mebel także bez klucza API oraz import listy cięcia CSV/TSV i DXF. Program policzy listę części (BOM), rozkrój płyt, okucia i koszt materiałów, a projekt wyeksportujesz do DXF/CNC i wydrukujesz jako instrukcję składania z wierceniami. Za darmo, bez rejestracji, po polsku.</p>
+  <h3>Kreator kuchni, szafy i szafek na wymiar</h3>
+  <p>Darmowy projektant mebli 3D online działa na komputerze, tablecie i telefonie. Sprawdź też <a href="szafa-przesuwna.html">szafę przesuwną na wymiar</a> i <a href="rozkroj-plyt.html">rozkrój płyt z listą części</a>.</p>
+  <h3 id="seo-nowe-funkcje">Import CSV/DXF, modelowanie 3D i AI mebel</h3>
+  <p>Wczytasz listę cięcia CSV/TSV z CutList, OptiCut lub OpenCutList, zaimportujesz płyty z DXF 2D, a własne kształty narysujesz narzędziem Linia i wyciągniesz w płytę (Wyciągnij, P). AI mebel działa z opisu lub z formularza bez klucza API, a instrukcja składania zawiera wiercenia.</p>
+  <h3 id="seo-faq">Najczęstsze pytania</h3>
+  <div class="seo-faq">
+  <details><summary>Czy Stolarz jest darmowy?</summary><p>Tak. Stolarz jest darmowy i nie wymaga rejestracji ani instalacji. Działa w przeglądarce na komputerze, tablecie i telefonie.</p></details>
+  <details><summary>Ile kosztuje kuchnia na wymiar?</summary><p>Typowa zabudowa kuchni o długości 4–6 mb kosztuje w Polsce zwykle 12–35 tys. zł, czyli około 1–6 tys. zł za metr bieżący — w zależności od frontów, blatu, okuć i sprzętu AGD. W Stolarzu policzysz koszt materiałów dla własnego projektu.</p></details>
+  <details><summary>Czy mogę sam zamówić cięcie płyt?</summary><p>Tak. Stolarz generuje listę części (BOM) i rozkrój płyt z formatkami oraz eksport DXF/CNC. Z takim zestawieniem zamówisz cięcie i oklejanie w tartaku lub hurtowni płyt — usługa cięcia to zwykle 1–9 zł za metr bieżący, a wiercenie 2–7 zł za otwór.</p></details>
+  <details><summary>Czy Stolarz działa na telefonie?</summary><p>Tak. To aplikacja przeglądarkowa (PWA), która działa na komputerze, tablecie i telefonie. Po dodaniu do ekranu głównego możesz korzystać z niej jak z aplikacji.</p></details>
+  <details><summary>Czy zaprojektuję szafkę pod skos?</summary><p>Tak. W Stolarzu ustawisz wysokość i kąt skosu pomieszczenia, a program sprawdzi, czy szafka mieści się pod skosem, i ostrzeże o kolizjach. Gotowy projekt zamienisz na listę części i rozkrój płyt.</p></details>
+  <details><summary>Czy Stolarz sprawdzi, czy mebel zmieści się we wnęce?</summary><p>Tak. Wpisujesz wymiary pomieszczenia i wnęki co do milimetra, a Stolarz sprawdza kolizje i generuje listę części dopasowaną do Twoich wymiarów.</p></details>
+  <details><summary>Czy muszę umieć rysować, żeby zaprojektować mebel?</summary><p>Nie. Możesz zacząć od gotowego szablonu lub przykładu (kuchnia, szafa, szafka) i zmieniać wymiary, materiały oraz okucia.</p></details>
+  <details><summary>Czy mogę zaimportować listę cięcia z CutList, OptiCut lub OpenCutList?</summary><p>Tak. Wczytasz plik CSV lub TSV z listą cięcia — Stolarz rozpoznaje nagłówki polskie, angielskie i hiszpańskie, ilości, materiał, słój i oklejanie krawędzi (canto_*/okleina_*/edge_*). Z wierszy powstaje grupa „Import listy cięcia” z płytami gotowymi do rozkroju.</p></details>
+  <details><summary>Czy zaimportuję płyty z pliku DXF 2D?</summary><p>Tak. Import DXF 2D tworzy płyty z zamkniętych polilinii (LWPOLYLINE, POLYLINE) i prostokątów z czterech linii, a teksty w rysunku stają się nazwami płyt. Jednostki są przeliczane na milimetry według $INSUNITS, a koła, łuki i splajny są pomijane.</p></details>
+  <details><summary>Czy mogę narysować własny kształt i wyciągnąć go w płytę?</summary><p>Tak. Narzędzie Linia (L) rysuje krawędzie z przyciąganiem do osi i punktów, z zamkniętej pętli automatycznie powstaje twarz, a Wyciągnij (P, push/pull) zamienia ją w płytę o podanej grubości. Krawędzie i płyty można później zaznaczać, przesuwać i usuwać.</p></details>
+  <details><summary>Czy AI mebel działa bez klucza API?</summary><p>Tak. Bez klucza użyjesz formularza (typ mebla, szerokość, wysokość, głębokość, półki, drzwi, szuflady, cokół) — ten sam silnik zbuduje mebel z płyt bez internetu. Z kluczem API możesz dodatkowo opisać mebel słowami, a AI wypełni brief.</p></details>
+  <details><summary>Ile szablonów mebli ma Stolarz?</summary><p>50 szablonów: kuchnie, szafy, komody, regały, biurka, stoły, łóżka i meble pod schody. Każdy szablon można zmieniać parametrami, a projekt dostaje listę części, rozkrój i instrukcję składania z wierceniami.</p></details>
+  </div>
+</section>
 
 <footer id="site-footer" aria-label="Poradniki i informacje o Stolarzu">
   <nav aria-label="Poradniki meblowe">
+    <a href="#seo-content">O Stolarzu i FAQ</a>
     <a href="kuchnia-na-wymiar.html">Kuchnia na wymiar</a>
+    <a href="kuchnia-na-wymiar-w-bloku.html">Kuchnia w bloku</a>
     <a href="szafa-przesuwna.html">Szafa przesuwna</a>
+    <a href="szafka-pod-skos.html">Szafka pod skos</a>
+    <a href="szafka-do-wneki.html">Szafka do wnęki</a>
     <a href="rozkroj-plyt.html">Rozkrój płyt</a>
   </nav>
   <span>Stolarz — darmowy projektant mebli 3D · <a href="./">Otwórz projektant</a></span>
@@ -1864,5 +2503,8 @@ body.cinema #site-footer { display: none; }
   window.STOLARZ_ANALYTICS = { provider: 'counter', id: '' };
 </script>
 <script type="module" src="app.js"></script>
+<script type="module" src="js/voice/voice-ui.js"></script>
+<script type="module" src="js/cmd-bar-fab.js"></script>
+<script type="module" src="js/cmd-history.js"></script>
 </body>
 </html>

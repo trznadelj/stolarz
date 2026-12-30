@@ -3,23 +3,11 @@
 import * as store from './store.js';
 import * as quote from './quote.js';
 import { t, getLang } from './i18n.js';
+import { r2Zero as r2, money, qtyFmt, esc } from './util.js';
+import { readJson, writeJson } from './storage.js';
 
 export const STORAGE_KEY = 'stolarz_quote_variants_v1';
 export const MAX_VARIANTS = 8;
-
-function r2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return Object.is(v, -0) ? 0 : v; }
-function getStorage() {
-  try {
-    if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage;
-  } catch (e) {}
-  return null;
-}
-function esc(s) { return store.escapeHtml ? store.escapeHtml(String(s == null ? '' : s)) : String(s == null ? '' : s); }
-function money(n) {
-  const cur = t('quote.currency');
-  return r2(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + cur;
-}
-function qtyFmt(n) { return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 }); }
 
 export function variantLetter(i) {
   const n = Math.max(0, Math.floor(Number(i) || 0));
@@ -32,26 +20,17 @@ function normalizeList(raw) {
 }
 
 export function listVariants() {
-  const st = getStorage();
-  if (!st) return [];
-  try {
-    const raw = JSON.parse(st.getItem(STORAGE_KEY) || '[]');
-    return normalizeList(raw);
-  } catch (e) {
-    return [];
-  }
+  return normalizeList(readJson(STORAGE_KEY, [], undefined));
 }
 
 function writeList(list) {
-  const st = getStorage();
-  if (!st) return false;
-  try { st.setItem(STORAGE_KEY, JSON.stringify(normalizeList(list))); return true; } catch (e) { return false; }
+  return writeJson(STORAGE_KEY, normalizeList(list), undefined);
 }
 
 // Snapshot bieżącej wyceny: kwoty materiałów/okuć/robocizny, marża, rabat, VAT, brutto,
 // liczba arkuszy płyt i elementów + pozycje materiałów i robocizny (do porównania BOM).
-export function captureVariant(label, scope) {
-  const q = quote.computeQuote(scope);
+export function captureVariant(label, scope, opts) {
+  const q = quote.computeQuote(scope, opts);
   const sec = (id) => q.sections.find((s) => s.id === id) || { items: [], total: 0 };
   const mats = sec('materials');
   const fits = sec('fittings');
@@ -59,7 +38,7 @@ export function captureVariant(label, scope) {
   const tt = q.totals || {};
   const list = listVariants();
   const name = label || ((t('variants.namePrefix') || 'Wariant') + ' ' + variantLetter(list.length));
-  return {
+  const snap = {
     id: 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
     name: String(name),
     createdAt: Date.now(),
@@ -84,11 +63,13 @@ export function captureVariant(label, scope) {
       labor: (lab.items || []).map((it) => ({ name: it.name, qty: r2(it.qty), unit: it.unit || '', unitPrice: r2(it.unitPrice), amount: r2(it.amount), hours: r2(it.hours) }))
     }
   };
+  if (q.laborOn === false) snap.laborOn = false; // S349: wariant bez robocizny (DIY)
+  return snap;
 }
 
-export function saveVariant(label, scope) {
+export function saveVariant(label, scope, opts) {
   const list = listVariants();
-  const v = captureVariant(label, scope);
+  const v = captureVariant(label, scope, opts);
   list.push(v);
   while (list.length > MAX_VARIANTS) list.shift();
   writeList(list);
@@ -178,6 +159,8 @@ export function variantsHTML(aId, bId) {
   let idB = (bId && list.some((v) => v.id === bId)) ? bId : list[list.length - 1].id;
   if (idA === idB) idA = list.find((v) => v.id !== idB).id;
   const cmp = compareVariants(idA, idB);
+  // S349: gdy oba warianty są bez robocizny (DIY), nie pokazujemy wierszy robocizny i godzin.
+  const showLabor = !(cmp.a.laborOn === false && cmp.b.laborOn === false);
   const selectHtml = (id, cls) => '<select class="variant-select ' + cls + '" id="' + cls + '">' +
     list.map((v) => '<option value="' + esc(v.id) + '"' + (v.id === id ? ' selected' : '') + '>' + esc(v.name) + ' — ' + esc(fmtDate(v.createdAt)) + ' — ' + esc(money(v.totals.gross)) + '</option>').join('') + '</select>';
   html += '<div class="variant-pickers">' +
@@ -190,6 +173,7 @@ export function variantsHTML(aId, bId) {
     '<th style="text-align:right">' + esc(t('variants.col.b')) + '</th>' +
     '<th style="text-align:right">' + esc(t('variants.col.delta')) + '</th></tr></thead><tbody>';
   ROWS.forEach(([key, labelKey, kind]) => {
+    if (!showLabor && (key === 'labor' || key === 'hours')) return;
     const r = cmp.rows[key];
     html += '<tr data-row="' + key + '"><td>' + esc(t(labelKey)) + '</td>' +
       '<td style="text-align:right">' + esc(fmtVal(r.a, kind)) + '</td>' +

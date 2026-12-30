@@ -1,21 +1,12 @@
 ﻿// paintings.js — domyślne obrazy dekoracji „obraz": proceduralne grafiki rysowane na canvasie (bez plików zewnętrznych)
 // oraz wczytywanie własnego zdjęcia użytkownika (JPG/PNG/WebP → dataURL, max 1024 px).
 import * as THREE from 'three';
+import { rng } from './canvas-utils.js';
 
 export const PAINTING_STYLES = ['abstract', 'botanical', 'geometric', 'landscape'];
 export const PAINTING_FRAMES = ['wood', 'black', 'gold', 'white'];
 
 const ART_W = 640, ART_H = 800; // proporcje 4:5 (portret)
-
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function grain(ctx, w, h, alpha) {
   const r = rng(1337);
@@ -32,15 +23,15 @@ function drawAbstract(ctx, w, h) {
   // Boho: kremowe tło, terakota, granat, musztarda i łuki
   ctx.fillStyle = '#efe5d5'; ctx.fillRect(0, 0, w, h);
   // duży łuk musztardowy
-  ctx.fillStyle = '#d9a441';
+  ctx.fillStyle = '#b58a5e';
   ctx.beginPath();
   ctx.arc(w * 0.58, h * 0.42, w * 0.30, Math.PI, Math.PI * 2);
   ctx.lineTo(w * 0.88, h * 0.62); ctx.lineTo(w * 0.28, h * 0.62); ctx.closePath(); ctx.fill();
   // koło terakota
-  ctx.fillStyle = '#bf5f42';
+  ctx.fillStyle = '#a9654a';
   ctx.beginPath(); ctx.arc(w * 0.28, h * 0.70, w * 0.21, 0, Math.PI * 2); ctx.fill();
   // organiczna plama granatowa
-  ctx.fillStyle = '#2f4058';
+  ctx.fillStyle = '#3b3c38';
   ctx.beginPath();
   ctx.moveTo(w * 0.10, h * 0.20);
   ctx.bezierCurveTo(w * 0.30, h * 0.04, w * 0.46, h * 0.22, w * 0.36, h * 0.38);
@@ -117,20 +108,20 @@ function drawGeometric(ctx, w, h) {
   for (let i = 1; i < 6; i++) { ctx.beginPath(); ctx.moveTo(w * i / 6, h * 0.08); ctx.lineTo(w * i / 6, h * 0.92); ctx.stroke(); }
   for (let i = 1; i < 8; i++) { ctx.beginPath(); ctx.moveTo(w * 0.08, h * i / 8); ctx.lineTo(w * 0.92, h * i / 8); ctx.stroke(); }
   // duże koło granatowe
-  ctx.fillStyle = '#2f4058';
+  ctx.fillStyle = '#3b3c38';
   ctx.beginPath(); ctx.arc(w * 0.40, h * 0.34, w * 0.24, 0, Math.PI * 2); ctx.fill();
   // półkole musztardowe
-  ctx.fillStyle = '#d9a441';
+  ctx.fillStyle = '#b58a5e';
   ctx.beginPath(); ctx.arc(w * 0.62, h * 0.62, w * 0.26, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#f0e8d8';
   ctx.beginPath(); ctx.arc(w * 0.62, h * 0.62, w * 0.12, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
   // ćwiartka terakota
-  ctx.fillStyle = '#bf5f42';
+  ctx.fillStyle = '#a9654a';
   ctx.beginPath(); ctx.moveTo(w * 0.14, h * 0.86); ctx.lineTo(w * 0.44, h * 0.86); ctx.arc(w * 0.44, h * 0.86, w * 0.30, Math.PI, Math.PI * 1.5); ctx.closePath(); ctx.fill();
   // trójkąt i pasek
-  ctx.fillStyle = '#2f4058';
+  ctx.fillStyle = '#3b3c38';
   ctx.beginPath(); ctx.moveTo(w * 0.66, h * 0.14); ctx.lineTo(w * 0.86, h * 0.34); ctx.lineTo(w * 0.66, h * 0.34); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#bf5f42'; ctx.fillRect(w * 0.14, h * 0.56, w * 0.12, h * 0.12);
+  ctx.fillStyle = '#a9654a'; ctx.fillRect(w * 0.14, h * 0.56, w * 0.12, h * 0.12);
   ctx.strokeStyle = '#2d2a26'; ctx.lineWidth = w * 0.012;
   ctx.beginPath(); ctx.arc(w * 0.40, h * 0.34, w * 0.31, 0, Math.PI * 2); ctx.stroke();
   grain(ctx, w, h, 0.03);
@@ -198,11 +189,13 @@ export function paintingTexture(style) {
     base = new THREE.CanvasTexture(drawPaintingCanvas(key));
     base.colorSpace = THREE.SRGBColorSpace;
     base.anisotropy = 4;
+    base.flipY = true; // S407: CanvasTexture domyślnie flipY=true — góra canvasu = góra płaszczyzny (v=1); S401 błędnie dało false
     texCache.set(key, base);
   }
   const t = base.clone();
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  t.flipY = true; // S407: poprawna orientacja na PlaneGeometry (v=1 u góry)
   t.needsUpdate = true;
   return t;
 }
@@ -217,11 +210,13 @@ export function customImageTexture(dataURL) {
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
     t.anisotropy = 4;
+    t.flipY = true; // S407: własne zdjęcie na ścianie — domyślna orientacja CanvasTexture/Texture
     if (imgCache.size > 16) imgCache.delete(imgCache.keys().next().value);
     imgCache.set(dataURL, t);
   }
   const c = t.clone();
   c.colorSpace = THREE.SRGBColorSpace;
+  c.flipY = true; // S407
   c.needsUpdate = true;
   return c;
 }

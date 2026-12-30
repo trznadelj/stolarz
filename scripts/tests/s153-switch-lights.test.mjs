@@ -6,11 +6,13 @@ import './helpers.mjs';
 import { normalizeCeilingLight, CEILING_LIGHT_DEFAULT } from '../../public/js/ceiling-light.js';
 import { isCeilingLampElement, isSwitchElement, isLampElement } from '../../public/js/decorations.js';
 import { tIn } from '../../public/js/i18n.js';
+import { readInteractionSrc } from './interaction-src.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
-const INTERACTION_SRC = await readFile(new URL('../../public/js/interaction.js', import.meta.url), 'utf8');
+const INTERACTION_SRC = readInteractionSrc();
 const PROPS_SRC = await readFile(new URL('../../public/js/props.js', import.meta.url), 'utf8');
-const APP_SRC = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 
 function makeToggleHarness(ceilingLight, elements) {
   const calls = { build: 0, room: 0, night: 0, refresh: 0, draft: 0, sync: 0 };
@@ -116,18 +118,18 @@ test('S153: toggleCeilingLights bierze pod uwagę lampy sufitowe, gdy LED jest w
   assert.equal(els.find((e) => e.id === 'plafon').lightOn, true);
 });
 
-test('S153: Prezentacja i edycja - klik/Alt+klik w przełącznik woła toggleCeilingLights', () => {
+test('S153/S407: Prezentacja i edycja - klik/Alt+klik w przełącznik woła toggleLightsNearSwitch (z fallbackiem toggleCeilingLights)', () => {
   const presStart = INTERACTION_SRC.indexOf("if (store.workMode === 'presentation') {");
   assert.ok(presStart > 0, 'brak gałęzi Prezentacji w onPointerDown');
   const pres = INTERACTION_SRC.slice(presStart, INTERACTION_SRC.indexOf('return;', presStart));
-  assert.match(pres, /isSwitchElement\(lel\)[^\n]*pauseOrbit\(\);[^\n]*toggleCeilingLights\(\)/, 'Prezentacja: klik w przełącznik woła toggleCeilingLights');
+  assert.match(pres, /isSwitchElement\(lel\)[^\n]*pauseOrbit\(\);[^\n]*toggleLightsNearSwitch\(lel\.id/, 'S407: Prezentacja: klik w przełącznik gasi lampy w pobliżu (fallback: toggleCeilingLights)');
   assert.match(pres, /isLampElement\(lel\)[^\n]*toggleLamp/, 'Prezentacja: lampa nadal działa');
 
   const editStart = INTERACTION_SRC.indexOf('if (lampEl && isSwitchElement(lampEl)');
   assert.ok(editStart > 0, 'brak obsługi przełącznika w edycji');
   const edit = INTERACTION_SRC.slice(editStart, editStart + 420);
   assert.match(edit, /altKey\)\s*\|\|\s*wasSelectedOnly/, 'edycja: Alt+klik lub klik w zaznaczony przełącznik');
-  assert.match(edit, /toggleCeilingLights\(\)/);
+  assert.match(edit, /toggleLightsNearSwitch\(lampEl\.id/);
   // Pierwszy zwykły klik w edycji nie może gasić światła (warunek altKey/wasSelectedOnly).
   assert.ok(INTERACTION_SRC.indexOf('if (lampEl && isSwitchElement(lampEl)') > INTERACTION_SRC.indexOf('const wasSelectedOnly'));
 });

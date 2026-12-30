@@ -1,7 +1,8 @@
 // Eksport rzutu 2D do DXF (R12-style: LINE / LWPOLYLINE / CIRCLE / TEXT), jednostki mm.
 // Warstwy: WALLS, OPENINGS (drzwi/okna), FURNITURE, LABELS, DIMS, GRID.
 import * as store from './store.js';
-import { windowDims } from './window-types.js';
+import { r2 } from './util.js';
+import { openingLen } from './nlp-geometry.js';
 
 const DXF_LAYERS = [
   ['WALLS', 7], ['OPENINGS', 4], ['FURNITURE', 3], ['LABELS', 2], ['DIMS', 8], ['GRID', 9]
@@ -13,7 +14,6 @@ function fold(s) {
     .replace(/Ą/g, 'A').replace(/Ć/g, 'C').replace(/Ę/g, 'E').replace(/Ł/g, 'L').replace(/Ń/g, 'N').replace(/Ó/g, 'O').replace(/Ś/g, 'S').replace(/Ź/g, 'Z').replace(/Ż/g, 'Z')
     .replace(/[\r\n]+/g, ' ');
 }
-function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 function layerTable() {
   let s = '0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n' + DXF_LAYERS.length + '\n';
   for (const [name, color] of DXF_LAYERS) {
@@ -32,12 +32,6 @@ function dxfPoly(layer, pts, closed) {
 }
 function dxfText(layer, x, y, h, str) {
   return '0\nTEXT\n8\n' + layer + '\n10\n' + r2(x) + '\n20\n' + r2(y) + '\n40\n' + r2(h) + '\n1\n' + fold(str) + '\n';
-}
-function openingLen(o) {
-  if (o.w) return Number(o.w) || 900;
-  if (o.type === 'garage') return 2600;
-  if (o.type === 'window') return windowDims(o).w;
-  return 900;
 }
 function openingRect(o, w, d) {
   const len = openingLen(o);

@@ -19,13 +19,14 @@ const ROOT = new URL('../../', import.meta.url);
 
 // S159: nowe systemy szuflad z oferty Belmeb (id -> oczekiwany SKU / typ / skrajne długości).
 const NEW_SYSTEMS = {
-  merivobox: { sku: 'belmeb-merivobox', kind: 'box', min: 270, max: 650 },
-  'merivobox-tipon': { sku: 'belmeb-merivobox-tipon', kind: 'box', min: 270, max: 650 },
+  // S475/S570: zakresy wg katalogu Belmeb (min 300 dla MERIVOBOX, max 600, 550 dla Actro YOU, 600 dla SMOVE).
+  merivobox: { sku: 'belmeb-merivobox', kind: 'box', min: 300, max: 600 },
+  'merivobox-tipon': { sku: 'belmeb-merivobox-tipon', kind: 'box', min: 300, max: 600 },
   blumotion: { sku: 'belmeb-blumotion', kind: 'undermount', min: 250, max: 600 },
   'servo-drive': { sku: 'belmeb-servo-drive', kind: 'undermount', min: 250, max: 600 },
-  'actro-you': { sku: 'belmeb-actro-you', kind: 'undermount', min: 250, max: 700 },
+  'actro-you': { sku: 'belmeb-actro-you', kind: 'undermount', min: 300, max: 550 },
   undermount: { sku: 'belmeb-undermount', kind: 'undermount', min: 250, max: 600 },
-  smove: { sku: 'belmeb-smove', kind: 'box', min: 270, max: 650 }
+  smove: { sku: 'belmeb-smove', kind: 'box', min: 270, max: 600 }
 };
 
 test('S159: katalog systemow szuflad Belmeb — typy, SKU, dlugosci, ceny tylko w PRICES', () => {
@@ -74,15 +75,20 @@ test('S159: wymiarowka i dobor dlugosci nowych systemow', () => {
   assert.equal(under.metal, false, 'ukryta pod dnem: skrzynia z plyty');
   assert.equal(under.boxOuterW, 564 - 10, 'undermount: swiatlo 5 mm/strona');
   assert.equal(under.sideT, 16);
+  // S475: Actro YOU wg Belmeb 300–550 mm (650/700 nie istnieją); MERIVOBOX max 600 mm (650 usunięte).
   const actro = drawerSystemById('actro-you');
-  assert.equal(pickRunnerLength(actro, 720), 700);
-  assert.equal(pickRunnerLength(actro, 680), 650);
-  assert.equal(normalizeRunnerLength(actro, 700), 700);
-  assert.equal(isStandardRunnerLength(actro, 700), true);
+  assert.equal(pickRunnerLength(actro, 720), 550);
+  assert.equal(pickRunnerLength(actro, 680), 550);
+  assert.equal(normalizeRunnerLength(actro, 700), 550);
+  assert.equal(normalizeRunnerLength(actro, 250), 300, 'poniżej min → najkrótsza katalogowa');
+  assert.equal(isStandardRunnerLength(actro, 700), false);
+  assert.equal(isStandardRunnerLength(actro, 550), true);
   const merivo = drawerSystemById('merivobox');
-  assert.equal(isStandardRunnerLength(merivo, 650), true);
+  assert.equal(isStandardRunnerLength(merivo, 650), false, '650 mm usunięte z MERIVOBOX (max 600)');
+  assert.equal(isStandardRunnerLength(merivo, 600), true);
   assert.equal(isStandardRunnerLength(merivo, 620), false, '620 mm niedostepne w MERIVOBOX');
   assert.equal(normalizeRunnerLength(merivo, 620), 600);
+  assert.equal(normalizeRunnerLength(merivo, 650), 600);
   assert.equal(normalizeRunnerLength(drawerSystemById('lm-rolkowa'), 650), 600, 'stary system: max 600');
   const spec = runnerSpec({ runner: 'servo-drive', runnerLength: 680 });
   assert.equal(spec.sys.id, 'servo-drive');
@@ -97,7 +103,7 @@ test('S159: BOM, wycena i lista zakupow — pary wg liczby szuflad, SKU belmeb-*
   const a = store.newDrawer({ name: 'Merivo A', dimsV: 2, runner: 'merivobox', runnerLength: 500, depth: 500 });
   const b2 = store.newDrawer({ name: 'Merivo B', dimsV: 2, runner: 'merivobox', runnerLength: 500, depth: 500 });
   const c = store.newDrawer({ name: 'TipOn C', dimsV: 2, runner: 'merivobox-tipon', runnerLength: 500, depth: 500 });
-  const d = store.newDrawer({ name: 'Actro D', dimsV: 2, runner: 'actro-you', runnerLength: 650, depth: 650 });
+  const d = store.newDrawer({ name: 'Actro D', dimsV: 2, runner: 'actro-you', runnerLength: 550, depth: 550 });
   store.state.elements = [a, b2, c, d];
 
   const b = bom.computeBOM();
@@ -106,8 +112,8 @@ test('S159: BOM, wycena i lista zakupow — pary wg liczby szuflad, SKU belmeb-*
   assert.equal(r500.count, 2, '2 szuflady = 2 pary');
   const rTip = b.runners.find((r) => r.id === 'merivobox-tipon' && r.length === 500);
   assert.ok(rTip && rTip.count === 1, 'BOM: TIP-ON 500');
-  const rActro = b.runners.find((r) => r.id === 'actro-you' && r.length === 650);
-  assert.ok(rActro && rActro.count === 1, 'BOM: Actro YOU 650');
+  const rActro = b.runners.find((r) => r.id === 'actro-you' && r.length === 550);
+  assert.ok(rActro && rActro.count === 1, 'BOM: Actro YOU 550');
   const txt = bom.bomText(bom.groupRows(b.rows));
   assert.ok(txt.includes('MERIVOBOX'), 'BOM tekst: nazwa systemu');
   assert.ok(txt.includes('belmeb-merivobox-500'), 'BOM tekst: SKU belmeb-*');
@@ -130,9 +136,9 @@ test('S159: BOM, wycena i lista zakupow — pary wg liczby szuflad, SKU belmeb-*
   assert.equal(shMerivo.qty, 2);
   assert.equal(shMerivo.unitPrice, pricing.PRICES.runners.merivobox);
   assert.ok(String(shMerivo.sku).includes('belmeb-merivobox-500'), 'lista zakupow: SKU ' + shMerivo.sku);
-  const shActro = items.find((it) => /Actro YOU/.test(it.name) && /650 mm/.test(it.name));
-  assert.ok(shActro, 'lista zakupow: Actro YOU 650');
-  assert.ok(String(shActro.sku).includes('belmeb-actro-you-650'));
+  const shActro = items.find((it) => /Actro YOU/.test(it.name) && /550 mm/.test(it.name));
+  assert.ok(shActro, 'lista zakupow: Actro YOU 550');
+  assert.ok(String(shActro.sku).includes('belmeb-actro-you-550'));
 });
 
 test('S159: DRC sprawdza dlugosc prowadnicy wg dlugosci nowego systemu', () => {
@@ -140,16 +146,17 @@ test('S159: DRC sprawdza dlugosc prowadnicy wg dlugosci nowego systemu', () => {
   pricing.resetPriceOverrides();
   i18n.setLang('pl');
   const bad = store.newDrawer({ name: 'Actro zla', runner: 'actro-you', runnerLength: 620, depth: 620 });
-  const good = store.newDrawer({ name: 'Merivo OK', runner: 'merivobox', runnerLength: 650, depth: 650 });
+  const good = store.newDrawer({ name: 'Merivo OK', runner: 'merivobox', runnerLength: 600, depth: 600 });
   store.state.elements = [bad, good];
   const issues = drc.runDRC().filter((i) => i.elId === bad.id || i.elId === good.id);
   const badIssues = issues.filter((i) => i.elId === bad.id && /Actro YOU/.test(i.text));
   assert.equal(badIssues.length, 1, 'DRC: ostrzezenie o 620 mm w Actro YOU');
   assert.equal(badIssues[0].kind, 'warning');
-  assert.ok(/620 mm/.test(badIssues[0].text) && /700|650/.test(badIssues[0].text), 'DRC: podpowiada standardowa dlugosc');
-  assert.equal(issues.filter((i) => i.elId === good.id).length, 0, 'DRC: 650 mm jest standardowe w MERIVOBOX');
-  // DRC uzywa listy dlugosci systemu (Actro YOU ma 700 mm, stary system tylko 600 mm).
-  assert.equal(isStandardRunnerLength(drawerSystemById('actro-you'), 700), true);
+  assert.ok(/620 mm/.test(badIssues[0].text) && /550/.test(badIssues[0].text), 'DRC: podpowiada standardowa dlugosc (550)');
+  assert.equal(issues.filter((i) => i.elId === good.id).length, 0, 'DRC: 600 mm jest standardowe w MERIVOBOX');
+  // DRC uzywa listy dlugosci systemu (Actro YOU max 550 mm wg Belmeb; 700 usuniete w S475).
+  assert.equal(isStandardRunnerLength(drawerSystemById('actro-you'), 550), true);
+  assert.equal(isStandardRunnerLength(drawerSystemById('actro-you'), 700), false);
   assert.equal(isStandardRunnerLength(drawerSystemById('actro-you'), 750), false);
 });
 

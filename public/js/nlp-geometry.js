@@ -206,11 +206,12 @@ export function rotatedFootprint(box, deltaDeg) {
   return { w: w * c + d * s, d: w * s + d * c, h };
 }
 
-function openingLen(o, type) {
-  const wOverride = Number(o && o.w);
-  if (wOverride > 0) return wOverride;
-  if (type === 'window') return windowDims(o).w;
-  if (type === 'garage') return 2600;
+// S332: wspolna dlugosc otworu (mm) dla nlp-geometry, plan-render i plan-dxf.
+export function openingLen(o, type) {
+  if (o && o.w) return Number(o.w) || 900;
+  const t = type || (o && o.type);
+  if (t === 'garage') return 2600;
+  if (t === 'window') return windowDims(o).w;
   return 900;
 }
 

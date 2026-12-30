@@ -8,7 +8,18 @@ const files = [];
 // SW nadal zapisze je w cache przy pierwszym uzyciu (runtime caching w handlerze fetch).
 // share/: manifest.json moze byc w precache, ale ciezkie HDRI i fotki (offline pipeline) tylko runtime.
 const LAZY_OFFLINE = [/^vendor\/transformers\//, /^share\/.+\.(hdr|jpe?g|png|webp)$/i];
-const isLazy = (r) => LAZY_OFFLINE.some((re) => re.test(r));
+// S529: precache tylko lekkiego szkieletu (strony HTML + core). Ciezkie zasoby (modele glb, hdri, ikony,
+// moduly JS, vendor) NIE sa pobierane przy instalacji SW — trafiaja do cache przy pierwszym uzyciu (runtime
+// caching w fetch). Wczesniej SHELL mial 807 plikow / ~62 MB i addAll() wieszal telewizor (Samsung/Tizen).
+const PRECACHE_ONLY = [
+  /^[^/]+\.html$/, /^app\.js$/, /^style\.css$/, /^manifest\.json$/, /^favicon\.svg$/,
+  /^robots\.txt$/, /^sitemap\.xml$/, /^og-image\.png$/,
+  /^js\/[^/]+\.js$/, /^js\/(kitchen|templates)\/[^/]+\.js$/, // moduly JS (mniejsze, offline) — bez modeli glb, hdri, zdjec, vendor, ikon
+  /^icons\/app-(192|512|maskable-512)\.png$/, /^icons\/bateria-scienna\.png$/, /^sounds\/[^/]+\.mp3$/,
+  /^icons\/rooms\/kuchnia-wow\.png$/, /^models\/kot\.glb$/,
+  /^vendor\/three\/addons\/loaders\/DRACOLoader\.js$/, /^vendor\/three\/addons\/utils\/SkeletonUtils\.js$/, /^vendor\/three\/addons\/libs\/draco\//
+];
+const isLazy = (r) => LAZY_OFFLINE.some((re) => re.test(r)) || !PRECACHE_ONLY.some((re) => re.test(r));
 const walk = (dir, rel) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name); const r = rel ? rel + '/' + e.name : e.name;
@@ -25,8 +36,15 @@ const out = `// Wygenerowano przez scripts/gen-sw.mjs — nie edytuj ręcznie.
 const CACHE = '${ver}';
 const SHELL = ${JSON.stringify(list, null, 1)};
 
+// S529: instalacja w paczkach po 4 requesty (limit rownoleglych) i odporna na pojedyncze bledy (brak petli retry).
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    for (let i = 0; i < SHELL.length; i += 4) {
+      try { await c.addAll(SHELL.slice(i, i + 4)); } catch (err) { /* nie wywalaj instalacji — runtime caching uzupełni */ }
+    }
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

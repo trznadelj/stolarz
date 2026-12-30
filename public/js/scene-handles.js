@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { handleSpecFor, handleHoleSpacing } from './handles.js';
+import { handleSpecFor, handleHoleSpacing, handleCutLength } from './handles.js';
 import { doorLeverMaterial } from './scene-materials.js';
 import { HANDLE_LENGTH_ALLOWANCE } from './element-catalog.js';
+import { addPreciseHandle } from './handles-precise.js'; // S558: precyzyjne modele uchwytów
 
 export function makeKlamkaGroup() {
   const m = doorLeverMaterial();
@@ -149,11 +150,15 @@ function addCatalogHandle(g, spec, spanLimit) {
 }
 
 // Uchwyt wg katalogu (handles.js / element-catalog.js): gałka / uchwyt łukowy / profil / warianty S134. Lokalnie: płaszczyzna frontu w z=0, uchwyt na +z.
-export function makeHandleGroup(el, horizontal, spanLimit) {
-  const spec = handleSpecFor(el);
+export function makeHandleGroup(el, horizontal, spanLimit, projectMode) {
+  const spec = handleSpecFor(el, projectMode);
   const g = new THREE.Group();
-  if (spec.type === 'none') return g;
-  if (spec.config) {
+  // S372: bezuchwytowe — 'none' oraz 'push' (tip-on, otwieranie dotknięciem) nie mają geometrii na froncie.
+  if (spec.type === 'none' || spec.type === 'push') return g;
+  if (spec.precise) {
+    // S558: precyzyjny model (proceduralny): profil, gięcia, rozstaw śrub, róża, materiał/wykończenie wg katalogu.
+    addPreciseHandle(g, spec, handleMaterialFor(spec), spanLimit);
+  } else if (spec.config) {
     addCatalogHandle(g, spec, spanLimit);
   } else {
     const mat = handleMaterialFor(spec);
@@ -173,13 +178,42 @@ export function makeHandleGroup(el, horizontal, spanLimit) {
       const prof = new THREE.Mesh(new THREE.BoxGeometry(len, 22, 14), mat); prof.position.z = 7; g.add(prof);
     }
   }
-  g.userData.handleSpec = { shape: spec.shape || null, type: spec.type, finishId: spec.finishId || null, len: spec.len || 0, size: spec.size || 0, config: !!spec.config };
+  g.userData.handleSpec = { shape: spec.shape || null, type: spec.type, finishId: spec.finishId || null, len: spec.len || 0, size: spec.size || 0, config: !!spec.config, precise: spec.precise || null, sku: spec.sku || null, model: spec.precise ? spec.precise.model : null };
   if (!horizontal) g.rotation.z = Math.PI / 2;
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.userData.isHardware = true; } });
   return g;
 }
-export function addHandleTo(parent, el, horizontal, spanLimit, x, y, zFace) {
-  const spec = handleSpecFor(el);
+// S561: profil krawędziowy (GROOVE / UKW-5) — w krawędzi frontu (górna krawędź), zlicowany z licem i wpuszczony w płytę;
+// cienka warga 3 mm na licu przy krawędzi + ciemny rowek chwytny; bez widocznych śrub (mocowanie w krawędzi/wklejane).
+// UKW-5 cięty na wymiar frontu (szerokość − 2×10 mm, max 3500); GROOVE ma stałą długość 190/350 (dociętą do frontu, jeśli węższy).
+export function addEdgeProfileHandle(parent, el, spec) {
+  const p = spec && spec.precise;
+  if (!p) return null;
+  const mat = handleMaterialFor(spec);
+  const t = Number(el && el.thickness) || 18;
+  const front = t / 2;
+  const W = Number(el && el.width) || 600, H = Number(el && el.height) || 600;
+  const L = p.cut ? handleCutLength(spec, el) : Math.max(80, Math.min(p.total || 190, W - 16));
+  const profH = p.family === 'ukw5' ? 18 : 22;
+  const top = H / 2;
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(L, profH, Math.max(6, t - 4)), mat);
+  body.position.set(0, top - profH / 2 - 1, 0); body.userData.handlePart = 'profile';
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(L, 3, 2.2), mat);
+  lip.position.set(0, top - 3.4, front + 0.6); lip.userData.handlePart = 'lip';
+  const dark = mat.clone(); dark.color.multiplyScalar(0.1); dark.metalness = 0.08; dark.roughness = 0.92;
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(Math.max(10, L - 12), p.family === 'ukw5' ? 5 : 6, 1.8), dark);
+  slot.position.set(0, top - profH + 5.5, front + 0.5); slot.userData.handlePart = 'recess';
+  g.add(body, lip, slot);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.userData.isHardware = true; } });
+  g.userData.edgeProfile = { length: L, family: p.family, edge: 'top' };
+  g.userData.handleSpec = { shape: 'edge-groove', type: spec.type, finishId: spec.finishId || null, len: L, size: 0, config: !!spec.config, precise: p, sku: spec.sku || null, model: p.model };
+  parent.add(g);
+  return g;
+}
+
+export function addHandleTo(parent, el, horizontal, spanLimit, x, y, zFace, projectMode) {
+  const spec = handleSpecFor(el, projectMode);
   if (spec.type === 'gola') {
     // Gola / J-profile: bezuchwytowy — cienki profil pod górną krawędzią frontu (bez wystającego uchwytu)
     const g = new THREE.Group();
@@ -196,7 +230,9 @@ export function addHandleTo(parent, el, horizontal, spanLimit, x, y, zFace) {
     parent.add(g);
     return;
   }
-  const g = makeHandleGroup(el, horizontal, spanLimit);
+  // S561: profile krawędziowe (GROOVE / UKW-5) idą w krawędź frontu, nie na środek lica
+  if (spec && spec.precise && spec.precise.mount === 'edge-groove') { addEdgeProfileHandle(parent, el, spec); return; }
+  const g = makeHandleGroup(el, horizontal, spanLimit, projectMode);
   g.position.set(x || 0, y || 0, zFace || 0);
   parent.add(g);
 }

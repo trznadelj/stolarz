@@ -3,17 +3,23 @@ import * as scene from './scene.js';
 import * as interaction from './interaction.js';
 import * as i18n from './i18n.js';
 import * as hints from './hints.js';
+import { nlHelpHTML } from './help-nl.js'; // S710: komendy nl w Pomocy
 const $ = store.$;
 
 // S283: przeniesione 1:1 z public/app.js — pomoc (showHelp), parseKV, przelaczniki UI (kierunek ruchu, widok, siatka, warstwy), tf i stripQuotesLocal.
 
 export function showHelp() {
+  const gloss = ['eccentric', 'confirmat', 'gola', 'push', 'hdf', 'panelT', 'edging', 'grain', 'drc', 'bom', 'guide'].map((k) => '<div class="help-row">• ' + i18n.t('glossary.' + k) + '</div>').join('');
+  const controlsHtml = '<div id="help-controls" class="help-controls"><p><b>' + i18n.t('sec.controls') + ':</b></p><p>' + i18n.t('hint.controls') + '</p><p>' + i18n.t('hint.joints') + '</p><p>' + i18n.t('hint.grain') + '</p></div>'; // S649: Sterowanie przeniesione z lewego panelu do Pomocy
   $('help-content').innerHTML =
+    controlsHtml +
+    nlHelpHTML() + // S710: lista komend naturalnego języka (nl)
     hints.animationsHTML() +
+    '<div id="help-glossary"><p><b>' + i18n.t('help.glossaryTitle') + ':</b></p>' + gloss + '</div>' +
     '<p><b>Tryby pracy (zakładki u góry):</b> Konstrukcja / Ustawianie / Prezentacja / Rzut — Rzut to pełnoekranowy plan 2D (ściany, drzwi, schody, nazwy pomieszczeń; kółko = zoom, środkowy przycisk = przesuń).</p>' +
-    '<p><b>Skróty klawiszowe:</b> <code>1</code> Rzut · <code>2</code> Konstrukcja · <code>3</code> Ustawianie · <code>4</code> Prezentacja · <code>K</code> krawędzie · <code>C</code> kolizje · <code>G</code> siatka (cykl) · <code>F</code> kadruj · <code>H</code> tryb kinowy (prezentacja) · <code>R</code> obrót · <code>Ctrl+K</code> linia komend · <code>Ctrl+Z/Y</code> cofnij/ponów · <code>Ctrl+S</code> zapisz · <code>Esc</code> zamknij okno / wyjdź z trybu kinowego · <code>Del</code> usuń · spacja podskok kamery, W/A/S/D/Q/E sterowanie kamerą.</p>' +
-    '<p><b>Pasek kontekstowy:</b> po zaznaczeniu elementu nad nim pojawia się mały pasek: duplikuj, obróć 90°, na podłogę, usuń. W DRC kliknięcie błędu wybiera i pokazuje element; w Ustawianiu najechanie na mebel delikatnie podświetla całą grupę.</p>' +
-    '<p><b>Plik → Lista elementów (BOM):</b> marża % i VAT %, przycisk Oferta (gotowa do druku wycena), Rozkrój płyt, CSV; w menu Plik „Przywróć szkic” odzyskuje ostatnią autozapisaną wersję.</p>' +
+    '<p><b>Skróty klawiszowe:</b> <code>1</code> Rzut · <code>2</code> Konstrukcja · <code>3</code> Ustawianie · <code>4</code> Prezentacja · <code>K</code> krawędzie · <code>C</code> kolizje · <code>G</code> linia pomocnicza (prowadnica, Mebel) — linia w odstępie od krawędzi, <code>Shift+G</code> siatka (cykl) · <code>F</code> offset obrysu płyty (Mebel/Pokój), <code>Shift+F</code> kadruj · <code>H</code> tryb kinowy (prezentacja) · <code>R</code> obrót · <code>Ctrl+K</code> linia komend · <code>Ctrl+Z/Y</code> cofnij/ponów · <code>Ctrl+S</code> zapisz · <code>Esc</code> zamknij okno / wyjdź z trybu kinowego · <code>Del</code> usuń · spacja podskok kamery, W/A/S/D/Q/E sterowanie kamerą.</p>' +
+    '<p><b>Pasek kontekstowy:</b> po zaznaczeniu elementu nad nim pojawia się mały pasek: duplikuj, obróć 90°, na podłogę, usuń. W Kontroli projektu kliknięcie błędu wybiera i pokazuje element; w Ustawianiu najechanie na mebel delikatnie podświetla całą grupę.</p>' +
+    '<p><b>Plik → Lista części (BOM):</b> marża % i VAT %, przycisk Oferta (gotowa do druku wycena), Rozkrój płyt, CSV; w menu Plik „Przywróć szkic” odzyskuje ostatnią autozapisaną wersję.</p>' +
     '<p><b>Commands (English):</b></p>' +
     '<div class="help-row"><code>panel</code> <code>door</code> <code>drawer</code> <code>frame</code> — add element</div>' +
     '<div class="help-row"><code>confirmat</code> <code>eccentric</code> — add connector</div>' +
@@ -40,7 +46,7 @@ export function showHelp() {
     '<div class="help-row"><code>frame</code> — fit camera to room / scene</div>' +
     '<div class="help-row"><code>bom</code> <code>offer</code> <code>cut</code> <code>drc</code> — BOM / quotation / cut plan / DRC check</div>' +
     '<div class="help-row"><code>detail</code> — szczegóły mebla (podgląd 3D, rozkład, łączniki, x-ray, wymiary, wiercenia)</div>' +
-    '<div class="help-row"><code>tool [move|resize|pencil|measure]</code> — active tool (pencil = draw panel on a face, measure = Metr)</div>' +
+    '<div class="help-row"><code>tool [move|resize|pencil|measure|guide|offset]</code> - active tool (pencil = draw a rectangle or polygon panel on a face, measure = Metr, guide = Linia pomocnicza (prowadnica), offset = Offset obrysu płyty (F))</div>' +
     '<div class="help-row"><code>nl &quot;przestaw szafkę pod okno&quot;</code>, <code>nl &quot;dodaj szafkę 80x220x60&quot;</code> — natural language (rules + AI assistant from menu)</div>' +
     '<div class="help-row"><code>turn [x|y|z] [deg]</code> — rotate selection/group by deg; <code>focus</code> — zoom to selected; <code>select &lt;mebel&gt;</code> — select furniture/group</div>' +
     '<div class="help-row"><code>llm</code> — status modelu językowego / asystenta AI</div>' +
@@ -134,11 +140,7 @@ export function applyLayerUI(val) {
   return m;
 }
 
-export function tf(key, vars) {
-  let s = i18n.t(key);
-  Object.keys(vars || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
-  return s;
-}
+export { tf } from './util.js';
 
 export function stripQuotesLocal(s) {
   return String(s || '').trim().replace(/^["'„“”\s]+|["'„“”\s]+$/g, '');

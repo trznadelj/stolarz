@@ -1,6 +1,7 @@
 // S182: drzwi/szuflady zatrzymuja sie na kolizji ze sciana i meblem, dekoracja "Miska dla kota",
 // szafka pod okap w kreatorze kuchni (typ hood) — 700 mm jak szafki wiszace, hoodFull ignorowane.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import fs from 'node:fs';
@@ -149,7 +150,7 @@ test('S182: szafka nad okapem (typ hood) — 700 mm jak szafki wiszące, jeden r
   kitchen.setKitchenRun(baseRun([{ id: 'k-hood', type: 'hood', width: 600, height: 700, depth: 300, hoodFull: true }]));
   let lay = kitchen.computeLayout(kitchen.getKitchenRun());
   let w = lay.wallItems[0];
-  assert.equal(w.hoodFull, false, 'hoodFull ignorowane');
+  assert.equal(w.hoodFull, undefined, 'brak pola hoodFull w ukladzie (S491)');
   assert.equal(w.height, 700, 'wysokosc 700 jak szafki wiszace');
   assert.equal(w.effH, 700);
   const svg = kitchen.buildElevationSVG(lay);
@@ -161,13 +162,10 @@ test('S182: szafka nad okapem (typ hood) — 700 mm jak szafki wiszące, jeden r
   assert.equal(lay.wallItems[0].height, 700, 'sufit 2400 -> nadal 700');
   kitchen.getKitchenRun().ceilingHeight = 2500;
 
-  // panel kuchni ma nadal checkbox pelnej wysokosci, ale hoodFull nic nie zmienia
-  const kSrc = fs.readFileSync(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
-  assert.match(kSrc, /id="kt-sel-hoodfull"/, 'checkbox pelnej wysokosci w panelu szafki');
-  assert.match(kSrc, /it\.hoodFull = v/, 'obsluga checkboxa hoodFull');
-  assert.match(i18n.t('kt.hoodFull'), /[Pp]e.n. wysoko/, 'etykieta PL');
+  // S425: martwy checkbox „Pełna wysokość” usunięty z panelu (hoodFull nic nie zmienia od S193)
+  const kSrc = kitchenSource();
+  assert.ok(!kSrc.includes('kt-sel-hoodfull') && !kSrc.includes('it.hoodFull = v'), 'brak checkboxa i obslugi hoodFull w panelu (S425)');
   i18n.setLang('en');
-  assert.match(i18n.t('kt.hoodFull'), /Full height/, 'etykieta EN');
   i18n.setLang('pl');
 
   // 3D + BOM po wstawieniu do projektu: jeden rzad frontow

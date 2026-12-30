@@ -6,9 +6,10 @@ import './helpers.mjs';
 import { decorationById } from '../../public/js/decorations.js';
 import { SAMPLE_STYLE, MIESZKANIE_STYLE, ROOM_FURNISH } from '../../public/js/rooms-data.js';
 import * as floor from '../../public/js/floor-library.js';
+import { readAppSrc } from './app-src.mjs';
 
 const NOTICES = await readFile(new URL('../../THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8');
-const APP_SRC = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
 
 function parseGlb(buf) {
@@ -97,14 +98,14 @@ test('S204/S299: licencja i atrybucja modelu monstery w THIRD_PARTY_NOTICES', ()
 
 test('S204: Salon — monstera stoi na podłodze (y=0) i nie jest w ścianie', () => {
   const furn = ROOM_FURNISH['Salon'] || [];
-  const mon = furn.filter((f) => f.dec === 'monstera-duza');
-  assert.equal(mon.length, 1, 'jedna duża monstera w Salonie');
+  const mon = furn.filter((f) => f.dec === 'monstera-srednia');
+  assert.equal(mon.length, 1, 'jedna duża monstera (proc) w Salonie');
   assert.ok(!mon[0].y, 'monstera posadowiona na podłodze (brak podniesienia y)');
   assert.ok(mon[0].x > -2400 && mon[0].x < 2400 && mon[0].z > -1900 && mon[0].z < 1900, 'w obrębie pokoju');
   const all = ['Salon', 'Salon — wariant 2', 'Salon boho'];
   for (const room of all) {
-    const m = (ROOM_FURNISH[room] || []).find((f) => f.dec === 'monstera-duza');
-    assert.ok(m, room + ': jest monstera-duza');
+    const m = (ROOM_FURNISH[room] || []).find((f) => f.dec === 'monstera-srednia');
+    assert.ok(m, room + ': jest monstera-srednia');
     assert.ok(!m.y, room + ': y=0');
   }
 });

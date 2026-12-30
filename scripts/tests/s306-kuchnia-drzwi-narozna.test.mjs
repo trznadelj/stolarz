@@ -218,9 +218,9 @@ test('S306: szafka narożna w Kuchni szałwiowej — LeMans II + Magic Corner II
   assert.equal(runs[1].offset, 600, 'tył odsunięty o 600 (ramię narożnej)');
   assert.equal(runs[2].alignEnd, true);
   const b = bom.computeBOM();
-  assert.equal(b.hardware.lemans, 1, 'BOM: 1× LeMans');
-  assert.equal(b.hardware.magicCorner, 1, 'BOM: 1× Magic Corner');
-  assert.equal(b.hardware.karuzela34 || 0, 0, 'BOM: zero karuzeli');
+  assert.equal(b.hardware.lemans_128, 1, 'BOM: 1× LeMans 128×60');
+  assert.equal(b.hardware.magicCorner_128, 1, 'BOM: 1× Magic Corner 128×60');
+  assert.equal(b.hardware.karuzela34_128 || 0, 0, 'BOM: zero karuzeli');
   // DRC na wygenerowanej geometrii — zero błędów (w tym brak kolizji AABB narożnych)
   const boxes = buildBoxes();
   injectBoxes(boxes);

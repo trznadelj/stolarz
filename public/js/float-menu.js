@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 
 const ENHANCED = new WeakSet();
 const PALETTE_WIDTH = 212;
-const TOOL_KEYS = { 'tool-move': 'V', 'tool-resize': 'X', 'tool-pencil': 'P', 'tool-measure': 'M' };
+const TOOL_KEYS = { 'tool-move': 'V', 'tool-resize': 'X', 'tool-rotate': 'R', 'tool-pencil': 'P', 'tool-measure': 'M', 'tool-guide': 'G', 'tool-offset': 'F' };
 
 function posKey(menu) {
   return 'stolarz_float_pos_' + (menu.id || 'menu');

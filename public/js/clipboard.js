@@ -65,7 +65,8 @@ export function createClipboard(ctx) {
     if (newEls && newEls.length) {
       store.setPickedGroup(!!clipboard.isGroup);
       store.setMultiSelect(newEls.map((e) => e.id));
-      store.setSelectedId(newEls[newEls.length - 1].id);
+      // S464: reprezentant kopii to płyta/drzwi/szuflada (nie łącznik na końcu listy) — panel pokazuje zestaw kopii.
+      store.setSelectedId(store.selectionRepresentativeId(newEls) || newEls[newEls.length - 1].id);
     }
     afterStateChange();
   }
@@ -78,7 +79,7 @@ export function createClipboard(ctx) {
     if (newEls && newEls.length) {
       store.setPickedGroup(!!(clipboard && clipboard.isGroup));
       store.setMultiSelect(newEls.map((e) => e.id));
-      store.setSelectedId(newEls[newEls.length - 1].id);
+      store.setSelectedId(store.selectionRepresentativeId(newEls) || newEls[newEls.length - 1].id);
     }
     afterStateChange();
   }
@@ -105,7 +106,7 @@ export function createClipboard(ctx) {
     store.state.elements = store.state.elements.concat(newEls);
     store.setPickedGroup(!!(snap && snap.isGroup));
     store.setMultiSelect(newEls.map((e) => e.id));
-    store.setSelectedId(newEls[newEls.length - 1].id);
+    store.setSelectedId(store.selectionRepresentativeId(newEls) || newEls[newEls.length - 1].id);
     afterStateChange();
     return newEls.length;
   }

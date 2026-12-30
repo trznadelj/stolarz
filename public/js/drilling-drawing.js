@@ -1,6 +1,7 @@
 // S163: rysunek warsztatowy płyty z otworami i wymiarami inline (styl CAD).
 // Czyste SVG (bez DOM/three.js) — wspólne dla instrukcji składania (HTML) i PDF (mono).
 // Układ płyty: X od lewej, Y od dołu (mm); faceSign +1 = lico, -1 = rewers (widok od tyłu = lustro X).
+import { r1Num as r1, r2Num as r2, esc } from './util.js';
 
 const DIM_FS = 13;
 const LAB_FS = 11.5;
@@ -21,12 +22,7 @@ const EDGE_KEYS = ['top', 'bottom', 'left', 'right'];
 
 let UID = 0;
 
-function r1(v) { const n = Number(v); return Math.round((Number.isFinite(n) ? n : 0) * 10) / 10; }
-function r2(v) { const n = Number(v); return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100; }
 function num(v, def) { const n = Number(v); return Number.isFinite(n) ? n : (def || 0); }
-function esc(s) {
-  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
 
 export function fmtDim(v) {
   const n = Number(v);
@@ -311,7 +307,7 @@ export function renderDrillMapSVG(panel, helpers, lang, opts) {
     // --- tytuł i strona ---
     const nr = padNr(panel.nr);
     const dims = Math.round(w) + '×' + Math.round(h) + (t > 0 ? '×' + Math.round(t) : '');
-    const title = [nr, panel.name, dims].filter((x) => x != null && String(x) !== '').join(' · ');
+    const title = [nr, panel.name, dims, panel.code ? panel.code : null].filter((x) => x != null && String(x) !== '').join(' · ');
     const countText = tr('drill.holeCount', { n: sideHoles.length }, isEn ? (sideHoles.length + ' holes') : (sideHoles.length + ' otw.'));
     const sideLbl = side === -1 ? tr('drill.sideBack', null, isEn ? 'BACK' : 'REWERS') : tr('drill.sideFace', null, isEn ? 'FACE' : 'LICO');
     const sideNote = side === -1 ? tr('drill.backView', null, isEn ? 'view from the back' : 'widok od tyłu') : tr('drill.faceView', null, isEn ? 'front view' : 'widok na lico');

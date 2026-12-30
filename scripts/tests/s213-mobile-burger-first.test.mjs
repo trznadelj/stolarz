@@ -3,11 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 
 const MOBILE_MQ = '@media (max-width: 820px), (pointer: coarse) and (max-width: 960px) and (max-height: 500px)';
 const LAND_MQ = '@media (pointer: coarse) and (max-width: 960px) and (max-height: 500px)';

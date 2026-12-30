@@ -48,9 +48,9 @@ test('S275: sciany i sufit rzucaja cien (slonce nie wpada przez sufit), za oknem
   assert.ok((sc.match(/castShadow = true; \/\/ S275/g) || []).length >= 4, 'sciany/sufit/skos rzucaja cien');
   assert.match(sc, /ceil\.castShadow = true; \/\/ S275/);
   assert.match(sc, /function ensureExterior\(\)/);
-  assert.match(sc, /PlaneGeometry\(60000, 60000\)/);
+  assert.match(read('public/js/scene-exterior.js'), /PlaneGeometry\(60000, 60000\)/, 'grunt za oknem w module scene-exterior.js (S399)');
   assert.match(sc, /ensureExterior\(\); \/\/ S275/);
-  assert.match(sc, /bg: 0x9fc6ea/, 'niebieskie niebo za oknem w Prezentacji (nie szare 0x8f8c87)');
+  assert.match(sc, /bg: 0xb8bdc2/, 'S422b: neutralne tło w Prezentacji — świat tylko przez okna (nie błękit 0x9fc6ea)');
   assert.ok(!/bg: 0x8f8c87/.test(sc), 'stare szare tlo usuniete');
   // otwieranie okna tapnieciem w trybie chodzenia (wczesniej pointerdown byl blokowany przez isWalking)
   assert.match(sc, /function pickOpeningAtClient\(clientX, clientY\)/);

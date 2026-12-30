@@ -1,6 +1,7 @@
 // S228/S228b: kreator kuchni - wiele ciągów (L / U / 4 ściany), szafki narożne na stykach,
 // blaty narożne w rozmiarze szafki narożnej, odsunięcie od narożnika poza Zaawansowanymi.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
@@ -218,7 +219,7 @@ test('S228: max 4 ściany (4. ciąg), migracja starego projektu i zapis wieloci�
 });
 
 test('S228: UI — odsunięcie poza Zaawansowane, panele rozróżnialne, przycisk kolejnego ciągu', () => {
-  const SRC = fs.readFileSync(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
+  const SRC = kitchenSource();
   const iOffset = SRC.indexOf("'kt-offset'");
   const iAdv = SRC.indexOf('<details class="kd-adv">');
   assert.ok(iOffset > 0, 'pole odsunięcia istnieje');

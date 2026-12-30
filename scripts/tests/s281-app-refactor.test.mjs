@@ -4,10 +4,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const exists = (p) => fs.existsSync(new URL('../../' + p, import.meta.url));
-const APP = read('public/app.js');
+const APP = readAppSrc();
 
 const MODULES = [
   {

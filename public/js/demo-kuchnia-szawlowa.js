@@ -78,6 +78,11 @@ function kn(type, width, extra) {
   return mkItem(type, width, Object.assign({ handleModel: KUCHNIA_SZAWLOWA_HANDLE }, extra || {}));
 }
 
+// S719: puste miejsce górne (zamiast upperOffset) — odstępnik na początku rzędu górnego.
+function emptyTop(width) {
+  return mkItem('empty-top', width, { height: KUCHNIA_SZAWLOWA_ROOM.height - kitchen.WALL_BASE_Y });
+}
+
 // Szafka wisząca do sufitu (1450..2500 = 1050 mm) z ciepłą taśmą LED COB pod spodem.
 function upper(type, width, extra) {
   return mkItem(type, width, Object.assign({
@@ -114,7 +119,7 @@ function addDecor(decId, x, y, z, ry, over) {
       width: dec.width || 600, height: dec.height || 200, depth: dec.depth || 500, grain: 0,
       transform: { x, y: dec.hanging ? KUCHNIA_SZAWLOWA_ROOM.height : (y || 0), z, rx: 0, ry: rad, rz: 0 }
     };
-    ['art', 'color', 'frame', 'matte', 'faucetType', 'faucetMount', 'faucetColor', 'sinkType', 'sinkColor', 'lightOn'].forEach((k) => {
+    ['art', 'color', 'fill', 'frame', 'matte', 'faucetType', 'faucetMount', 'faucetColor', 'sinkType', 'sinkColor', 'lightOn'].forEach((k) => {
       if (o[k] !== undefined) el[k] = o[k]; else if (dec[k] !== undefined) el[k] = dec[k];
     });
   } else {
@@ -164,11 +169,12 @@ function buildDecor() {
   // Donica (GLB 1,238 × 0,865 × 0,45 m) jest szeroka: przy h 155 ma ~222 mm, wcześniej przy 270 aż 386 mm i sięgała do z -243
   // (wbudowana bateria zlewu -185, czarna bateria -257). Szerokości wg proporcji modeli (h × W/H), x wg głębokości.
   addDecor('donica', L + 105, sillY, WIN_Z - 39, 90, { w: 222, h: 155, d: 81 });
-  addDecor('kwiatek', L + 105, sillY, WIN_Z + 196, 90, { w: 228, h: 310, d: 183 });
-  addDecor('monstera-mala', L + 130, sillY, WIN_Z + 460, 90, { w: 279, h: 290, d: 252 });
+  addDecor('galaz-oliwna', L + 104, sillY, WIN_Z + 196, 90, { w: 228, h: 310, d: 183 }); // S421: gałąź oliwna zamiast kwiatów
+  // S401: monstera mniejsza i cofnięta na deskę — wcześniej wystawała 56 mm poza krawędź parapetu („by spadła”)
+  addDecor('galaz-oliwna', L + 101, sillY, WIN_Z + 460, 90, { w: 202, h: 210, d: 182 }); // S432: zieleń proceduralna (GLB renderowało się białe)
 
   // --- Lewy blat: miska z owocami (przód), stojak na noże (róg) ---
-  addDecor('miska-z-owocami', -880, Y, 470, 90, { w: 400, h: 240, d: 400 });
+  addDecor('miska-oliwki', -880, Y, 470, 90, { w: 400, h: 240, d: 400 }); // S421: oliwki zamiast owoców RGB
   addDecor('stojak-noze', L + 110, Y, B + 210, 90, { w: 130, h: 240, d: 100 });
 
   // --- Zlew: czarna bateria wysoka (lewy róg zlewu) ---
@@ -226,16 +232,18 @@ export function buildKuchniaSzawlowa() {
   store.addOpening(dr.type, dr.wall, dr.pos, dr.w);
 
   // Ciąg 1 — ściana lewa (od tylnego narożnika do przodu): narożna 128×60 LeMans II (S306: zamiast karuzeli 3/4), zlew pod oknem, 2× szuflady, szafka.
-  // S248: szafka górna 700 (zamiast 1270 w rogu) przesunięta na upperOffset 600 — w rogu jej prawe skrzydło (zawias od tyłu)
+  // S248: szafka górna 700 (zamiast 1270 w rogu) przesunięta o 600 — w rogu jej prawe skrzydło (zawias od tyłu)
   // było blokowane przez szafkę górną ciągu tył; teraz kończy się 30 mm przed oknem, a róg należy do ciągu tył.
+  // S719: odsunięcie 600 realizuje puste miejsce górne na początku rzędu (upperOffset = 0).
   const r1 = mkRun('left', [
     kn('corner-128-lemans'),
     kn('sink', 800, { sinkType: 'ceramic', sinkColor: 'graphite' }),
     kn('drawers', 600, { drawers: 4 }),
     kn('drawers', 600, { drawers: 4 }),
     kn('base-door', 480, { doors: 1 }),
+    emptyTop(600),
     upper('wall-door', 700, { doors: 2 })
-  ], { upperOffset: 600 });
+  ], { upperOffset: 0 });
   kitchen.setKitchenRun(r1);
   kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
 
@@ -256,7 +264,31 @@ export function buildKuchniaSzawlowa() {
       upper('wall-door', 490, { doors: 1 }),
       upper('wall-door', 472, { doors: 1 })
     );
+    // S410 (uwaga 20261227-135815-ac6d): w rogu było niewykorzystane miejsce - dokańczamy rząd górny szafką BEZ DRZWI
+    // (przedłużenie istniejącej zabudowy) aż do ściany prawej; szerokość z pozostałego odcinka ściany.
+    // S413 (uwaga 20261227-170050-9428): ten róg to ślepy narożnik (przód zasłonięty szafką prawej ściany — nie da się
+    // do niego dostać), więc zamiast otwartych półek szafka jest zamknięta stałym frontem (bez drzwi, bez półek w środku).
+    const lay2 = kitchen.computeLayout(r2);
+    const fillW = Math.round((Number(r2.wallLength) || 0) - (Number(r2.offset) || 0) - lay2.upperEnd - 2);
+    if (fillW >= 120) {
+      r2.items.push(upper('wall-door', fillW, { doors: 0, shelfCount: 0 }));
+    }
     kitchen.insertKitchenIntoProject({ silent: true, pushUndo: false });
+    if (fillW >= 120) {
+      // Stały front (panel w kolorze frontów) zamykający ślepy róg — płaszczyzna jak drzwi sąsiedniej szafki (z=-1551).
+      const frontEl = {
+        id: store.newId(), type: 'panel', name: 'Front rogu (ślepy)',
+        width: fillW - 6, height: 1044, thickness: 18, materialId: KUCHNIA_SZAWLOWA_MATERIAL, grain: 0, noCollide: true,
+        edgeBanding: { top: true, bottom: true, left: true, right: true },
+        transform: {
+          x: -WIDTH / 2 + WALL_T + (Number(r2.offset) || 0) + lay2.upperEnd + fillW / 2,
+          y: (kitchen.WALL_BASE_Y + KUCHNIA_SZAWLOWA_ROOM.height) / 2,
+          z: -DEPTH / 2 + WALL_T + 320 + 9,
+          rx: 0, ry: 0, rz: 0
+        }
+      };
+      store.state.elements.push(frontEl);
+    }
   }
 
   // Ciąg 3 — ściana prawa (wyrównany do tyłu): lodówka w zabudowie, wysoka 2-skrzydłowa, szuflady, piekarnik pod blatem, narożna 128×60 Magic Corner II (S306: zamiast karuzeli 3/4).
@@ -270,7 +302,7 @@ export function buildKuchniaSzawlowa() {
       blatMode: 'monolith', blatPreset: 'drewno40', topThickness: 40, blatEdge: 'round10', blatJoint: 'butt',
       // S248: 4×530 = 2120 (koniec 3400 mm = 31 mm przed frontem szafek ciągu tył) — ostatnie skrzydło przy narożniku
       // nie uderza już w szafkę górną ciągu tył (wcześniej 4×600/640 dochodziło do samego rogu).
-      upperOffset: 1280
+      upperOffset: 0
     });
     r3.items.push(
       mkItem('fridge', 600, { height: KUCHNIA_SZAWLOWA_ROOM.height, handleModel: KUCHNIA_SZAWLOWA_HANDLE }),
@@ -278,8 +310,10 @@ export function buildKuchniaSzawlowa() {
       kn('drawers', 600, { drawers: 3 }),
       kn('oven', 600),
       kn('corner-128-magic'),
+      emptyTop(1280), // S719: odsunięcie górnych 1280 mm (za szafką wysoką) bez upperOffset
       upper('wall-door', 530, { doors: 1 }),
-      upper('wall-door', 530, { doors: 1 }),
+      // S421: okap pełnej wysokości (szafka pod okapem jak pozostałe górne — 1450–2500) nad płytą indukcyjną
+      upper('hood', 530, { doors: 2 }),
       upper('wall-door', 530, { doors: 1 }),
       upper('wall-door', 530, { doors: 1 })
     );

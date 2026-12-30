@@ -1,3 +1,4 @@
+import { readAppSrc } from './app-src.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -166,7 +167,7 @@ test('S197: buildFloorCanvas tworzy canvas o zadanym rozmiarze i cache’uje wyn
 
 test('S197: UI — siatka swatchy, własny kolor, i18n PL/EN, 44px na telefonie', async () => {
   const HTML = await readFile(path.join(ROOT, 'public/index.html'), 'utf8');
-  const APP = await readFile(path.join(ROOT, 'public/app.js'), 'utf8');
+  const APP = readAppSrc();
   const CSS = await readFile(path.join(ROOT, 'public/style.css'), 'utf8');
   const SCENE = await readFile(path.join(ROOT, 'public/js/scene.js'), 'utf8');
   const look = HTML.slice(HTML.indexOf('id="sec-room-look"'), HTML.indexOf('id="sec-sun"'));

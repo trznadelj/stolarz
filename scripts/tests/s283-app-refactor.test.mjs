@@ -4,10 +4,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const exists = (p) => fs.existsSync(new URL('../../' + p, import.meta.url));
-const APP = read('public/app.js');
+const APP = readAppSrc();
 
 const MODULES = [
   {
@@ -49,6 +50,22 @@ const MODULES = [
     file: 'public/js/ai-selection.js',
     exports: ['selectionMoveIds', 'translateSelection', 'rotateSelectionBy', 'elementBoxFor', 'boxForIds', 'collectSceneBoxes', 'currentVisualFacingDeg', 'selectTargetByQuery'],
     imports: ["import { selectionMoveIds, translateSelection, rotateSelectionBy, elementBoxFor, boxForIds, collectSceneBoxes, currentVisualFacingDeg, selectTargetByQuery } from './js/ai-selection.js';"]
+  },
+  // S327 (faza 3): linia komend, biblioteka/zaznaczanie i menu kontekstowe.
+  {
+    file: 'public/js/app-command.js',
+    exports: ['createRunCommand'],
+    imports: ["import { createRunCommand } from './js/app-command.js';"]
+  },
+  {
+    file: 'public/js/app-library.js',
+    exports: ['createLibraryUI', 'selectAll'],
+    imports: ["import { createLibraryUI, selectAll } from './js/app-library.js';"]
+  },
+  {
+    file: 'public/js/app-ai-chat.js',
+    exports: ['createAiChat'],
+    imports: ["import { createAiChat } from './js/app-ai-chat.js';"]
   }
 ];
 
@@ -84,4 +101,17 @@ test('S283: stare definicje zniknely z app.js (brak duplikatow)', () => {
 test('S283: app.js spadl ponizej 6000 linii po fazie 2', () => {
   const lines = APP.split(/\r?\n/).length;
   assert.ok(lines < 6000, 'app.js ma ' + lines + ' linii (prog < 6000)');
+});
+
+// S327 (faza 3): runCommand, renderLibrary/selectAll i menu kontekstowe przeniesione do public/js/app-*.js.
+test('S327: stare definicje z fazy 3 zniknely z app.js (brak duplikatow)', () => {
+  for (const fn of ['runCommand', 'renderLibrary', 'selectAll', 'runNlCommand', 'executeIntent', 'appendAiMessage', 'updateAiMessage', 'buildAiDebugEl', 'renderAiDebug', 'aiHistoryForPrompt', 'currentSelectionTargetQuery', 'updateAiContextAfterIntent']) {
+    assert.ok(!new RegExp('function\\s+' + fn + '\\s*\\(').test(APP), 'app.js nie definiuje juz function ' + fn + '()');
+  }
+  assert.ok(!APP.includes('let libraryCategory ='), 'app.js nie trzyma juz stanu biblioteki modulow');
+});
+
+test('S327: app.js spadl ponizej 5400 linii po fazie 3', () => {
+  const lines = APP.split(/\r?\n/).length;
+  assert.ok(lines < 5400, 'app.js ma ' + lines + ' linii (prog < 5400, faza 3)');
 });

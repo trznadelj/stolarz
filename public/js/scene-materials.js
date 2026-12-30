@@ -49,7 +49,7 @@ export function iconOutlineMaterial() {
   if (!iconOutlineMat) iconOutlineMat = new THREE.MeshBasicMaterial({ color: 0x1b1713, side: THREE.BackSide });
   return iconOutlineMat;
 }
-export function handleMaterial() {
+function handleMaterial() {
   return new THREE.MeshStandardMaterial({ color: 0x2f343b, metalness: 0.85, roughness: 0.25 });
 }
 let runnerMatCache = null;

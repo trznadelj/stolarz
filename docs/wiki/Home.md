@@ -7,9 +7,9 @@
 - **Strona projektu (README):** <https://github.com/trznadelj/stolarz#readme>
 - **Status, ograniczenia i plan rozwoju:** [docs/ROADMAP.md](https://github.com/trznadelj/stolarz/blob/main/docs/ROADMAP.md)
 
-<a href="https://raw.githubusercontent.com/trznadelj/stolarz/main/docs/renders/kuchnia-render-20261220.png"><img src="https://raw.githubusercontent.com/trznadelj/stolarz/main/docs/renders/kuchnia-render-20261220.png" alt="Render kuchni w Stolarzu" width="720"></a>
+<a href="https://raw.githubusercontent.com/trznadelj/stolarz/main/docs/renders/kuchnia-wow-20261227.png"><img src="https://raw.githubusercontent.com/trznadelj/stolarz/main/docs/renders/kuchnia-wow-20261227.png" alt="Render kuchni w Stolarzu" width="720"></a>
 
-*Render przykładowej kuchni (1920×1080).*
+*Kuchnia WOW (2026) — przykładowa kuchnia (900×625, zrzut z bieżącej sceny).*
 
 ## Strony wiki
 

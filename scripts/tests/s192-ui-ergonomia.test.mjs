@@ -1,18 +1,20 @@
 // S192: poprawki UI z feedbacku użytkownika + P0/P1 z audytu ergonomii.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
 import * as modePanels from '../../public/js/mode-panels.js';
 import * as i18n from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
 const HTML = read('public/index.html');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const CSS = read('public/style.css');
 const PROPS = read('public/js/props.js');
-const KITCHEN = read('public/js/kitchen.js');
+const KITCHEN = kitchenSource();
 const PLAN_UI = read('public/js/plan-ui.js');
 const PLAN_RENDER = read('public/js/plan-render.js');
 const FLOAT = read('public/js/float-menu.js');
@@ -28,7 +30,7 @@ test('S192 A: Narzędzie w Meblu jako jedno rozwijane menu (ikona+aktywny tryb, 
   assert.match(menu, /data-i18n="tool.desc.move"/, 'opis/skrót V');
   assert.match(menu, /data-i18n="tool.desc.measure"/, 'opis/skrót M');
   assert.match(APP, /syncToolChooser/, 'przycisk pokazuje aktywny tryb');
-  assert.match(APP, /const toolByKey = \{ KeyV: 'move', KeyX: 'resize', KeyP: 'pencil', KeyM: 'measure' \}/, 'skróty klawiszowe V/X/P/M');
+  assert.match(APP, /const toolByKey = \{ KeyV: 'move', KeyX: 'resize', KeyR: 'rotate', KeyP: 'pencil', KeyM: 'measure' \}/, 'skróty klawiszowe V/X/R/P/M (R = Obróć, S356)');
   i18n.setLang('pl');
   assert.equal(i18n.t('tool.menu'), 'Narzędzie');
   i18n.setLang('en');
@@ -37,20 +39,17 @@ test('S192 A: Narzędzie w Meblu jako jedno rozwijane menu (ikona+aktywny tryb, 
   assert.ok(i18n.checkI18nParity().ok, 'parytet PL/EN');
 });
 
-test('S192 B/C: sekcja Dodaj tylko w Pokoju; Lampki/Materiały ukryte w Pokoju', () => {
+test('S192 B/C/S667/S677: każdy tryb ma własne sekcje (Mebel bez Pomieszczenia/Światła; Rzut Pomieszczenie; Prezentacja Światło; Pokój wszystko)', () => {
   assert.equal(i18n.t('sec.addElement'), 'Dodaj');
   i18n.setLang('en');
   assert.equal(i18n.t('sec.addElement'), 'Add');
   i18n.setLang('pl');
   assert.match(HTML, /<summary data-i18n="sec\.addElement">Dodaj<\/summary>/);
-  assert.ok(!modePanels.visibleSections('construction').includes('sec-templates'), 'Mebel: bez Dodaj');
-  assert.ok(modePanels.visibleSections('furniture').includes('sec-templates'), 'Pokój: Dodaj widoczne');
-  assert.ok(!modePanels.visibleSections('presentation').includes('sec-templates'), 'Prezentacja: bez Dodaj');
-  for (const id of ['sec-lamps', 'sec-materials']) {
-    assert.ok(!modePanels.visibleSections('furniture').includes(id), 'Pokój bez ' + id);
-  }
-  assert.ok(modePanels.visibleSections('construction').includes('sec-materials'), 'inne tryby bez zmian (Materiały w Meblu)');
-  assert.ok(modePanels.visibleSections('presentation').includes('sec-lamps'), 'inne tryby bez zmian (Lampki w Prezentacji)');
+  assert.deepEqual(modePanels.visibleSections('construction'), ['sec-elements', 'sec-hardware'], 'Mebel: tylko mebel');
+  assert.deepEqual(modePanels.visibleSections('plan'), ['sec-room', 'sec-shots'], 'Rzut: Pomieszczenie + Ujęcia');
+  assert.deepEqual(modePanels.visibleSections('presentation'), ['sec-sun', 'sec-lamps', 'sec-shots'], 'Prezentacja: Światło/Ujęcia');
+  assert.equal(modePanels.visibleSections('furniture').length, 8, 'Pokój: wszystkie 8 sekcji');
+  for (const mode of ['plan', 'construction', 'furniture', 'presentation']) assert.ok(!modePanels.visibleSections(mode).includes('sec-controls'), mode + ': Sterowanie w Pomocy (S649)');
 });
 
 test('S192 D: Rzut — Pomieszczenie zawsze otwarte, bez Rzutu 2D, czytelniejsza siatka', () => {

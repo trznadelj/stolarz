@@ -68,3 +68,45 @@ test('S284: scene.js spadl ponizej progu linii po fazie 2 (ponizej 5450; S301: w
   const lines = SCENE.split(/\r?\n/).length;
   assert.ok(lines < 5450, 'scene.js ma ' + lines + ' linii (oczekiwano < 5450; przed faza 2: 5733)');
 });
+
+// S326: faza 3 refaktoru — kolejne moduly scene-*.js (bez zmian zachowania).
+const PHASE3_MODULES = [
+  { file: 'scene-view.js', exports: ['canRotateView', 'applyViewRotation', 'rotateView', 'rotateViewStep', 'snapViewToRightAngle', 'fitOrtho', 'dollyQuadPersp', 'setupQuadCameras', 'setViewImpl', 'frameIcon', 'hideHelpers', 'getCamState', 'setCamState', 'frameRoom'] },
+  { file: 'scene-cat.js', exports: ['clearCatPathCache', 'catStateFor', 'disposeCatRig', 'catFloorObstacles', 'catPathFor'] },
+  { file: 'scene-swing.js', exports: ['swingBoxFor', 'drawerMaxTravelFor'] },
+  { file: 'scene-light-helpers.js', exports: ['isNightNow', 'raytraceEnvIntensity', 'setShareGrade'] },
+  { file: 'scene-quality-helpers.js', exports: ['applyComposerSamples', 'refreshRenderStats'] },
+  { file: 'scene-models.js', exports: ['ensureRenderModelsImpl'] },
+  { file: 'scene-camera-move.js', exports: ['jump', 'panCamera'] }
+];
+
+test('S326: moduly fazy 3 istnieja i eksportuja przeniesione funkcje', () => {
+  for (const m of PHASE3_MODULES) {
+    const src = read(m.file);
+    for (const fn of m.exports) {
+      assert.match(src, new RegExp('export function ' + fn + '\\('), m.file + ': brak eksportu ' + fn);
+    }
+  }
+});
+
+test('S326: scene.js importuje moduly fazy 3', () => {
+  for (const m of PHASE3_MODULES) {
+    assert.ok(SCENE.includes("from './" + m.file + "'"), 'scene.js: brak importu ' + m.file);
+  }
+});
+
+test('S326: stare definicje fazy 3 zniknely z scene.js (brak duplikatow)', () => {
+  assert.ok(!/function isNightNow\(/.test(SCENE));
+  assert.ok(!/function raytraceEnvIntensity\(/.test(SCENE));
+  assert.ok(!/function applyViewRotation\(/.test(SCENE));
+  assert.ok(!/function catStateFor\(/.test(SCENE));
+  assert.ok(!/function disposeCatRig\(/.test(SCENE));
+  assert.ok(!/function catFloorObstacles\(/.test(SCENE));
+  assert.ok(!/function catPathFor\(/.test(SCENE));
+  assert.ok(!/let jumpVel = 0/.test(SCENE));
+});
+
+test('S326: scene.js spadl ponizej progu linii po fazie 3 (ponizej 5100)', () => {
+  const lines = SCENE.split(/\r?\n/).length;
+  assert.ok(lines < 5100, 'scene.js ma ' + lines + ' linii (oczekiwano < 5100; przed faza 3: 5448)');
+});

@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
@@ -23,7 +24,7 @@ test('S275c: ensureCatRig nie odwoluje sie do niezdefiniowanego x (brak Referenc
 });
 
 test('S275c: petla renderu nie przerywa updateRoomVisibility (sciany wracaja po wejsciu kamera do pokoju)', () => {
-  const app = read('public/app.js');
+  const app = readAppSrc();
   assert.match(app, /scene\.updateAnimations\(\);[\s\S]{0,120}scene\.updateRoomVisibility\(\);/, 'kolejnosc: animacje, potem widocznosc scian');
   const sc = read('public/js/scene.js');
   assert.match(sc, /if \(n\.z === 1\) outside = cam\.z > hd \+ 40;/, 'sciana frontowa ukrywana tylko gdy kamera za nia');

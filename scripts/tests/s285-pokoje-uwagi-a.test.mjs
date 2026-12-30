@@ -54,7 +54,7 @@ test('S285 Łazienka (153505-561c): szafka wisząca na całą szerokość blatu 
   assert.ok(cab.overrides.width >= blat.overrides.width - 20, 'szafka ~ pełna szerokość blatu: ' + cab.overrides.width + ' vs ' + blat.overrides.width);
   assert.equal(cab.overrides.doors, 2, '2 skrzydła');
   assert.equal(cab.overrides.height, 800, 'S321: szafka wyższa w górę (500 → 800)');
-  assert.equal(cab.overrides.shelfCount, 3, 'S321: 3 półki');
+  assert.equal(cab.overrides.shelfCount, 2, 'S410: 2 półki (3 przegrody) - usunięta dolna' );
   assert.equal(cab.overrides.depth, 320);
   assert.ok(cab.y > blat.overrides.height + blat.overrides.thickness / 2, 'nad blatem');
   const bb = aabb(blat, blat.overrides.width, blat.overrides.depth);
@@ -64,7 +64,7 @@ test('S285 Łazienka (153505-561c): szafka wisząca na całą szerokość blatu 
   assert.equal(worldTemplate('szafka-wiszaca', cab).filter((e) => e.type === 'door').length, 2, '2 skrzydła w szablonie');
 });
 
-test('S321 Łazienka (20261225-204236-8004): szafka wisząca wyższa w górę — 800 mm, góra 2250 z zapasem do sufitu, 3 półki', () => {
+test('S321+S410 Łazienka (20261225-204236-8004): szafka wisząca wyższa w górę — 800 mm, góra 2250 z zapasem do sufitu, 2 półki', () => {
   const laz = ROOM_FURNISH['Łazienka'];
   const cab = laz.find((f) => f.kind === 'szafka-wiszaca');
   const room = roomOf('Łazienka');
@@ -73,13 +73,13 @@ test('S321 Łazienka (20261225-204236-8004): szafka wisząca wyższa w górę �
   assert.equal(cab.overrides.width, 1180, 'szerokość bez zmian');
   assert.equal(cab.overrides.depth, 320, 'głębokość bez zmian');
   assert.equal(cab.y, 1450, 'dolna krawędź nad blatem bez zmian');
-  assert.equal(cab.overrides.shelfCount, 3, '3 półki (4 przegrody po ~200 mm)');
+  assert.equal(cab.overrides.shelfCount, 2, 'S410: 2 półki (3 przegrody) - usunięta dolna');
   const top = cab.y + cab.overrides.height;
   assert.equal(top, 2250, 'góra szafki na 2250');
   assert.ok(top <= room.h - 200, 'zapas ≥ 200 mm do sufitu: ' + top + ' / ' + room.h);
   const els = worldTemplate('szafka-wiszaca', cab);
   const shelves = els.filter((e) => /półk|shelf/i.test(e.name || ''));
-  assert.equal(shelves.length, 3, '3 półki w szablonie: ' + shelves.map((s) => Math.round(s.transform.y)).join(','));
+  assert.equal(shelves.length, 2, '2 półki w szablonie: ' + shelves.map((s) => Math.round(s.transform.y)).join(','));
   const doors = els.filter((e) => e.type === 'door');
   assert.equal(doors.length, 2, '2 skrzydła');
   assert.ok(doors.every((d) => d.height >= 780), 'fronty pełnej wysokości (bez podziału): ' + doors.map((d) => d.height).join(','));
@@ -106,17 +106,14 @@ test('S285 Łazienka (153556-0a38): pasek LED nad lustrem, włącznik przy lustr
   const ln = led[0];
   assert.ok(Math.abs(ln.x - mc.x) <= 100, 'nad lustrem: x=' + ln.x);
   assert.ok(ln.y >= mc.y + mc.overrides.height && ln.y + (ln.h || ld.height) <= room.h, 'nad szafką z lustrem');
-  // włącznik lampy (wall-switch) przy lustrze/umywalce
-  const sw = byDec(laz, 'wlacznik-swiatla');
-  assert.equal(sw.length, 1, 'włącznik ścienny lampy (przycisk)');
-  assert.equal(dec('wlacznik-swiatla').proc, 'wall-switch', 'włącznik = wall-switch');
-  assert.ok(Math.abs(sw[0].x - mc.x) <= 500 && Math.abs(sw[0].z - ln.z) <= 80, 'włącznik przy lustrze');
-  // gniazdka bliżej umywalki (środek umywalki = środek szafki pod umywalką)
+  // S373: włącznik lampy + gniazdko razem, w jednej ramce przy lustrze/umywalce
+  const sw = byDec(laz, 'ramka-gniazdo-wlacznik');
+  assert.equal(sw.length, 1, 'ramka gniazdo+włącznik przy lustrze');
+  assert.equal(dec('ramka-gniazdo-wlacznik').proc, 'socket-switch', 'ramka = socket-switch');
+  assert.ok(Math.abs(sw[0].x - mc.x) <= 500 && Math.abs(sw[0].z - ln.z) <= 80, 'ramka przy lustrze');
   const van = laz.find((f) => f.kind === 'szafka-pod-umywalke');
-  const sock = byDec(laz, 'gniazdko-podwojne')[0];
-  assert.ok(sock, 'podwójne gniazdko');
-  assert.ok(Math.abs(sock.x - van.x) <= 500, 'gniazdko bliżej umywalki: ' + Math.abs(Math.round(sock.x - van.x)) + ' mm (było ~750)');
-  assert.ok(Math.abs(sock.z - (-1500 + 20)) <= 20, 'gniazdko na ścianie tylnej przy umywalce');
+  assert.ok(Math.abs(sw[0].x - van.x) <= 500, 'ramka bliżej umywalki: ' + Math.abs(Math.round(sw[0].x - van.x)) + ' mm');
+  assert.ok(Math.abs(sw[0].z - (-1500 + 20)) <= 20, 'ramka na ścianie tylnej przy umywalce');
 });
 
 test('S285 Łazienka (153628-2d5b): wkładka z przegródkami w dolnej szufladzie szafki pod umywalką', () => {

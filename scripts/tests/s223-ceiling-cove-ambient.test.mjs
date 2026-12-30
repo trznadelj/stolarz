@@ -9,12 +9,13 @@ import {
   CEILING_LIGHT_MAX_FILLS, normalizeCeilingLight, ceilingLightStrips, ceilingLightAreas, ceilingLightFills
 } from '../../public/js/ceiling-light.js';
 import { SAMPLE_STYLE } from '../../public/js/rooms-data.js';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOM = { width: 4000, height: 2500, depth: 3500 };
 const LIGHT = { enabled: true, variant: 'perimeter', color: 'warm', brightness: 75 };
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
 const INDEX_SRC = await readFile(new URL('../../public/index.html', import.meta.url), 'utf8');
-const APP_SRC = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
+const APP_SRC = readAppSrc();
 const I18N_SRC = await readFile(new URL('../../public/js/i18n.js', import.meta.url), 'utf8');
 const ROOMS_SRC = await readFile(new URL('../../public/js/rooms-data.js', import.meta.url), 'utf8');
 

@@ -18,5 +18,14 @@
 /rozkroj-plyt.html
   Cache-Control: no-cache
 
+/szafka-pod-skos.html
+  Cache-Control: no-cache
+
+/szafka-do-wneki.html
+  Cache-Control: no-cache
+
+/kuchnia-na-wymiar-w-bloku.html
+  Cache-Control: no-cache
+
 /og-image.png
   Cache-Control: public, max-age=86400

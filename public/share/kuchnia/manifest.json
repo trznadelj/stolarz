@@ -2,12 +2,66 @@
   "id": "kuchnia",
   "title": "Kuchnia",
   "demo": "kuchnia",
-  "generatedAt": "2026-12-24T21:00:04.910Z",
+  "generatedAt": "2026-12-25T21:59:36.017Z",
   "hdri": "hdri.hdr",
   "photos": [
     "photo-1.jpg",
     "photo-2.jpg",
     "photo-3.jpg"
   ],
-  "notes": "Kuchnia z kreatora 2D (4000x3500x2500 mm). Swiatlo: slonce przez okno, area w oknie, miekkie wypelnienie; Cycles + OIDN. HDRI: Cycles equirect 1536x768; fotki: Cycles 1600x900, OIDN, AgX, DOF f/2.8."
+  "notes": "Kuchnia z kreatora 2D (4000x3500x2500 mm). Swiatlo: slonce przez okno, area w oknie, miekkie wypelnienie; Cycles + OIDN. HDRI: Cycles equirect 1536x768; fotki: Cycles 1600x900, OIDN, AgX, DOF f/2.8.",
+  "lightmap": {
+    "file": "lightmap.jpg",
+    "width": 1024,
+    "height": 896,
+    "bounds": {
+      "minX": -2000,
+      "maxX": 2000,
+      "minZ": -1750,
+      "maxZ": 1750
+    },
+    "intensity": 1,
+    "walls": {
+      "file": "lightmap-walls.jpg",
+      "width": 1280,
+      "height": 800,
+      "tileWidth": 640,
+      "tileHeight": 400,
+      "span": 4000
+    },
+    "source": "cycles-top-ambient",
+    "furniture": {
+      "file": "lightmap-furniture.jpg",
+      "width": 64,
+      "height": 64,
+      "intensity": 0.55
+    }
+  },
+  "lightmapNight": {
+    "file": "lightmap-night.jpg",
+    "width": 1024,
+    "height": 896,
+    "bounds": {
+      "minX": -2000,
+      "maxX": 2000,
+      "minZ": -1750,
+      "maxZ": 1750
+    },
+    "intensity": 1,
+    "source": "cycles-top-ambient-night",
+    "walls": {
+      "file": "lightmap-walls-night.jpg",
+      "width": 1280,
+      "height": 800,
+      "tileWidth": 640,
+      "tileHeight": 400,
+      "span": 4000
+    },
+    "furniture": {
+      "file": "lightmap-furniture-night.jpg",
+      "width": 64,
+      "height": 64,
+      "intensity": 0.6
+    }
+  }
 }

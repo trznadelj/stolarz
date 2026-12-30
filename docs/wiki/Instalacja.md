@@ -31,8 +31,7 @@ Frontend w `public/` można też hostować na dowolnym serwerze statycznym (np. 
 ```bash
 npm install
 npm run smoke                     # test dymny (headless Chrome)
-node scripts/verify-connectors.mjs
-node scripts/verify-assembly.mjs
+# weryfikacja łączników/montażu: testy w scripts/tests (S537: stare verify-*.mjs usunięte)
 ```
 
 Domyślnie używany jest Chrome/Edge z typowych lokalizacji; można wskazać `BROWSER_PATH` / `EDGE_PATH`.
@@ -51,4 +50,4 @@ node scripts/render-room-icons.mjs  # public/icons/rooms/*.png
 - [docs/ROADMAP.md](https://github.com/trznadelj/stolarz/blob/main/docs/ROADMAP.md) — status, ograniczenia i szczegóły techniczne.
 - [docs/llm.md](https://github.com/trznadelj/stolarz/blob/main/docs/llm.md) — warstwa językowa (NL → intencja → komendy), podłączanie modeli LLM.
 - [docs/ANDROID.md](https://github.com/trznadelj/stolarz/blob/main/docs/ANDROID.md) — PWA + TWA, Google Play, VR.
-- [docs/wiki/](https://github.com/trznadelj/stolarz/tree/main/docs/wiki) — źródła stron wiki (publikacja: `node scripts/wiki-publish.mjs`).
+- [docs/wiki/](https://github.com/trznadelj/stolarz/tree/main/docs/wiki) — źródła stron wiki (publikacja: skopiuj pliki do repo wiki; S537: skrypt `wiki-publish.mjs` usunięty).

@@ -2,9 +2,10 @@
 // UWAGA: ceny domyślne są ORIENTACYJNE (netto, Polska 2026) — sprawdź aktualne w hurtowni/sklepie.
 // Można je nadpisać w oknie „Cennik warsztatu” (localStorage: stolarz_prices).
 import { ECCENTRIC_VARIANTS, THROUGH_VARIANTS, eccentricVariant, throughVariant } from './connectors.js';
-import { HANDLES } from './handles.js';
+import { HANDLES, handleCutLength } from './handles.js';
 import { DRAWER_SYSTEMS, drawerSystemById } from './drawer-systems.js';
 import { SLIDING_SYSTEMS } from './sliding-systems.js';
+import { r2 } from './util.js';
 
 export const PRICES = {
   laborRate: 90,       // zł/h — bazowa stawka robocizny (także wsteczny tryb laborPerPanel)
@@ -28,6 +29,8 @@ export const PRICES = {
   // S158: podnosniki Blum Aventos (kpl.) + silowniki i zawiasy klapowe (szt.) - orientacyjne, PL 2026.
   hardware: {
     confirmat: 0.4, eccentric: 1.2, through: 0.8, suspension: 7.0, cargo: 210, legs: 13.0, gasLift: 35, waste: 240,
+    // S471: akcesoria zawieszania szafek wiszących — cena orientacyjna netto PL 2026 (zł/szt.)
+    suspensionRail: 18.0, wallPlug: 0.6, wallScrew: 0.35,
     // S162: wkręty do prowadnic szuflad 4×16 mm (płyta) — cena orientacyjna netto PL 2026, zł/szt.
     runnerScrew: 0.08,
     // S169: kołek meblowy Ø8×30 mm (2 szt. do każdego mimośrodu) — cena orientacyjna netto PL 2026, zł/szt.
@@ -43,14 +46,19 @@ export const PRICES = {
     cargo150: 160, cargo200: 172, cargo250: 186, cargo300: 200, cargo400: 232, cargo500: 262,
     cargo600: 300, // S238: cargo pełnowysuwane 600 mm (kombi cargo+AGD pod piekarnikiem)
     cargoMaxima: 430, // Maxima: 2 kosze, 2 poziomy
+    cargoTall: 560, // S671: cargo pełnej wysokości (prowadnice pełnej wysokości + 2 kosze, mebel pod schody)
     waste2x15: 230,   // segregacja 2x15 l (2 pojemniki + prowadnica)
     waste3x15: 350,   // segregacja 3x15 l (3 pojemniki + prowadnica)
     ociekacz: 190,    // GTV Basic ociekacz/suszarka do szafki pod zlew
     reling: 65,       // reling kuchenny z haczykami
     // S233: mechanizmy narożne — karuzela 3/4 (narożna 128×68), Blum LeMans (900×900), Blum Magic corner (900×900), orientacyjne netto PL 2026
-    karuzela34: 450,  // karuzela 3/4: słupek + 2 półki obrotowe z koszami
-    lemans: 1250,     // LeMans: 2 kosze łyżkowe na ramionach obracających się z drzwiami
-    magicCorner: 1450, // Magic corner: przedni kosz wysuwany + tylny obracający się
+    karuzela34: 520,  // S641: karuzela 3/4 okrągła 900 (2 półki 3/4 koła Ø~810, kosze)
+    lemans: 1890,     // S641: LeMans 900 (2 poziomy koszy, obrót ~100°, wysuw 420 mm)
+    magicCorner: 2350, // S641: Magic Corner 900 (przedni wysuwany + tylny obracający, 420 mm)
+    // S582 (K-12): osobne SKU/ceny mechanizmów do narożnej 128×60 (ceny orientacyjne netto PL 2026 — potwierdzić u dostawcy)
+    karuzela34_128: 450, lemans_128: 1250, magicCorner_128: 1450,
+    // S658/S683/S725: stół na stelażu metalowym — profile kwadratowe 40/50, kątownik L 40×40×4 i płaskownik 30×5 (cena za mb = kg/mb × ~14 zł/kg stali), stopki, wkręty blatu
+    metalProfile40: 32, metalProfile50: 41, metalAngleL40: 34, metalFlat30x5: 17, metalFoot: 12, metalTopScrew: 1.8,
     hoker: 180,       // S236: hoker barowy (akcesorium do wyspy/półwyspu)
     // S161: drobne okucia Belmeb (kratki meblowe K-1/K-2/K-3, zamki Siso/GTV/Master, zatrzask, odbojniki) - orientacyjne, netto PL 2026.
     grilleK1: 9.9, grilleK2: 12.9, grilleK3: 14.9,
@@ -111,7 +119,11 @@ export const PRICES = {
     'servo-drive': 890,          // Blum SERVO-DRIVE — elektryczne otwieranie (zestaw z napędem)
     'actro-you': 155,            // Hettich Actro YOU — ukryta prowadnica do skrzyni z płyty
     'undermount': 165,           // prowadnice dolnego montażu (ukryte pod dnem)
-    'smove': 240                 // Shelf Futura SMOVE — system szuflad
+    'smove': 240,                // Shelf Futura SMOVE — system szuflad
+    // Belmeb (S570): nowe serie z audytu T4 — ceny orientacyjne (segment ekonomiczny).
+    'axispro': 205,              // AXISPRO — metalowy box (biały/antracyt, szklane boki)
+    'sevrollbox-slim': 165,      // SEVROLLBOX SLIM — smukły metalowy box
+    'metalbox': 145              // MetalBox — metalowy box (H86/H150) dla DIY
   },
   // Zawiasy (netto, zł/szt.) — orientacyjne, PL 2026.
   hinges: [
@@ -142,7 +154,6 @@ export const SHEET_HALF_AREA_M2 = (SHEET_HALF_W * SHEET_HALF_H) / 1000000;
 const BOARD_AREA_M2 = SHEET_AREA_M2;
 
 function num(v, fallback) { const n = Number(v); return isFinite(n) && n >= 0 ? n : fallback; }
-function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 
 function resetToDefaults() {
   PRICES.laborRate = DEFAULT_PRICES.laborRate;
@@ -436,12 +447,19 @@ export function runnerSuggestedPrice(sysId, length) {
   return Math.round(runnerBasePrice(sys) * runnerLengthFactor(len) * 100) / 100;
 }
 
-export function handlePrice(hs) {
+export function handlePrice(hs, el) {
   if (!hs) return 0;
   const ov = PRICES.overrides || {};
-  if (ov.handles && ov.handles[hs.id] != null) return Number(ov.handles[hs.id]) || 0;
-  if (hs.id === 'bar-128-black' && ov.handle != null) return Number(ov.handle) || 0;
-  return Number(hs.price) || 0;
+  let base;
+  if (ov.handles && ov.handles[hs.id] != null) base = Number(ov.handles[hs.id]) || 0;
+  else if (hs.id === 'bar-128-black' && ov.handle != null) base = Number(ov.handle) || 0;
+  else base = Number(hs.price) || 0;
+  // S561: UKW-5 (profil 3500 mm) — cena proporcjonalna do długości odcinka na froncie (wg mb)
+  if (hs.precise && hs.precise.cut && el) {
+    const cut = handleCutLength(hs, el);
+    if (cut > 0) base = r2(base * cut / (hs.precise.total || 3500));
+  }
+  return base;
 }
 
 export function slidingPrice(sys) {

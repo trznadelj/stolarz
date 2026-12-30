@@ -7,11 +7,12 @@ import fs from 'node:fs';
 import './helpers.mjs';
 import * as i18n from '../../public/js/i18n.js';
 import * as fb from '../../public/js/feedback.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 
 // ── minimalny fake DOM ──────────────────────────────────────────────────────
 class El {
@@ -120,7 +121,7 @@ function makeWin(phone = false) {
     innerWidth: phone ? 375 : 1440,
     innerHeight: phone ? 812 : 900,
     devicePixelRatio: phone ? 2 : 1,
-    location: { pathname: '/index.html', search: '?demo=kuchnia-u&tv=1' },
+    location: { pathname: '/index.html', search: '?demo=kuchnia-szawlowa&tv=1' },
     navigator: { userAgent: 'TestUA/1.0 (S256)' },
     listeners: {},
     matchMedia(q) { return { matches: phone ? /max-width:\s*820px/.test(q) : false, media: q, addEventListener() {} }; },
@@ -138,7 +139,7 @@ function jsonRes(status, obj) {
 test('S256: plik feedback.js istnieje, jest importowany w app.js, CSS i klucze i18n', () => {
   const src = read('public/js/feedback.js');
   assert.ok(src.length > 3000, 'feedback.js');
-  assert.match(APP, /import \* as feedback from '\.\/js\/feedback\.js';/, 'app.js importuje feedback.js');
+  assert.match(APP, /import\(['"]\.\/js\/feedback\.js['"]\)/, 'app.js laduje feedback.js leniwie (S543)');
   assert.ok(HTML.includes('id="mobile-more-body"'), 'arkusz Wiecej (mobile-more) w HTML');
   const s256 = CSS.indexOf('/* S256: przycisk');
   assert.ok(s256 > 0, 'blok CSS S256');
@@ -186,7 +187,7 @@ test('S256: przycisk ukryty gdy probe sie nie udaje, widoczny gdy OK (desktop i 
   assert.ok(btn, 'przycisk istnieje');
   assert.equal(btn.parentNode.id, 'topbar', 'desktop: w pasku');
   assert.equal(btn.className, 'fb-btn fb-top-btn');
-  assert.equal(btn.textContent, '💬 Uwaga');
+  assert.equal(btn.textContent, '💬 Zgłoś uwagę');
 
   // 3) telefon -> duzy przycisk w arkuszu „Wiecej”
   doc = makeDoc(); win = makeWin(true);
@@ -239,9 +240,9 @@ test('S256: kontekst zawiera mode/room/project/camera/selection + url/viewport/l
   assert.equal(ctx.view, 'iso');
   assert.equal(ctx.render, 'photo');
   assert.equal(ctx.dayNight, 'night');
-  assert.equal(ctx.demo, 'kuchnia-u');
+  assert.equal(ctx.demo, 'kuchnia-szawlowa');
   assert.equal(ctx.tv, true);
-  assert.equal(ctx.url, '/index.html?demo=kuchnia-u&tv=1');
+  assert.equal(ctx.url, '/index.html?demo=kuchnia-szawlowa&tv=1');
   assert.equal(ctx.viewport.w, 375);
   assert.equal(ctx.viewport.h, 812);
   assert.equal(ctx.viewport.dpr, 2);
@@ -371,8 +372,8 @@ test('S256: i18n — klucze feedback.* w PL i EN, parity OK', () => {
     assert.notEqual(i18n.tIn(k, 'pl'), k, 'PL ' + k);
     assert.notEqual(i18n.tIn(k, 'en'), k, 'EN ' + k);
   }
-  assert.equal(i18n.tIn('feedback.button', 'pl'), '💬 Uwaga');
-  assert.equal(i18n.tIn('feedback.button', 'en'), '💬 Feedback');
+  assert.equal(i18n.tIn('feedback.button', 'pl'), '💬 Zgłoś uwagę');
+  assert.equal(i18n.tIn('feedback.button', 'en'), '💬 Report an issue');
   assert.equal(i18n.tIn('feedback.thanks', 'pl'), 'Dzięki! Wysłano.');
   assert.ok(i18n.tIn('feedback.placeholder', 'pl').includes('drzwi się nie otwierają'));
 });

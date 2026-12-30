@@ -6,12 +6,13 @@ import { readFile } from 'node:fs/promises';
 import './helpers.mjs';
 import { DECORATIONS, decorationById, isLampElement, isCeilingLampElement, isSwitchElement } from '../../public/js/decorations.js';
 import { tIn } from '../../public/js/i18n.js';
+import { readInteractionSrc } from './interaction-src.mjs';
 
 const SCENE_SRC = await readFile(new URL('../../public/js/scene.js', import.meta.url), 'utf8');
 const APPLIANCES_SRC = await readFile(new URL('../../public/js/appliances.js', import.meta.url), 'utf8');
 const GEOMETRY_SRC = await readFile(new URL('../../public/js/scene-geometry.js', import.meta.url), 'utf8');
 const PROPS_SRC = await readFile(new URL('../../public/js/props.js', import.meta.url), 'utf8');
-const INTERACTION_SRC = await readFile(new URL('../../public/js/interaction.js', import.meta.url), 'utf8');
+const INTERACTION_SRC = readInteractionSrc();
 
 function parseGlb(buf) {
   assert.equal(buf.readUInt32LE(0), 0x46546c67, 'nagłówek glTF');

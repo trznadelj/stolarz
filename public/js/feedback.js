@@ -3,6 +3,8 @@
 // Moduł jest testowalny w Node: funkcje czyste (probeBackend, buildContext, submitFeedback) przyjmują zależności.
 import { t, getLang } from './i18n.js';
 import { normalizeFeedbackView, restoreFeedbackView } from './feedback-view.js';
+import { bindVoiceMic } from './voice/voice-mic.js'; // S703: dyktowanie uwag (wspólny silnik tinyasr)
+import { readNlFails, nlFailPatterns } from './nl-fails.js'; // S708: podgląd nieudanych komend nl
 
 export const FEEDBACK_TEXT_MAX = 2000;
 export const FEEDBACK_SHOT_MAX = 1.5 * 1024 * 1024;
@@ -291,6 +293,70 @@ export function captureShotWithDebug(scene, opts = {}, dbg = null) {
   return null;
 }
 
+// ============ S436: zrzut z otwartego edytora 2D (elewacja SVG) zamiast pustego pokoju 3D pod nakładką ============
+// Kolejność: najpierw widoczna elewacja edytora 2D (kuchnia / szafa / kreator mebla), potem dopiero kanwa 3D.
+const EDITOR_SVG_SELECTORS = [
+  '#overlay-kitchen:not(.hidden) .kd-canvas svg',
+  '#overlay-wardrobe:not(.hidden) .kd-canvas svg',
+  '#overlay-cabinet:not(.hidden) .kd-canvas svg'
+];
+
+export function findEditorElevationSvg(doc) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  if (!d || typeof d.querySelector !== 'function') return null;
+  for (const sel of EDITOR_SVG_SELECTORS) {
+    let svg = null;
+    try { svg = d.querySelector(sel); } catch (e) { svg = null; }
+    if (svg) return svg;
+  }
+  return null;
+}
+
+// Rasteryzuje elewację SVG do JPEG (białe tło, max 960 px szerokości, kolejne skale gdy dataURL za duży).
+export function captureEditorShot(doc, opts = {}) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  const svg = opts.svg || findEditorElevationSvg(d);
+  const debug = { ok: false, reason: '', strategy: '', w: 0, h: 0 };
+  if (!d || !svg) { debug.reason = 'no_editor_svg'; return Promise.resolve({ url: null, debug }); }
+  if (typeof XMLSerializer !== 'function' || typeof Image !== 'function') { debug.reason = 'no_svg_support'; return Promise.resolve({ url: null, debug }); }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (url) => { if (done) return; done = true; resolve({ url: url || null, debug }); };
+    try {
+      const clone = svg.cloneNode(true);
+      if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      const vb = svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal : null;
+      const vbW = (vb && vb.width) || Number(svg.getAttribute('width')) || 1200;
+      const vbH = (vb && vb.height) || Number(svg.getAttribute('height')) || 800;
+      const xml = new XMLSerializer().serializeToString(clone);
+      const img = new Image();
+      const timer = setTimeout(() => { debug.reason = debug.reason || 'editor_svg_timeout'; finish(null); }, 2000);
+      img.onload = () => {
+        try {
+          const baseW = 960;
+          const baseH = Math.max(1, Math.round(baseW * vbH / Math.max(1, vbW)));
+          let url = null;
+          for (const scale of [1, 0.8, 0.62, 0.5]) {
+            const cv = d.createElement('canvas');
+            cv.width = Math.max(1, Math.round(baseW * scale)); cv.height = Math.max(1, Math.round(baseH * scale));
+            const g = cv.getContext('2d');
+            if (!g) break;
+            g.fillStyle = '#ffffff'; g.fillRect(0, 0, cv.width, cv.height);
+            g.drawImage(img, 0, 0, cv.width, cv.height);
+            const u = cv.toDataURL('image/jpeg', SHOT_QUALITY);
+            if (!validateJpeg(u)) { url = u; debug.w = cv.width; debug.h = cv.height; break; }
+          }
+          clearTimeout(timer);
+          if (url) { debug.ok = true; debug.strategy = 'editor-svg'; debug.reason = ''; finish(url); }
+          else { debug.reason = debug.reason || 'editor_svg_jpeg_invalid'; finish(null); }
+        } catch (e) { clearTimeout(timer); debug.reason = 'editor_svg_draw:' + ((e && e.name) || 'Error'); finish(null); }
+      };
+      img.onerror = () => { clearTimeout(timer); debug.reason = 'editor_svg_load'; finish(null); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+    } catch (e) { debug.reason = 'editor_svg_error:' + ((e && e.name) || 'Error'); finish(null); }
+  });
+}
+
 export function captureShot(scene, opts = {}) {
   const dbg = {};
   const url = captureShotWithDebug(scene, opts, dbg);
@@ -447,6 +513,9 @@ export function isPhoneLayout(win) {
   try { return !!(w && typeof w.matchMedia === 'function' && w.matchMedia('(max-width: 820px)').matches); } catch (e) { return false; }
 }
 
+// S706: jednoznaczna ikona mikrofonu (SVG) — ta sama w linii komend i w formularzu uwag
+const MIC_SVG = "<svg class=\"mic-ico\" viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" aria-hidden=\"true\" focusable=\"false\"><path fill=\"currentColor\" d=\"M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z\"/></svg>";
+
 function mk(doc, tag, props) {
   const el = doc.createElement(tag);
   if (props) {
@@ -497,6 +566,8 @@ export async function initFeedback(opts = {}) {
     if (typeof win.addEventListener === 'function') win.addEventListener('resize', onResize);
 
     let overlay = null, textEl = null, shotChk = null, shotRow = null, thumb = null, thumbWrap = null, errEl = null, sendBtn = null, cancelBtn = null, closeBtn = null;
+    let fbMic = null, micBtn = null, micNote = null;
+    let nlWrap = null, nlList = null;
     let shotUrl = null;
     let lastCapture = null;
     let sending = false;
@@ -586,8 +657,25 @@ export async function initFeedback(opts = {}) {
       toastTimer = setTimeout(() => { try { toastEl.classList.remove('show'); } catch (e) {} }, 2600);
     };
 
+    // S708: podgląd nieudanych komend nl z localStorage (patterny — licznik powtarzających się fraz)
+    const renderNlFails = () => {
+      if (!nlWrap || !nlList) return;
+      const fails = readNlFails(storageOf(win));
+      const pats = nlFailPatterns(fails, 10);
+      try { nlList.innerHTML = ''; } catch (e) {}
+      if (!pats.length) { nlWrap.classList.add('hidden'); return; }
+      nlWrap.classList.remove('hidden');
+      pats.forEach((pt) => {
+        const row = mk(doc, 'div', { className: 'fb-nl-row', role: 'listitem' });
+        const tx = mk(doc, 'span', { className: 'fb-nl-text', textContent: pt.text, title: pt.text });
+        const ct = mk(doc, 'b', { className: 'fb-nl-count', textContent: '×' + pt.count, title: String(pt.count) });
+        if (row.appendChild) { row.appendChild(tx); row.appendChild(ct); }
+        if (nlList.appendChild) nlList.appendChild(row);
+      });
+    };
     const close = () => {
       if (!overlay) return;
+      try { if (fbMic && fbMic.getController) { const vc = fbMic.getController(); if (vc && vc.isBusy && vc.isBusy()) vc.stop(); } } catch (e) {}
       stopMinePoll();
       overlay.classList.add('hidden');
       overlay.setAttribute('aria-hidden', 'true');
@@ -609,13 +697,16 @@ export async function initFeedback(opts = {}) {
       overlay.setAttribute('aria-hidden', 'false');
       doc.body.classList.add('fb-open');
       refreshMine().catch(() => {});
+      renderNlFails(); // S708
       startMinePoll();
       if (textEl && textEl.focus) { try { textEl.focus(); } catch (e) {} }
 
       // Zrzut robimy PO otwarciu arkusza (nie blokuje UI) i w retry (Firefox czyści bufor WebGL).
       try {
         const deps = opts.deps || await loadDeps();
-        const res = await captureShotRetry(deps && deps.scene ? deps.scene : null, { doc });
+        // S436: otwarty edytor 2D (kuchnia/szafa/mebel) -> zrzut elewacji zamiast pustego pokoju 3D za nakładką.
+        const edShot = opts.editorShot === false ? { url: null, debug: null } : await captureEditorShot(doc);
+        const res = edShot && edShot.url ? edShot : await captureShotRetry(deps && deps.scene ? deps.scene : null, { doc });
         lastCapture = res.debug || null;
         if (win) win.__s256LastCapture = lastCapture;
         if (overlay.classList.contains('hidden')) return; // zamknięto w międzyczasie
@@ -692,6 +783,14 @@ export async function initFeedback(opts = {}) {
       textEl.setAttribute('maxlength', String(FEEDBACK_TEXT_MAX));
       textEl.setAttribute('data-i18n-ph', 'feedback.placeholder');
       textEl.placeholder = t('feedback.placeholder');
+      micBtn = mk(doc, 'button', { id: 'fb-mic', type: 'button', className: 'fb-mic hidden', innerHTML: MIC_SVG, title: t('voice.feedbackMic'), 'aria-label': t('voice.feedbackAria') });
+      micBtn.setAttribute('data-i18n-title', 'voice.feedbackMic');
+      micBtn.setAttribute('data-i18n-aria-label', 'voice.feedbackAria');
+      micBtn.setAttribute('aria-pressed', 'false');
+      micNote = mk(doc, 'span', { id: 'fb-voice-note', className: 'fb-voice-note hidden', role: 'status' });
+      micNote.setAttribute('aria-live', 'polite');
+      const textRow = mk(doc, 'div', { className: 'fb-text-row' });
+      if (textRow.appendChild) { textRow.appendChild(textEl); textRow.appendChild(micBtn); }
 
       shotRow = mk(doc, 'label', { id: 'fb-shot-row', className: 'fb-shot-row hidden' });
       shotChk = mk(doc, 'input', { id: 'fb-shot', type: 'checkbox' });
@@ -700,6 +799,7 @@ export async function initFeedback(opts = {}) {
       shotLbl.setAttribute('data-i18n', 'feedback.includeShot');
       if (shotRow.appendChild) { shotRow.appendChild(shotChk); shotRow.appendChild(shotLbl); }
 
+      const textRowForAppend = textRow;
       thumbWrap = mk(doc, 'div', { id: 'fb-thumb-wrap', className: 'fb-thumb-wrap hidden' });
       thumb = mk(doc, 'img', { id: 'fb-thumb', className: 'fb-thumb', alt: t('feedback.shotAlt') });
       thumb.setAttribute('data-i18n-alt', 'feedback.shotAlt');
@@ -725,11 +825,17 @@ export async function initFeedback(opts = {}) {
       mineTitle.setAttribute('data-i18n', 'feedback.mine.title');
       mineList = mk(doc, 'div', { id: 'fb-mine-list', className: 'fb-mine-list', role: 'list' });
       if (mineWrap.appendChild) { mineWrap.appendChild(mineTitle); mineWrap.appendChild(mineList); }
+      nlWrap = mk(doc, 'div', { id: 'fb-nl-fails', className: 'fb-nl-fails hidden' });
+      const nlTitle = mk(doc, 'div', { className: 'fb-nl-fails-title', textContent: t('feedback.nlFails.title') });
+      nlTitle.setAttribute('data-i18n', 'feedback.nlFails.title');
+      nlList = mk(doc, 'div', { id: 'fb-nl-fails-list', className: 'fb-nl-fails-list', role: 'list' });
+      if (nlWrap.appendChild) { nlWrap.appendChild(nlTitle); nlWrap.appendChild(nlList); }
 
-      [label, textEl, shotRow, thumbWrap, errEl, actions, mineWrap].forEach((n) => { if (body.appendChild) body.appendChild(n); });
+      [label, textRowForAppend, micNote, shotRow, thumbWrap, errEl, actions, nlWrap, mineWrap].forEach((n) => { if (body.appendChild) body.appendChild(n); });
       if (sheet.appendChild) { sheet.appendChild(head); sheet.appendChild(body); }
       if (overlay.appendChild) { overlay.appendChild(bd); overlay.appendChild(sheet); }
       if (doc.body && doc.body.appendChild) doc.body.appendChild(overlay);
+      try { fbMic = bindVoiceMic({ doc, win, button: micBtn, input: textEl, note: micNote, wrapCommand: false, titleKey: 'voice.feedbackMic', ariaKey: 'voice.feedbackAria' }); } catch (e) { fbMic = null; }
 
       if (doc.addEventListener) doc.addEventListener('keydown', (e) => {
         if (e && e.key === 'Escape' && overlay && !overlay.classList.contains('hidden')) close();
@@ -739,15 +845,54 @@ export async function initFeedback(opts = {}) {
     if (button.addEventListener) button.addEventListener('click', open);
     state = { visible: true, button, open, close, refreshMine };
     win.__s256Feedback = state;
+    try { syncFeedbackButtons(doc, win); } catch (e) {} // S425/S429: przycisk „Zgłoś uwagę” w edytorach 2D
     return state;
   } catch (e) {
     return { visible: false, error: String(e && e.message || e) };
   }
 }
 
+// S429: wspólne otwieranie okna uwag z przycisków .kd-feedback w edytorach 2D (także z dynamicznie renderowanych nagłówków).
+export async function openFeedbackDialog(opts) {
+  const o = opts || {};
+  const win = o.win || (typeof window !== 'undefined' ? window : null);
+  if (!win) return false;
+  let st = win.__s256Feedback || null;
+  if (!st || !st.open) { try { st = await initFeedback(Object.assign({}, o, { win })); } catch (e) { st = null; } }
+  if (st && st.open) { try { await st.open(); return true; } catch (e) { return false; } }
+  return false;
+}
+// Pokazuje przycisk .kd-feedback tylko gdy backend uwag działa (jak przycisk w głównym edytorze).
+export function syncFeedbackButtons(doc, win) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  const w = win || (typeof window !== 'undefined' ? window : null);
+  const vis = !!(w && w.__s256Feedback && w.__s256Feedback.visible);
+  if (d && d.querySelectorAll) { try { d.querySelectorAll('.kd-feedback').forEach((b) => { if (b && 'hidden' in b) b.hidden = !vis; }); } catch (e) {} }
+  return vis;
+}
+// Delegacja kliknięć (.kd-feedback) + odsłanianie przycisków po każdym renderze edytora 2D.
+export function bindFeedbackTriggers(doc, win) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  const w = win || (typeof window !== 'undefined' ? window : null);
+  if (!d || !w || !d.addEventListener || d.__s256FbTriggers) return false;
+  d.__s256FbTriggers = true;
+  d.addEventListener('click', (e) => {
+    const t = e && e.target && e.target.closest ? e.target.closest('.kd-feedback') : null;
+    if (!t) return;
+    if (e.preventDefault) e.preventDefault();
+    if (t.__fbBusy) return;
+    t.__fbBusy = true;
+    Promise.resolve(openFeedbackDialog({ doc: d, win: w })).catch(() => {}).then(() => { t.__fbBusy = false; });
+  });
+  if (typeof MutationObserver === 'function' && d.body) {
+    try { new MutationObserver(() => syncFeedbackButtons(d, w)).observe(d.body, { childList: true, subtree: true }); } catch (e) {}
+  }
+  syncFeedbackButtons(d, w);
+  return true;
+}
 // Auto-start w przeglądarce (tylko realne DOM + matchMedia; w Node/tescie nie).
 if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.__S256_NO_AUTO_INIT) {
-  const boot = () => { initFeedback().catch(() => {}); };
+  const boot = () => { try { bindFeedbackTriggers(document, window); } catch (e) {} initFeedback().then(() => syncFeedbackButtons(document, window)).catch(() => syncFeedbackButtons(document, window)); };
   if (document.readyState === 'loading' && typeof document.addEventListener === 'function') document.addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();
 }

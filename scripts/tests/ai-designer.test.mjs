@@ -7,6 +7,7 @@ import * as ad from '../../public/js/ai-designer.js';
 import * as templates from '../../public/js/templates.js';
 import * as decorations from '../../public/js/decorations.js';
 import * as wallGeo from '../../public/js/wall-geometry.js';
+import { readInteractionSrc } from './interaction-src.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name) => fs.readFileSync(path.join(HERE, 'fixtures', name), 'utf8');
@@ -572,6 +573,6 @@ test('S125: sciany mają polygonOffset (z-fighting), a snap/stawianie używają 
   assert.ok(opts.polygonOffsetFactor > 0 && opts.polygonOffsetUnits > 0);
   const sceneSrc = fs.readFileSync(path.join(HERE, '../../public/js/scene.js'), 'utf8');
   assert.ok((sceneSrc.match(/wallSurfaceMaterialOptions\(\)/g) || []).length >= 3, 'wallMaterial + pas płytek');
-  const interSrc = fs.readFileSync(path.join(HERE, '../../public/js/interaction.js'), 'utf8');
+  const interSrc = readInteractionSrc();
   assert.ok(interSrc.includes('wallDockLimit'), 'snap do ściany docks z odstępem');
 });

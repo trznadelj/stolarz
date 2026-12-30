@@ -19,22 +19,21 @@ const viewMenu = HTML.slice(viewMenuStart, HTML.indexOf('</div>', viewMenuStart)
 const buttons = (src) => [...src.matchAll(/<button[^>]*>[\s\S]*?<\/button>/g)].map((m) => m[0]);
 const btnByAttr = (src, re) => buttons(src).find((b) => re.test(b));
 
-test('S265: kolejnosc #render-menu — Szybki (bez swiatel) pierwszy, potem Normalny, HDRI, Foto, Raytracing', () => {
+test('S265/S578: kolejnosc #render-menu — Szybki (bez swiatel) pierwszy, potem Normalny, Foto, Raytracing (HDRI usuniety)', () => {
   const pFast = renderMenu.indexOf('data-render="fast"');
   const pNormal = renderMenu.indexOf('data-render="normal"');
-  const pHdri = renderMenu.indexOf('data-render="hdri"');
   const pPhoto = renderMenu.indexOf('data-render="photo"');
   const pRay = renderMenu.indexOf('id="render-ray-item"');
-  for (const [name, p] of [['fast', pFast], ['normal', pNormal], ['hdri', pHdri], ['photo', pPhoto], ['raytracing', pRay]]) {
+  for (const [name, p] of [['fast', pFast], ['normal', pNormal], ['photo', pPhoto], ['raytracing', pRay]]) {
     assert.ok(p >= 0, 'pozycja ' + name + ' w #render-menu');
   }
   assert.ok(pFast < pNormal, 'Szybki przed Normalnym');
-  assert.ok(pNormal < pHdri, 'S259: Normalny przed HDRI');
-  assert.ok(pHdri < pPhoto, 'S259: HDRI przed Foto');
+  assert.ok(pNormal < pPhoto, 'Normalny przed Foto');
+  assert.equal(renderMenu.indexOf('data-render="hdri"'), -1, 'S578: tryb HDRI usuniety');
   assert.ok(pPhoto < pRay, 'Foto przed Raytracing');
   // 5 glownych pozycji (S259: doszedl osobny tryb HDRI)
-  const mainBtns = buttons(renderMenu).filter((b) => /data-render="(fast|normal|hdri|photo)"|id="render-ray-item"/.test(b));
-  assert.equal(mainBtns.length, 5, '5 glownych pozycji menu trybu renderowania');
+  const mainBtns = buttons(renderMenu).filter((b) => /data-render="(fast|normal|photo)"|id="render-ray-item"/.test(b));
+  assert.equal(mainBtns.length, 4, '4 glowne pozycje menu trybu renderowania (S578: bez HDRI)');
   assert.ok(renderMenu.indexOf('id="render-ray-sub"') > pRay, 'podmenu ray pod pozycja Raytracing');
 });
 
@@ -49,7 +48,6 @@ test('S265: ikonki przy kazdej pozycji menu trybu renderowania (glowne + Raytrac
   };
   expectIcon(btnByAttr(renderMenu, /data-render="fast"/), 'Szybki');
   expectIcon(btnByAttr(renderMenu, /data-render="normal"/), 'Normalny');
-  expectIcon(btnByAttr(renderMenu, /data-render="hdri"/), 'HDRI');
   expectIcon(btnByAttr(renderMenu, /data-render="photo"/), 'Foto');
   expectIcon(btnByAttr(renderMenu, /id="render-ray-item"/), 'Raytracing');
   expectIcon(btnByAttr(raySub, /data-render="ray-fast"/), 'Raytracing szybki');
@@ -63,16 +61,20 @@ test('S265: ikonki przy kazdej pozycji menu trybu renderowania (glowne + Raytrac
   expectIcon(btnByAttr(renderMenu, /data-quality="low"/), 'Jakosc niska');
 });
 
-test('S265: ikonki przy kazdej pozycji menu Widok (Persp, Izo, 4 widoki, Gora, Przod, Bok, X-ray, Krawedzie)', () => {
+test('S265: ikonki przy kazdej pozycji menu Widok (Persp, Izo, 4 widoki, Gora, Przod, Bok) + S701/S718 X-ray/Krawedzie w glownym menu renderu', () => {
   for (const v of ['persp', 'iso', 'quad', 'top', 'front', 'side']) {
     const btn = btnByAttr(viewMenu, new RegExp('data-view="' + v + '"'));
     assert.ok(btn, 'pozycja widoku ' + v);
-    assert.match(btn, /<span class="menu-main"><span class="menu-ico" aria-hidden="true">[^<]+<\/span>/, 'ikonka w menu-main: ' + v);
+    assert.match(btn, /<span class="menu-main"><span class="menu-ico" aria-hidden="true">[^<]+/, 'ikonka w menu-main: ' + v);
   }
+  const qualitySub = renderMenu.slice(renderMenu.indexOf('id="render-quality-sub"'));
   for (const id of ['btn-xray', 'btn-edges']) {
-    const btn = btnByAttr(viewMenu, new RegExp('id="' + id + '"'));
-    assert.ok(btn, 'przelacznik ' + id);
-    assert.match(btn, /<span class="menu-main"><span class="menu-ico" aria-hidden="true">[^<]+<\/span>/, 'ikonka w menu-main: ' + id);
+    assert.ok(!btnByAttr(viewMenu, new RegExp('id="' + id + '"')), 'S701: ' + id + ' poza menu Widok');
+    assert.ok(!btnByAttr(qualitySub, new RegExp('id="' + id + '"')), 'S718: ' + id + ' poza podmenu jakosci');
+    const btn = btnByAttr(renderMenu, new RegExp('id="' + id + '"'));
+    assert.ok(btn, 'S718: przelacznik ' + id + ' w glownym menu renderu');
+    assert.ok(btn.includes('menu-row-toggle') || btn.includes('menu-row-check'), 'S728: ' + id + ' w stylu wiersza menu');
+    assert.match(btn, /<span class="menu-main"><span class="menu-ico" aria-hidden="true">[^<]+/, 'ikonka w menu-main: ' + id);
   }
 });
 

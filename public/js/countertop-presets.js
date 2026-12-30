@@ -7,7 +7,10 @@ export const BLAT_MODES = ['pieces', 'monolith'];
 export const COUNTERTOP_PRESETS = [
   { id: 'laminat38', labelKey: 'kt.blat.preset.laminat38', thickness: 38, minThickness: 38, maxThickness: 38, edge: 'flat', materialKind: 'laminat' },
   { id: 'drewno40', labelKey: 'kt.blat.preset.drewno40', thickness: 40, minThickness: 28, maxThickness: 40, edge: 'round10', materialKind: 'wood' },
-  { id: 'kamien20', labelKey: 'kt.blat.preset.kamien20', thickness: 20, minThickness: 20, maxThickness: 20, edge: 'chamfer45', materialKind: 'stone' }
+  { id: 'kamien20', labelKey: 'kt.blat.preset.kamien20', thickness: 20, minThickness: 20, maxThickness: 20, edge: 'chamfer45', materialKind: 'stone' },
+  // S443: kamień 30 i 40 mm (grubsze blaty kamienne jak w kuchniach referencyjnych).
+  { id: 'kamien30', labelKey: 'kt.blat.preset.kamien30', thickness: 30, minThickness: 30, maxThickness: 30, edge: 'chamfer45', materialKind: 'stone' },
+  { id: 'kamien40', labelKey: 'kt.blat.preset.kamien40', thickness: 40, minThickness: 40, maxThickness: 40, edge: 'chamfer45', materialKind: 'stone' }
 ];
 
 // Profile krawędzi blatu (rysunek 2D i fazowanie/zaokrąglenie w 3D).

@@ -12,6 +12,7 @@ import * as bom from "../../public/js/bom.js";
 import * as drilling from "../../public/js/drilling.js";
 import * as pricing from "../../public/js/pricing.js";
 import * as i18n from "../../public/js/i18n.js";
+import { readInteractionSrc } from './interaction-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const memStorage = () => { const m = new Map(); return { getItem(k) { return m.has(k) ? m.get(k) : null; }, setItem(k, v) { m.set(k, String(v)); }, removeItem(k) { m.delete(k); } }; };
@@ -36,7 +37,7 @@ test("S229a: drzwi narozne 45° maja material kuchni (Dab Sonoma), a podswietlen
   assert.match(sceneSrc, /export const HOVER_EMISSIVE = 0x262626;/, "neutralny kolor podswietlenia pod kursorem");
   assert.ok(!/emissive\.setHex\(0x1f4f86\)/.test(sceneSrc), "brak niebieskiego emissive przy hover");
   assert.ok(sceneSrc.includes("emissive.setHex(strong ? 0x3b82f6 : 0x2563eb)"), "zaznaczenie nadal niebieskie");
-  assert.ok(read("public/js/interaction.js").includes("DBLCLICK_SELECT_DELAY_MS"), "odroczone zaznaczanie w Pokoju");
+  assert.ok(readInteractionSrc().includes("DBLCLICK_SELECT_DELAY_MS"), "odroczone zaznaczanie w Pokoju");
 });
 
 test("S229b: witryna — szyby 5 mm (4-6), zawiasy szklane bez miseczki, brak otworow Ø35/13 i wiercenia inset", () => {
@@ -87,15 +88,15 @@ test("S229c: konfiguracja AGD slupka — pamiec w localStorage, nowa opcja z pod
   assert.equal(sO.ovenBottom, 880); assert.equal(sO.ovenTop, 1475);
   const sM = templates.tallOvenSlots(2100, "oven+microwave");
   assert.equal(sM.ovenBottom, 880); assert.equal(sM.ovenTop, 1475);
-  assert.equal(sM.mwBottom, 1485); assert.equal(sM.mwTop, 1873);
+  assert.equal(sM.mwBottom, 1503); assert.equal(sM.mwTop, 1891); // S566 K-04: półka 18 mm nad piekarnikiem
   const sW = templates.tallOvenSlots(2100, "oven+microwave+warmer");
-  assert.equal(sW.ovenBottom, 880); assert.equal(sW.mwBottom, 1485); assert.equal(sW.warmerBottom, 1883); assert.equal(sW.warmerTop, 2024);
-  assert.equal(sW.topZoneStart, 2034);
+  assert.equal(sW.ovenBottom, 832); assert.equal(sW.mwBottom, 1455); assert.equal(sW.warmerBottom, 1871); assert.equal(sW.warmerTop, 2012); // S566 K-04: rezerwa na grubość półek
+  assert.equal(sW.topZoneStart, 2040);
   const opts = kitchen.agdConfigOptions(2100);
   assert.deepEqual(opts.map((o) => o.value), ["oven", "oven+microwave", "oven+microwave+warmer", "microwave"]);
   assert.match(opts[0].label, /880–1475/);
-  assert.match(opts[1].label, /880–1475.*1485–1873/);
-  assert.match(opts[2].label, /1883–2024/);
+  assert.match(opts[1].label, /880–1475.*1503–1891/);
+  assert.match(opts[2].label, /1871–2012/);
   assert.match(opts[2].label, /podgrzewacz/i);
   assert.ok(i18n.tIn("kt.agdConfig.ovenMicrowaveWarmer", "pl") && i18n.tIn("kt.agdConfig.ovenMicrowaveWarmer", "en"));
   // kolejny slupek podpowiada ostatnia konfiguracje + wstawia podgrzewacz do niszy
@@ -110,12 +111,12 @@ test("S229c: konfiguracja AGD slupka — pamiec w localStorage, nowa opcja z pod
   const apps = store.state.elements.filter((e) => e.type === "appliance").map((e) => e.appliance);
   assert.ok(apps.includes("oven") && apps.includes("microwave") && apps.includes("warmer"), "w slupku piekarnik + mikrofala + podgrzewacz");
   const wm = store.state.elements.find((e) => e.appliance === "warmer");
-  assert.ok(Math.abs(wm.transform.y - 1883) < 0.5, "podgrzewacz na 1883 mm");
+  assert.ok(Math.abs(wm.transform.y - 1871) < 0.5, "podgrzewacz na 1871 mm (S566 K-04: rezerwa na półki)");
   assert.ok(bom.computeBOM().rows.some((row) => /podgrzewacz/i.test(row.name || "")), "podgrzewacz w BOM");
 });
 
 test("S229d: dwuklik w Pokoju otwiera od razu bez zaznaczania (brak nakladki); w Meblu zaznacza i otwiera", async () => {
-  const SRC = read("public/js/interaction.js");
+  const SRC = readInteractionSrc();
   const RECT = { left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600 };
   const CANVAS = { getBoundingClientRect: () => RECT, style: {}, addEventListener() {} };
   globalThis.document.getElementById = (id) => (id === "canvas" ? CANVAS : null);
@@ -140,7 +141,8 @@ test("S229d: dwuklik w Pokoju otwiera od razu bez zaznaczania (brak nakladki); w
     "pickOpening", "toggleOpening", "setHoverElement", "toggleLamp", "toggleCurtain", "toggleCeilingLights", "toggleLightsNearSwitch", "pokeCat", "isLampElement", "isCurtainElement", "isSwitchElement", "isCatElement",
     "wallDockLimit", "markShadowsDirty", "elementWorldBox", "positionElementGroup", "threeScene", "rotateAssembly", "rotateGroup",
     "i18nText", "findSupportTop", "isSupportElement", "shouldAutoHeight", "SUPPORT_HYSTERESIS",
-    "isCoverElement", "snapCoverToOpening", "applyCoverFit",
+    "isCoverElement", "snapCoverToOpening", "applyCoverFit", "collectSnapTargets", "hideMagnetGuide",
+    "kitchenRunIdOf", "membersForScope", "nextClickScope", "defaultScopeFor", "clickLevelFor", "kitchenRunMembersOf", // S693: zaznaczanie hierarchiczne
     src + "\nreturn { onPointerDown, onPointerUp, onDoubleClick, isDblclickTarget, DBLCLICK_SELECT_DELAY_MS };"
   )(
     THREE, store, new THREE.Raycaster(), new THREE.Vector2(), elementGroups, raycasterMeshes, [], [],
@@ -149,7 +151,9 @@ test("S229d: dwuklik w Pokoju otwiera od razu bez zaznaczania (brak nakladki); w
     () => null, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => false, () => false, () => false, () => false,
     () => 0, () => {}, () => null, () => {}, scene3, () => {}, () => {},
     (k) => k, () => null, () => false, () => false, 0,
-    () => false, () => null, () => {}
+    () => false, () => null, () => {},
+    () => [], () => {},
+    () => null, (el) => (el ? [el] : []), () => 'element', (el) => (el && el.groupId ? 'group' : 'element'), () => 'element', (el) => (el ? [el] : []) // S693
   );
   // drzwi w scenie + siatka do promienia
   const el = { id: "d1", type: "door", name: "Drzwi", width: 400, height: 400, thickness: 18, materialId: "m-white18", grain: 0, hingeCount: 2, hingeSide: "left", handle: false, open: 0, transform: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 } };

@@ -246,7 +246,8 @@ test('S134: panel właściwości i i18n - wybór typu, koloru, rozstawu i średn
   assert.ok(/el\.handleDia = Number/.test(propsSrc), 'props.js: zapis el.handleDia');
   assert.ok(/HANDLE_TYPES\.map/.test(propsSrc) && /KNOB_TYPES\.map/.test(propsSrc), 'props.js: lista typów z katalogu');
   assert.ok(/HANDLE_SPACINGS/.test(propsSrc) && /curType\.spacings/.test(propsSrc), 'props.js: rozstawy z katalogu (per typ)');
-  assert.ok(/handleModel: src\.handleModel \|\| null, handleType: src\.handleType/.test(propsSrc), 'props.js: kopiowanie stylu obejmuje uchwyt');
+  // S462: copiedStyle ma teraz handleOverride między handleModel i handleType (S294: jawne nadpisanie uchwytu)
+  assert.ok(/handleModel: src\.handleModel \|\| null/.test(propsSrc) && /handleOverride: src\.handleOverride === true/.test(propsSrc) && /handleType: src\.handleType \|\| null/.test(propsSrc), 'props.js: kopiowanie stylu obejmuje uchwyt (model, override, typ, kolor, rozstaw, średnica)');
   const p = checkI18nParity();
   assert.equal(p.ok, true);
   const keys = ['cat.handles', 'cat.knobs', 'p.handleShape', 'p.handleColor', 'p.handleSpacing', 'p.handleDia', 'p.handleDefault'];

@@ -14,6 +14,7 @@ import { applianceGroup } from '../../public/js/appliances.js';
 import { polyPanelGeometry } from '../../public/js/scene-geometry.js';
 import { buildPlanPrimitives } from '../../public/js/plan-render.js';
 import { decorFurnitureClashes, isDecorationElement } from '../../public/js/drc.js';
+import { readAppSrc } from './app-src.mjs';
 
 const BASE = (id, w, type) => ({ id, type: type || 'base-door', width: w || 600, height: 720, depth: 560 });
 
@@ -247,7 +248,7 @@ test('S239e: słup w pomieszczeniu — 3D, Rzut, kolizje (DRC, przejścia wyspy,
   assert.ok(html.includes('id="tile-bond"'), 'wybór wiązania metro');
   assert.ok(html.includes('value="metro"') && html.includes('value="60x120"') && html.includes('value="120x120"'), 'formaty w UI');
   assert.ok(html.includes('value="travertine"') && html.includes('value="sandstone"'), 'style kamienia w UI');
-  const appSrc = fs.readFileSync(new URL('../../public/app.js', import.meta.url), 'utf8');
+  const appSrc = readAppSrc();
   assert.ok(appSrc.includes("placeDecoration('slup'"), 'app.js dodaje słup');
   assert.ok(appSrc.includes('btn-room-column'), 'app.js obsługuje przycisk słupa');
 });

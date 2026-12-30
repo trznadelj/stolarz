@@ -5,6 +5,12 @@ import * as templates from './templates.js';
 import * as i18n from './i18n.js';
 import * as scene from './scene.js';
 import { SLIDING_SYSTEMS, slidingSystemFor, slidingDims, DEFAULT_SLIDING_SYSTEM } from './sliding-systems.js';
+import { createEditorShell } from './editor-shell.js';
+import { createSvgExporter } from './svg-export.js';
+import { clampNum, r1 as r2 } from './util.js';
+import { fmt0 as fmt } from './format.js';
+import { materialLabel } from './decor-catalog.js'; // S617: producent + kod w liście materiałów
+import { reorderByDrop, dragExceeded, dropInsertIndex, dropSide } from './drag-reorder.js'; // S655: drag & drop na rysunku
 
 const $ = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 const T = (k) => i18n.t(k);
@@ -54,13 +60,15 @@ function sectionModulesForRun(run) {
   });
 }
 
-function clampNum(v, def, a, b) {
-  const n = Number(v);
-  const x = Number.isFinite(n) ? n : def;
-  return Math.max(a, Math.min(b, x));
+const shell = createEditorShell({ T, esc, fmt, store });
+const { tt, fieldRow, optionsHTML, removeGroupElements } = shell;
+const wallGeom = shell.wallGeomFor(WALL_T);
+// S694: mapowanie ścian dla zapisanych szaf bez znacznika ltr (stary kierunek lewej/prawej ściany).
+function wallGeomLegacy(wall, RW, RD) {
+  if (wall === 'left') return { ox: -RW / 2 + WALL_T, oz: -RD / 2 + WALL_T, ux: 0, uz: 1, nx: 1, nz: 0, ry: -90 };
+  if (wall === 'right') return { ox: RW / 2 - WALL_T, oz: RD / 2 - WALL_T, ux: 0, uz: -1, nx: -1, nz: 0, ry: 90 };
+  return wallGeom(wall, RW, RD);
 }
-function fmt(n) { return String(Math.round(Number(n) || 0)); }
-function r2(n) { return Math.round(Number(n) * 10) / 10; }
 
 function wallInnerLen(wall) {
   const room = store.room || {};
@@ -92,6 +100,7 @@ function defaultRun() {
     interiorShelfCount: 3,
     interiorDrawerCount: 3,
     wall: 'back',
+    wallOrder: 'ltr',
     offset: 0,
     wallLength: wallInnerLen('back')
   };
@@ -138,6 +147,7 @@ export function ensureWardrobeRun() {
   });
   run.sections = run.sectionModules.map((list) => modulesToLegacyType(list));
   if (['back', 'front', 'left', 'right'].indexOf(run.wall) < 0) run.wall = 'back';
+  if (run.wallOrder !== 'ltr' && run.wallOrder !== 'legacy') run.wallOrder = 'legacy'; // S694: zapisane szafy bez znacznika = stary układ
   if (!(Number(run.wallLength) > 0)) run.wallLength = wallInnerLen(run.wall);
   if (!Number.isFinite(Number(run.offset))) run.offset = 0;
   const mats = s.materials || [];
@@ -270,7 +280,7 @@ export function computeLayout(runArg) {
     const mods = moduleSets[i];
     const type = secTypes[i];
     const ml = templates.layoutInteriorModules(mods, yBotInt, yTopInt, t);
-    const sec = { i, x0, x1, w: secW, cx, type, modules: mods, rails: ml.railYs.slice(), railY: null, railW: 0, hangers: 0, shelves: ml.shelfYs.concat(ml.topShelves || []), drawers: [], shelfBar: null };
+    const sec = { i, x0, x1, w: secW, cx, type, modules: mods, modItems: ml.items || [], rails: ml.railYs.slice(), railY: null, railW: 0, hangers: 0, shelves: ml.shelfYs.concat(ml.topShelves || []), drawers: [], shelfBar: null }; // S655: modItems = mapa modułów (data-mid w SVG)
     if (sec.rails.length) {
       sec.railY = sec.rails[sec.rails.length - 1];
       sec.railW = Math.max(100, secW - 30);
@@ -395,45 +405,59 @@ export function buildElevationSVG(layArg) {
   push(mrect(t, W - t, 0, t, { fill: '#eef0f3', stroke: '#6b7280', sw: 1.1 }));
   if (lay.plinthH > 0) push(mrect(t, W - t, 0, lay.plinthH, { fill: '#4b5563', stroke: 'none', opacity: 0.92 }));
 
-  // przegrody i wnętrze sekcji
+  // przegrody i wnętrze sekcji (S655: grupy .wd-section / .wd-mod z data-sec/data-mid — drag & drop na rysunku)
   for (let i = 0; i < lay.sections.length; i++) {
     const sec = lay.sections[i];
     if (i < lay.sections.length - 1) {
       push(mrect(sec.x1, sec.x1 + t, lay.yBotInt, lay.yTopInt, { fill: '#e5e7eb', stroke: '#6b7280', sw: 1.1 }));
     }
+    const items = sec.modItems || [];
+    const near = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.05;
+    const midFor = (fn) => { const it = items.find(fn); return it && it.mod ? it.mod.id : ''; };
+    const railMid = (y) => midFor((it) => it.type === 'rail' && near(it.railY, y));
+    const shelfMid = (sy) => midFor((it) => (it.type === 'shelf' && near(it.shelfY, sy)) || (it.type === 'drawer' && it.topShelfY != null && near(it.topShelfY, sy)));
+    const drawerMid = (dr) => midFor((it) => it.type === 'drawer' && Array.isArray(it.drawers) && it.drawers.some((r) => near(r.y0, dr.y0) && near(r.y1, dr.y1)));
+    const modAttrs = (mid, tp) => (mid ? ' data-sec="' + sec.i + '" data-mid="' + esc(mid) + '" data-type="' + tp + '" data-wd-drag="1"' : '');
+    const sp = [];
+    const spPush = (x) => { if (x) sp.push(x); };
+    spPush('<rect class="wd-sec-frame" x="' + r2(X(sec.x0)) + '" y="' + r2(Y(lay.yTopInt)) + '" width="' + r2(sec.x1 - sec.x0) + '" height="' + r2(lay.yTopInt - lay.yBotInt) + '" fill="none" stroke="none" vector-effect="non-scaling-stroke"/>');
     // drążki + wieszaki
     const rails = (sec.rails && sec.rails.length) ? sec.rails : (sec.railY != null ? [sec.railY] : []);
     for (let ri = 0; ri < rails.length; ri++) {
       const railY = rails[ri];
       const rx0 = sec.cx - sec.railW / 2, rx1 = sec.cx + sec.railW / 2;
-      push('<g class="wd-rail" data-y="' + fmt(railY) + '">' + mrect(rx0, rx1, railY - 11, railY + 11, { fill: '#374151', stroke: 'none' }) + '</g>');
+      const rmid = railMid(railY);
+      spPush('<g class="wd-rail wd-mod' + (rmid ? '' : ' wd-nodrag') + '" data-y="' + fmt(railY) + '"' + modAttrs(rmid, 'rail') + '>' + mrect(rx0, rx1, railY - 11, railY + 11, { fill: '#374151', stroke: 'none' }) + '</g>');
       const cnt = sec.hangers;
       const span = Math.max(10, sec.railW - 70);
       for (let k = 0; k < cnt; k++) {
         const hx = cnt === 1 ? sec.cx : (rx0 + 35 + (span * k) / (cnt - 1));
         const hy = railY - 11;
-        push(line(X(hx), Y(hy), X(hx), Y(hy - 46), '#94a3b8', 1.2));
-        push('<polyline points="' + r2(X(hx - 72)) + ',' + r2(Y(hy - 46 - 165)) + ' ' + r2(X(hx)) + ',' + r2(Y(hy - 46)) + ' ' + r2(X(hx + 72)) + ',' + r2(Y(hy - 46 - 165)) + ' ' + r2(X(hx - 72)) + ',' + r2(Y(hy - 46 - 165)) + '" fill="none" stroke="#94a3b8" stroke-width="1.1" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>');
+        spPush(line(X(hx), Y(hy), X(hx), Y(hy - 46), '#94a3b8', 1.2));
+        spPush('<polyline points="' + r2(X(hx - 72)) + ',' + r2(Y(hy - 46 - 165)) + ' ' + r2(X(hx)) + ',' + r2(Y(hy - 46)) + ' ' + r2(X(hx + 72)) + ',' + r2(Y(hy - 46 - 165)) + ' ' + r2(X(hx - 72)) + ',' + r2(Y(hy - 46 - 165)) + '" fill="none" stroke="#94a3b8" stroke-width="1.1" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>');
       }
     }
     // półki
     for (let k = 0; k < sec.shelves.length; k++) {
       const sy = sec.shelves[k];
-      push('<g class="wd-shelf" data-y="' + fmt(sy) + '">' + mrect(sec.x0 + 1, sec.x1 - 1, sy - t / 2, sy + t / 2, { fill: '#d1d5db', stroke: '#4b5563', sw: 1.1 }) + '</g>');
+      const smid = shelfMid(sy);
+      spPush('<g class="wd-shelf wd-mod' + (smid ? '' : ' wd-nodrag') + '" data-y="' + fmt(sy) + '"' + modAttrs(smid, 'shelf') + '>' + mrect(sec.x0 + 1, sec.x1 - 1, sy - t / 2, sy + t / 2, { fill: '#d1d5db', stroke: '#4b5563', sw: 1.1 }) + '</g>');
     }
     if (sec.shelfBar != null) {
-      push(mrect(sec.x0 + 1, sec.x1 - 1, sec.shelfBar - t / 2, sec.shelfBar + t / 2, { fill: '#d1d5db', stroke: '#4b5563', sw: 1.1 }));
+      spPush(mrect(sec.x0 + 1, sec.x1 - 1, sec.shelfBar - t / 2, sec.shelfBar + t / 2, { fill: '#d1d5db', stroke: '#4b5563', sw: 1.1 }));
     }
     // szuflady
     for (let k = 0; k < sec.drawers.length; k++) {
       const dr = sec.drawers[k];
-      push('<g class="wd-drawer" data-y0="' + fmt(dr.y0) + '" data-y1="' + fmt(dr.y1) + '">' + mrect(dr.x0, dr.x1, dr.y0, dr.y1, { fill: '#ffffff', stroke: '#4b5563', sw: 1.4 }) ); 
+      const dmid = drawerMid(dr);
+      spPush('<g class="wd-drawer wd-mod' + (dmid ? '' : ' wd-nodrag') + '" data-y0="' + fmt(dr.y0) + '" data-y1="' + fmt(dr.y1) + '"' + modAttrs(dmid, 'drawer') + '>' + mrect(dr.x0, dr.x1, dr.y0, dr.y1, { fill: '#ffffff', stroke: '#4b5563', sw: 1.4 }));
       const hw = Math.min(180, (dr.x1 - dr.x0) * 0.34);
       const hy = dr.y1 - 34;
-      push(mrect(sec.cx - hw / 2, sec.cx + hw / 2, hy - 7, hy + 7, { fill: '#1f2937', stroke: 'none' }));
-      push(line(X(dr.x0 + 12), Y(dr.y1 - 70), X(dr.x1 - 12), Y(dr.y1 - 70), '#cbd5e1', 0.9));
-      push('</g>');
+      spPush(mrect(sec.cx - hw / 2, sec.cx + hw / 2, hy - 7, hy + 7, { fill: '#1f2937', stroke: 'none' }));
+      spPush(line(X(dr.x0 + 12), Y(dr.y1 - 70), X(dr.x1 - 12), Y(dr.y1 - 70), '#cbd5e1', 0.9));
+      spPush('</g>');
     }
+    push('<g class="wd-section" data-sec="' + sec.i + '">' + sp.join('') + '</g>');
     // etykieta sekcji
     const lab = (sec.i + 1) + ' · ' + T('wd.sec.' + sec.type);
     const labW = Math.max(120, lab.length * 17 + 26);
@@ -580,66 +604,19 @@ export function buildElevationSVG(layArg) {
 
   return '<svg xmlns="http://www.w3.org/2000/svg" id="wd-svg" viewBox="0 0 ' + r2(vbW) + ' ' + r2(vbH) + '" width="1800" height="' + Math.round(1800 * vbH / vbW) + '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(T('wd.draw.title')) + '"' +
     ' data-w="' + fmt(W) + '" data-d="' + fmt(lay.D) + '" data-h="' + fmt(H) + '" data-low="' + fmt(lay.low) + '" data-high="' + fmt(lay.H) + '" data-mode="' + esc(lay.mode) + '" data-leaves="' + lay.leafCount + '" data-leaf-w="' + fmt(lay.doorW) + '" data-cut="' + (lay.cutOn ? '1' : '0') + '">' +
-    '<style>.wd-door{pointer-events:none}</style>' + P.join('') + '</svg>';
+    '<style>.wd-door{pointer-events:none}.wd-mod{cursor:grab;touch-action:none}.wd-mod:active{cursor:grabbing}.wd-mod.wd-nodrag{cursor:default}.wd-dragging{opacity:.4}.wd-drop-before>rect,.wd-drop-before>polygon,.wd-drop-after>rect,.wd-drop-after>polygon,.wd-mod.wd-active>rect,.wd-mod.wd-active>polygon,.wd-mod.wd-hover>rect,.wd-mod.wd-hover>polygon{stroke:#2563eb !important;stroke-width:5px !important}.wd-drop-before>rect,.wd-drop-after>rect{stroke-dasharray:16 8}.wd-section.wd-drop-sec>.wd-sec-frame{stroke:#2563eb;stroke-width:6px;stroke-dasharray:18 10;fill:rgba(37,99,235,.06)}</style>' + P.join('') + '</svg>';
 }
 
 // ═══════════════════════ Eksport SVG / PNG ═══════════════════════
 
 export function exportSVGString() { return buildElevationSVG(computeLayout(ensureWardrobeRun())); }
 
-function svgDataURL(svg) { return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
-
-export async function elevationPNGDataURL(targetW) {
-  const svg = exportSVGString();
-  const m = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
-  const vbW = m ? parseFloat(m[1]) : 1800;
-  const vbH = m ? parseFloat(m[2]) : 1200;
-  const Wd = targetW || 2200;
-  const Hd = Math.max(200, Math.round(Wd * vbH / vbW));
-  const img = new Image();
-  await new Promise((res, rej) => {
-    img.onload = () => res();
-    img.onerror = () => rej(new Error('svg load'));
-    img.src = svgDataURL(svg);
-  });
-  const cv = document.createElement('canvas');
-  cv.width = Wd; cv.height = Hd;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, Wd, Hd);
-  ctx.drawImage(img, 0, 0, Wd, Hd);
-  return cv.toDataURL('image/png');
-}
-
-function safeBaseName() {
-  const raw = ((store.state && store.state.name) || 'projekt').replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_');
-  return (raw || 'projekt') + '_szafa_przesuwna_elewacja';
-}
-export function downloadElevationSVG() {
-  const svg = exportSVGString();
-  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = safeBaseName() + '.svg';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-export async function downloadElevationPNG() {
-  const url = await elevationPNGDataURL(2200);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = safeBaseName() + '.png';
-  document.body.appendChild(a); a.click(); a.remove();
-}
+const exporter = createSvgExporter({ getSvg: () => exportSVGString(), name: () => store.state && store.state.name, suffix: '_szafa_przesuwna_elewacja', pngWidth: 2200, fallbackVbH: 1200 });
+export const elevationPNGDataURL = exporter.elevationPNGDataURL;
+export const downloadElevationSVG = exporter.downloadElevationSVG;
+export const downloadElevationPNG = exporter.downloadElevationPNG;
 
 // ═══════════════════════ Generowanie do projektu 3D ═══════════════════════
-
-function wallGeom(wall, W, D) {
-  const t = WALL_T;
-  if (wall === 'front') return { ox: W / 2 - t, oz: D / 2 - t, ux: -1, uz: 0, nx: 0, nz: -1, ry: 180 };
-  if (wall === 'left') return { ox: -W / 2 + t, oz: -D / 2 + t, ux: 0, uz: 1, nx: 1, nz: 0, ry: -90 };
-  if (wall === 'right') return { ox: W / 2 - t, oz: D / 2 - t, ux: 0, uz: -1, nx: -1, nz: 0, ry: 90 };
-  return { ox: -W / 2 + t, oz: -D / 2 + t, ux: 1, uz: 0, nx: 0, nz: 1, ry: 0 };
-}
 
 export function buildWardrobeParams(layArg) {
   const lay = layArg || computeLayout(ensureWardrobeRun());
@@ -679,23 +656,11 @@ export function buildWardrobeParams(layArg) {
       cutAll: lay.mode === 'simple' && lay.cutOn
     } : null,
     wall: run.wall,
+    wallOrder: run.wallOrder,
     wallOffset: Number(run.offset) || 0,
     wallLength: Math.max(0, Number(run.wallLength) || 0)
   });
   return { params, lay };
-}
-
-function removeGroupElements(gids) {
-  if (!gids || !gids.size) return;
-  const removedIds = (store.state.elements || []).filter((e) => e.groupId && gids.has(e.groupId)).map((e) => e.id);
-  const removedSet = new Set(removedIds);
-  store.state.elements = (store.state.elements || []).filter((e) => !(e.groupId && gids.has(e.groupId)));
-  store.state.groups = (store.state.groups || []).filter((g) => !gids.has(g.id));
-  store.state.elements = store.state.elements.filter((e) => {
-    if (e.type !== 'confirmat' && e.type !== 'eccentric' && e.type !== 'through') return true;
-    if (!e.panelIds || !e.panelIds.length) return true;
-    return !e.panelIds.some((pid) => removedSet.has(pid));
-  });
 }
 
 function runFromGroupParams(p) {
@@ -744,6 +709,7 @@ function runFromGroupParams(p) {
     interiorShelfCount: shelfN,
     interiorDrawerCount: drawerN,
     wall,
+    wallOrder: p.wallOrder === 'ltr' ? 'ltr' : 'legacy',
     offset: Math.max(0, Number(p.wallOffset) || 0),
     wallLength: Number(p.wallLength) > 0 ? Number(p.wallLength) : wallInnerLen(wall)
   });
@@ -769,7 +735,7 @@ export function insertWardrobeIntoProject(targetGroupId) {
   const room = store.room || {};
   const RW = Number(room.width) || 3000;
   const RD = Number(room.depth) || 4000;
-  const gw = wallGeom(run.wall, RW, RD);
+  const gw = run.wallOrder === 'ltr' ? wallGeom(run.wall, RW, RD) : wallGeomLegacy(run.wall, RW, RD);
   const off = Number(run.offset) || 0;
   const at = (s, depth) => ({
     x: gw.ox + gw.ux * (off + s) + gw.nx * (depth / 2),
@@ -833,24 +799,12 @@ let bound = false;
 let editingGroupId = null;
 let mobileTab = 'draw';
 
-function tt(key, vars) {
-  let s = T(key);
-  Object.keys(vars || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
-  return s;
-}
-function fieldRow(label, id, val, min, max, step, unit) {
-  return '<label class="kd-field"><span>' + esc(label) + (unit ? ' (' + esc(unit) + ')' : '') + '</span><input id="' + id + '" type="number" value="' + fmt(val) + '"' +
-    (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' step="' + (step || 10) + '" inputmode="decimal" enterkeyhint="done"></label>';
-}
-function optionsHTML(list, selected) {
-  return list.map((o) => '<option value="' + esc(o.value) + '"' + (String(o.value) === String(selected) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
-}
 function selectField(label, id, list, selected, attrs) {
   return '<label class="kd-field"><span>' + esc(label) + '</span><select id="' + id + '"' + (attrs || '') + '>' + optionsHTML(list, selected) + '</select></label>';
 }
 
 function leftHTML(run, lay) {
-  const mats = (store.state.materials || []).map((m) => ({ value: m.id, label: m.name }));
+  const mats = (store.state.materials || []).map((m) => ({ value: m.id, label: materialLabel(m) }));
   const sl = run.slope || {};
   let s = '<div class="kd-sec-title">' + esc(T('wd.dims')) + '</div><div class="kd-fields">';
   s += fieldRow(T('wd.width'), 'wd-width', lay.W, 600, 8000, 10, 'mm');
@@ -894,7 +848,7 @@ function leftHTML(run, lay) {
 }
 
 function rightHTML(run, lay) {
-  const mats = (store.state.materials || []).map((m) => ({ value: m.id, label: m.name }));
+  const mats = (store.state.materials || []).map((m) => ({ value: m.id, label: materialLabel(m) }));
   const ICON = { rail: '👔', shelf: '▬', drawer: '🗄' };
   const rowHTML = (si, mod, idx, count) => {
     const isDrawer = mod.type === 'drawer';
@@ -918,11 +872,14 @@ function rightHTML(run, lay) {
     s += '<div class="wd-mod-list" data-sec="' + i + '">';
     if (!mods.length) s += '<div class="kd-empty">' + esc(T('wd.mod.empty')) + '</div>';
     for (let k = mods.length - 1; k >= 0; k--) s += rowHTML(i, mods[k], k, mods.length);
-    s += '</div><div class="kd-palette wd-mod-add">';
+    // S654: jeden przycisk „Dodaj (+)” z rozwijaną listą elementów (zamiast osobnych przycisków per moduł)
+    s += '</div><div class="kd-palette wd-mod-add wd-add-wrap">';
+    s += '<button type="button" class="wd-add-toggle" data-wd-add-toggle="' + i + '" aria-haspopup="true" aria-expanded="false" title="' + esc(T('wd.mod.addTitle')) + '"><span class="wd-add-plus" aria-hidden="true">+</span><b>' + esc(T('wd.mod.add')) + '</b></button>';
+    s += '<div class="wd-add-menu hidden" data-wd-add-menu="' + i + '" role="menu" aria-label="' + esc(T('wd.mod.add')) + '">';
     ['rail', 'shelf', 'drawer'].forEach((tp) => {
-      s += '<button type="button" class="kt-pal-btn" data-add="' + tp + '" data-sec="' + i + '"><span class="kt-pal-ico">' + ICON[tp] + '</span><b>' + esc(T('wd.mod.' + tp)) + '</b></button>';
+      s += '<button type="button" class="kt-pal-btn wd-add-opt" role="menuitem" data-add="' + tp + '" data-sec="' + i + '"><span class="kt-pal-ico" aria-hidden="true">' + ICON[tp] + '</span><b>' + esc(T('wd.mod.' + tp)) + '</b></button>';
     });
-    s += '</div></div>';
+    s += '</div></div></div>';
   }
 
   s += '<details class="kd-adv"><summary>' + esc(T('kd.adv')) + ': ' + esc(T('wd.materials')) + ', ' + esc(T('wd.placement')) + '</summary>';
@@ -941,70 +898,70 @@ function rightHTML(run, lay) {
   return s;
 }
 
-function statusHTML(lay) {
-  let s = '<div class="kd-status">';
-  s += '<span>' + esc(T('wd.status.width')) + ': <b>' + fmt(lay.W) + '</b> mm</span>';
-  s += '<span>' + esc(T('wd.status.doors')) + ': <b>' + lay.leafCount + ' × ' + fmt(lay.doorW) + '</b> mm</span>';
+const statusHTML = shell.createStatusHTML((lay) => {
+  const out = [];
+  out.push('<span>' + esc(T('wd.status.width')) + ': <b>' + fmt(lay.W) + '</b> mm</span>');
+  out.push('<span>' + esc(T('wd.status.doors')) + ': <b>' + lay.leafCount + ' × ' + fmt(lay.doorW) + '</b> mm</span>');
   if (lay.skos) {
-    s += '<span>' + esc(T('wd.status.low')) + ': <b>' + fmt(lay.low) + '</b> mm</span>';
-    s += '<span>' + esc(T('wd.status.high')) + ': <b>' + fmt(lay.H) + '</b> mm</span>';
-    s += '<span>' + esc(T('wd.status.slopeRun')) + ': <b>' + fmt(lay.slopeRun) + '</b> mm (' + fmt(lay.actualAngle) + '°)</span>';
+    out.push('<span>' + esc(T('wd.status.low')) + ': <b>' + fmt(lay.low) + '</b> mm</span>');
+    out.push('<span>' + esc(T('wd.status.high')) + ': <b>' + fmt(lay.H) + '</b> mm</span>');
+    out.push('<span>' + esc(T('wd.status.slopeRun')) + ': <b>' + fmt(lay.slopeRun) + '</b> mm (' + fmt(lay.actualAngle) + '°)</span>');
   } else {
-    s += '<span>' + esc(T('wd.height')) + ': <b>' + fmt(lay.H) + '</b> mm</span>';
+    out.push('<span>' + esc(T('wd.height')) + ': <b>' + fmt(lay.H) + '</b> mm</span>');
   }
-  if (lay.overLimit) s += '<span class="kd-warn">! ' + esc(tt('wd.warn.wall', { w: fmt(lay.W), wall: fmt(lay.wallLength) })) + '</span>';
-  if (lay.leafOver) s += '<span class="kd-warn">! ' + esc(tt('wd.warn.leaf', { leaf: fmt(lay.doorW) })) + '</span>';
-  if (lay.doorsForced) s += '<span class="kd-warn">! ' + esc(tt('wd.warn.leafSys', { n: lay.leafCount })) + '</span>';
-  if (lay.noFlat) s += '<span class="kd-warn">! ' + esc(T('wd.warn.noFlat')) + '</span>';
-  if (lay.lowTight) s += '<span class="kd-warn">! ' + esc(T('wd.warn.low')) + '</span>';
-  s += '</div>';
-  return s;
-}
+  if (lay.overLimit) out.push('<span class="kd-warn">! ' + esc(tt('wd.warn.wall', { w: fmt(lay.W), wall: fmt(lay.wallLength) })) + '</span>');
+  if (lay.leafOver) out.push('<span class="kd-warn">! ' + esc(tt('wd.warn.leaf', { leaf: fmt(lay.doorW) })) + '</span>');
+  if (lay.doorsForced) out.push('<span class="kd-warn">! ' + esc(tt('wd.warn.leafSys', { n: lay.leafCount })) + '</span>');
+  if (lay.noFlat) out.push('<span class="kd-warn">! ' + esc(T('wd.warn.noFlat')) + '</span>');
+  if (lay.lowTight) out.push('<span class="kd-warn">! ' + esc(T('wd.warn.low')) + '</span>');
+  return out;
+});
 
 function editorHTML(run, lay) {
-  const tabBtn = (key, labelKey) => '<button type="button" class="kd-tab' + (mobileTab === key ? ' active' : '') + '" data-kdtab="' + key + '">' + esc(T(labelKey)) + '</button>';
-  return '<div class="kd-head">' +
-    '<div class="kd-title"><b>👔 ' + esc(T('wd.title')) + '</b><span class="kd-sub">' + esc(T('wd.subtitle')) + (editingGroupId ? ' · ' + esc(T('wd.editing')) : '') + '</span></div>' +
-    '<div class="kd-actions">' +
-    '<button type="button" class="kd-more-btn" title="' + esc(T('kd.more')) + '" aria-label="' + esc(T('kd.more')) + '">⋯</button>' +
-    '<span class="kd-extra"><button type="button" id="wd-example">' + esc(T('wd.example')) + '</button>' +
-    '<button type="button" id="wd-reset">' + esc(T('wd.reset')) + '</button></span>' +
-    '<button type="button" id="wd-svg">SVG</button>' +
-    '<button type="button" id="wd-png">PNG</button>' +
-    '<button type="button" id="wd-insert" class="primary"' + (editingGroupId ? ' data-editing="1"' : '') + '>' + (editingGroupId ? '' : '+ ') + esc(editingGroupId ? T('wd.apply') : T('wd.insert')) + '</button>' +
-    '<button type="button" id="wd-close" class="kd-close" title="' + esc(T('wd.close')) + '">✕</button>' +
-    '</div></div>' +
-    '<div class="kd-tabs" role="tablist">' + tabBtn('draw', 'kd.draw') + tabBtn('items', 'kd.items') + tabBtn('settings', 'kd.settings') + '</div>' +
-    '<div class="kd-body kd-mtab-' + mobileTab + '">' +
-    '<aside class="kd-left" id="wd-left">' + leftHTML(run, lay) + '</aside>' +
-    '<div class="kd-center"><div class="kd-mhint">' + esc(T('kd.hint.wardrobe')) + '</div><div class="kd-canvas" id="wd-canvas">' + buildElevationSVG(lay) + '</div>' + statusHTML(lay) + '</div>' +
-    '<aside class="kd-right" id="wd-right">' + rightHTML(run, lay) + '</aside>' +
-    '</div>';
+  const head = shell.editorHeadHTML({
+    icon: '👔', titleKey: 'wd.title', subtitleKey: 'wd.subtitle',
+    editing: editingGroupId, editingKey: 'wd.editing',
+    extra: [{ id: 'wd-example', key: 'wd.example' }, { id: 'wd-reset', key: 'wd.reset' }, { id: 'wd-feedback', key: 'feedback.button', cls: 'kd-feedback', hidden: true }],
+    svg: { id: 'wd-svg' },
+    png: { id: 'wd-png' },
+    insert: { id: 'wd-insert', key: 'wd.insert', applyKey: 'wd.apply', editingAttr: true, plusPrefix: true },
+    close: { id: 'wd-close', key: 'wd.close' }
+  });
+  return shell.editorPageHTML({
+    head,
+    tabs: shell.editorTabsHTML(mobileTab),
+    mobileTab,
+    leftClass: 'kd-left', leftId: 'wd-left', left: leftHTML(run, lay),
+    centerClass: 'kd-center',
+    center: '<div class="kd-mhint">' + esc(T('kd.hint.wardrobe')) + '</div><div class="kd-canvas" id="wd-canvas">' + buildElevationSVG(lay) + '</div>' + statusHTML(lay),
+    rightClass: 'kd-right', rightId: 'wd-right', right: rightHTML(run, lay)
+  });
 }
 
-function loadExample() {
-  const run = ensureWardrobeRun();
-  if (!run) return;
-  run.width = 2900;
-  run.depth = 600;
-  run.height = 2488;
-  run.doors = 3;
-  run.slideSystem = 'sevroll-frame-line';
-  run.slope = { mode: 'broken', low: 1780, high: 2488, side: 'left', angle: 40, slopeRun: 0 };
-  run.slope.slopeStart = 0;
-  run.cutDoor = 'low';
-  run.plinth = true;
-  run.plinthHeight = 80;
-  run.trackShelf = true;
-  run.sections = ['hanging', 'shelves', 'mixed'];
-  run.interiorShelfCount = 3;
-  run.interiorDrawerCount = 3;
-  run.wall = 'back';
-  run.offset = 0;
-  run.wallLength = wallInnerLen('back');
-  run.sectionModules = run.sections.map((t) => legacyModules(t, run.interiorShelfCount, run.interiorDrawerCount));
-  renderAll();
-}
+const loadExample = shell.createLoadExample({
+  ensure: ensureWardrobeRun,
+  apply: (run) => {
+    run.width = 2900;
+    run.depth = 600;
+    run.height = 2488;
+    run.doors = 3;
+    run.slideSystem = 'sevroll-frame-line';
+    run.slope = { mode: 'broken', low: 1780, high: 2488, side: 'left', angle: 40, slopeRun: 0 };
+    run.slope.slopeStart = 0;
+    run.cutDoor = 'low';
+    run.plinth = true;
+    run.plinthHeight = 80;
+    run.trackShelf = true;
+    run.sections = ['hanging', 'shelves', 'mixed'];
+    run.interiorShelfCount = 3;
+    run.interiorDrawerCount = 3;
+    run.wall = 'back';
+    run.offset = 0;
+    run.wallLength = wallInnerLen('back');
+    run.sectionModules = run.sections.map((t) => legacyModules(t, run.interiorShelfCount, run.interiorDrawerCount));
+  },
+  render: () => renderAll()
+});
 
 function resetRun() {
   const run = ensureWardrobeRun();
@@ -1018,16 +975,12 @@ function resetRun() {
   renderAll();
 }
 
-function insertFromUI() {
-  const target = editingGroupId;
-  try {
-    insertWardrobeIntoProject(target);
-  } catch (e) {
-    console.error('wardrobe insert', e);
-    return;
-  }
-  closeWardrobe();
-}
+const insertFromUI = shell.createInsertFromUI({
+  target: () => editingGroupId,
+  insert: insertWardrobeIntoProject,
+  close: closeWardrobe,
+  tag: 'wardrobe insert'
+});
 
 function bindEditor(host, run) {
   host.querySelectorAll('.kd-tab').forEach((b) => {
@@ -1086,6 +1039,134 @@ function bindEditor(host, run) {
     if (run.sections.length > n) { run.sections = run.sections.slice(0, n); run.sectionModules = run.sectionModules.slice(0, n); }
     renderAll();
   });
+  // S654: przełącznik „Dodaj (+)” — menu elementów per sekcja (tylko jedno otwarte; Esc / klik obok zamyka)
+  const closeWdAddMenus = () => {
+    host.querySelectorAll('[data-wd-add-menu]').forEach((m) => m.classList.add('hidden'));
+    host.querySelectorAll('[data-wd-add-toggle]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  };
+  host.querySelectorAll('[data-wd-add-toggle]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      const menu = host.querySelector('[data-wd-add-menu="' + btn.dataset.wdAddToggle + '"]');
+      if (!menu) return;
+      const willOpen = menu.classList.contains('hidden');
+      closeWdAddMenus();
+      if (willOpen) { menu.classList.remove('hidden'); btn.setAttribute('aria-expanded', 'true'); }
+    });
+  });
+  if (host && !host.__wdAddMenuBound && host.addEventListener) {
+    host.__wdAddMenuBound = true;
+    host.addEventListener('click', (e) => { const tgt = e && e.target; if (!tgt || (tgt.closest && !tgt.closest('.wd-add-wrap'))) closeWdAddMenus(); });
+    host.addEventListener('keydown', (e) => { if (e && e.key === 'Escape') closeWdAddMenus(); });
+  }
+  // S655: drag & drop modułów NA RYSUNKU (SVG) — próg 8 px, długi dotyk (0,25 s) na telefonie, wskaźnik wstawienia,
+  // reorder w obrębie sekcji lub przeniesienie do innej sekcji; klik modułu podświetla wiersz w panelu po prawej i odwrotnie.
+  const svgEl = host.querySelector('#wd-canvas svg');
+  const markRow = (sec, mid, scroll) => {
+    host.querySelectorAll('.wd-mod-row.wd-row-active').forEach((r) => r.classList.remove('wd-row-active'));
+    const row = host.querySelector('.wd-mod-row[data-sec="' + sec + '"][data-mid="' + mid + '"]');
+    if (row) { row.classList.add('wd-row-active'); if (scroll && row.scrollIntoView) { try { row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {} } }
+  };
+  const markSvg = (sec, mid, scroll) => {
+    if (!svgEl) return;
+    svgEl.querySelectorAll('.wd-mod.wd-active').forEach((g) => g.classList.remove('wd-active'));
+    const g = mid ? svgEl.querySelector('.wd-mod[data-sec="' + sec + '"][data-mid="' + mid + '"]') : null;
+    if (g) { g.classList.add('wd-active'); if (scroll && g.scrollIntoView) { try { g.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {} } }
+  };
+  host.querySelectorAll('.wd-mod-row').forEach((row) => {
+    row.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('input,button,select')) return; markSvg(row.dataset.sec, row.dataset.mid, true); markRow(row.dataset.sec, row.dataset.mid, false); });
+    row.addEventListener('mouseenter', () => { if (!svgEl) return; const g = svgEl.querySelector('.wd-mod[data-sec="' + row.dataset.sec + '"][data-mid="' + row.dataset.mid + '"]'); if (g) g.classList.add('wd-hover'); });
+    row.addEventListener('mouseleave', () => { if (svgEl) svgEl.querySelectorAll('.wd-mod.wd-hover').forEach((g) => g.classList.remove('wd-hover')); });
+  });
+  if (svgEl && !svgEl.__wdDragBound) {
+    svgEl.__wdDragBound = true;
+    let drag = null;
+    let pressTimer = null;
+    const clearDrop = () => { svgEl.querySelectorAll('.wd-drop-before,.wd-drop-after,.wd-drop-sec').forEach((g) => g.classList.remove('wd-drop-before', 'wd-drop-after', 'wd-drop-sec')); };
+    const endPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+    const cleanup = (d) => { clearDrop(); if (d && d.g) d.g.classList.remove('wd-dragging'); endPress(); try { if (d && svgEl.releasePointerCapture && d.pointerId != null) svgEl.releasePointerCapture(d.pointerId); } catch (err) {} };
+    const computeDrop = (e, d) => {
+      clearDrop();
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const overMod = el && el.closest ? el.closest('.wd-mod[data-wd-drag="1"]') : null;
+      if (overMod && overMod !== d.g) {
+        const r = overMod.getBoundingClientRect();
+        const above = e.clientY < (r.top + r.bottom) / 2;
+        overMod.classList.add(above ? 'wd-drop-before' : 'wd-drop-after');
+        return { sec: Number(overMod.dataset.sec), mid: overMod.dataset.mid, above, side: dropSide(0, 1, above) };
+      }
+      const overSec = el && el.closest ? el.closest('.wd-section[data-sec]') : null;
+      if (overSec && Number(overSec.dataset.sec) !== Number(d.sec)) { overSec.classList.add('wd-drop-sec'); return { sec: Number(overSec.dataset.sec), mid: null, above: true }; }
+      return null;
+    };
+    const applyDrop = (d, drop) => {
+      if (!drop) return false;
+      const fromSec = Number(d.sec), toSec = Number(drop.sec);
+      const srcList = run.sectionModules[fromSec];
+      if (!Array.isArray(srcList)) return false;
+      const fromIdx = srcList.findIndex((m) => m.id === d.mid);
+      if (fromIdx < 0) return false;
+      if (toSec === fromSec) {
+        if (!drop.mid) return false;
+        const hIdx = srcList.findIndex((m) => m.id === drop.mid);
+        if (hIdx < 0 || hIdx === fromIdx) return false;
+        const targetIdx = dropInsertIndex(srcList, fromIdx, hIdx, drop.above);
+        if (targetIdx === fromIdx) return false;
+        const next = reorderByDrop(srcList, fromIdx, targetIdx);
+        run.sectionModules[fromSec] = next;
+        run.sections[fromSec] = modulesToLegacyType(next);
+        renderAll();
+        return true;
+      }
+      const destList = run.sectionModules[toSec];
+      if (!Array.isArray(destList)) return false;
+      const moved = srcList.splice(fromIdx, 1)[0];
+      let insIdx = destList.length;
+      if (drop.mid) { const hIdx = destList.findIndex((m) => m.id === drop.mid); if (hIdx >= 0) insIdx = hIdx + (drop.above ? 1 : 0); }
+      destList.splice(Math.max(0, Math.min(destList.length, insIdx)), 0, moved);
+      run.sections[fromSec] = modulesToLegacyType(srcList);
+      run.sections[toSec] = modulesToLegacyType(destList);
+      renderAll();
+      return true;
+    };
+    svgEl.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      const g = e.target && e.target.closest ? e.target.closest('.wd-mod[data-wd-drag="1"]') : null;
+      if (!g) return;
+      endPress();
+      drag = { g, sec: g.dataset.sec, mid: g.dataset.mid, x0: e.clientX, y0: e.clientY, moved: false, armed: e.pointerType !== 'touch', drop: null, pointerId: e.pointerId };
+      if (e.pointerType === 'touch') {
+        // długi dotyk (0,25 s) uzbraja przeciąganie; krótki tap = podświetlenie w panelu
+        pressTimer = setTimeout(() => { pressTimer = null; if (drag && drag.g === g) { drag.armed = true; try { if (svgEl.setPointerCapture && e.pointerId != null) svgEl.setPointerCapture(e.pointerId); } catch (err) {} } }, 250);
+      } else {
+        try { if (svgEl.setPointerCapture && e.pointerId != null) svgEl.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      if (e.preventDefault) e.preventDefault();
+    });
+    svgEl.addEventListener('pointermove', (e) => {
+      if (!drag || (!drag.armed && !drag.moved)) return;
+      if (!drag.moved) {
+        if (!dragExceeded(e.clientX - drag.x0, e.clientY - drag.y0, 8)) return;
+        drag.moved = true;
+        endPress();
+        drag.g.classList.add('wd-dragging');
+        try { if (svgEl.setPointerCapture && e.pointerId != null) svgEl.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      if (e.preventDefault) e.preventDefault();
+      drag.drop = computeDrop(e, drag);
+    });
+    const finishDrag = (e, cancelled) => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      cleanup(d);
+      if (!d.moved) { if (!cancelled) { markRow(d.sec, d.mid, true); markSvg(d.sec, d.mid, false); } return; }
+      if (cancelled) return;
+      applyDrop(d, d.drop);
+    };
+    svgEl.addEventListener('pointerup', (e) => finishDrag(e, false));
+    svgEl.addEventListener('pointercancel', (e) => finishDrag(e, true));
+  }
+
   // moduły wnętrza: dodawanie, usuwanie, strzałki wyżej/niżej, drag & drop, liczba szuflad / wysokość
   host.querySelectorAll('.wd-mod-add button[data-add]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1096,6 +1177,7 @@ function bindEditor(host, run) {
       const mod = tp === 'drawer' ? { id: store.newId('m'), type: 'drawer', count: clampNum(run.interiorDrawerCount, 3, 1, 8), height: 0 } : { id: store.newId('m'), type: tp, height: 0 };
       list.push(mod);
       run.sections[si] = modulesToLegacyType(list);
+      closeWdAddMenus();
       renderAll();
     });
   });
@@ -1184,22 +1266,25 @@ function bindEditor(host, run) {
   on('wd-wall-len', (el) => { run.wallLength = clampNum(el.value, run.wallLength, 300, 30000); renderAll(); });
 }
 
-export function renderAll() {
-  const ov = $('overlay-wardrobe');
-  if (!ov) return;
-  const run = ensureWardrobeRun();
-  if (!run) return;
-  const lay = computeLayout(run);
-  const host = ov.querySelector('#wardrobe-editor') || ov;
-  const prevLeft = host.querySelector('.kd-left');
-  const prevRight = host.querySelector('.kd-right');
-  const sl = prevLeft ? prevLeft.scrollTop : 0;
-  const sr = prevRight ? prevRight.scrollTop : 0;
-  host.innerHTML = editorHTML(run, lay);
-  bindEditor(host, run);
-  const nl = host.querySelector('.kd-left'); if (nl) nl.scrollTop = sl;
-  const nr = host.querySelector('.kd-right'); if (nr) nr.scrollTop = sr;
-}
+export const renderAll = shell.createRenderAll({
+    overlayId: 'overlay-wardrobe', editorId: 'wardrobe-editor',
+    prepare: () => {
+      const run = ensureWardrobeRun();
+      if (!run) return false;
+      return { run, lay: computeLayout(run) };
+    },
+    saveScroll: (host) => {
+      const prevLeft = host.querySelector('.kd-left');
+      const prevRight = host.querySelector('.kd-right');
+      return { left: prevLeft ? prevLeft.scrollTop : 0, right: prevRight ? prevRight.scrollTop : 0 };
+    },
+    html: (c) => editorHTML(c.run, c.lay),
+    bind: (host, c) => bindEditor(host, c.run),
+    restoreScroll: (host, ov, c, saved) => {
+      const nl = host.querySelector('.kd-left'); if (nl) nl.scrollTop = saved.left;
+      const nr = host.querySelector('.kd-right'); if (nr) nr.scrollTop = saved.right;
+    }
+  });
 
 export function openWardrobe() {
   const ov = $('overlay-wardrobe');

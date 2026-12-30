@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as store from './store.js';
+import { contourPoints } from './poly-contour.js'; // S593: kontur poly z zaokrąglonymi narożnikami (łuki)
 import { connectorHolesForPanel } from './drilling.js';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import { edgeBevelFor } from './countertop-presets.js';
@@ -7,6 +8,26 @@ import { edgeBevelFor } from './countertop-presets.js';
 const csgEvaluator = new Evaluator();
 const csgMat = new THREE.MeshBasicMaterial();
 const holeGeomCache = new Map();
+
+// S360: wycięcia w płycie (el.cuts = [[[x,y], ...], ...] w układzie lokalnym płyty, mm) — otwory na wylot
+// grubości (jak cutoutHoles blatu): dokładane do kształtu płyty prostokątnej, ciętej i poly.
+export function addCutHolesToShape(shape, el) {
+  const cuts = Array.isArray(el && el.cuts) ? el.cuts : [];
+  cuts.forEach((poly) => {
+    if (!Array.isArray(poly) || poly.length < 3) return;
+    const hole = new THREE.Path();
+    let started = false;
+    poly.forEach((pt) => {
+      const x = Number(pt && pt[0]), y = Number(pt && pt[1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (!started) { hole.moveTo(x, y); started = true; } else hole.lineTo(x, y);
+    });
+    if (!started) return;
+    hole.closePath();
+    if (Array.isArray(shape.holes)) shape.holes.push(hole);
+  });
+  return shape;
+}
 
 // Prawdziwe otwory w płycie pod łączniki (CSG): w LICU (Ø5×12 / kołki — płyta A; kieszeń Ø15 — płyta B)
 // oraz w KRAWĘDZI (tunel Ø8×34, kołki Ø8 — płyta B).
@@ -21,6 +42,7 @@ export function cutPanelGeometry(el) {
   s.lineTo(w / 2, h / 2 - cr);
   s.lineTo(-w / 2, h / 2 - cl);
   s.closePath();
+  addCutHolesToShape(s, el);
   const geo = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false });
   geo.translate(0, 0, -t / 2);
   // UV 0..1 jak na płycie prostokątnej (tekstury oklein)
@@ -36,7 +58,8 @@ export function cutPanelGeometry(el) {
 export function polyPanelGeometry(el) {
   const w = el.width || 1, h = el.height || 1, t = el.thickness || 18;
   const shape = new THREE.Shape();
-  (el.poly || []).forEach((pt, i) => { if (i === 0) shape.moveTo(pt[0], pt[1]); else shape.lineTo(pt[0], pt[1]); });
+  const contour = contourPoints(el.poly || [], el.polyRadii); // S593: łuki narożników (polyRadii) rozwijane do punktów
+  (contour.length >= 3 ? contour : (el.poly || [])).forEach((pt, i) => { if (i === 0) shape.moveTo(pt[0], pt[1]); else shape.lineTo(pt[0], pt[1]); });
   shape.closePath();
   // S234: otwory (zlew/płyta) w blacie L/U — wycięcia w układzie płyty monolitu.
   const cutHoles = Array.isArray(el.cutoutHoles) ? el.cutoutHoles : [];
@@ -58,6 +81,7 @@ export function polyPanelGeometry(el) {
     }
     shape.holes.push(hole);
   });
+  addCutHolesToShape(shape, el);
   const geo = extrudePanelWithBevel(shape, t, edgeBevelFor(el.edgeProfile, t));
   const pos = geo.attributes.position, uv = geo.attributes.uv;
   if (pos && uv) {
@@ -114,6 +138,7 @@ export function cutoutPanelGeometry(el) {
     }
     shape.holes.push(hole);
   });
+  addCutHolesToShape(shape, el);
   // S234: profil krawędzi (faza/zaokrąglenie) także na blacie z wycięciem.
   const geo = extrudePanelWithBevel(shape, t, edgeBevelFor(el.edgeProfile, t));
   // UV 0..1 jak na płycie prostokątnej (tekstury oklein/fornirów)
@@ -200,9 +225,22 @@ export function addEdgeBands(mesh, el, isIconMode) {
   // S199: szkło i lustro nie mają okleiny - bez pasków krawędzi (i bez czerwonych "brak okleiny").
   if (md && (md.kind === 'glass' || md.kind === 'mirror')) return;
   const faceColor = md ? md.color : '#e9e7e2';
-  const bandMat = new THREE.MeshStandardMaterial({ color: faceColor, roughness: 0.6, metalness: 0.0 });
+  // S409: okleina w dekorze lica (tekstura drewna/laminatu) zamiast jednolitego koloru — uwaga 20261227-132926-62f1.
+  const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  const srcMap = srcMat && srcMat.map ? srcMat.map : null;
+  const bandMat = new THREE.MeshStandardMaterial({ color: srcMap ? 0xffffff : faceColor, roughness: 0.6, metalness: 0.0, map: srcMap || null });
   const rawMat = (isIconMode || window.__stolarzCleanRender) ? bandMat : new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
   const w = el.width, h = el.height, t = el.thickness || el.depth || 18;
+  const bandFor = (len) => {
+    if (!srcMap) return bandMat;
+    const m = bandMat.clone();
+    m.map = srcMap.clone();
+    m.map.repeat.set(Math.max(1, (Number(len) || 1) / 600), 0.15);
+    m.map.offset.set(0, 0);
+    m.map.needsUpdate = true;
+    return m;
+  };
+  const bandH = bandFor(w), bandV = bandFor(h);
   const edges = [
     ['top', w, 1.2, t + 0.8, 0, h / 2, 0],
     ['bottom', w, 1.2, t + 0.8, 0, -h / 2, 0],
@@ -210,7 +248,7 @@ export function addEdgeBands(mesh, el, isIconMode) {
     ['right', 1.2, h, t + 0.8, w / 2, 0, 0]
   ];
   edges.forEach((e) => {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(e[1], e[2], e[3]), el.edgeBanding[e[0]] ? bandMat : rawMat);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(e[1], e[2], e[3]), el.edgeBanding[e[0]] ? (e[0] === 'top' || e[0] === 'bottom' ? bandH : bandV) : rawMat);
     strip.userData.isEdgeBand = true; // okleina nie wpływa na wykrywanie kolizji / DRC
     strip.position.set(e[4], e[5], e[6]);
     strip.userData.isHardware = true;
@@ -219,6 +257,33 @@ export function addEdgeBands(mesh, el, isIconMode) {
 }
 
 // S234: widoczne linie łączeń 45° na blacie L/U (cienkie paski na górnej powierzchni płyty).
+// S593: okleina krawędzi płyty wielokątnej — paski wzdłuż każdej krawędzi obrysu (z łukami).
+export function addPolyEdgeBands(mesh, el, isIconMode) {
+  if (!el.edgeBanding || el.noEdgeBands) return;
+  const md = store.materialDef(el.materialId);
+  if (md && (md.kind === 'glass' || md.kind === 'mirror')) return;
+  const faceColor = md ? md.color : '#e9e7e2';
+  const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  const srcMap = srcMat && srcMat.map ? srcMat.map : null;
+  const bandMat = new THREE.MeshStandardMaterial({ color: srcMap ? 0xffffff : faceColor, roughness: 0.6, metalness: 0.0, map: srcMap || null });
+  const rawMat = (isIconMode || window.__stolarzCleanRender) ? bandMat : new THREE.MeshStandardMaterial({ color: 0xff3333, roughness: 0.5, metalness: 0.0 });
+  const t = el.thickness || el.depth || 18;
+  const anyBand = !!(el.edgeBanding && (el.edgeBanding.top || el.edgeBanding.bottom || el.edgeBanding.left || el.edgeBanding.right));
+  const pts = contourPoints(el.poly || [], el.polyRadii);
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    if (len < 0.5) continue;
+    let mat = anyBand ? bandMat : rawMat;
+    if (anyBand && srcMap) { mat = bandMat.clone(); mat.map = srcMap.clone(); mat.map.repeat.set(Math.max(1, len / 600), 0.15); mat.map.offset.set(0, 0); mat.map.needsUpdate = true; }
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(len, 1.2, t + 0.8), mat);
+    strip.userData.isEdgeBand = true; strip.userData.isHardware = true;
+    strip.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0);
+    strip.rotation.z = Math.atan2(dy, dx);
+    mesh.add(strip);
+  }
+}
+
 export function addCountertopJointMarkers(mesh, el) {
   if (!el || !Array.isArray(el.joints) || !el.joints.length) return;
   const t = Number(el.thickness) || 38;

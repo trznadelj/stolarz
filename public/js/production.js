@@ -11,6 +11,8 @@ import { drawerSystemFor, normalizeRunnerLength } from './drawer-systems.js';
 import { holeTypeLabel } from './drilling.js';
 import { t, getLang } from './i18n.js';
 import { asciiFold, escXml } from './format.js';
+import { panelCode, panelNrPadded, sanitizeBarcodeText } from './panel-ids.js';
+import { resolveEdgeColor, resolveEdgeWidth } from './edge-banding.js';
 
 // Domyślna grubość okleiny (mm), gdy element nie ma jej wprost.
 export const DEFAULT_EDGE_THICKNESS = 2;
@@ -22,8 +24,14 @@ function edgeThickness(row) {
 }
 function edgeColorName(row) {
   const eb = row.edgeBanding || {};
-  if (eb.color) return String(eb.color);
+  if (eb.color) return String(eb.color).trim();
+  if (row.edgeColor) return String(row.edgeColor);
   return row.mat || '?';
+}
+// S469: szerokość taśmy okleiny (mm) — z el.edgeBanding.width albo grubość płyty + 4 mm (18 → 22 mm).
+function edgeWidthName(row) {
+  const eb = row.edgeBanding || {};
+  return resolveEdgeWidth(eb, row.t != null ? row.t : row.thickness);
 }
 
 // Długości obrzeży (mm) dla jednego wiersza BOM (płyta/drzwi).
@@ -41,32 +49,33 @@ function rowEdgeLengths(row) {
 // ---------- lista oklein: metry bieżące per kolor / grubość ----------
 export function edgeBandListFromRows(rows) {
   const map = new Map();
-  const add = (color, thickness, mm) => {
-    const key = color + '|' + thickness;
-    if (!map.has(key)) map.set(key, { color, thickness, meters: 0, count: 0 });
+  const add = (color, width, thickness, mm) => {
+    const key = color + '|' + width + '|' + thickness;
+    if (!map.has(key)) map.set(key, { color, width, thickness, meters: 0, count: 0 });
     const e = map.get(key);
     e.meters += mm / 1000;
     e.count++;
   };
   for (const r of rows || []) {
     if (!r) continue;
+    const width = edgeWidthName(r);
     if (r.part === 'panel' || r.elType === 'panel' || r.elType === 'door') {
       const color = edgeColorName(r);
       const th = edgeThickness(r);
-      rowEdgeLengths(r).forEach((e) => add(color, th, e.len));
+      rowEdgeLengths(r).forEach((e) => add(color, width, th, e.len));
     } else if (r.elType === 'drawer') {
       // wiersze części szuflady (front/bok/tył/dno) — front ma okleinę 4 krawędzie,
       // boki/tył górne krawędzie. Upraszczamy do pełnego obwodu wg part.
       const w = Number(r.w) || 0, h = Number(r.h) || 0;
       const color = edgeColorName(r);
       const th = edgeThickness(r);
-      if (r.part === 'front') add(color, th, 2 * (w + h));
-      else if (r.part === 'bok') add(color, th, w + 2 * h);
-      else if (r.part === 'tył') add(color, th, w);
+      if (r.part === 'front') add(color, width, th, 2 * (w + h));
+      else if (r.part === 'bok') add(color, width, th, w + 2 * h);
+      else if (r.part === 'tył') add(color, width, th, w);
     }
   }
-  const out = Array.from(map.values()).map((r) => ({ color: r.color, thickness: r.thickness, meters: Math.round(r.meters * 100) / 100, count: r.count }));
-  out.sort((a, b) => (b.meters - a.meters) || (a.thickness - b.thickness) || (a.color < b.color ? -1 : 1));
+  const out = Array.from(map.values()).map((r) => ({ color: r.color, width: r.width, thickness: r.thickness, meters: Math.round(r.meters * 100) / 100, count: r.count }));
+  out.sort((a, b) => (b.meters - a.meters) || (a.width - b.width) || (a.thickness - b.thickness) || (a.color < b.color ? -1 : 1));
   return out;
 }
 
@@ -222,8 +231,8 @@ export function assemblyExplodedSVG(scope, opts) {
 export function edgeBandHTMLFromRows(rows) {
   const list = edgeBandListFromRows(rows);
   if (!list.length) return '<p>' + t('prod.empty') + '</p>';
-  let html = '<table class="bom"><thead><tr><th>' + t('prod.edgeColor') + '</th><th>' + t('prod.edgeThickness') + '</th><th>' + t('prod.edgeMeters') + '</th><th>' + t('prod.edgePcs') + '</th></tr></thead><tbody>';
-  list.forEach((r) => { const mstr = getLang() === 'pl' ? String(r.meters).replace('.', ',') : String(r.meters); html += '<tr><td>' + store.escapeHtml(r.color) + '</td><td>' + r.thickness + ' mm</td><td>' + mstr + ' ' + t('prod.mb') + '</td><td>' + r.count + '</td></tr>'; });
+  let html = '<table class="bom"><thead><tr><th>' + t('prod.edgeColor') + '</th><th>' + t('prod.edgeWidth') + '</th><th>' + t('prod.edgeThickness') + '</th><th>' + t('prod.edgeMeters') + '</th><th>' + t('prod.edgePcs') + '</th></tr></thead><tbody>';
+  list.forEach((r) => { const mstr = getLang() === 'pl' ? String(r.meters).replace('.', ',') : String(r.meters); html += '<tr><td>' + store.escapeHtml(r.color) + '</td><td>' + r.width + ' mm</td><td>' + r.thickness + ' mm</td><td>' + mstr + ' ' + t('prod.mb') + '</td><td>' + r.count + '</td></tr>'; });
   html += '</tbody></table>';
   return html;
 }
@@ -250,16 +259,6 @@ const CODE128_PATTERNS = [
 ];
 const CODE128_START_B = 104;
 const CODE128_STOP = 106;
-
-function sanitizeBarcodeText(text) {
-  const folded = asciiFold(String(text == null ? '' : text));
-  let out = '';
-  for (const ch of folded) {
-    const c = ch.charCodeAt(0);
-    out += (c >= 32 && c <= 126) ? ch : '?';
-  }
-  return out;
-}
 
 // Kodowanie tekstu do Code 128 (podzbiór B: znaki ASCII 32–126), z sumą kontrolną.
 export function code128Runs(text) {
@@ -309,17 +308,8 @@ export function code128SVG(text, opts) {
   return svg;
 }
 
-// Kod pozycji na etykiecie: PROJEKT-P1-600x720x18 (same znaki ASCII, czytelne dla skanera).
-export function labelCode(row, opts) {
-  const o = opts || {};
-  const base = asciiFold(o.projectCode || o.project || 'STOLARZ').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 12).replace(/-+$/g, '');
-  const proj = base || 'STOLARZ';
-  const nr = sanitizeBarcodeText(row && row.nr ? row.nr : 'P0').toUpperCase().replace(/[^A-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'P0';
-  const w = Math.round(Number(row && row.w) || 0);
-  const h = Math.round(Number(row && row.h) || 0);
-  const th = Math.round(Number(row && row.t) || 0);
-  return [proj, nr, w + 'x' + h + 'x' + th].join('-');
-}
+// Kod pozycji na etykiecie: PROJEKT-P1-600x720x18 (wspólny z BOM i DXF — panel-ids.js).
+export function labelCode(row, opts) { return panelCode(row, opts); }
 
 // Opis okleiny na etykiecie: krawędzie + kolor + grubość (dla części szuflad tekst z BOM).
 export function labelEdgeText(row) {
@@ -327,7 +317,7 @@ export function labelEdgeText(row) {
   const sides = ['top', 'bottom', 'left', 'right'].filter((s) => !!eb[s]);
   if (sides.length) {
     const sideNames = sides.map((s) => t('p.edge.' + s)).join(', ');
-    return sideNames + ' · ' + edgeColorName(row) + ' ' + edgeThickness(row) + ' mm';
+    return sideNames + ' · ' + edgeColorName(row) + ' ' + edgeWidthName(row) + ' mm (' + edgeThickness(row) + ' mm)'; 
   }
   const fallback = row && row.edges != null ? String(row.edges).trim() : '';
   if (fallback && fallback !== '—' && fallback !== '-' && fallback !== '–') return fallback;
@@ -366,6 +356,7 @@ function buildLabel(row, opts) {
     grain: row.grain && row.grain !== '—' ? row.grain : '',
     edges: labelEdgeText(row),
     edgeColor: edgeColorName(row),
+    edgeWidth: edgeWidthName(row),
     edgeThickness: edgeThickness(row),
     edgeSides: sides,
     furniture: row.furniture && row.furniture !== '—' ? row.furniture : '',
@@ -572,8 +563,8 @@ export function productionReportCSVFromRows(rows, opts) {
   });
   if (rep.edgeBands.length) {
     L.push('');
-    L.push([t('prod.edgeColor'), t('prod.edgeThickness'), t('prod.edgeMeters'), t('prod.edgePcs')].join(';'));
-    rep.edgeBands.forEach((e) => L.push([e.color, e.thickness + ' mm', csvNum(e.meters), e.count].join(';')));
+    L.push([t('prod.edgeColor'), t('prod.edgeWidth'), t('prod.edgeThickness'), t('prod.edgeMeters'), t('prod.edgePcs')].join(';'));
+    rep.edgeBands.forEach((e) => L.push([e.color, (e.width != null ? e.width : '') + ' mm', e.thickness + ' mm', csvNum(e.meters), e.count].join(';')));
   }
   return L.join('\n');
 }

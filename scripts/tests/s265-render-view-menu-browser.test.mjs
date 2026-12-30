@@ -112,14 +112,13 @@ test('S265: telefon 375x812 — ikonki w menu trybu renderowania i menu Widok, z
     await sleep(350);
     const rm = await page.evaluate(menuIconsProbe, 'render-menu');
     assert.equal(rm.hidden, false, 'menu renderu otwarte');
-    const modeLabels = rm.items.map((i) => i.text).filter((t) => /Szybki|Normalny|HDRI|Foto|Raytracing/.test(t));
-    assert.ok(modeLabels.length >= 5, '5 trybow w menu (S259: HDRI): ' + JSON.stringify(rm.items.map((i) => i.text)));
-    const modes = rm.items.slice(0, 5).map((i) => i.text);
+    const modeLabels = rm.items.map((i) => i.text).filter((t) => /Szybki|Normalny|Foto|Raytracing/.test(t));
+    assert.ok(modeLabels.length >= 4, '4 tryby w menu (S578: bez HDRI): ' + JSON.stringify(rm.items.map((i) => i.text)));
+    const modes = rm.items.slice(0, 4).map((i) => i.text);
     assert.match(modes[0], /Szybki/, 'pierwsza pozycja: Szybki (bez swiatel)');
     assert.match(modes[1], /Normalny/, 'druga pozycja: Normalny');
-    assert.match(modes[2], /HDRI/, 'S259 trzecia pozycja: HDRI');
-    assert.match(modes[3], /Foto/, 'czwarta: Foto');
-    assert.match(modes[4], /Raytracing/, 'piata: Raytracing');
+    assert.match(modes[2], /Foto/, 'trzecia: Foto');
+    assert.match(modes[3], /Raytracing/, 'czwarta: Raytracing');
     for (const it of rm.items) {
       assert.ok(it.visible, 'pozycja widoczna: ' + it.text);
       assert.ok(it.h >= 44, 'pozycja >= 44 px: ' + it.text + ' (' + it.h + ')');

@@ -8,14 +8,14 @@ import { planDXF } from './plan-dxf.js';
 import { dxfWalls } from './plan-dxf-import.js';
 import * as i18n from './i18n.js';
 import * as furniturePrint from './furniture-print.js';
+import { tf } from './util.js';
+import { safeBaseName, downloadURL } from './svg-export.js';
+import * as dimEdit from './plan-dim-edit.js'; // S685: walidacja wymiarow z rzutu
+import * as planTop from './plan-top-render.js'; // S651: tryb Rzut — schemat / renderowany podkład 3D
+import './plan-top-3d.js'; // S651: rejestruje renderer top (three + scene.js), tylko w przeglądarce
 
 const $ = (id) => document.getElementById(id);
 const PLAN_BG_KEY = 'stolarz_plan_bg';
-const tf = (key, vars) => {
-  let s = i18n.t(key);
-  Object.keys(vars || {}).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
-  return s;
-};
 
 export function drawPlanFull() {
   const wrap = $('plan-full'), cv = $('plan-full-canvas');
@@ -25,20 +25,48 @@ export function drawPlanFull() {
   plan.drawPlan(cv);
 }
 
-export function planSetToolUI(t) {
-  const m = (t === 'wall' || t === 'label') ? t : 'select';
-  plan.setPlanTool(m);
+// S651: przełącznik widoku rzutu (Schemat / Renderowany) + suwak zmieszania schematu z podkładem 3D.
+export function syncPlanRenderUI() {
+  const render = planTop.isPlanRenderMode();
+  const bs = $('plan-render-schema'), br = $('plan-render-top'), mix = $('plan-render-mix');
+  if (bs) { bs.classList.toggle('active', !render); bs.setAttribute('aria-pressed', !render ? 'true' : 'false'); }
+  if (br) { br.classList.toggle('active', render); br.setAttribute('aria-pressed', render ? 'true' : 'false'); }
+  const mx = $('plan-render-mix'), wrap = $('plan-render-mix-wrap');
+  if (mx) { mx.value = String(Math.round(planTop.getPlanRenderMix() * 100)); mx.disabled = !render; }
+  if (wrap) wrap.classList.toggle('disabled', !render);
+  if ($('plan-opts-icon')) $('plan-opts-icon').textContent = render ? '🖼' : '👁';
+}
+
+function syncPlanToolUI(t, kind) {
+  const m = (t === 'wall' || t === 'label' || t === 'opening') ? t : 'select';
+  const k = (kind === 'window' || kind === 'roof') ? kind : 'door';
   ['plan-tool-select', 'plan-tool-wall', 'plan-tool-label'].forEach((id) => {
     const b = $(id);
     if (b) b.classList.toggle('active', id === 'plan-tool-' + m);
   });
-  // S215: kontekstowa plakietka na płótnie — pokazuje tylko aktywne narzędzie rysowania.
+  // S687: aktywny stan narzędzia w menu + Dodaj (przycisk + pozycje Drzwi/Okno/Okno dachowe/Ściana)
+  const addBtn = $('plan-add-btn');
+  if (addBtn) addBtn.classList.toggle('active', m === 'opening');
+  document.querySelectorAll('#plan-add-menu [data-plan-tool]').forEach((b) => {
+    const bt = b.getAttribute('data-plan-tool');
+    const bk = b.getAttribute('data-plan-kind') || 'door';
+    const on = (bt === 'opening' && m === 'opening' && bk === k) || (bt === 'wall' && m === 'wall');
+    b.classList.toggle('active', on);
+    if (b.setAttribute) b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  // S215/S687: kontekstowa plakietka na płótnie - pokazuje tylko aktywne narzędzie.
   const status = $('plan-tool-status');
   if (status) {
-    const key = m === 'wall' ? 'plan.tool.wall' : (m === 'label' ? 'plan.tool.label' : '');
+    const key = m === 'wall' ? 'plan.tool.wall' : (m === 'label' ? 'plan.tool.label' : (m === 'opening' ? (k === 'window' ? 'plan.tool.window' : (k === 'roof' ? 'plan.tool.roof' : 'plan.tool.door')) : ''));
     status.textContent = key ? i18n.t(key) : '';
     status.classList.toggle('hidden', !key);
   }
+}
+export function planSetToolUI(t, kind) {
+  const m = (t === 'wall' || t === 'label' || t === 'opening') ? t : 'select';
+  const k = (kind === 'window' || kind === 'roof') ? kind : 'door';
+  plan.setPlanTool(m, k);
+  syncPlanToolUI(m, k);
   drawPlanFull();
 }
 
@@ -78,6 +106,7 @@ const redrawPlanBg = () => { if (store.workMode === 'plan') drawPlanFull(); plan
 export function refreshPlanAfterLoad() {
   if (store.workMode === 'plan') { drawPlanFull(); planSetToolUI('select'); }
   syncPlanBgUI(true);
+  syncPlanRenderUI();
   savePlanBg();
   plan.redrawPlans();
   if (plan.validatePlanOpeningSelection) plan.validatePlanOpeningSelection();
@@ -89,8 +118,13 @@ export function refreshPlanAfterLoad() {
 export function initPlanUI(deps) {
   deps = deps || {};
   const applyWorkMode = deps.applyWorkMode || (() => {});
-  const onRoomDirty = deps.onRoomDirty || (() => {});
+  const _onRoomDirty = deps.onRoomDirty || (() => {});
+  const onRoomDirty = (...a) => { planTop.invalidatePlanTopOverlay(); return _onRoomDirty(...a); };
+  const _onRoomUpdate = deps.onRoomUpdate || (() => {});
+  deps = Object.assign({}, deps, { onRoomUpdate: (...a) => { planTop.invalidatePlanTopOverlay(); return _onRoomUpdate(...a); } });
+  syncPlanRenderUI();
   const saveDraftSoon = deps.saveDraftSoon || (() => {});
+  const onRoomDimChange = deps.onRoomDimChange || (() => {}); // S685: zmiana wymiaru z rysunku rzutu
 
   window.addEventListener('resize', () => { if (store.workMode === 'plan') drawPlanFull(); });
 
@@ -382,11 +416,58 @@ export function initPlanUI(deps) {
   };
 
   // Interakcja na kanwach rzutu (mały plan w oknie + pełnoekranowy).
+  // S685: edycja wymiaru pomieszczenia z rysunku rzutu (klik w cyfre wymiaru -> input type-to-set, Enter zatwierdza, Esc anuluje).
+  const dimInput = $('plan-dim-input');
+  let dimPending = null;
+  const hideDimInput = () => {
+    if (dimInput) { dimInput.classList.add('hidden'); dimInput.value = ''; dimInput.classList.remove('invalid'); dimInput.setAttribute('aria-invalid', 'false'); }
+    dimPending = null;
+  };
+  const showDimInput = (info) => {
+    if (!dimInput || !info) return;
+    const axis = info.axis === 'depth' ? 'depth' : 'width';
+    dimPending = { axis, canvas: info.canvas };
+    dimInput.value = String(Math.round(Number(info.value) || 0));
+    dimInput.placeholder = i18n.t('plan.dimEditHint');
+    dimInput.title = i18n.t('plan.dimEditHint') + ' (' + dimEdit.roomDimHint(axis) + ')';
+    dimInput.setAttribute('aria-label', i18n.t('plan.dimEditAria') + ': ' + i18n.t(axis === 'width' ? 'plan.dimWidth' : 'plan.dimDepth'));
+    dimInput.classList.remove('invalid');
+    dimInput.setAttribute('aria-invalid', 'false');
+    const wrap = $('plan-full');
+    if (wrap && wrap.getBoundingClientRect && info.clientX != null) {
+      const wr = wrap.getBoundingClientRect();
+      const w = Math.max(84, Math.min(120, wr.width - 16));
+      const lx = info.clientX - wr.left, ly = info.clientY - wr.top;
+      dimInput.style.left = Math.round(Math.max(8, Math.min(Math.max(8, wr.width - w - 8), lx - w / 2))) + 'px';
+      dimInput.style.top = Math.round(Math.max(8, Math.min(Math.max(8, wr.height - 48), ly - 46))) + 'px';
+    }
+    dimInput.classList.remove('hidden');
+    try { dimInput.focus(); if (dimInput.select) dimInput.select(); } catch (e) {}
+  };
+  if (dimInput) {
+    dimInput.addEventListener('input', () => { dimInput.classList.remove('invalid'); dimInput.setAttribute('aria-invalid', 'false'); });
+    dimInput.addEventListener('blur', () => { hideDimInput(); });
+    dimInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const pending = dimPending;
+        if (!pending) { hideDimInput(); return; }
+        const res = dimEdit.parseRoomDimInput(dimInput.value, pending.axis);
+        if (!res.ok) { dimInput.classList.add('invalid'); dimInput.setAttribute('aria-invalid', 'true'); dimInput.title = i18n.t(res.key) + ' (' + dimEdit.roomDimHint(pending.axis) + ')'; return; }
+        hideDimInput();
+        onRoomDimChange(pending.axis, res.value);
+        drawPlanFull();
+        plan.redrawPlans();
+        return;
+      }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideDimInput(); }
+    });
+  }
+  plan.setPlanDimEditCb(showDimInput);
   plan.initPlan($('plan-canvas'), () => { onRoomDirty(); if (store.workMode === 'plan') drawPlanFull(); syncOpeningPanel(); syncWallPanel(); });
   plan.initPlan($('plan-full-canvas'), () => { onRoomDirty(); syncOpeningPanel(); syncWallPanel(); });
   // S253: przyciski zoomu rzutu (44 px, dolny róg na telefonie) + reset widoku.
-  if ($('plan-zoom-in')) $('plan-zoom-in').onclick = () => { plan.zoomPlanBy(1.25); };
-  if ($('plan-zoom-out')) $('plan-zoom-out').onclick = () => { plan.zoomPlanBy(0.8); };
+  // S686: przyciski +/- usunięte (zoom: pinch/kółko/klawisze); zostaje sam reset/wyśrodkowanie.
   if ($('plan-zoom-reset')) $('plan-zoom-reset').onclick = () => { plan.resetPlanView(); };
 
   $('btn-plan').onclick = () => applyWorkMode('plan');
@@ -426,19 +507,39 @@ export function initPlanUI(deps) {
       }
     });
   }
+  plan.setPlanToolChangeCb((tool, kind) => { syncPlanToolUI(tool, kind); }); // S687: po wstawieniu otworu wróć do Zaznacz (aktywny stan)
+  // S687: menu + Dodaj w pasku rzutu (Drzwi / Okno / Okno dachowe / Ściana)
+  const planAddBtn = $('plan-add-btn'), planAddMenu = $('plan-add-menu');
+  if (planAddBtn && planAddMenu) {
+    const closeAddMenu = () => { planAddMenu.classList.add('hidden'); planAddBtn.setAttribute('aria-expanded', 'false'); };
+    planAddBtn.onclick = (e) => {
+      e.stopPropagation();
+      const open = planAddMenu.classList.toggle('hidden') === false;
+      planAddBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    planAddMenu.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-plan-tool]');
+      if (!b) return;
+      const tool = b.getAttribute('data-plan-tool');
+      const kind = b.getAttribute('data-plan-kind') || 'door';
+      closeAddMenu();
+      planSetToolUI(tool === 'wall' ? 'wall' : 'opening', kind);
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#plan-add-menu') && !e.target.closest('#plan-add-btn')) closeAddMenu();
+    });
+  }
   if ($('plan-tool-select')) $('plan-tool-select').onclick = () => planSetToolUI('select');
   if ($('plan-tool-wall')) $('plan-tool-wall').onclick = () => planSetToolUI('wall');
   if ($('plan-tool-label')) $('plan-tool-label').onclick = () => planSetToolUI('label');
   if ($('plan-wall-thick')) $('plan-wall-thick').onchange = (e) => { plan.setWallThickness(e.target.value); };
   if ($('btn-plan-svg')) $('btn-plan-svg').onclick = () => {
-    const raw = (store.state && store.state.name) || 'rzut';
-    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'rzut';
-    store.download(safe + '_rzut.svg', plan.exportSVGString(), 'image/svg+xml;charset=utf-8');
+    const safe = safeBaseName(store.state && store.state.name, '_rzut', 'rzut');
+    store.download(safe + '.svg', plan.exportSVGString(), 'image/svg+xml;charset=utf-8');
   };
   if ($('btn-plan-dxf')) $('btn-plan-dxf').onclick = () => {
-    const raw = (store.state && store.state.name) || 'rzut';
-    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'rzut';
-    store.download(safe + '_rzut.dxf', planDXF(), 'application/dxf');
+    const safe = safeBaseName(store.state && store.state.name, '_rzut', 'rzut');
+    store.download(safe + '.dxf', planDXF(), 'application/dxf');
   };
   if ($('btn-plan-dxf-import')) $('btn-plan-dxf-import').onclick = () => { if ($('plan-dxf-file')) $('plan-dxf-file').click(); };
   if ($('plan-dxf-file')) $('plan-dxf-file').addEventListener('change', (ev) => {
@@ -486,16 +587,27 @@ export function initPlanUI(deps) {
   };
   if ($('plan-dims-toggle')) $('plan-dims-toggle').onclick = () => { const b = $('plan-dims-toggle'); b.classList.toggle('active'); plan.setPlanDims(b.classList.contains('active')); };
   if ($('plan-grid-toggle')) $('plan-grid-toggle').onclick = () => { const b = $('plan-grid-toggle'); b.classList.toggle('active'); plan.setPlanGrid(b.classList.contains('active')); };
+  // S651: Schemat <-> Renderowany (podkład z tej samej sceny 3D). Przełączenie unieważnia tylko podkład,
+  // schemat 2D rysuje się dalej z plan-render (na wierzchu, z kryciem z suwaka).
+  const applyPlanViewMode = (m) => {
+    planTop.setPlanRenderMode(m);
+    syncPlanRenderUI();
+    if (store.workMode === 'plan') drawPlanFull();
+    plan.redrawPlans();
+  };
+  if ($('plan-render-schema')) $('plan-render-schema').onclick = () => applyPlanViewMode('schema');
+  if ($('plan-render-top')) $('plan-render-top').onclick = () => applyPlanViewMode('render');
+  if ($('plan-render-mix')) {
+    const onMix = () => { planTop.setPlanRenderMix((Number($('plan-render-mix').value) || 0) / 100); if (store.workMode === 'plan') drawPlanFull(); plan.redrawPlans(); };
+    $('plan-render-mix').addEventListener('input', onMix);
+    $('plan-render-mix').addEventListener('change', onMix);
+  }
   if ($('btn-plan-png')) $('btn-plan-png').onclick = async () => {
-    const raw = (store.state && store.state.name) || 'rzut';
-    const safe = raw.replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'rzut';
+    const safe = safeBaseName(store.state && store.state.name, '_rzut', 'rzut');
     let url = '';
     try { url = await plan.exportPNGDataURL(2400); } catch (e) { url = ''; }
     if (!url) return;
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = safe + '_rzut.png';
-    document.body.appendChild(a); a.click(); a.remove();
+    downloadURL(url, safe + '.png');
   };
   if ($('plan-walls-clear')) $('plan-walls-clear').onclick = () => {
     if (!(store.planWalls || []).length) return;

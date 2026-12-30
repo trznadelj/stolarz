@@ -7,6 +7,8 @@
 //  - wartości nienumeryczne w polach liczbowych są zastępowane domyślnymi,
 //  - migracje starych projektów (v1 -> v2) uzupełniają brakujące pola bez utraty danych.
 
+import { normalizeGuides } from './guides.js';
+
 export const PROJECT_SCHEMA_ID = 'stolarz-project';
 export const PROJECT_SCHEMA_VERSION = 2;
 
@@ -17,12 +19,13 @@ const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const KNOWN_FIELDS = Object.freeze([
   'schema', 'version', 'name', 'units',
   'materials', 'elements', 'hardware', 'groups',
-  'room', 'showRoom', 'wallColor', 'floorColor', 'floorType', 'floorPreset',
+  'room', 'showRoom', 'handleMode', 'noHandles', 'wallColor', 'floorColor', 'floorType', 'floorPreset',
   'wallBand', 'baseboard', 'ceilingLight', 'slope', 'slopeAngle', 'sun', 'lampBrightness',
-  'openings', 'planWalls', 'planStairs', 'planLabels', 'planBg', 'layers',
+  'openings', 'planWalls', 'planStairs', 'planLabels', 'planBg', 'layers', 'guides', 'hiddenFaces',
   'cabinetConfig', 'kitchenRun', 'kitchenRuns', 'wardrobeRun', 'measurement', 'versioning', 'pricelist',
-  '_serverId'
+  'importedModels', '_serverId'
 ]);
+export const MAX_IMPORTED_MODELS_BYTES = 5 * 1024 * 1024; // S634: limit 5 MB na modele użytkownika w projekcie
 
 const FLOOR_TYPES = ['planks', 'tiles', 'microcement'];
 const WALLS = ['back', 'front', 'left', 'right'];
@@ -78,10 +81,54 @@ export function normalizeTransform(raw, legacy) {
 
 function normalizeEdgeBanding(raw) {
   const e = isObj(raw) ? raw : {};
-  return { top: !!e.top, bottom: !!e.bottom, left: !!e.left, right: !!e.right };
+  const out = { top: !!e.top, bottom: !!e.bottom, left: !!e.left, right: !!e.right };
+  // S469: kolor i szerokość taśmy okleiny (zachowaj przy zapisie/odczycie projektu).
+  if (e.color != null && String(e.color).trim()) out.color = String(e.color).trim().slice(0, 60);
+  if (e.width != null && e.width !== '') {
+    const w = Number(e.width);
+    if (Number.isFinite(w) && w >= 8 && w <= 80) out.width = Math.round(w);
+  }
+  return out;
 }
 
 function defaultId(prefix, i) { return prefix + '-s201-' + (i + 1); }
+
+// S357: obrys wielokąta płyty (el.poly = [[x, y], ...] w układzie lokalnym, mm) — tylko skończone liczby,
+// zaokrąglenie do 0,1 mm, usunięcie kolejnych duplikatów i powtórzonego punktu zamknięcia; min. 3 punkty.
+function normalizePoly(raw) {
+  if (!Array.isArray(raw)) return null;
+  const pts = [];
+  for (const p of raw) {
+    if (!Array.isArray(p) || p.length < 2) continue;
+    if (typeof p[0] !== 'number' || typeof p[1] !== 'number' || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+    pts.push([Math.round(Math.max(-100000, Math.min(100000, p[0])) * 10) / 10, Math.round(Math.max(-100000, Math.min(100000, p[1])) * 10) / 10]);
+  }
+  const out = [];
+  for (const pt of pts) {
+    const q = out[out.length - 1];
+    if (q && Math.abs(q[0] - pt[0]) < 0.1 && Math.abs(q[1] - pt[1]) < 0.1) continue;
+    out.push(pt);
+  }
+  while (out.length > 1) {
+    const a = out[0], b = out[out.length - 1];
+    if (Math.abs(a[0] - b[0]) < 0.1 && Math.abs(a[1] - b[1]) < 0.1) out.pop(); else break;
+  }
+  if (out.length < 3 || out.length > 256) return null;
+  return out;
+}
+
+// S360: wycięcia w płycie (el.cuts = [[[x, y], ...], ...] w układzie lokalnym płyty, mm) — każdy wielokąt
+// sanityzowany jak el.poly; błędne pomijane, maks. 64 wycięcia.
+function normalizeCuts(raw) {
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const poly of raw) {
+    const p = normalizePoly(poly);
+    if (p) out.push(p);
+    if (out.length >= 64) break;
+  }
+  return out;
+}
 
 export function normalizeElement(raw, i) {
   if (!isObj(raw)) return null;
@@ -91,6 +138,20 @@ export function normalizeElement(raw, i) {
   if (el.type === 'decoration') el.type = 'decor';
   el.type = str(el.type) || 'panel';
   el.name = str(el.name);
+  // S357: płyta o dowolnym obrysie (el.poly) — sanityzacja punktów; błędny obrys odrzucamy (zostaje prostokąt width×height).
+  if (raw.poly !== undefined) {
+    const poly = normalizePoly(el.poly);
+    if (poly) el.poly = poly; else delete el.poly;
+  }
+  // S593: promienie zaokrąglenia narożników konturu (el.polyRadii[idx], mm) — równoległe do el.poly
+  if (el.poly && Array.isArray(raw.polyRadii)) {
+    el.polyRadii = el.poly.map((_, i) => { const v = Number(raw.polyRadii[i]); return Number.isFinite(v) ? Math.max(0, Math.min(5000, Math.round(v))) : 0; });
+    if (!el.polyRadii.some((v) => v > 0)) delete el.polyRadii;
+  } else { delete el.polyRadii; }
+  if (raw.cuts !== undefined) {
+    const cuts = normalizeCuts(el.cuts);
+    if (cuts && cuts.length) el.cuts = cuts; else delete el.cuts;
+  }
   // migracja: stary transform lub pola x/y/z/ry na poziomie elementu
   const legacy = { x: raw.x, y: raw.y, z: raw.z, rx: raw.rx, ry: raw.ry, rz: raw.rz };
   el.transform = normalizeTransform(raw.transform, legacy);
@@ -197,6 +258,38 @@ function normalizeSun(raw) {
   };
 }
 
+// S419: linie (krawędzie): { id, a:{x,y,z}, b:{x,y,z} } — współrzędne świata w mm.
+function normalizeVec3(raw) {
+  if (!isObj(raw)) return null;
+  const p = { x: num(raw.x, 0, -1e7, 1e7), y: num(raw.y, 0, -1e7, 1e7), z: num(raw.z, 0, -1e7, 1e7) };
+  return p;
+}
+function normalizeLines(raw) {
+  const out = [];
+  arr(raw).forEach((l) => {
+    if (!isObj(l)) return;
+    const a = normalizeVec3(l.a), b = normalizeVec3(l.b);
+    if (!a || !b) return;
+    const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (!(len > 0.01)) return;
+    out.push({ id: str(l.id, 'l' + out.length), a, b });
+    if (out.length >= 4000) return;
+  });
+  return out;
+}
+// S419: płaszczyzny (twarze): { id, pts:[{x,y,z}], normal:{x,y,z}, lineIds:[id...] }.
+function normalizeFaces(raw) {
+  const out = [];
+  arr(raw).forEach((f) => {
+    if (!isObj(f) || !Array.isArray(f.pts) || f.pts.length < 3) return;
+    const pts = f.pts.map(normalizeVec3).filter(Boolean);
+    if (pts.length < 3 || pts.length > 64) return;
+    const p = { id: str(f.id, 'f' + out.length), pts, normal: normalizeVec3(f.normal) || { x: 0, y: 1, z: 0 }, lineIds: arr(f.lineIds).map((x) => str(x)).filter(Boolean) };
+    out.push(p);
+  });
+  return out;
+}
+
 function normalizePlanBg(raw) {
   if (!isObj(raw) || typeof raw.image !== 'string' || !raw.image) return null;
   const b = sanitizeValue(raw);
@@ -215,6 +308,30 @@ function normalizePlanBg(raw) {
 // Normalizuje dane projektu do bieżącej wersji schematu.
 // Zwraca nowy obiekt (bez referencji do wejścia) lub null, gdy wejście nie jest projektem.
 // opts.defaultMaterials — tablica materiałów do wstawienia, gdy projekt nie ma żadnych.
+// S634: sanityzacja osadzonych modeli użytkownika (base64) z limitem łącznym 5 MB.
+function normalizeImportedModels(raw) {
+  if (!isObj(raw)) return {};
+  const out = {};
+  let total = 0;
+  for (const key of Object.keys(raw)) {
+    if (DANGEROUS_KEYS.has(key) || !/^[A-Za-z0-9._-]{1,120}$/.test(key)) continue;
+    const rec = raw[key];
+    if (!isObj(rec)) continue;
+    const format = str(rec.format).toLowerCase();
+    if (['obj', 'fbx', 'glb', 'gltf'].indexOf(format) < 0) continue;
+    const data = str(rec.data);
+    if (!data) continue;
+    const size = Math.max(0, Math.round(Number(rec.size) || Math.floor(data.length * 3 / 4)));
+    if (total + size > MAX_IMPORTED_MODELS_BYTES) continue;
+    total += size;
+    const item = { format, name: str(rec.name).slice(0, 200), size, data };
+    if (rec.height != null && Number.isFinite(Number(rec.height))) item.height = Math.max(1, Math.round(Number(rec.height)));
+    if (typeof rec.mtl === 'string' && rec.mtl) item.mtl = rec.mtl.slice(0, 500000);
+    out[key] = item;
+  }
+  return out;
+}
+
 export function normalizeProject(obj, opts) {
   let raw = obj;
   if (typeof raw === 'string') {
@@ -241,6 +358,9 @@ export function normalizeProject(obj, opts) {
   // Pomieszczenie i wyświetlanie
   out.room = normalizeRoom(raw.room);
   out.showRoom = bool(raw.showRoom, true);
+  // S387: globalny tryb uchwytów — 'auto' (domyślnie, jak w starych projektach), 'none', 'push'.
+  out.handleMode = (raw.handleMode === 'none' || raw.handleMode === 'push') ? raw.handleMode : 'auto';
+  out.noHandles = raw.noHandles === true; // S603: tylko jawne true włącza fronty bez uchwytów
   out.wallColor = color(raw.wallColor, '#e9e3d6');
   out.floorColor = color(raw.floorColor, '#b07a45');
   out.floorType = FLOOR_TYPES.indexOf(raw.floorType) >= 0 ? raw.floorType : 'planks';
@@ -273,6 +393,13 @@ export function normalizeProject(obj, opts) {
   });
   out.planBg = normalizePlanBg(raw.planBg);
   out.layers = normalizeLayerSet(raw.layers);
+  // S352: prowadnice (linie pomocnicze) - stare projekty bez pola dostaja pusta liste.
+  out.guides = normalizeGuides(raw.guides);
+  // S419: linie (krawędzie) i płaszczyzny (twarze) — stare projekty bez pól dostają puste listy.
+  out.lines = normalizeLines(raw.lines);
+  out.faces = normalizeFaces(raw.faces);
+  out.hiddenFaces = arr(raw.hiddenFaces).map((x) => str(x)).filter(Boolean).slice(0, 500); // S697: ukryte twarze (klucze pętli)
+  out.importedModels = normalizeImportedModels(raw.importedModels); // S634: osadzone modele użytkownika
 
   // Pola domenowe (zachowywane, sanityzowane)
   ['cabinetConfig', 'kitchenRun', 'kitchenRuns', 'wardrobeRun', 'measurement', 'versioning', 'pricelist'].forEach((k) => {

@@ -13,12 +13,7 @@ import { drawerSystemById } from './drawer-systems.js';
 import { slidingSystemById } from './sliding-systems.js';
 import { handleById, DEFAULT_HANDLE } from './handles.js';
 import { hingeModel } from './pricing.js';
-
-function tf(key, vars) {
-  let s = t(key);
-  if (vars) Object.keys(vars).forEach((k) => { s = s.split('{' + k + '}').join(String(vars[k])); });
-  return s;
-}
+import { r1, tf } from './util.js';
 
 // ---------------------------------------------------------------------------
 // Litery płyt: P1→A, P2→B, … P26→Z, P27→AA (wg kolejności/numerów BOM).
@@ -498,7 +493,7 @@ export function buildFittings(data) {
     const hList = (d.hinges || []).filter((h) => h && h[1] > 0);
     const sku = hList.length ? hingeSku(hList[0][0]) : hingeSku('generic');
     let name = t('hw.hinge');
-    if (hList.length) { try { const hm = hingeModel(hList[0][0]); if (hm && hm.name) name += ' ' + hm.name; } catch (e) {} }
+    if (hList.length) { try { const hm = hingeModel(hList[0][0]); if (hm && hm.name) { const base = String(name).toLowerCase(); name = String(hm.name).toLowerCase().indexOf(base) === 0 ? hm.name : name + ' ' + hm.name; } } catch (e) {} } // S416: bez podwójnego wpisu („Zawias Zawias…”)
     add({ key: 'hinge', icon: 'hinge', qty: hingeQty, sku: sku, name: name });
   }
 
@@ -561,7 +556,37 @@ export function fittingIconSVG(type, cls) {
 // ---------------------------------------------------------------------------
 // Strona narzędzi i zasad (IKEA: ikonki + krótkie podpisy).
 // ---------------------------------------------------------------------------
-export function toolsHTML() {
+export function toolsHTML(opts) {
+  const o = opts || {};
+  if (o.metalFrame) {
+    // S672: narzędzia metalowe (klucz, wiertarka, poziomica) zamiast stolarskich.
+    const mtools = [
+      { id: 'welder', label: t('asm.s170.tool.welder') },
+      { id: 'helmet', label: t('asm.s170.tool.helmet') },
+      { id: 'wireBrush', label: t('asm.s170.tool.wireBrush') },
+      { id: 'grinder', label: t('asm.s170.tool.grinder') },
+      { id: 'clamp', label: t('asm.s170.tool.clamp') },
+      { id: 'drill', label: t('asm.s170.tool.drill') },
+      { id: 'screwdriver', label: t('asm.s170.tool.screwdriver') },
+      { id: 'level', label: t('asm.s170.tool.level') },
+      { id: 'square', label: t('asm.s170.tool.square90') },
+      { id: 'pencil', label: t('asm.s170.tool.pencil') },
+      { id: 'tape', label: t('asm.s170.tool.tape') }
+    ];
+    const mrules = [
+      { id: 'read', label: t('asm.s170.rule.read') },
+      { id: 'two', label: t('asm.s170.rule.two') }
+    ];
+    let mh = '<section class="pr-section pr-tools">';
+    mh += '<h2><span class="pr-num">1.</span> ' + esc(t('asm.s170.toolsTitle')) + '</h2>';
+    mh += '<div class="pr-tools-grid">';
+    mtools.forEach((it) => { mh += '<div class="tool-item" data-tool="' + esc(it.id) + '">' + toolIconSVG(it.id) + '<div class="tool-label">' + esc(it.label) + '</div></div>'; });
+    mh += '</div>';
+    mh += '<div class="pr-rules">';
+    mrules.forEach((it) => { mh += '<div class="rule-item" data-rule="' + esc(it.id) + '">' + ruleIconSVG(it.id) + '<div class="rule-label">' + esc(it.label) + '</div></div>'; });
+    mh += '</div></section>';
+    return mh;
+  }
   const tools = [
     { id: 'screwdriver', label: t('asm.s170.tool.screwdriver') },
     { id: 'drill', label: t('asm.s170.tool.drill') },
@@ -606,8 +631,14 @@ export function toolsHTML() {
 // S235: karta „Pamiętaj” (dobre praktyki) — 7 ikon + krótkie zdania w tonie IKEA.
 // ---------------------------------------------------------------------------
 export const GOOD_PRACTICE_IDS = ['confirmat', 'eccentric', 'guides', 'back', 'wall', 'perp', 'tight'];
-export function goodPracticeHTML() {
-  const items = [
+export function goodPracticeHTML(opts) {
+  // S672: karta „Pamiętaj” filtrowana po faktycznych okuciach/konstrukcji;
+  // dla stołu na stelażu metalowym (bez korpusu płytowego) w ogóle jej nie pokazujemy.
+  const o = opts || null;
+  const hw = (o && o.hardware) || {};
+  const rows = (o && Array.isArray(o.rows)) ? o.rows : [];
+  if (rows.some((r) => r && r.mechanism === 'metal-frame') || Number(hw.metalProfile40 || 0) > 0 || Number(hw.metalProfile50 || 0) > 0) return '';
+  const base = [
     { id: 'confirmat', icon: 'confirmat' },
     { id: 'eccentric', icon: 'quarter' },
     { id: 'guides', icon: 'guides' },
@@ -616,6 +647,16 @@ export function goodPracticeHTML() {
     { id: 'perp', icon: 'perp' },
     { id: 'tight', icon: 'tight' }
   ];
+  const hasRow = (re) => rows.some((r) => r && (re.test(r.name || '') || re.test(r.kind || '')));
+  const items = !o ? base : base.filter((it) => {
+    if (it.id === 'confirmat') return Number(hw.confirmat || 0) > 0 || hasRow(/konfirmat|confirmat/i);
+    if (it.id === 'eccentric') return Number(hw.eccentric || 0) > 0 || hasRow(/mimośród|eccentric/i);
+    if (it.id === 'guides') return Number(hw.runner || 0) + Number(hw.cargo || 0) + Number(hw.cargoTall || 0) + Number(hw.cargoMaxima || 0) > 0 || hasRow(/prowadnic|runner|kosz cargo|cargo/i);
+    if (it.id === 'back') return hasRow(/^tył|plecy|^back/i);
+    if (it.id === 'wall') return Number(hw.suspension || 0) + Number(hw.suspensionRail || 0) + Number(hw.wallPlug || 0) + Number(hw.wallScrew || 0) > 0 || hasRow(/zawieszeni|szyna montażowa|wieszak/i);
+    return true;
+  });
+  if (!items.length) return '';
   let h = '<section class="pr-section pr-remember" id="pr-remember">';
   h += '<h2>' + esc(t('asm.s235.rememberTitle')) + '</h2>';
   h += '<div class="remember-sub">' + esc(t('asm.s235.rememberSub')) + '</div>';
@@ -633,6 +674,7 @@ export function goodPracticeHTML() {
 // Kolejność: korpus (konfirmat/mimośród) → prowadnice → plecy → drzwi → szuflady → ściana.
 export function stepTipsHTML(step) {
   if (!step) return '';
+  if (step.metalFrame) return ''; // S672: stół na stelażu metalowym — bez stolarskich wskazówek (mimośród/konfirmat/zawiasy)
   const key = typeof step === 'string' ? step : (step.key || '');
   const rows = (typeof step === 'object' && step.rows) || [];
   const types = {};
@@ -646,11 +688,11 @@ export function stepTipsHTML(step) {
     addTip('square');
   } else if (key === 'guides') addTip('guides');
   else if (key === 'back') { if (step && step.grooveBack) addTip('backGroove'); else addTip('back'); }
-  else if (key === 'fronts') addTip('hinges');
+  else if (key === 'fronts') { const doorRows = rows.filter((r) => r && r.elType === 'door'); addTip(doorRows.length && doorRows.every((r) => r.hingeType === 'glass') ? 'hingesGlass' : 'hinges'); } // S416: szklane skrzydła → zawiasy zaciskowe (bez Ø35)
   else if (key === 'insertDrawers') addTip('drawerFit');
   else if (key === 'finish') addTip('wall');
   if (!ids.length) return '';
-  const iconFor = { confirmat: 'confirmat', eccentric: 'quarter', guides: 'guides', back: 'diagonal', backGroove: 'diagonal', wall: 'wall', hinges: 'hinge', drawerFit: 'guides', square: 'square' };
+  const iconFor = { confirmat: 'confirmat', eccentric: 'quarter', guides: 'guides', back: 'diagonal', backGroove: 'diagonal', wall: 'wall', hinges: 'hinge', hingesGlass: 'hinge', drawerFit: 'guides', square: 'square' };
   let h = '<div class="step-tips" data-tips="' + esc(ids.join(',')) + '">';
   ids.forEach((id) => {
     h += '<div class="step-tip" data-tip="' + esc(id) + '">' + tipIconSVG(iconFor[id] || 'tight') + '<span>' + esc(t('asm.s235.tip.' + id)) + '</span></div>';
@@ -811,7 +853,6 @@ function projector(parts, VW) {
   const T = (pt) => [pt[0] * scale + ox, pt[1] * scale + oy];
   return { T, VW, VH, scale, ox, oy, minx, miny, maxx, maxy };
 }
-function r1(v) { return Math.round(v * 10) / 10; }
 
 // ---- nakładki SVG na krok (strzałki, łuki obrotu, zoom, linie wyrównania) ----
 function arrowHead(tip, from, size) {
@@ -895,6 +936,20 @@ export function renderIkeaStepSVG(step, opts) {
     return g;
   }
 
+  // S416: szklane skrzydła — zawias zaciskowy (bez wiercenia Ø35 w szkle)
+  function glassHingeInset() {
+    let g = '<g class="ikea-glass-hinge-inset" transform="translate(' + (VW + 12) + ',6)">';
+    g += '<rect x="0" y="0" width="150" height="96" rx="4" fill="#ffffff" stroke="#000000" stroke-width="1.2"/>';
+    g += '<rect x="12" y="8" width="124" height="70" fill="#e8f4fb" stroke="#000000" stroke-width="1.2"/>';
+    g += '<text x="74" y="30" text-anchor="middle" font-size="10" font-weight="800" fill="#000000" font-family="Arial, sans-serif">' + esc(t('asm.frontsGlassInset')) + '</text>';
+    g += '<path d="M30 58 H120" stroke="#000000" stroke-width="2"/>';
+    g += '<rect x="46" y="46" width="50" height="24" fill="none" stroke="#000000" stroke-width="1.6"/>';
+    g += '<text x="52" y="62" font-size="8" font-weight="700" fill="#000000" font-family="Arial, sans-serif">Ø35</text>';
+    g += '<path d="M44 76 L98 40" stroke="#000000" stroke-width="2.4"/>';
+    g += '</g>';
+    return g;
+  }
+
   // 1) linie przerywane wyrównania (przez środki pierwszych płyt kroku)
   const hlDrawn = drawn.filter((p) => hlSet.has(p.nr));
   const c0 = hlDrawn.length ? T(isoPoint(partCenter(hlDrawn[0]))) : [VW / 2, VH / 2];
@@ -974,7 +1029,8 @@ export function renderIkeaStepSVG(step, opts) {
   if (step && step.key === 'shelves') {
     ov += shelfInset();
   } else if (step && step.key === 'fronts') {
-    ov += hingeInset();
+    const doorRows = ((step && step.rows) || []).filter((r) => r && r.elType === 'door');
+    if (doorRows.length && doorRows.every((r) => r.hingeType === 'glass')) ov += glassHingeInset(); else ov += hingeInset(); // S416: szkło → zacisk, bez Ø35
   } else {
     ov += '<g class="ikea-rot" transform="translate(' + r1(rx) + ',' + ry + ')">'
       + '<path d="M0 -18 A18 18 0 1 1 -15.6 9" fill="none" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/>'
@@ -1001,6 +1057,8 @@ export function ikeaStepCardHTML(step, num, opts) {
   return '<div class="card step-card ikea-step" data-step="' + (o.index != null ? o.index : '') + '" data-key="' + esc((step && step.key) || '') + '">'
     + '<div class="ikea-step-head"><span class="step-no ikea-step-no">' + esc(num) + '</span><span class="step-title">' + esc(shortStepTitle(step)) + '</span></div>'
     + (svg ? '<div class="ikea-fig">' + svg + '</div>' : '')
+    + ((step && step.metalFrame && step.text) ? '<div class="step-text">' + esc(step.text) + '</div>' : '')
+    + ((step && step.extraHTML) ? '<div class="step-extra">' + step.extraHTML + '</div>' : '')
     + stepTipsHTML(step)
     + '</div>';
 }

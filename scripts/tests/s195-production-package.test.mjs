@@ -15,6 +15,7 @@ import * as measurement from '../../public/js/measurement.js';
 import * as versioning from '../../public/js/versioning.js';
 import * as i18n from '../../public/js/i18n.js';
 import { resetStore } from './helpers.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -277,7 +278,7 @@ test('S195: link read-only — kompaktowy kod, parse i limit długości', async 
 
 test('S195: integracja UI — przyciski, baner read-only, brak edycji w BOM', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
+  const app = readAppSrc();
   assert.ok(html.includes('id="btn-bom-labels2"'), 'brak przycisku Etykiety w akcjach BOM');
   assert.ok(html.includes('id="btn-package-menu"') && html.includes('id="btn-bom-package"') && html.includes('id="prod-package"'));
   assert.ok(html.includes('id="btn-measure-menu"') && html.includes('id="overlay-measure"') && html.includes('id="meas-print"'));

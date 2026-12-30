@@ -4,6 +4,7 @@
 // Wymaga: npm i -D puppeteer-core
 // Użycie:  node scripts/render-room-icons.mjs
 // Filtr:   ROOM_ICONS=salon,kuchnia node scripts/render-room-icons.mjs
+// Kadry:   ROOM_ICON_SHOTS=detail,wide node scripts/render-room-icons.mjs — dodatkowo <slug>-detail.png / <slug>-wide.png (biblioteka kadrów S476)
 // Przeglądarka: BROWSER_PATH albo EDGE_PATH (domyślnie Chrome/Edge w standardowej lokalizacji).
 
 import { launch } from 'puppeteer-core';
@@ -51,9 +52,12 @@ const allSlugs = m ? Array.from(m[1].matchAll(/:\s*'([^']+)'/g)).map((x) => x[1]
 if (!allSlugs.length) allSlugs.push('nowe', 'salon', 'sypialnia', 'biuro', 'przedpokoj', 'lazienka', 'garaz', 'poddasze', 'poddasze-szafa', 'kuchnia', 'pralnia', 'nastolatek', 'salon2');
 if (!allSlugs.includes('mieszkanie')) allSlugs.push('mieszkanie'); // kafelek "Mieszkanie w bloku" (poza ROOM_IMAGES)
 // S241b: kafelki przykładów kuchni (poza ROOM_IMAGES) — osobne miniatury w ?room-icon=<slug>.
-for (const s of ['kuchnia-u', 'kuchnia-szawlowa']) if (!allSlugs.includes(s)) allSlugs.push(s);
+for (const s of ['kuchnia-szawlowa', 'kuchnia-wow', 'kuchnia-ref-01', 'kuchnia-ref-02', 'kuchnia-ref-03', 'kuchnia-ref-04', 'kuchnia-ref-05', 'kuchnia-ref-06', 'kuchnia-ref-07', 'kuchnia-ref-08', 'kuchnia-ref-09', 'kuchnia-ref-10']) if (!allSlugs.includes(s)) allSlugs.push(s);
 const filter = (process.env.ROOM_ICONS || '').split(',').map((s) => s.trim()).filter(Boolean);
 const slugs = filter.length ? allSlugs.filter((s) => filter.includes(s)) : allSlugs;
+// S476: kadry z biblioteki scen (public/js/shot-library.js) — domyślnie tylko kadr podstawowy (hero), bez zmiany istniejących ikon.
+const shotKinds = (process.env.ROOM_ICON_SHOTS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const jobs = slugs.flatMap((slug) => (shotKinds.length ? [''].concat(shotKinds) : ['']).map((shot) => ({ slug, shot })));
 
 await mkdir(OUT, { recursive: true });
 const browser = await launch({
@@ -64,7 +68,7 @@ const browser = await launch({
 });
 let failed = false;
 try {
-  for (const slug of slugs) {
+  for (const { slug, shot } of jobs) {
     // Świeża karta na każdy przykład - zwalnia pamięć WebGL po ciężkich scenach.
     const page = await browser.newPage();
     const errors = [];
@@ -74,7 +78,7 @@ try {
     try {
       await page.setViewport({ width: WIDTH, height: HEIGHT, deviceScaleFactor: 1 });
       const navTimeout = Math.max(30000, Number(process.env.ROOM_ICON_NAV_TIMEOUT || 0) || 240000);
-      await page.goto('http://127.0.0.1:' + port + '/?room-icon=' + encodeURIComponent(slug), { waitUntil: 'domcontentloaded', timeout: navTimeout });
+      await page.goto('http://127.0.0.1:' + port + '/?room-icon=' + encodeURIComponent(slug) + (shot ? '&shot=' + encodeURIComponent(shot) : ''), { waitUntil: 'domcontentloaded', timeout: navTimeout });
       // Polling z Node (evaluate) — przy ciężkich scenach i wolnym rAF in-page waitForFunction potrafi nie zdążyć.
       let iconReady = false;
       const readyTimeout = Math.max(60000, Number(process.env.ROOM_ICON_TIMEOUT || 0) || 240000);
@@ -95,8 +99,9 @@ try {
       await new Promise((r) => setTimeout(r, 300));
       const canvas = await page.$('#canvas');
       if (!canvas) { console.error('brak #canvas dla ' + slug); failed = true; continue; }
-      await canvas.screenshot({ path: path.join(OUT, slug + '.png') });
-      console.log('ok', slug, errors.length ? '(błędy: ' + errors.slice(0, 2).join(' | ') + ')' : '');
+      const shotLabel = slug + (shot ? ':' + shot : '');
+      await canvas.screenshot({ path: path.join(OUT, slug + (shot ? '-' + shot : '') + '.png') });
+      console.log('ok', shotLabel, errors.length ? '(błędy: ' + errors.slice(0, 2).join(' | ') + ')' : '');
     } catch (e) {
       console.error('FAIL ' + slug + ': ' + (e && e.message));
       failed = true;

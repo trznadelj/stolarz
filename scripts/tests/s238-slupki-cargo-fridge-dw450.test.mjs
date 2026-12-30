@@ -115,8 +115,10 @@ test("S238b: układ i elewacja 2D — zmywarka 450 i lodówka podblatowa pod bla
   // blat przechodzi nad zmywarką 450 i lodówką podblatową (jak nad szafką base)
   assert.equal(lay.counterRuns.length, 1);
   assert.equal(lay.counterRuns[0].x0, 0); assert.equal(lay.counterRuns[0].x1, 1050);
-  // cokół nie przechodzi przez zmywarkę ani lodówkę podblatową (własne kratki)
-  assert.equal(lay.plinthRuns.length, 0);
+  // S582 (K-08): cokół pod wysokimi szafkami (spiżarka/słupki/cargo), ale nie pod zmywarką ani lodówką podblatową
+  assert.equal(lay.plinthRuns.length, 1, 'cokół od końca strefy undercounter do końca ciągu');
+  assert.equal(lay.plinthRuns[0].x0, 1050);
+  assert.equal(lay.plinthRuns[0].x1, 3600);
   // wysokie (spiżarka, słupek 450/2200/kombi, cargo wysokie) — tall
   for (const id of ["k-sp", "k-to450", "k-to2200", "k-combi", "k-tc"]) assert.equal(b(id).tall, true, id + " tall");
   assert.equal(b("k-to2200").height, 2200); assert.equal(b("k-to2200").bodyTop, 2200);

@@ -8,6 +8,7 @@
 import { t } from './i18n.js';
 import { HOLE_TYPE_COLORS, holeTypeMonoColor } from './drilling.js';
 import { escXml } from './format.js';
+import { r1 } from './util.js';
 
 const C30 = Math.cos(Math.PI / 6);
 const S30 = Math.sin(Math.PI / 6);
@@ -20,7 +21,6 @@ function norm3(v) {
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
-function r1(v) { return Math.round(v * 10) / 10; }
 
 // ---- obroty: Euler 'XYZ' jak w Three.js (R = Rx·Ry·Rz) ----
 export function rotMatrix(rx, ry, rz) {
@@ -46,6 +46,29 @@ export function isoPoint(v) { return [(v[0] - v[2]) * C30, (v[0] + v[2]) * S30 -
 // ---- części z geometrią ----
 // Wiersze BOM mają transform (środek elementu), w, h, t. Części skrzyń szuflad dzielą transform
 // szuflady — odtwarzamy ich realne położenie lokalne (front na +Z, skrzynia za frontem) tak jak w scenie 3D.
+// S672/S725: stelaż metalowy na rysunku — pierścień (2 belki długie + 2 krótkie na styk) + 4 nogi pod ramą (łączenia T);
+// nazwy z długościami cięć (Belka długa 1504, Belka krótka 674, Noga 672); nie lita płyta stelaża.
+function metalFrameDiagramParts(r) {
+  const tr = r.transform || {};
+  const mf = r.metal || {};
+  const W = Number(mf.width) || Number(r.w) || 1600, H = Number(mf.height) || Number(r.h) || 750, D = Number(mf.depth) || Number(r.depth) || 850;
+  const s = Number(mf.size) || Number(r.t) || 40;
+  const topT = Number(mf.topThickness) || 38;
+  const frameH = Number(mf.frameHeight) || (H - topT);
+  const inset = Number(mf.inset) || Math.max(40, Math.min(80, Math.round(s * 1.2)));
+  const railLong = Number(mf.railLong) || Math.max(100, W - 2 * inset);
+  const railShort = Number(mf.railShort) || Math.max(100, D - 2 * inset - 2 * s);
+  const legLen = Number(mf.legLen) || Math.max(100, frameH - s);
+  const hx = W / 2 - inset - s / 2, hz = D / 2 - inset - s / 2;
+  const base = { nr: r.nr, kind: r.kind || '', furniture: r.furniture || '', elType: 'metalFrame', part: 'metal', elId: r.elId || '', cx: Number(tr.x) || 0, cy: Number(tr.y) || 0, cz: Number(tr.z) || 0, rx: 0, ry: 0, rz: 0, ox: 0, oy: 0, oz: 0, w: s, h: s, t: s, holes: [], holeAxes: false };
+  const out = [];
+  const push = (name, dx, dy, dz, x, y, z) => out.push(Object.assign({}, base, { name, dx, dy, dz, w: dx, h: dy, t: dz, cx: base.cx + x, cy: base.cy + y, cz: base.cz + z }));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) push('Noga ' + legLen, s, legLen, s, sx * hx, legLen / 2, sz * hz);
+  for (const sz of [-1, 1]) push('Belka długa ' + railLong, railLong, s, s, 0, frameH - s / 2, sz * hz);
+  for (const sx of [-1, 1]) push('Belka krótka ' + railShort, s, s, railShort, sx * hx, frameH - s / 2, 0);
+  return out;
+}
+
 export function buildDiagramParts(rows) {
   const list = (rows || []).filter((r) => r && r.transform && Number(r.w) > 0 && Number(r.h) > 0);
   const drawers = {};
@@ -58,7 +81,10 @@ export function buildDiagramParts(rows) {
     else if (r.part === 'dno') d.bottom = r;
     if (!d.runnerLength && r.runnerLength) d.runnerLength = Number(r.runnerLength);
   });
-  return list.map((r) => {
+  const outParts = [];
+  list.forEach((r) => {
+    if (r.mechanism === 'metal-frame' && r.metal) { metalFrameDiagramParts(r).forEach((p) => outParts.push(p)); return; }
+    if (r.mechanism === 'metal-frame-cut') return; // S725: wiersze listy cięć — rama rysowana raz z planu
     const w = Number(r.w), h = Number(r.h), tk = Number(r.t) || 18;
     const tr = r.transform || {};
     let dx = w, dy = h, dz = tk, ox = 0, oy = 0, oz = 0;
@@ -89,7 +115,7 @@ export function buildDiagramParts(rows) {
         holeAxes = false;
       }
     }
-    return {
+    outParts.push({
       nr: r.nr, name: r.name || '', kind: r.kind || '', furniture: r.furniture || '',
       elType: r.elType || '', part: r.part || '', elId: r.elId || '',
       cx: Number(tr.x) || 0, cy: Number(tr.y) || 0, cz: Number(tr.z) || 0,
@@ -98,8 +124,9 @@ export function buildDiagramParts(rows) {
       w, h, t: tk,
       holes: Array.isArray(r.holes) ? r.holes : [],
       holeAxes
-    };
+    });
   });
+  return outParts;
 }
 
 // Środek części w układzie świata (z uwzględnieniem przesunięcia lokalnego, np. skrzyni szuflady).

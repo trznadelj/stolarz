@@ -6,12 +6,14 @@ import { slidingSystemById } from './sliding-systems.js';
 import { drawerSystemFor, runnerLengthOf, isStandardRunnerLength, normalizeRunnerLength } from './drawer-systems.js';
 import { hingeCountForDoor } from './hinge.js';
 import { runStandardsCheck } from './standards.js';
-import { isConnType, connectorSpec } from './connectors.js';
-import { eccentricCamLayout } from './drilling.js';
+import { isConnType, connectorSpec, throughLabel } from './connectors.js';
+import { eccentricCamLayout, isShelfPanel } from './drilling.js';
 import { windowDims } from './window-types.js';
 import { SILL_THICK, SILL_PROTRUSION } from './window-sill.js';
 import { wallHangOpeningConflicts } from './decorations.js';
 import { doorSwingLimit, doorSwingObstacles } from './door-swing.js';
+import { drillAudit, drillAuditSummary } from './drill-audit.js';
+import { bandRangeFor } from './element-catalog.js';
 export { doorSwingLimit };
 
 // S234b/S241: ten sam wyjątek co scene.collisionPairExempt — blat (monolit L/U i zwykłe płyty blatów)
@@ -420,6 +422,91 @@ export function planReachability(input) {
   return out;
 }
 
+// S628: gniazdka/przełączniki nachodzące na meble (pary socket × mebel).
+export function socketFurnitureClashes(elecBoxes, furniBoxes) {
+  const out = [];
+  (elecBoxes || []).forEach(({ el, b }) => {
+    if (!el || !b) return;
+    (furniBoxes || []).forEach(({ el: fe, b: fb }) => {
+      if (!fe || !fb || fe === el) return;
+      const ox = Math.min(b.max.x, fb.max.x) - Math.max(b.min.x, fb.min.x);
+      const oy = Math.min(b.max.y, fb.max.y) - Math.max(b.min.y, fb.min.y);
+      const oz = Math.min(b.max.z, fb.max.z) - Math.max(b.min.z, fb.min.z);
+      if (ox > 4 && oy > 4 && oz > 4) out.push({ socket: el, furniture: fe, ox, oy, oz });
+    });
+  });
+  return out;
+}
+
+// S628: kafelki / pas płytek na ścianach bez zabudowy (lub poza zakresem zabudowy na ścianie).
+export function tilesOutsideCabinets(band, room, furniBoxes) {
+  const rng = bandRangeFor(band, room && room.height);
+  if (!rng || !room || !(Number(room.width) > 0) || !(Number(room.depth) > 0)) return [];
+  const rw = Number(room.width), rd = Number(room.depth);
+  const walls = (Array.isArray(band.walls) && band.walls.length) ? band.walls.filter((w) => ['back', 'front', 'left', 'right'].indexOf(w) >= 0) : ['back', 'front', 'left', 'right'];
+  const spans = (band.spans && typeof band.spans === 'object') ? band.spans : {};
+  const out = [];
+  walls.forEach((wall) => {
+    const len = (wall === 'back' || wall === 'front') ? rw : rd;
+    let r0 = -len / 2, r1 = len / 2;
+    const sp = spans[wall];
+    if (Array.isArray(sp) && sp.length >= 2 && Number.isFinite(Number(sp[0])) && Number.isFinite(Number(sp[1]))) {
+      r0 = Math.min(Number(sp[0]), Number(sp[1]));
+      r1 = Math.max(Number(sp[0]), Number(sp[1]));
+    }
+    let covered = false;
+    (furniBoxes || []).forEach(({ el, b }) => {
+      if (covered || !b || !el) return;
+      if (el.light) return;
+      if (el.type === 'door' && !el.groupId) return; // drzwi pomieszczenia to otwór, nie zabudowa
+      let near = false, u0 = 0, u1 = 0;
+      if (wall === 'back') { near = b.min.z <= -rd / 2 + 130; u0 = b.min.x; u1 = b.max.x; }
+      else if (wall === 'front') { near = b.max.z >= rd / 2 - 130; u0 = b.min.x; u1 = b.max.x; }
+      else if (wall === 'left') { near = b.min.x <= -rw / 2 + 130; u0 = b.min.z; u1 = b.max.z; }
+      else { near = b.max.x >= rw / 2 - 130; u0 = b.min.z; u1 = b.max.z; }
+      if (!near) return;
+      if (b.max.y <= rng.bottom + 20 || b.min.y >= rng.top - 20) return;
+      if (Math.min(u1, r1) - Math.max(u0, r0) > 60) covered = true;
+    });
+    if (!covered) out.push({ wall, r0, r1, range: rng });
+  });
+  return out;
+}
+
+// S628: dekoracje stojące na blacie — kolizje między sobą i ze zlewem/płytą.
+export function decorCounterClashes(decorBoxes, counterBoxes, applianceBoxes) {
+  const out = [];
+  const onCounter = [];
+  (decorBoxes || []).forEach(({ el, b }) => {
+    if (!el || !b) return;
+    if (el.appliance === 'sink' || el.appliance === 'cooktop' || el.appliance === 'hob') return;
+    const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+    const hit = (counterBoxes || []).find((k) => k && k.b && cx >= k.b.min.x - 5 && cx <= k.b.max.x + 5 && cz >= k.b.min.z - 5 && cz <= k.b.max.z + 5 && Math.abs(b.min.y - k.b.max.y) <= 45);
+    if (hit) onCounter.push({ el, b, counter: hit.el });
+  });
+  for (let i = 0; i < onCounter.length; i++) {
+    for (let j = i + 1; j < onCounter.length; j++) {
+      const a = onCounter[i], c = onCounter[j];
+      if (a.counter !== c.counter) continue;
+      const ox = Math.min(a.b.max.x, c.b.max.x) - Math.max(a.b.min.x, c.b.min.x);
+      const oz = Math.min(a.b.max.z, c.b.max.z) - Math.max(a.b.min.z, c.b.min.z);
+      const oy = Math.min(a.b.max.y, c.b.max.y) - Math.max(a.b.min.y, c.b.min.y);
+      if (ox > 15 && oz > 15 && oy > 8) out.push({ kind: 'decor', a: a.el, b: c.el });
+    }
+  }
+  (applianceBoxes || []).forEach(({ el: h, b: hb }) => {
+    if (!h || !hb) return;
+    onCounter.forEach(({ el, b }) => {
+      if (h === el) return;
+      const ox = Math.min(b.max.x, hb.max.x) - Math.max(b.min.x, hb.min.x);
+      const oz = Math.min(b.max.z, hb.max.z) - Math.max(b.min.z, hb.min.z);
+      const oy = Math.min(b.max.y, hb.max.y) - Math.max(b.min.y, hb.min.y);
+      if (ox > 15 && oz > 15 && oy > 8) out.push({ kind: 'appliance', a: el, b: h });
+    });
+  });
+  return out;
+}
+
 export function runDRC() {
   const issues = [];
   const solidTypes = ['panel', 'door', 'drawer', 'frame'];
@@ -427,6 +514,75 @@ export function runDRC() {
   const eps = 1;
 
   const boxes = solids.map((e) => ({ el: e, b: box(e.id) })).filter((x) => x.b);
+
+  // S673: łącznik (konfirmat) musi realnie łączyć płyty — łeb w licu jednej płyty, czubek w krawędzi drugiej.
+  {
+    const boards = store.state.elements.filter((e) => ['panel', 'door', 'drawer', 'frame'].indexOf(e.type) >= 0 && !e.light && !e.softPanel && !e.decorFurniture);
+    const inBoard = (pt, el, tol) => {
+      const tr = el.transform || {};
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(tr.x || 0, tr.y || 0, tr.z || 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(tr.rx || 0, tr.ry || 0, tr.rz || 0, 'XYZ')), new THREE.Vector3(1, 1, 1)).invert();
+      const p = pt.clone().applyMatrix4(m);
+      const hw = (Number(el.width) || 0) / 2, hh = (Number(el.height) || 0) / 2;
+      const th = (Number(el.thickness != null ? el.thickness : (el.frontThickness || el.depth || 18))) / 2;
+      return Math.abs(p.x) <= hw + tol && Math.abs(p.y) <= hh + tol && Math.abs(p.z) <= th + tol;
+    };
+    store.state.elements.forEach((el) => {
+      if (el.type !== 'confirmat' || !el.transform) return;
+      const tr = el.transform;
+      const origin = new THREE.Vector3(tr.x || 0, tr.y || 0, tr.z || 0);
+      const axis = new THREE.Vector3(0, 0, 1).applyEuler(new THREE.Euler(tr.rx || 0, tr.ry || 0, tr.rz || 0, 'XYZ'));
+      const head = origin.clone().addScaledVector(axis, 19.4);
+      const tip = origin.clone().addScaledVector(axis, -30.6);
+      // S673: łącznik musi przechodzić przez co najmniej 2 różne płyty (próbkowanie osi na całej długości — działa też
+      // dla płyt przyległych twarzą w twarz, gdzie 50 mm łącznik wystaje poza 2×18 mm).
+      const hit = new Set();
+      for (let s = 0; s <= 40 && hit.size < 2; s++) {
+        const pt = head.clone().lerp(tip, s / 40);
+        for (const b of boards) { if (!hit.has(b.id) && inBoard(pt, b, 3)) hit.add(b.id); }
+      }
+      if (hit.size < 2) {
+        // S673: ostrzeżenie (nie blokuje); wiercenie/BOM i tak pokazują łącznik — łatwo poprawić w edytorze.
+        issues.push({ kind: 'warning', elId: el.id, text: t('drc.connFloating') + ': ' + (el.name || 'confirmat') + ' (' + Math.round(tr.x || 0) + ', ' + Math.round(tr.y || 0) + ', ' + Math.round(tr.z || 0) + ')' });
+      }
+    });
+  }
+
+  // S673: płyty nie mogą się przenikać (OBB/SAT; próg 3 mm; pomija poly, noCollide i wyjątki blat/kuchnia).
+  {
+    const obbOf = (el) => {
+      const tr = el.transform || {};
+      const e = new THREE.Euler(tr.rx || 0, tr.ry || 0, tr.rz || 0, 'XYZ');
+      const m = new THREE.Matrix4().makeRotationFromEuler(e);
+      const ax = [new THREE.Vector3().setFromMatrixColumn(m, 0), new THREE.Vector3().setFromMatrixColumn(m, 1), new THREE.Vector3().setFromMatrixColumn(m, 2)];
+      return { el, c: new THREE.Vector3(tr.x || 0, tr.y || 0, tr.z || 0), ax, h: [(Number(el.width) || 0) / 2, (Number(el.height) || 0) / 2, (Number(el.thickness != null ? el.thickness : (el.frontThickness || 18))) / 2] };
+    };
+    const pen = (A, B, tol) => {
+      const d = B.c.clone().sub(A.c);
+      const axes = A.ax.concat(B.ax);
+      for (const a of A.ax) for (const b of B.ax) { const c = new THREE.Vector3().crossVectors(a, b); if (c.lengthSq() > 1e-6) axes.push(c.normalize()); }
+      let minPen = Infinity;
+      for (const ax of axes) {
+        let ra = 0, rb = 0;
+        for (let i = 0; i < 3; i++) { ra += Math.abs(ax.dot(A.ax[i])) * A.h[i]; rb += Math.abs(ax.dot(B.ax[i])) * B.h[i]; }
+        const dist = Math.abs(ax.dot(d));
+        const p = ra + rb - dist;
+        if (p <= tol) return 0;
+        if (p < minPen) minPen = p;
+      }
+      return minPen;
+    };
+    const boards = store.state.elements.filter((e) => (e.type === 'panel' || e.type === 'door') && !e.light && !e.softPanel && !e.decorFurniture && !e.noCollide && !e.poly);
+    const obbs = boards.map(obbOf);
+    for (let i = 0; i < obbs.length; i++) for (let j = i + 1; j < obbs.length; j++) {
+      const A = obbs[i], B = obbs[j];
+      if (overlapExempt(A.el, B.el)) continue;
+      if (A.el.cut || B.el.cut) continue; // S673: płyty cięte pod skos (trapez) — OBB prostokąta zawyża kolizję
+      const depth = pen(A, B, 3);
+      if (depth > 3) {
+        issues.push({ kind: 'warning', elId: A.el.id, text: t('drc.panelPenetration') + ': „' + (A.el.name || '') + '” / „' + (B.el.name || '') + '” (' + Math.round(depth) + ' mm)' });
+      }
+    }
+  }
 
   // 0) Drzwi przesuwne: limit szerokości i masy skrzydła wg systemu (Sevroll / Leroy Merlin)
   store.state.elements.forEach((el) => {
@@ -732,7 +888,11 @@ export function runDRC() {
   conns.forEach((c) => {
     const rep = connectorCheck(c);
     if (!rep.bolt) issues.push({ kind: 'warning', elId: c.id, text: t('drc.connNoHole') + ': „' + c.name + '”' });
-    if (c.type === 'through' && rep.bolt && rep.through < 2) issues.push({ kind: 'warning', elId: c.id, text: t('drc.throughOne') + ': „' + c.name + '”' });
+    if (c.type === 'through' && rep.bolt && rep.through < 2) {
+      const oneCalc = t('drc.throughOneCalc').split('{n}').join(String(rep.through));
+      const oneFix = t('drc.throughOneFix').split('{alt}').join(t('hw.confirmat'));
+      issues.push({ kind: 'warning', elId: c.id, text: t('drc.throughOne') + ': „' + c.name + '” — ' + throughLabel(c) + ' (' + oneCalc + '; ' + oneFix + ')' });
+    }
     if (c.type === 'eccentric' && !rep.cam) issues.push({ kind: 'error', elId: c.id, text: t('drc.eccNoCam') + ': „' + c.name + '”' });
     if (c.type === 'eccentric' && rep.cam && rep.camOuter) issues.push({ kind: 'error', elId: c.id, text: t('drc.eccCamOuter') + ': „' + c.name + '”' });
     if (rep.glass) issues.push({ kind: 'error', elId: c.id, text: t('drc.connGlass') + ': „' + c.name + '”' });
@@ -968,6 +1128,7 @@ export function runDRC() {
       if (g && g.assembly) return; // parametryczne zestawy są poprawne konstrukcyjnie
     }
     if (x.b.min.y <= eps + 1) return; // leży na podłodze
+    if (el.groupId && isShelfPanel(el)) return; // S338: półka w grupie korpusu (na bolcach podpółkowych w bokach) — podparta
     let supported = false;
     for (const s of boxes) {
       if (s === x) continue;
@@ -975,6 +1136,10 @@ export function runDRC() {
       const ox = Math.min(x.b.max.x, s.b.max.x) - Math.max(x.b.min.x, s.b.min.x);
       const oz = Math.min(x.b.max.z, s.b.max.z) - Math.max(x.b.min.z, s.b.min.z);
       if (topNear && ox > eps && oz > eps) { supported = true; break; }
+      // S338: płyta wciśnięta między boki (styk na krawędzi X/Z) też jest podparta — np. wierzch szafki bez pleców.
+      const oy = Math.min(x.b.max.y, s.b.max.y) - Math.max(x.b.min.y, s.b.min.y);
+      const sideTouch = (Math.abs(ox) <= 2 && oz > eps) || (Math.abs(oz) <= 2 && ox > eps);
+      if (sideTouch && oy > eps && s.b.min.y <= x.b.min.y + 2) { supported = true; break; }
     }
     if (!supported) issues.push({ kind: 'warning', elId: el.id, text: t('drc.unsupported') + ': „' + el.name + '"' });
   });
@@ -1073,7 +1238,7 @@ export function runDRC() {
         else if (o.wall === 'left') dist = b.min.x + rwE / 2;
         else dist = rwE / 2 - b.max.x;
         if (!nearPlane(dist)) return;
-        issues.push({ kind: 'warning', elId: el.id, text: t('drc.socketOnOpening') + ': „' + el.name + '” — ' + label });
+        issues.push({ kind: 'warning', code: 'socket_on_opening', elId: el.id, text: t('drc.socketOnOpening') + ': „' + el.name + '” — ' + label });
       });
     });
   }
@@ -1093,8 +1258,43 @@ export function runDRC() {
         const doorObj = { x: d.transform.x || 0, z: d.transform.z || 0, y: d.transform.y || 0, width: d.width || 0, height: d.height || 0, thickness: d.thickness || 40, ry: d.transform.ry || 0 };
         elec2.forEach(({ el, b }) => {
           if (!electricalBoxOnDoor(b, doorObj)) return;
-          issues.push({ kind: 'warning', elId: el.id, text: t('drc.socketOnDoor') + ': „' + el.name + '” — ' + t('room.door') + ' „' + d.name + '”' });
+          issues.push({ kind: 'warning', code: 'socket_on_door', elId: el.id, text: t('drc.socketOnDoor') + ': „' + el.name + '” — ' + t('room.door') + ' „' + d.name + '”' });
         });
+      });
+    }
+  }
+
+  // 5d2) S628: gniazdka/przełączniki nachodzące na meble (korpusy, drzwi, szuflady, ramy)
+  {
+    const elec3 = [];
+    store.state.elements.forEach((el) => {
+      if (el.type === 'appliance' && WALL_ELECTRIC_APPLIANCES.indexOf(el.appliance) >= 0) {
+        const b = box(el.id);
+        if (b) elec3.push({ el, b });
+      }
+    });
+    if (elec3.length && boxes.length) {
+      const hitsBy = new Map();
+      socketFurnitureClashes(elec3, boxes).forEach(({ socket, furniture: fe }) => {
+        const g = fe.groupId ? store.getGroup(fe.groupId) : null;
+        const nm = (g && g.name) || fe.name || 'mebel';
+        const names = hitsBy.get(socket.id) || [];
+        if (names.indexOf(nm) < 0) names.push(nm);
+        hitsBy.set(socket.id, names);
+      });
+      elec3.forEach(({ el }) => {
+        const names = hitsBy.get(el.id);
+        if (names && names.length) issues.push({ kind: 'warning', code: 'socket_on_furniture', elId: el.id, text: t('drc.socketOnFurniture') + ': „' + el.name + '” × „' + names.join('”, „') + '”' });
+      });
+    }
+  }
+
+  // 5g) S628: kafelki / pas płytek poza zabudową (ściana bez szafek)
+  {
+    const wb = store.wallBand;
+    if (wb && wb.enabled) {
+      tilesOutsideCabinets(wb, store.room, boxes).forEach((it) => {
+        issues.push({ kind: 'warning', code: 'tiles_outside_cabinets', text: t('drc.tilesOutside') + ' — ' + t('drc.wall.' + it.wall) });
       });
     }
   }
@@ -1289,6 +1489,21 @@ export function runDRC() {
     }
   }
 
+  // 11b2) S628: dekoracje na blacie — kolizje między sobą i ze zlewem/płytą
+  {
+    const decorAll = store.state.elements.filter((e) => isDecorationElement(e) && !e.noCollide)
+      .map((e) => ({ el: e, b: box(e.id) })).filter((x) => x.b);
+    const counters = boxes.filter((x) => x.el && x.el.type === 'panel' && !x.el.light && (x.el.isCountertop || /^(blat|countertop)/i.test(String(x.el.name || ''))));
+    if (decorAll.length && counters.length) {
+      const hobs = store.state.elements.filter((e) => e && e.type === 'appliance' && ['sink', 'cooktop', 'hob'].indexOf(e.appliance) >= 0)
+        .map((e) => ({ el: e, b: box(e.id) })).filter((x) => x.b);
+      decorCounterClashes(decorAll, counters, hobs).forEach((hit) => {
+        if (hit.kind === 'decor') issues.push({ kind: 'warning', code: 'decor_counter_overlap', elId: hit.a.id, text: t('drc.decorCounterOverlap') + ': „' + hit.a.name + '” × „' + hit.b.name + '”' });
+        else issues.push({ kind: 'error', code: 'decor_on_sink_hob', elId: hit.a.id, text: t('drc.decorOnSinkHob') + ': „' + hit.a.name + '” × „' + (hit.b.name || hit.b.appliance) + '”' });
+      });
+    }
+  }
+
   // 11c) S306: Otwieranie drzwi szafek — skrzydło musi dać się otworzyć co najmniej do 80°.
   // Ta sama geometria i margines co w scene.maxOpenAngleFor (ruch skrzydła w planie, kolizja z meblem/ścianą/blatem).
   {
@@ -1445,6 +1660,12 @@ export function runDRC() {
     });
   } catch (e) {}
 
+  // 17) S467: audyt wierceń — pominięte kołki mimośrodu, przycięte przelotowe 60/70 mm, otwory za blisko krawędzi.
+  try {
+    const da = drillAudit(store.state.elements || []);
+    (da.issues || []).forEach((i) => issues.push(i));
+  } catch (e) {}
+
   return issues;
 }
 
@@ -1491,8 +1712,11 @@ export function autoFix() {
 
 export function drcHTML() {
   const issues = runDRC();
-  if (!issues.length) return '<div class="drc-ok">✔ ' + t('drc.ok') + '</div>';
-  return issues
+  // S467: licznik audytu wierceń w panelu Kontroli projektu (otwory + ostrzeżenia: kołki / przelotowe / krawędź).
+  let auditLine = '';
+  try { auditLine = '<div class="drc-audit" id="drc-audit-count" style="margin:0 0 8px;opacity:.85">🔎 ' + store.escapeHtml(drillAuditSummary(drillAudit(store.state.elements || []))) + '</div>'; } catch (e) {}
+  if (!issues.length) return auditLine + '<div class="drc-ok">✔ ' + t('drc.ok') + '</div>';
+  return auditLine + issues
     .map((i) => {
       const ref = i.elId ? (' data-el="' + i.elId + '"') : (i.groupId ? (' data-group="' + i.groupId + '"') : '');
       const cls = 'drc-' + i.kind + (ref ? ' drc-clickable' : '');

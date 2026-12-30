@@ -8,7 +8,7 @@ export const SLOW_FRAME_MS = 45;   // sredni czas klatki powyzej ~45 ms => slabe
 export const FAST_FRAME_MS = 30;
 export const MEASURE_FRAMES = 48;  // krotki pomiar pierwszych ~48 klatek
 
-const VALID_MODES = ['normal', 'fast', 'hdri', 'photo', 'ray-fast', 'ray-fast-denoise', 'ray-smooth', 'ray-smooth-denoise', 'ray-best', 'ray-best-denoise'];
+const VALID_MODES = ['normal', 'fast', 'photo', 'ray-fast', 'ray-fast-denoise', 'ray-smooth', 'ray-smooth-denoise', 'ray-best', 'ray-best-denoise'];
 
 const SOFTWARE_GPU_RE = /(swiftshader|llvmpipe|softpipe|software|microsoft basic render|basic render driver|mesa offscreen)/i;
 const WEAK_GPU_RE = /(mali|adreno|powervr|apple gpu|videocore|tegra)/i;
@@ -71,6 +71,11 @@ export function detectPerfProfile(info) {
     weak = score >= 2;
   }
 
+  // S540: telefon = domyślnie tryb Szybki, chyba że GPU to jawnie mocny desktop (RTX/Radeon/Apple M).
+  // Wcześniej mocny telefon (8 rdzeni/8 GB, GPU "Unknown"/WebGL masked) wypadał w Normalnym i ciężkie sceny ledwo działały.
+  if (mobile && gpu !== 'strong') {
+    if (!weak) { weak = true; reasons.push('mobile-fast'); }
+  }
   return {
     tier: weak ? 'fast' : 'normal',
     weak,
@@ -143,4 +148,36 @@ export function collectDeviceInfo(win) {
     userAgent: nav.userAgent || '',
     gpuRenderer: readGpuRenderer(w.document)
   };
+}
+
+// S573: czy pokazywac opcje ray tracingu w menu (Android / brak WebGL2 / slaby GPU -> ukryte, bez alertu).
+// info: { android?, userAgent?, webgl2?, gpuRenderer? }.
+export function raytraceMenuAvailable(info) {
+  const o = info || {};
+  const ua = String(o.userAgent || '');
+  const android = o.android != null ? !!o.android : /Android/i.test(ua);
+  if (android) return false;
+  if (o.webgl2 === false) return false;
+  const gpu = classifyGpu(o.gpuRenderer);
+  if (gpu === 'weak') return false;
+  return true;
+}
+
+// S573: ukrywa/disabled pozycje ray-* i podmenu Raytracing w #render-menu (gdy brak wsparcia).
+export function applyRaytraceMenuVisibility(doc, ok) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  if (!d || typeof d.getElementById !== 'function') return false;
+  const on = !!ok;
+  const item = d.getElementById('render-ray-item');
+  const sub = d.getElementById('render-ray-sub');
+  [item, sub].forEach((el) => { if (el && el.classList) el.classList.toggle('hidden', !on); });
+  if (typeof d.querySelectorAll === 'function') {
+    d.querySelectorAll('#render-menu button[data-render^="ray"]').forEach((b) => {
+      b.disabled = !on;
+      if (b.style) b.style.opacity = on ? '' : '0.45';
+      if (b.classList) b.classList.toggle('hidden', !on);
+    });
+  }
+  if (item && item.setAttribute) item.setAttribute('aria-hidden', on ? 'false' : 'true');
+  return on;
 }

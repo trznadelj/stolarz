@@ -33,7 +33,7 @@ test('S266: tor B&W kwadrantu = RenderTarget -> OutputPass -> BwShader na ekran 
   const start = SCENE.indexOf('function ensureQuadBwTargets');
   const end = SCENE.indexOf('function renderQuad()');
   const helpers = SCENE.slice(start, end);
-  assert.match(helpers, /new THREE\.WebGLRenderTarget\(pw, ph, \{ type: THREE\.HalfFloatType, samples: 4 \}\)/, 'cel sceny w rozmiarze kwadrantu');
+  assert.match(helpers, /new THREE\.WebGLRenderTarget\(pw, ph, \{ type: THREE\.HalfFloatType, samples: 4(?:, stencilBuffer: true)? \}\)/, 'cel sceny w rozmiarze kwadrantu (S422: + stencilBuffer dla portali otoczenia)');
   assert.match(helpers, /quadBwOutputPass = new OutputPass\(\);/, 'OutputPass — tone mapping i sRGB jak w widoku pojedynczym');
   assert.match(helpers, /quadBwPass = new ShaderPass\(BwShader\);/, 'ShaderedPass z BwShader dla kwadrantu');
   assert.match(helpers, /quadBwPass\.uniforms\.texelSize\.value\.set\(1 \/ pw, 1 \/ ph\)/, 'texelSize per kwadrant');

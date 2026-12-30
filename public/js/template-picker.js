@@ -1,15 +1,11 @@
 // S227: Ulubione i ostatnio używane szablony w wyborze mebli („Dodaj” → Szablony).
 // Zapis per urządzenie w localStorage; brak zależności od DOM (łatwe testy).
+import { getStorage, readJson, writeJson } from './storage.js';
+
 export const FAVORITES_KEY = 'stolarz_tpl_favorites';
 export const RECENTS_KEY = 'stolarz_tpl_recents';
 export const RECENTS_MAX = 8;
 export const FAVORITES_MAX = 40;
-
-function activeStorage(storage) {
-  if (storage) return storage;
-  try { if (typeof localStorage !== 'undefined' && localStorage) return localStorage; } catch (e) {}
-  return null;
-}
 
 function cleanList(list) {
   if (!Array.isArray(list)) return [];
@@ -23,17 +19,11 @@ function cleanList(list) {
 }
 
 function readList(key, storage) {
-  const s = activeStorage(storage);
-  if (!s) return [];
-  try {
-    return cleanList(JSON.parse(s.getItem(key) || '[]'));
-  } catch (e) { return []; }
+  return cleanList(readJson(key, [], storage));
 }
 
 function writeList(key, list, storage) {
-  const s = activeStorage(storage);
-  if (!s) return list;
-  try { s.setItem(key, JSON.stringify(list)); } catch (e) {}
+  writeJson(key, list, storage);
   return list;
 }
 

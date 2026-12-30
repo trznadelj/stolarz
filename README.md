@@ -8,9 +8,9 @@
 
 **[Otwórz demo online →](https://stolarz.app/)** · [Dokumentacja](#dokumentacja) · [GitHub](https://github.com/trznadelj/stolarz)
 
-<a href="docs/renders/kuchnia-render-20261220.png"><img src="docs/renders/kuchnia-render-20261220.png" alt="Render kuchni w Stolarzu" width="820"></a>
+<a href="docs/renders/kuchnia-wow-20261227.png"><img src="docs/renders/kuchnia-wow-20261227.png" alt="Kuchnia WOW (2026) w Stolarzu" width="820"></a>
 
-*Render przykładowej kuchni w Stolarzu (kliknij, aby otworzyć pełny plik).*
+*Kuchnia WOW (2026) — przykładowa kuchnia w Stolarzu (kliknij, aby otworzyć pełny plik).*
 
 Stolarz to polska aplikacja webowa (PWA) do projektowania mebli na wymiar i aranżacji pomieszczeń: szafki, szafy (także przesuwne), komody, regały, biurka, stoły, kuchnie, łóżka. Rysujesz w 3D i rzucie 2D, a aplikacja pilnuje poprawności projektu i przygotowuje dokumenty potrzebne w warsztacie. Działa w przeglądarce bez instalacji i konta — na komputerze, telefonie, telewizorze Samsung (Tizen) oraz w VR/AR — a po zainstalowaniu jako PWA także offline.
 
@@ -67,7 +67,7 @@ W Prezentacji na TV jest też przycisk **🚶 Chodź / ■ Stop** (tryb chodzeni
 
 ## Funkcje
 
-- **Modelowanie 3D i rzut 2D (CAD)** — płyty, drzwi, szuflady, ramy i dekoracje; przesuwanie z kolizjami i przyciąganiem, ołówek, metr, warstwy, cofnij/ponów, widoki perspektywa/izometria/góra/przód/bok/4 widoki, czarno-biały szkic techniczny (także w 4 widokach) oraz pełnoekranowy rzut 2D ze ścianami, oknami, drzwiami i schodami.
+- **Modelowanie 3D i rzut 2D (CAD)** — płyty, drzwi, szuflady, ramy i dekoracje; przesuwanie z kolizjami i przyciąganiem, ołówek, metr, warstwy, cofnij/ponów, widoki perspektywa/izometria/góra/przód/bok/4 widoki, czarno-biały szkic techniczny (także w 4 widokach) oraz pełnoekranowy rzut 2D ze ścianami, oknami, drzwiami i schodami. W panelu Dodaj → **Szafka z płyt** kreator z wymiarów zewnętrznych W/H/D/T buduje gotową bryłę z luźnych płyt (boki, dno, góra, półki, plecy, drzwi, cokół) z łącznikami i zawiasami, a PPM / Właściwości płyty → **Dodaj płytę przyległą** (z prawej, z lewej, nad, pod, z przodu, z tyłu) dostawia dopasowaną płytę ze stykiem i połączeniem — bez wpisywania wymiarów.
 - **Rzut 2D — okna i drzwi** — kliknięcie otworu w rzucie zaznacza go i pokazuje panel: pozycja w mm od początku ściany, szerokość, wysokość, parapet i typ okna; przeciąganie ze snapem 10 mm, linie pomocnicze wymiarów oraz drzwi wewnętrzne rysowane ze skrzydłem i łukiem otwarcia.
 - **Szczegóły mebla 🔍** — ikona przy zaznaczonym meblu, PPM → „Szczegóły mebla” lub komenda `detail`: osobne okno 3D z rozkładem (exploded), elementami łączącymi, x-ray, wymiarami, miejscami wiercenia i listą elementów.
 - **Szablony i katalogi** — szafki, szafy (w tym przesuwne i pod skosem), komody, regały, biurka, łóżka, stoły, krzesła, kuchnia i cargo; kreator korpusu, kreator szafy przesuwnej, stelaże szuflad (Leroy Merlin, Häfele, Blum, Hettich, Grass i inne), systemy przesuwne Sevroll, uchwyty, drążki i wieszaki.
@@ -96,6 +96,9 @@ npm test                   # fast: node scripts/run-tests.mjs --fast (1020+ test
 npm run test:batch         # wszystkie testy Node (three.js, rooms, serwer)
 npm run test:browser       # tylko testy z markerem // @browser (Chrome)
 npm run test:daily         # batch + smoke (headless Chrome) + e2e
+node scripts/run-tests.mjs --changed  # S466: tylko testy powiązane ze zmianami git diff main...HEAD
+node scripts/run-tests.mjs --fast --update  # S492: nadpisz goldeny (snapshoty) po świadomej zmianie
+node scripts/run-tests.mjs --batch --full   # S492: batch także z SKIP_BATCH (kruche/browser/serwer; domyślnie pomijane)
 ```
 
 Struktura katalogów i architektura: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · model danych projektu: [docs/DATA-MODEL.md](docs/DATA-MODEL.md) · zasady współpracy (szablony, dekoracje, pokoje, testy): [CONTRIBUTING.md](CONTRIBUTING.md). Nowy test to po prostu nowy plik w `scripts/tests/*.test.mjs` — auto-discovery (`scripts/run-tests.mjs`) wlicza go bez rejestracji; testy wymagające Chrome oznacz `// @browser`. Krótka ściąga skryptów (testy, ikony, CI, monitor): [scripts/README.md](scripts/README.md).
@@ -111,7 +114,24 @@ npm run test:browser       # browser: tylko pliki // @browser (Chrome)
 npm run test:daily         # daily: batch + smoke (headless Chrome) + e2e - przed squash/push do GitHuba
 ```
 
+### Hooki git (S466)
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`.githooks/pre-commit` (szybki, <2 s) sprawdza przed commitem: limity długości plików (`public/app.js` < 5400, `public/js/scene.js` < 5100 — dawny próg 5450, `public/js/templates.js` < 2400, `public/js/appliances.js` < 3150), składnię `node --check` wszystkich stagingowanych `.js`/`.mjs` oraz `public/sw.js` — commit deva ze zmianą SW jest odrzucany przez `.githooks/commit-msg`, chyba że komunikat zawiera `sw` i `bump` (np. `chore(sw): bump cache po S467`); SW bumpuje Frodo przez `gen-sw`. Wyłączenie: `SKIP_HOOKS=1 git commit ...`. `node scripts/run-tests.mjs --changed` uruchamia tylko testy powiązane ze zmianami z `git diff main...HEAD` (po importach/grafie/nazwie; fallback: pełny batch), a `--changed --list` je wypisuje.
+
 Testy mają trzy poziomy: **fast** (`npm test`, `node scripts/run-tests.mjs --fast`; obecnie 1020+ testów) to szybkie testy czystej logiki (m.in. rozkrój, wycena, BOM, NLP, plan, i18n) do częstego uruchamiania w trakcie pracy i przez podagentów; **batch** (`npm run test:batch`) uruchamia wszystkie pliki `scripts/tests/*.test.mjs` (także testy three.js, pomieszczeń i serwera) przed commitem; **daily** (`npm run test:daily`, alias `test:all`) dokłada `smoke` i e2e i służy do uruchamiania przed squash/push do GitHuba. Nowe testy (plik `scripts/tests/<nazwa>.test.mjs`) są wykrywane automatycznie przez `scripts/run-tests.mjs` — trafiają do fast, jeśli testują czystą logikę i nie wymagają three.js/przeglądarki/serwera; testy z Chrome oznacz `// @browser`, a cięższe (three.js/serwer) dopisz do `SKIP_FAST` w runnerze (idą wtedy tylko w batch). Testy oznaczone `// @browser` uruchomisz przez `npm run test:browser` (albo `node scripts/run-tests.mjs --browser`), a listę plików wypisze `node scripts/run-tests.mjs --list`. Nie przesadzaj z liczbą testów: najpierw sprawdź, czy istniejący test już nie pokrywa przypadku.
+
+#### Goldeny (`--update`) i stabilizacja CI (S492)
+
+- **Goldeny/snapshoty:** helper `scripts/tests/goldens.mjs` (`assertGolden('nazwa.json', dane)`); pliki lądują w `scripts/tests/goldens/` (albo `STOLARZ_GOLDENS_DIR`). Zwykły bieg porównuje (CRLF→LF, końcowy newline) i pokazuje pierwszą różnicę; świadome odświeżenie: **`node scripts/run-tests.mjs --update`** (alias `--update-goldens`; działa z `--fast`/`--batch`/`--changed`; ustawia `STOLARZ_UPDATE_GOLDENS=1` dla testów).
+- **Kruche testy poza batchem:** `SKIP_BATCH` w `scripts/run-tests.mjs` (`vr-frame` — headless Chrome/fake WebXR, `eval` — spawn eval-ai, `https`/`mime` — spawn serwera/portów localhost). Pliki zostają w repo; `npm run test:batch` je pomija, `node scripts/run-tests.mjs --batch --full` (lub `--browser` dla `@browser`) je włącza.
+- **Timeouty:** `run-tests.mjs` ustawia `--test-timeout` per test (`STOLARZ_TEST_CASE_TIMEOUT_MS`, domyślnie 5 min) i limit całego biegu (`STOLARZ_TEST_TIMEOUT_MS`, domyślnie 30 min; kod 124). `remote-run.mjs` ma `--timeout <s>` (`STOLARZ_CI_TIMEOUT`, domyślnie 1800 s) + timeout SSH; CI w kontenerze używa `timeout -k 15` na `npm run`.
+- **CI (serwer):** `scripts/ci-branch.sh` (kopia w repo; na serwerze `~/stolarz-ci/ci-branch.sh`) montuje npm cache `~/stolarz-ci/npm-cache` i używa `node_modules` z `~/stolarz-ci/node_modules` ponownie, gdy hash `package-lock.json` się nie zmienił (`node_modules/.ci-lock-hash`) — szybszy `npm ci`. Po biegu emituje `=== CI SUMMARY {json}` i porównuje do baseline taska (`~/stolarz-ci/baseline-<task>.json`): `fail` > baseline, spadek `tests` o >5 albo wzrost `skipped` o >3 → `=== CI BASELINE FAIL` (kod 3 / remote-run czerwony). Nowy baseline: `node scripts/remote-run.mjs test --update-baseline` (dla `ci`/`test` baseline aktualizuje się sam).
+- `remote-run.mjs` pokazuje na końcu `summary` i `baseline` (zamiast tylko tail) i zwraca nie-zero przy `BASELINE FAIL`.
+- **Baseline — kiedy `--update-baseline`:** baseline jest per task (`test`, `test:batch`) w `~/stolarz-ci/baseline-<task>.json` na serwerze; zwykły bieg porównuje `fail` (nie może wzrosnąć), `tests` (spadek >5 = FAIL) i `skipped` (wzrost >3 = FAIL). Aktualizuj baseline **świadomie**, po zmianie liczby/zbioru testów (np. dodanie/usunięcie całego pakietu testów, zmiana `SKIP_BATCH`/`SKIP_FAST`, nowy suite na main) albo po zaakceptowaniu znanych failów — komendą `node scripts/remote-run.mjs test:batch --update-baseline` (dla `test` na ref `ci` baseline aktualizuje się sam). Nie używaj `--update-baseline` do ukrywania nowych błędów — najpierw napraw testy. Po aktualizacji kolejny bieg powinien pokazać `=== CI BASELINE ok`; jeśli chcesz podnieść baseline po dodaniu testów, zrób to na zielonym main (`fail=0`).
 
 Zmienne środowiskowe: `PORT` (domyślnie 3000), `HOST` (domyślnie 0.0.0.0). Frontend z `public/` można też hostować na dowolnym serwerze statycznym (np. GitHub Pages); konto i zapis projektów na serwerze wymagają backendu `server.js`. Szczegóły: [docs/wiki/Instalacja.md](docs/wiki/Instalacja.md) i [docs/ANDROID.md](docs/ANDROID.md).
 
@@ -131,6 +151,7 @@ Zmienne środowiskowe: `PORT` (domyślnie 3000), `HOST` (domyślnie 0.0.0.0). Fr
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Status, znane ograniczenia, plan rozwoju i szczegóły techniczne |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Mapa repo, bootstrap, store/hooki, jednostki, testy |
 | [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | Schemat projektu: elementy, dekoracje, szablony, pokój, wersjonowanie |
+| [docs/wzornik-zawias-35.md](docs/wzornik-zawias-35.md) | Wzornik STL do zawiasów Ø35 (jig, otwory 35/8/5 mm) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Jak dodać szablon, dekorację, pokój, test; zasady |
 
 ### Statystyki (opcjonalne)

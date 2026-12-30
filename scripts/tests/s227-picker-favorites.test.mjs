@@ -6,9 +6,10 @@ import './helpers.mjs';
 import * as store from '../../public/js/store.js';
 import * as picker from '../../public/js/template-picker.js';
 import { checkI18nParity, t } from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
-const APP_SRC = read('public/app.js');
+const APP_SRC = readAppSrc();
 const IDX_SRC = read('public/index.html');
 const TPL_SRC = read('public/js/templates.js');
 

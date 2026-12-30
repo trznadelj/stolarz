@@ -1,5 +1,6 @@
 // S236: WYSPA / PÓŁWYSEP w kreatorze kuchni + OKAP WYSPOWY + półka śniadaniowa/hokery.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
@@ -55,7 +56,7 @@ test('S236a: wyspa — moduły, blat monolit 4-stronny z przedłużeniem, BOM, 3
   assert.equal(top.width, 1800);
   assert.equal(top.height, 900);
   assert.equal(top.thickness, 38);
-  assert.equal(top.transform.y, 840, 'środek blatu 38 mm (TOP_CENTER_Y)');
+  assert.equal(top.transform.y, 839, 'środek blatu 38 mm (TOP_CENTER_Y; S566 K-15 blat 820–858)');
   assert.equal(grp.kitchenTopOverhang, 300);
   // korpusy
   const korpusy = groupsOf((g) => g.kitchenFreeRun === 'island' && g.kitchenPart !== 'countertop');
@@ -183,7 +184,7 @@ test('S236d: okap wyspowy + hokery — dekoracje, cennik, lista zakupów, kolizj
 });
 
 test('S236e: UI kreatora — przyciski wyspa/półwysep, panel wyspy, i18n PL/EN', () => {
-  const SRC = fs.readFileSync(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
+  const SRC = kitchenSource();
   ['kt-add-island', 'kt-add-peninsula', 'kt-island-x', 'kt-island-z', 'kt-island-rot', 'kt-island-len', 'kt-island-depth', 'kt-island-overhang', 'kt-island-hokers', 'kt-island-hood', 'kt-island-hoodw', 'kt-island-hoody', 'kt-peninsula-wall', 'kt-peninsula-off'].forEach((id) => {
     assert.ok(SRC.includes("'" + id + "'") || SRC.includes("'#" + id + "'"), 'binding: ' + id);
   });

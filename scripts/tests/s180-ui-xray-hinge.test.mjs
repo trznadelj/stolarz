@@ -11,6 +11,7 @@ import { ROOM_FURNISH, ROOM_KITCHEN_RUN } from '../../public/js/rooms-data.js';
 import * as kitchen from '../../public/js/kitchen.js';
 import { xrayEdgeGeometry } from '../../public/js/scene-edges.js';
 import { resetStore, resetStorage } from './helpers.mjs';
+import { readAppSrc } from './app-src.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), 'utf8');
@@ -25,17 +26,21 @@ function cabinet(over) {
   return store.state.elements;
 }
 
-test('S180: Krawędzie (#btn-edges) w menu Widoku (z perspektywą), nie w toolbarze/renderze; dostępne w Meblu', () => {
+test('S180: Krawędzie (#btn-edges) w głównym menu trybu renderowania - S701/S718; nie w toolbarze; dostępne w Meblu', () => {
   const html = read('public/index.html');
-  const viewMenu = html.slice(html.indexOf('id="view-select-menu"'), html.indexOf('id="view-wrap"', html.indexOf('id="view-select-menu"')));
+  const viewMenu = html.slice(html.indexOf('id="view-select-menu"'), html.indexOf('id="render-wrap"', html.indexOf('id="view-select-menu"'))); // S701: koniec menu Widok przed render-wrap
   assert.ok(viewMenu.length > 100, 'menu widoku istnieje');
-  assert.match(viewMenu, /id="btn-edges"/, 'btn-edges w view-select-menu');
-  assert.match(viewMenu, /id="btn-xray"/, 'btn-xray obok w menu widoku');
+  assert.ok(!/id="btn-edges"/.test(viewMenu) && !/id="btn-xray"/.test(viewMenu), 'S701: X-ray i Krawędzie poza menu Widok');
+  const qualitySub = html.slice(html.indexOf('id="render-quality-sub"'), html.indexOf('</div>', html.indexOf('id="render-quality-sub"')));
+  assert.ok(!/id="btn-edges"|id="btn-xray"/.test(qualitySub), 'S718: btn-edges/btn-xray poza podmenu jakości');
   assert.ok(viewMenu.indexOf('data-view="persp"') >= 0, 'menu z perspektywą');
-  const renderMenu = html.slice(html.indexOf('id="render-menu"'), html.indexOf('</div>', html.indexOf('id="render-menu"')));
-  assert.doesNotMatch(renderMenu, /id="btn-edges"/, 'brak btn-edges w menu renderu');
+  const renderMenu = html.slice(html.indexOf('id="render-menu"'), html.indexOf('id="view-rot-right"', html.indexOf('id="render-menu"')));
+  assert.ok(renderMenu.includes('id="btn-edges"') && renderMenu.includes('id="btn-xray"'), 'S718: btn-edges/btn-xray w głównym menu renderu');
+  const xrayRow = html.slice(html.indexOf('id="xray-row"'), html.indexOf('</div>', html.indexOf('id="xray-row"')) + 6);
+  assert.ok(xrayRow.includes('id="btn-xray"') && xrayRow.includes('id="xray-more"'), 'S728: X-ray w wierszu z chevronem podmenu łączników');
+  assert.ok(!renderMenu.slice(renderMenu.indexOf('id="render-xray-sub"'), renderMenu.indexOf('</div>', renderMenu.indexOf('id="render-xray-sub"'))).includes('id="btn-xray"'), 'S728: filtr w podmenu, nie w wierszu X-ray');
   assert.equal((html.match(/id="btn-edges"/g) || []).length, 1, 'dokładnie jeden przycisk Krawędzie');
-  const app = read('public/app.js');
+  const app = readAppSrc();
   // tryb Mebel (construction) nie ukrywa menu widoku; lista ukrywanych w Meblu nie zawiera view-wrap
   const constructionHide = app.match(/construction:\s*\[([^\]]*)\]/);
   assert.ok(constructionHide, 'MODE_TOOLBAR_HIDE.construction');

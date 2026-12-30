@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// S466: commit-msg hook — pilnuje public/sw.js: commit deva nie może zmieniać SW,
+// chyba że komunikat zawiera "sw" i "bump" (np. "chore(sw): bump cache po S467") lub SKIP_HOOKS=1.
+// Git przekazuje ścieżkę pliku z komunikatem jako argv[2].
+import { readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+export function messageAllowsSw(msg) {
+  const s = String(msg || '').toLowerCase();
+  return s.includes('sw') && s.includes('bump');
+}
+
+function gitExe() {
+  if (process.env.STOLARZ_GIT) return process.env.STOLARZ_GIT;
+  if (existsSync('C:/openclaw/tools/git/cmd/git.exe')) return 'C:/openclaw/tools/git/cmd/git.exe';
+  return 'git';
+}
+
+function main() {
+  if (process.env.SKIP_HOOKS === '1') return 0;
+  const root = process.cwd();
+  const r = spawnSync(gitExe(), ['diff', '--cached', '--name-only', '-z'], { cwd: root, encoding: 'utf8' });
+  const staged = r.status === 0 ? r.stdout.split('\0').map((s) => s.trim()).filter(Boolean) : [];
+  if (!staged.includes('public/sw.js')) return 0;
+  const msgFile = process.argv[2] ? path.resolve(root, process.argv[2]) : '';
+  let msg = '';
+  try { if (msgFile) msg = readFileSync(msgFile, 'utf8'); } catch (e) {}
+  if (!messageAllowsSw(msg)) {
+    console.error("commit-msg: BLOKADA — public/sw.js może być commitowany tylko z komunikatem zawierającym 'sw' i 'bump' (np. 'chore(sw): bump cache po Sxxx') lub z SKIP_HOOKS=1.");
+    console.error('  (public/sw.js bumpuje Frodo przez gen-sw)');
+    return 1;
+  }
+  return 0;
+}
+
+process.exit(main());

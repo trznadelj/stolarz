@@ -1,3 +1,4 @@
+import { readAppSrc } from './app-src.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -255,6 +256,6 @@ test('S161: szablon szafki przekazuje okucia drzwi + UI właściwości', () => {
   assert.ok(/applyDoorExtras\(params, res\)/.test(templatesSrc), 'templates: applyDoorExtras');
   const sceneSrc = fs.readFileSync(path.join(ROOT, 'public/js/scene.js'), 'utf8');
   assert.ok(/addDoorHardware\(panel, el/.test(sceneSrc), 'scene: addDoorHardware');
-  const appSrc = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
+  const appSrc = readAppSrc();
   assert.ok(/pel\.grilleType/.test(appSrc), 'app: grilleType dekoracji');
 });

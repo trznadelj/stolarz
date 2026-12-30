@@ -19,7 +19,8 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('three/addons/')) {
     return { url: ADDONS_URL + specifier.slice('three/addons/'.length), shortCircuit: true };
   }
-  if (specifier === './scene.js' && context.parentURL && (context.parentURL.endsWith('/public/js/templates.js') || context.parentURL.endsWith('/public/js/drc.js') || context.parentURL.endsWith('/public/js/kitchen.js'))) {
+  const kitchenSub = specifier === '../scene.js' && context.parentURL && /\/public\/js\/kitchen\/[^/]+$/.test(context.parentURL);
+  if ((specifier === './scene.js' || kitchenSub) && context.parentURL && (kitchenSub || context.parentURL.endsWith('/public/js/templates.js') || context.parentURL.endsWith('/public/js/drc.js') || context.parentURL.endsWith('/public/js/kitchen.js') || context.parentURL.endsWith('/public/js/auto-contact.js'))) {
     return { url: SCENE_STUB_URL, shortCircuit: true };
   }
   if (specifier === './scene.js' && context.parentURL && context.parentURL.endsWith('/public/js/ar.js')) {

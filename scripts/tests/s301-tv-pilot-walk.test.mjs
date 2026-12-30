@@ -7,10 +7,11 @@ import './helpers.mjs';
 import * as tv from '../../public/js/tv-mode.js';
 import * as W from '../../public/js/walk-mode.js';
 import { checkI18nParity, tIn } from '../../public/js/i18n.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 const TVJS = read('public/js/tv-mode.js');
 const SCENE = read('public/js/scene.js');
 const WALKJS = read('public/js/walk-mode.js');

@@ -2,6 +2,7 @@
 // Dane zapisują się w projekcie (store.state.measurement), bez backendu.
 import { t, getLang } from './i18n.js';
 import { escXml } from './format.js';
+import { esc } from './util.js';
 
 export function emptyMeasurement() {
   return {
@@ -165,7 +166,6 @@ export function measurementFormHTML(m, opts) {
 }
 
 function val(v) { return String(v == null ? '' : v).trim() || '—'; }
-function esc(s) { return escXml(s); }
 
 export function measurementPrintHTML(m, opts) {
   const o = opts || {};

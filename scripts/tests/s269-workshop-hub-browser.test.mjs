@@ -53,9 +53,7 @@ async function openHub(page) {
     await page.click('#btn-file');
     await page.waitForFunction(() => !document.getElementById('file-menu').classList.contains('hidden'), { timeout: 5000 });
   }
-  await page.evaluate(() => { const g = document.querySelector('.fm-group-btn[data-fm-group="workshop"]'); if (g) g.click(); });
-  await page.waitForFunction(() => { const v = document.querySelector('[data-fm-view="workshop"]'); return v && !v.classList.contains('hidden'); }, { timeout: 5000 });
-  await page.click('#btn-workshop');
+  await page.evaluate(() => { const g = document.getElementById('btn-workshop-root'); if (g) g.click(); });
   await page.waitForFunction(() => { const o = document.getElementById('overlay-workshop'); return o && !o.classList.contains('hidden'); }, { timeout: 5000 });
   await sleep(300);
 }
@@ -123,19 +121,16 @@ test('S269: Warsztat — jedno okno z zakładkami na 1280x720 i 375x812, zrzuty'
     await page.waitForFunction(() => document.body.classList.contains('app-mode'), { timeout: 90000 });
     await sleep(1000);
 
-    // --- 1) Menu Warsztat: jedna widoczna pozycja ---
+    // --- 1) S688: root Warsztat otwiera okno Warsztatu bez podmenu; podmenu Produkcja w ukrytych wyzwalaczach ---
     await page.click('#btn-file');
     await page.waitForFunction(() => !document.getElementById('file-menu').classList.contains('hidden'), { timeout: 5000 });
-    await page.evaluate(() => { document.querySelector('.fm-group-btn[data-fm-group="workshop"]').click(); });
-    await sleep(200);
-    const menuItems = await page.evaluate(() => {
-      const v = document.querySelector('[data-fm-view="workshop"]');
-      return [...v.querySelectorAll('.file-menu-group button')].filter((b) => {
-        const r = b.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && getComputedStyle(b).display !== 'none';
-      }).map((b) => b.id);
-    });
-    assert.deepEqual(menuItems, ['btn-workshop'], 'menu Warsztat ma jedną widoczną pozycję: ' + JSON.stringify(menuItems));
+    const rootOk = await page.evaluate(() => { const b = document.getElementById('btn-workshop-root'); return !!b && !b.hasAttribute('aria-haspopup') && !b.querySelector('.fm-chevron'); });
+    assert.equal(rootOk, true, 'root Warsztat bez chevrona/aria-haspopup');
+    await page.evaluate(() => { document.getElementById('btn-workshop-root').click(); });
+    await page.waitForFunction(() => !document.getElementById('overlay-workshop').classList.contains('hidden'), { timeout: 5000 });
+    assert.equal(await page.evaluate(() => document.getElementById('file-menu').classList.contains('hidden')), true, 'menu zamkNiete po kliknieciu Warsztat');
+    const legacyOk = await page.evaluate(() => { const v = document.querySelector('[data-fm-view="production"]'); return !!v && !!v.closest('#legacy-triggers'); });
+    assert.equal(legacyOk, true, 'podmenu Produkcja w #legacy-triggers');
 
     // --- 2) Otwarcie okna (desktop 1280x720) ---
     await page.click('#btn-workshop');
@@ -145,25 +140,25 @@ test('S269: Warsztat — jedno okno z zakładkami na 1280x720 i 375x812, zrzuty'
     assert.equal(d.hidden, false, 'okno otwarte');
     assert.ok(d.rect.l >= 0 && d.rect.t >= 0 && d.rect.r <= d.vw && d.rect.b <= d.vh, 'okno w ekranie: ' + JSON.stringify(d.rect));
     assert.equal(d.tabs.length, 4, '4 zakładki');
-    assert.deepEqual(d.tabs.map((t) => t.tab), ['cut', 'buy', 'install', 'check'], 'kolejność zakładek');
+    assert.deepEqual(d.tabs.map((t) => t.tab), ['parts', 'cut', 'check', 'package'], 'kolejność zakładek');
     for (const t of d.tabs) {
       assert.ok(t.h >= 44, 'zakładka >= 44 px: ' + t.tab + ' (' + t.h + ')');
       assert.ok(t.ico, 'ikona na zakładce: ' + t.tab);
       assert.ok(t.label.length > 2, 'nazwa zakładki: ' + t.tab);
     }
     assert.equal(d.tabsScroll.ox, 'auto', 'zakładki przewijane w poziomie');
-    assert.equal(d.active, 'cut', 'domyślna zakładka: Płyty i rozkrój');
-    assert.deepEqual(d.tiles.map((t) => t.open), ['btn-cut-menu', 'btn-bom', 'btn-package-menu'], 'kafle zakładki 1');
+    assert.equal(d.active, 'parts', 'domyślna zakładka: Lista części');
+    assert.deepEqual(d.tiles.map((t) => t.open), ['btn-bom', 'btn-shop', 'btn-quote-menu', 'btn-price-list-menu'], 'kafle zakładki 1');
     for (const t of d.tiles) { assert.ok(t.visible && t.h >= 44, 'kafel widoczny >= 44 px: ' + t.open); }
     assert.ok(d.badge && d.badge.trim().length > 0, 'licznik DRC na zakładce Kontrola: ' + JSON.stringify(d.badge));
     await page.screenshot({ path: path.join(OUT, 's269-workshop-1280x720.png') });
 
-    // zakładka Zakupy i cena
-    await page.click('.ws-tab[data-ws-tab="buy"]');
+    // zakładka Rozkrój
+    await page.click('.ws-tab[data-ws-tab="cut"]');
     await sleep(200);
-    const buy = await page.evaluate(probe);
-    assert.equal(buy.active, 'buy', 'przełączenie na Zakupy i cena');
-    assert.deepEqual(buy.tiles.map((t) => t.open), ['btn-shop', 'btn-quote-menu', 'btn-price-list-menu'], 'kafle zakładki 2');
+    const cutTab = await page.evaluate(probe);
+    assert.equal(cutTab.active, 'cut', 'przełączenie na Rozkrój');
+    assert.deepEqual(cutTab.tiles.map((t) => t.open), ['btn-cut-menu', 'btn-assembly-menu', 'btn-measure-menu', 'btn-elevations'], 'kafle zakładki 2');
 
     // --- 3) Esc zamyka, ponowne otwarcie wraca na tę samą zakładkę ---
     await page.keyboard.press('Escape');
@@ -171,13 +166,13 @@ test('S269: Warsztat — jedno okno z zakładkami na 1280x720 i 375x812, zrzuty'
     assert.equal(await page.evaluate(() => document.getElementById('overlay-workshop').classList.contains('hidden')), true, 'Esc zamyka okno');
     await openHub(page);
     const reopen = await page.evaluate(probe);
-    assert.equal(reopen.active, 'buy', 'po ponownym otwarciu ta sama zakładka (Zakupy i cena)');
-    // zakładka Montaż
-    await page.click('.ws-tab[data-ws-tab="install"]');
+    assert.equal(reopen.active, 'cut', 'po ponownym otwarciu ta sama zakładka (Rozkrój)');
+    // zakładka Paczka produkcyjna
+    await page.click('.ws-tab[data-ws-tab="package"]');
     await sleep(200);
-    const inst = await page.evaluate(probe);
-    assert.equal(inst.active, 'install', 'przełączenie na Montaż');
-    assert.deepEqual(inst.tiles.map((t) => t.open), ['btn-assembly-menu', 'btn-measure-menu'], 'kafle zakładki 3');
+    const pkg = await page.evaluate(probe);
+    assert.equal(pkg.active, 'package', 'przełączenie na Paczkę produkcyjną');
+    assert.deepEqual(pkg.tiles.map((t) => t.open), ['btn-package-menu'], 'kafle zakładki Paczka');
 
     // --- 4) Backdrop zamyka (klik poza oknem na desktopie) ---
     await page.mouse.click(5, 5);
@@ -194,7 +189,7 @@ test('S269: Warsztat — jedno okno z zakładkami na 1280x720 i 375x812, zrzuty'
     assert.ok(chk.badge.trim().length > 0, 'plakietka DRC niepusta');
     assert.match(chk.badgeTitle, /Błędy|Brak błędów/, 'tytuł plakietki DRC: ' + chk.badgeTitle);
 
-    await page.click('.ws-tab[data-ws-tab="cut"]');
+    await page.click('.ws-tab[data-ws-tab="parts"]');
     await sleep(200);
     await page.click('.ws-tile[data-ws-open="btn-bom"]');
     await page.waitForFunction(() => !document.getElementById('overlay-bom').classList.contains('hidden'), { timeout: 5000 });
@@ -219,8 +214,8 @@ test('S269: Warsztat — jedno okno z zakładkami na 1280x720 i 375x812, zrzuty'
     for (const t of m.tabs) assert.ok(t.h >= 44, 'zakładka >= 44 px na telefonie: ' + t.tab + ' (' + t.h + ')');
     assert.equal(m.tabsScroll.ox, 'auto', 'zakładki przewijane na telefonie');
     assert.ok(m.tabsScroll.sw > m.tabsScroll.cw, 'zakładki szersze niż ekran (przewijane): ' + JSON.stringify(m.tabsScroll));
-    assert.equal(m.active, 'cut', 'po zmianie rozmiaru nadal aktywna zakładka (cut)');
-    assert.deepEqual(m.tiles.map((t) => t.open), ['btn-cut-menu', 'btn-bom', 'btn-package-menu'], 'kafle na telefonie');
+    assert.equal(m.active, 'parts', 'po zmianie rozmiaru nadal aktywna zakładka (parts)');
+    assert.deepEqual(m.tiles.map((t) => t.open), ['btn-bom', 'btn-shop', 'btn-quote-menu', 'btn-price-list-menu'], 'kafle na telefonie');
     for (const t of m.tiles) assert.ok(t.visible && t.h >= 44 && t.w >= 300, 'kafel mobilny >= 44 px, pełna szerokość: ' + JSON.stringify(t));
     assert.ok(m.docScrollW <= m.vw + 1, 'brak poziomego przewijania strony: ' + m.docScrollW + ' > ' + m.vw);
     await page.screenshot({ path: path.join(OUT, 's269-workshop-375x812.png') });

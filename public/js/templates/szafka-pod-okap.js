@@ -8,7 +8,5 @@ export const defaults = {
   shelfCount: 0, doors: 2, drawers: 0, drawerThickness: 18,
   connectionTop: 'eccentric', connectionBottom: 'confirmat',
   doorMount: 'external', doorOpenDir: 'left', backType: 'mdf', backMount: 'rear', topOverlap: 'top',
-  hood: true, hoodFull: false,
-  // S206: pod szafka z okapem nie montujemy tasmy LED.
-  underLight: false, underLightType: 'none'
+  hood: true
 };

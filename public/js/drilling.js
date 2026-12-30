@@ -2,10 +2,12 @@
 // instrukcji składania i eksportu DXF/CNC.
 // Układ płyty: X od lewej, Y od dołu, mm; lico to strona +Z płyty (faceSign +1 = lico, -1 = tył).
 import { handleSpecFor, handleHoleOffsets, HANDLE_HOLE_DIA, HANDLE_HOLE_DEPTH } from './handles.js';
+import { panelNrPadded } from './panel-ids.js';
 import { drawerDims } from './drawer-systems.js';
 import { asciiFold, escXml as escSvg } from './format.js';
 import { isConnType, connectorSpec, eccentricVariant } from './connectors.js';
 import { renderDrillMapSVG } from './drilling-drawing.js';
+import { r1, r2Raw as r2 } from './util.js';
 
 // ---------- wektory / kwaterniony (zgodne z THREE.Euler 'XYZ' / applyQuaternion) ----------
 function eulerQuat(rx, ry, rz) {
@@ -32,8 +34,6 @@ function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
 function vScale(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
 function vNorm(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
 function trOf(el) { const t = (el && el.transform) || {}; return { x: t.x || 0, y: t.y || 0, z: t.z || 0, rx: t.rx || 0, ry: t.ry || 0, rz: t.rz || 0 }; }
-function r1(v) { return Math.round(v * 10) / 10; }
-function r2(v) { return Math.round(v * 100) / 100; }
 
 // S173: układ mimośrodu (Minifix 15) względem płyty B — płyty z KRAWĘDZIĄ przy złączu (tunel + kieszeń tarczy).
 // Płyta B leży „na boku": jej krawędź dotyka LICA płyty A. Lokalny układ łącznika:
@@ -120,6 +120,9 @@ export function connectorHolesForPanel(panelEl, elements) {
     if (c.type === 'through') {
       const rr = spec.holeDia / 2;
       const dia = spec.holeDia;
+      // S458: w krawędzi „na wylot” tylko przez krótkie elementy (np. listwa); w długiej płycie głębokość
+      // ograniczona do długości śruby (max 70 mm) — śruba M6×60 nie wierci 964 mm w poprzek płyty.
+      const edgeMax = Math.min(Number(spec.length) || 60, 70);
       if (Math.abs(dLocal[2]) > 0.75) {
         if (Math.abs(cLocal[0]) <= w / 2 - 1 && Math.abs(cLocal[1]) <= h / 2 - 1 && Math.abs(cLocal[2]) <= t / 2 + 12) {
           holes.push({ type: 'through', kind: 'face', face: 0, edge: null, r: rr, dia, depth: t + 6, center: [cLocal[0], cLocal[1], 0], dir: [0, 0, 1] });
@@ -128,13 +131,13 @@ export function connectorHolesForPanel(panelEl, elements) {
         if (Math.abs(cLocal[1]) <= h / 2 - 1 && Math.abs(cLocal[2]) <= t / 2 + 1 && Math.abs(cLocal[0]) <= w / 2 + 24) {
           const nearEdge = Math.abs(cLocal[0]) > w / 2 - t - 12;
           const edge = nearEdge ? (cLocal[0] < 0 ? 'left' : 'right') : (dLocal[0] > 0 ? 'left' : 'right');
-          holes.push({ type: 'through', kind: 'edge', face: 0, edge, r: rr, dia, depth: w + 6, center: [0, cLocal[1], cLocal[2]], dir: dLocal.slice() });
+          holes.push({ type: 'through', kind: 'edge', face: 0, edge, r: rr, dia, depth: Math.min(w + 6, edgeMax), center: [0, cLocal[1], cLocal[2]], dir: dLocal.slice() });
         }
       } else if (Math.abs(dLocal[1]) > 0.75) {
         if (Math.abs(cLocal[0]) <= w / 2 - 1 && Math.abs(cLocal[2]) <= t / 2 + 1 && Math.abs(cLocal[1]) <= h / 2 + 24) {
           const nearEdge = Math.abs(cLocal[1]) > h / 2 - t - 12;
           const edge = nearEdge ? (cLocal[1] < 0 ? 'bottom' : 'top') : (dLocal[1] > 0 ? 'bottom' : 'top');
-          holes.push({ type: 'through', kind: 'edge', face: 0, edge, r: rr, dia, depth: h + 6, center: [cLocal[0], 0, cLocal[2]], dir: dLocal.slice() });
+          holes.push({ type: 'through', kind: 'edge', face: 0, edge, r: rr, dia, depth: Math.min(h + 6, edgeMax), center: [cLocal[0], 0, cLocal[2]], dir: dLocal.slice() });
         }
       }
       continue;
@@ -200,7 +203,7 @@ export function connectorHolesForPanel(panelEl, elements) {
     const rEdge = 3.2;
     // 1) otwór pod śrubę: na wylot w płycie przewiercanej albo ślepy z krawędzi
     if (Math.abs(dLocal[2]) > 0.75) {
-      if (Math.abs(cLocal[0]) <= w / 2 - 1 && Math.abs(cLocal[1]) <= h / 2 - 1 && Math.abs(Math.abs(cLocal[2]) - t / 2) <= 10) {
+      if (Math.abs(cLocal[0]) <= w / 2 - 1 && Math.abs(cLocal[1]) <= h / 2 - 1 + 0.02 && Math.abs(Math.abs(cLocal[2]) - t / 2) <= 10.02) { // S598: margines 0.02 mm (pozycje na granicy tolerancji)
         const headSide = -Math.sign(dLocal[2]) || 1;
         holes.push({ type: 'confirmat', kind: 'face', face: headSide, edge: null, r, depth: t + 6, center: [cLocal[0], cLocal[1], 0], dir: [0, 0, 1] });
       }
@@ -209,7 +212,7 @@ export function connectorHolesForPanel(panelEl, elements) {
       const edgeSx = Math.sign(cLocal[0] || 1);
       const distEdge = Math.abs(cLocal[0]) - w / 2;
       const into = dLocal[0] * (-edgeSx);
-      if (into > 0.75 && distEdge >= -10 && distEdge <= t + 12 && Math.abs(cLocal[1]) <= h / 2 - 1 && Math.abs(cLocal[2]) <= t / 2 + 1) {
+      if (into > 0.75 && distEdge >= -10.02 && distEdge <= t + 12.02 && Math.abs(cLocal[1]) <= h / 2 - 1 + 0.02 && Math.abs(cLocal[2]) <= t / 2 + 1 + 0.02) { // S598: margines 0.02 mm
         const len = 34;
         const edgeX = edgeSx * w / 2;
         holes.push({ type: 'confirmat', kind: 'edge', face: 0, edge: edgeSx < 0 ? 'left' : 'right', r: rEdge, dia: 5, depth: len, center: [edgeX + dLocal[0] * len / 2, cLocal[1], cLocal[2]], dir: dLocal.slice() });
@@ -240,9 +243,9 @@ function csgToDrill(el, ch) {
     }
     const op = vSub(ch.center, vScale(ch.dir, ch.depth / 2));
     if (ch.edge === 'left' || ch.edge === 'right') {
-      return { type: 'through-edge', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 6.5, depth: r1(w), x: ch.edge === 'left' ? 0 : r1(w), y: r1(ch.center[1] + h / 2), z: r1(op[2]) };
+      return { type: 'through-edge', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 6.5, depth: r1(Math.min(w, ch.depth || w)), x: ch.edge === 'left' ? 0 : r1(w), y: r1(ch.center[1] + h / 2), z: r1(op[2]) };
     }
-    return { type: 'through-edge', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 6.5, depth: r1(h), x: r1(ch.center[0] + w / 2), y: ch.edge === 'bottom' ? 0 : r1(h), z: r1(op[2]) };
+    return { type: 'through-edge', side: 'edge', edge: ch.edge, faceSign: Math.sign(op[2]) || 1, dia: ch.dia || 6.5, depth: r1(Math.min(h, ch.depth || h)), x: r1(ch.center[0] + w / 2), y: ch.edge === 'bottom' ? 0 : r1(h), z: r1(op[2]) };
   }
   if (ch.type === 'confirmat') {
     if (ch.kind === 'face') {
@@ -309,8 +312,8 @@ function pushIfValid(holes, w, h, hole) {
   holes.push(hole);
 }
 
-function addHandleHoles(el, holes, cx, cy, horizontal, spanLimit) {
-  const spec = handleSpecFor(el);
+function addHandleHoles(el, holes, cx, cy, horizontal, spanLimit, projectMode) {
+  const spec = handleSpecFor(el, projectMode);
   if (!spec || spec.type === 'none') return;
   const w = el.width || 0, h = el.height || 0;
   const add = (hx, hy) => pushIfValid(holes, w, h, { type: 'handle', side: 'face', faceSign: 1, dia: HANDLE_HOLE_DIA, depth: HANDLE_HOLE_DEPTH, x: r1(hx + w / 2), y: r1(hy + h / 2) });
@@ -327,6 +330,7 @@ export const SYSTEM32_KINDS = ['szafka', 'szafka-pod-zlew', 'szafka-kuchenna', '
 // S178: półka (panel poziomy w korpusie) — montowana na bolcach podpółkowych, bez kołków i wkrętów.
 export function isShelfPanel(el) {
   if (!el || el.type !== 'panel' || el.light) return false;
+  if (el.ovenShelf === true) return true; // S582 (K-19): półka nośna pod piekarnikiem (AGD)
   const nm = String(el.name || '').trim();
   return /^(półka|shelf)(\s+\d+)?$/i.test(nm) || /^(półka-połówka|half shelf)$/i.test(nm);
 }
@@ -334,6 +338,7 @@ export function isShelfPanel(el) {
 // ---------- główna funkcja: wiercenia per element ----------
 export function computeDrilling(elements, scopeSet, opts) {
   const els = (elements || []).filter((e) => e && (!scopeSet || scopeSet.has(e.id)));
+  const handleMode = opts && opts.handleMode; // S387: tryb uchwytów projektu
   const hingeBaseMap = new Map(); // panelId -> [wysokości zawiasów w układzie mapy płyty]
   const result = {};
   const whole = {}; // elId -> holes[]
@@ -365,7 +370,7 @@ export function computeDrilling(elements, scopeSet, opts) {
     const w = el.width || 0, h = el.height || 0, t = el.thickness || 18;
     if (el.doorType === 'pullout') {
       // front wysuwany (cargo/kosz): uchwyt jak w scene.js — poziomo, na środku, 5% wysokości nad środkiem
-      if (el.handle !== false) addHandleHoles(el, arr, 0, h * 0.05, true, Math.min(400, w * 0.5));
+      if (el.handle !== false) addHandleHoles(el, arr, 0, h * 0.05, true, Math.min(400, w * 0.5), handleMode);
       continue;
     }
     const hingeCount = el.hingeCount || 0;
@@ -429,7 +434,7 @@ export function computeDrilling(elements, scopeSet, opts) {
     if (el.handle !== false && !glassFront) {
       // uchwyt pionowy przy krawędzi otwierania (front uchylny — niżej, jak w scene.js)
       const cy = el.handleY != null ? Number(el.handleY) || 0 : (isFlap ? -h * 0.36 : -h * 0.05); // S295: jak w scene.js
-      addHandleHoles(el, arr, -hingeSign * (w / 2 - 30), cy, false, Math.min(400, h * 0.55));
+      addHandleHoles(el, arr, -hingeSign * (w / 2 - 30), cy, false, Math.min(400, h * 0.55), handleMode);
     }
   }
 
@@ -473,7 +478,7 @@ export function computeDrilling(elements, scopeSet, opts) {
     if (el.dimsV !== 2) {
       // stare szuflady (jedna bryła + front): uchwyt poziomo na środku frontu
       const arr = ensure(el.id);
-      if (el.handle !== false) addHandleHoles(el, arr, 0, 0, true, Math.min(400, (el.width || 500) * 0.5));
+      if (el.handle !== false) addHandleHoles(el, arr, 0, 0, true, Math.min(400, (el.width || 500) * 0.5), handleMode);
       continue;
     }
     const dv = drawerDims(el);
@@ -516,7 +521,7 @@ export function computeDrilling(elements, scopeSet, opts) {
         }
       }
     }
-    if (el.handle !== false) addHandleHoles({ ...el, width: fW, height: fH }, front, 0, 0, true, Math.min(400, fW * 0.5));
+    if (el.handle !== false) addHandleHoles({ ...el, width: fW, height: fH }, front, 0, 0, true, Math.min(400, fW * 0.5), handleMode);
     // boki: prowadnica (2 x Ø5 na boku skrzyni) + łączniki do frontu (krawędź) i tyłu (lico)
     const sideBase = [];
     const back = [];
@@ -792,13 +797,13 @@ export function holeSizeText(h) {
 }
 
 // ---------- DXF wierceń jednej płyty (warstwy: OUTLINE, DRILL_5, DRILL_8, DRILL_35, GROOVE, GRAIN, LABEL) ----------
-export function panelNrPadded(nr) {
-  return String(nr || '').replace(/^P(\d+)$/i, (m, d) => 'P' + String(d).padStart(2, '0'));
-}
+export { panelNrPadded };
 export function dxfFileName(panel) {
   const nr = panelNrPadded(panel.nr || 'P00');
   const slug = asciiFold(panel.name || 'plyta').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28) || 'plyta';
-  return nr + '_' + slug + '_' + Math.round(panel.w) + 'x' + Math.round(panel.h) + '.dxf';
+  // S469: kod pozycji (ten sam co na etykiecie/BOM) w nazwie pliku DXF.
+  const code = panel.code ? String(panel.code).replace(/[^A-Za-z0-9._-]+/g, '-') + '_' : '';
+  return nr + '_' + code + slug + '_' + Math.round(panel.w) + 'x' + Math.round(panel.h) + '.dxf';
 }
 const DXF_LAYERS = [
   ['OUTLINE', 7], ['DRILL_5', 1], ['DRILL_8', 3], ['DRILL_10', 5], ['DRILL_15', 4], ['DRILL_35', 6], ['GROOVE', 2], ['CUTOUT', 5], ['GRAIN', 8], ['LABEL', 7]
@@ -886,7 +891,7 @@ export function buildPanelDXF(panel) {
     out += '0\nLINE\n8\nGRAIN\n10\n' + r2(bx) + '\n20\n' + r2(by) + '\n11\n' + r2(bx - ex * (grain === 0 ? 1 : 0) - ey * (grain === 0 ? 0 : 1)) + '\n21\n' + r2(by - ey * (grain === 0 ? 0 : 1) * 1) + '\n';
   }
   // etykieta
-  const label = asciiFold(panelNrPadded(panel.nr || '') + ' ' + (panel.name || '') + ' ' + Math.round(w) + 'x' + Math.round(h) + 'x' + t);
+  const label = asciiFold(panelNrPadded(panel.nr || '') + ' ' + (panel.name || '') + ' ' + Math.round(w) + 'x' + Math.round(h) + 'x' + t + (panel.code ? ' | ' + panel.code : ''));
   out += '0\nTEXT\n8\nLABEL\n10\n0\n20\n' + r2(-35) + '\n40\n18\n1\n' + label + '\n';
   out += '0\nENDSEC\n0\nEOF\n';
   return out;

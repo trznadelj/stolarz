@@ -226,12 +226,12 @@ test('parse: podnieś/opuść o cm → move dy; dodaj okno/drzwi/bramę → add_
   assert.deepEqual(nlp.parse('opuść szafkę o 10 cm'), { intent: 'move', dx: 0, dy: -100, dz: 0, target: 'szafka' });
   assert.deepEqual(nlp.parse('podnieś ją o 20 cm', { lastTarget: 'szafka' }), { intent: 'move', dx: 0, dy: 200, dz: 0, target: 'szafka' });
   assert.deepEqual(nlp.parse('podnieś o 20 cm'), { intent: 'move', dx: 0, dy: 200, dz: 0 });
-  assert.deepEqual(nlp.parse('dodaj okno do pomieszczenia'), { intent: 'add_opening', kind: 'window' });
+  assert.deepEqual(nlp.parse('dodaj okno do pomieszczenia'), { intent: 'add_opening', kind: 'window', wall: 'back' }); // S715: domyślnie back
   assert.deepEqual(nlp.parse('dodaj okno na prawej ścianie'), { intent: 'add_opening', kind: 'window', wall: 'right' });
-  assert.deepEqual(nlp.parse('dodaj drzwi do pomieszczenia'), { intent: 'add_opening', kind: 'door' });
+  assert.deepEqual(nlp.parse('dodaj drzwi do pomieszczenia'), { intent: 'add_opening', kind: 'door', wall: 'back' }); // S715: domyślnie back
   assert.deepEqual(nlp.parse('wstaw bramę garażową'), { intent: 'add_opening', kind: 'garage' });
   assert.deepEqual(nlp.parse('dodaj okno dachowe'), { intent: 'add_opening', kind: 'roof', wall: 'roof' });
-  assert.deepEqual(nlp.validateIntent({ intent: 'add_opening', kind: 'okno', pos: 50 }), { intent: 'add_opening', kind: 'window', pos: 0.5 });
+  assert.deepEqual(nlp.validateIntent({ intent: 'add_opening', kind: 'okno', pos: 50 }), { intent: 'add_opening', kind: 'window', wall: 'back', pos: 0.5 }); // S715: domyślnie back
   assert.deepEqual(nlp.toCommands({ intent: 'add_opening', kind: 'window', wall: 'back' }), ['opening window wall=back']);
   assert.equal(nlp.validateIntent({ intent: 'add_opening', kind: 'bogus' }), null);
 });

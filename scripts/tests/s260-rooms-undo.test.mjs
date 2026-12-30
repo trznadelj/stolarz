@@ -8,11 +8,12 @@ import * as i18n from '../../public/js/i18n.js';
 import { ROOM_PRESETS } from '../../public/js/rooms-data.js';
 import { ROOM_GROUPS, SPECIAL_ROOM_GROUPS, presetGroupId, groupForExtra, groupRoomPresets } from '../../public/js/room-groups.js';
 import { TV_EXAMPLES } from '../../public/js/tv-mode.js';
+import { readAppSrc } from './app-src.mjs';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const HTML = read('public/index.html');
 const CSS = read('public/style.css');
-const APP = read('public/app.js');
+const APP = readAppSrc();
 
 const s260Start = CSS.indexOf('S260:');
 const S260 = s260Start >= 0 ? CSS.slice(s260Start) : '';
@@ -54,7 +55,6 @@ test('S260/A: grupy w sensownej kolejnosci z naglowkami i przykladami', () => {
 });
 
 test('S260/A: karty specjalne (kuchnia U, szawlowa, parter, mieszkanie) maja przypisane grupy', () => {
-  assert.equal(groupForExtra('kuchnia-u'), 'kitchen');
   assert.equal(groupForExtra('kuchnia-szawlowa'), 'kitchen');
   assert.equal(groupForExtra('parter'), 'whole');
   assert.equal(groupForExtra('mieszkanie'), 'whole');
@@ -71,9 +71,8 @@ test('S260/A: app.js buduje sekcje z naglowkami h3 i siatka kafli, karty specjal
   assert.ok(APP.includes('<div class="rooms-group-grid" data-rooms-group="'), 'siatka w grupie');
   assert.ok(APP.includes("appendToRoomGroup(groupForExtra('parter'), parterBtn);"));
   assert.ok(APP.includes("appendToRoomGroup(groupForExtra('mieszkanie'), mieszkanieBtn);"));
-  assert.ok(APP.includes("appendToRoomGroup(groupForExtra('kuchnia-u'), kuchniaUBtn);"));
   assert.ok(APP.includes("appendToRoomGroup(groupForExtra('kuchnia-szawlowa'), kuchniaSzawlowaBtn);"));
-  assert.ok(!/rp\.appendChild\((parterBtn|mieszkanieBtn|kuchniaUBtn|kuchniaSzawlowaBtn)\)/.test(APP), 'karty specjalne nie sa juz plasko na koncu listy');
+  assert.ok(!/rp\.appendChild\((parterBtn|mieszkanieBtn|kuchniaSzawlowaBtn)\)/.test(APP), 'karty specjalne nie sa juz plasko na koncu listy');
   assert.ok(HTML.includes('id="rooms-grid"'), 'kontener przykladow w HTML');
   // klikniecie karty nadal laduje preset (data-room = indeks w ROOM_PRESETS)
   assert.ok(APP.includes("const p = ROOM_PRESETS[Number(b.dataset.room)];"), 'karty data-room dzialaja jak wczesniej');

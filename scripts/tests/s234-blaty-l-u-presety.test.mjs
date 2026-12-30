@@ -1,6 +1,7 @@
 // S234/S234c: blat L/U jako komplet z łączeniami prostymi 90° (monolith; mitra 45° tylko opcjonalnie) + presety
 // (kamień 20 mm, drewno 28–40, laminat 38), BOM, 3D (ExtrudeGeometry z fazą), 2D (plan/elewacja).
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './helpers.mjs';
@@ -177,7 +178,7 @@ test('S234c: U — jeden blat U, DWA łączenia proste 90° (A-B, B-C), poprawny
   const gSink = (store.state.groups || []).find((g) => g && g.kitchenPart === 'agd-sink');
   assert.ok(gSink, 'zlew w 3D nadal wstawiony');
   const sinkEl = (store.state.elements || []).find((e) => e.groupId === gSink.id);
-  assert.equal(sinkEl.transform.y, 859, 'zlew na górnej powierzchni blatu 38 mm');
+  assert.equal(sinkEl.transform.y, 858, 'zlew na górnej powierzchni blatu 38 mm (S566 K-15: blat 820–858)');
   const b = bom.computeBOM();
   assert.ok(b.hardware.confirmat + b.hardware.eccentric > 0, 'okucia/łączniki nadal liczone');
   assert.ok((store.state.groups || []).some((g) => g.kitchenKind === 'szafka-pod-zlew'), 'szafki nadal w 3D');
@@ -191,7 +192,7 @@ test('S234d: presety grubości/krawędzi wpływają na 3D i BOM (20 kamień, 40 
   let grp = topGroups()[0], p = topPanelOf(grp);
   assert.equal(p.thickness, 20, 'kamień: grubość 20');
   assert.equal(p.edgeProfile, 'chamfer45', 'kamień: krawędź ścięta 45°');
-  assert.equal(p.transform.y, 831, 'środek blatu 20 mm: 821 + 10');
+  assert.equal(p.transform.y, 830, 'środek blatu 20 mm: 820 + 10');
   let geom = polyPanelGeometry(p); geom.computeBoundingBox();
   assert.ok(Math.abs((geom.boundingBox.max.z - geom.boundingBox.min.z) - 20) < 0.5, '3D: bryła 20 mm');
   let row = blatRows()[0];
@@ -203,7 +204,7 @@ test('S234d: presety grubości/krawędzi wpływają na 3D i BOM (20 kamień, 40 
   // dekoracja zlewu to appliance/model — szukamy grupy agd-sink
   const gS = (store.state.groups || []).find((g) => g.kitchenPart === 'agd-sink');
   sinkEl = (store.state.elements || []).find((e) => e.groupId === gS.id);
-  assert.equal(sinkEl.transform.y, 841, 'zlew na górze blatu 20 mm (821 + 20)');
+  assert.equal(sinkEl.transform.y, 840, 'zlew na górze blatu 20 mm (820 + 20)'); // S566 K-15
 
   setAll({ preset: 'drewno40' });
   setAll({ edge: 'round10' });
@@ -211,7 +212,7 @@ test('S234d: presety grubości/krawędzi wpływają na 3D i BOM (20 kamień, 40 
   grp = topGroups()[0]; p = topPanelOf(grp);
   assert.equal(p.thickness, 40, 'drewno: grubość 40');
   assert.equal(p.edgeProfile, 'round10', 'drewno: krawędź R10');
-  assert.equal(p.transform.y, 841, 'środek blatu 40 mm: 821 + 20');
+  assert.equal(p.transform.y, 840, 'środek blatu 40 mm: 820 + 20');
   geom = polyPanelGeometry(p); geom.computeBoundingBox();
   assert.ok(Math.abs((geom.boundingBox.max.z - geom.boundingBox.min.z) - 40) < 0.6, '3D: bryła 40 mm z fazą R10');
   row = blatRows()[0];
@@ -248,7 +249,7 @@ test('S234e: tryb pieces = dotychczasowe kawałki; monolith domyślny tylko dla 
 });
 
 test('S234f: UI kreatora — wybór trybu L/U, presetu grubości i profilu krawędzi; i18n', () => {
-  const SRC = fs.readFileSync(new URL('../../public/js/kitchen.js', import.meta.url), 'utf8');
+  const SRC = kitchenSource();
   assert.ok(SRC.includes("id=\"kt-blat-mode\""), 'UI: wybór pieces/monolith');
   assert.ok(SRC.includes("id=\"kt-blat-preset\""), 'UI: preset grubości');
   assert.ok(SRC.includes("id=\"kt-blat-thickness\""), 'UI: grubość');

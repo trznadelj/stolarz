@@ -85,23 +85,17 @@ test('VR: tryb Foto w VR nie ustawia panoramy HDRI (equirect) jako tła i nie ł
   assert.ok(/export function setVrMode\s*\(/.test(SCENE_SRC), 'scene.js: brak setVrMode');
   assert.ok(/export function isVrMode\s*\(/.test(SCENE_SRC), 'scene.js: brak isVrMode');
   assert.ok(/let vrMode = false;/.test(SCENE_SRC), 'scene.js: brak flagi vrMode');
-  // żadna linia nie ustawia tła na equirect bez strażnika vrMode
+  // S422b: żaden kod nie ustawia tła z panoramy HDRI — świat tylko przez okna, tło neutralne (jednolity kolor).
   const lines = SCENE_SRC.split(/\r?\n/);
-  const bgAssign = lines.map((l, i) => ({ l, prev: i > 0 ? lines[i - 1] : '' })).filter((x) => /scene\.background\s*=\s*equirectTexture/.test(x.l));
-  // S259b: przypisanie equirect w loadStudioHDR (tlo VR chronione osobno w setPhotoreal/updateSun)
-  assert.ok(bgAssign.length >= 1, 'scene.js: oczekiwane przypisanie equirect (loadStudioHDR)');
-  for (const { l, prev } of bgAssign) {
-    assert.ok(/vrMode/.test(l) || (/^\s*else if \(equirectTexture\)/.test(l) && /if \(vrMode\) scene\.background = new THREE\.Color\(VR_BG\);/.test(prev)), 'scene.js: tło equirect musi być chronione flagą vrMode: ' + l.trim());
-  }
-  assert.ok(/^\s*if \(equirectTexture\) scene\.background = equirectTexture/m.test(SCENE_SRC) === false, 'scene.js: updateSun nie może nadpisywać tła equirect bez strażnika vrMode');
+  const bgAssign = lines.filter((l) => /scene\.background\s*=\s*equirectTexture/.test(l));
+  assert.equal(bgAssign.length, 0, 'scene.js: brak tła equirectTexture (S422b — neutralne tło)');
+  assert.ok(/^\s*if \(equirectTexture\) scene\.background = equirectTexture/m.test(SCENE_SRC) === false, 'scene.js: updateSun nie może nadpisywać tła equirect');
   assert.ok(/if \(!hdrTexture && !roomIconMode && !shareEnvTexture && !vrMode\) loadStudioHDR\(\)/.test(SCENE_SRC), 'scene.js: setPhotoreal w VR nie może zlecać loadStudioHDR (venice)');
   assert.ok(/if \(hdrTried \|\| hdrLoading \|\| shareEnvTexture \|\| vrMode\) return;/.test(SCENE_SRC), 'scene.js: loadStudioHDR musi wcześnie wracać w VR');
-  assert.ok(/if \(vrMode\) scene\.background\.setHex\(VR_BG\);/.test(SCENE_SRC), 'scene.js: updateSun musi trzymać neutralne tło VR');
+  assert.ok(/if \(vrMode\) scene\.background = new THREE\.Color\(VR_BG\);/.test(SCENE_SRC), 'scene.js: w VR tło zostaje VR_BG');
   assert.ok(/scene\.background = vrMode \? new THREE\.Color\(VR_BG\)/.test(SCENE_SRC), 'scene.js: setPhotoreal w VR ma ustawiać kolor VR_BG');
-  assert.ok(/if \(vrMode\) scene\.background = new THREE\.Color\(VR_BG\);/.test(SCENE_SRC), 'scene.js: updateSun (foto dzień) ma ustawiać kolor VR_BG zamiast equirect');
-  // poza VR tryb Foto bez zmian: equirect nadal ustawiany
-  assert.ok(/if \(!vrMode && !iconMode && photoreal && !roomIconMode && !shareEnvTexture\) scene\.background = equirectTexture/.test(SCENE_SRC), 'scene.js: poza VR equirect ma być nadal ustawiany (tryb Foto bez zmian)');
-});
+  // poza VR tryb Foto: tło neutralne (jednolity kolor) zamiast panoramy
+  assert.ok(/scene\.background = vrMode \? new THREE\.Color\(VR_BG\) : \(roomIconMode \? skyGradientTexture\(\) : new THREE\.Color\(0xb8bdc2\)\)/.test(SCENE_SRC), 'scene.js: tryb Foto ma neutralne tło (S422b)');});
 
 test('VR: vr.js włącza tryb VR przed trybem Foto, nadpisuje tło kolorem i przywraca stan po wyjściu', () => {
   const enter = VR_SRC.slice(VR_SRC.indexOf('export async function enterVR'));

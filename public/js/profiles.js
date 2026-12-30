@@ -41,9 +41,9 @@ export const PROFILES = {
     wardrobeCard: true,
     sections: {
       // W Meblu tylko podstawy: płyta, drzwi, szuflada, rama + szablony/materiały/sterowanie (bez okuć).
-      construction: ['sec-templates', 'sec-elements', 'sec-controls', 'sec-materials']
+      construction: ['sec-elements'] // S677: DIY w Meblu bez okuć, Pomieszczenia i Światła
     },
-    toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'btn-bw', 'btn-cinema', 'btn-shot-png'],
+    toolbarHide: ['tool-resize', 'tool-rotate', 'tool-pencil', 'tool-measure', 'tool-offset', 'grid-wrap', 'layer-wrap', 'btn-bw', 'btn-cinema', 'btn-shot-png'],
     modeToolbarHide: {},
     modeToolbarShow: {},
     menuHidden: ['btn-cmd', 'btn-fbx', 'btn-price-list-menu', 'btn-learn-menu'],
@@ -64,9 +64,9 @@ export const PROFILES = {
     wardrobeCard: true,
     sections: {
       // W prezentacji sprzedawca potrzebuje też szablonów i materiałów.
-      presentation: ['sec-templates', 'sec-sun', 'sec-shots', 'sec-materials']
+      presentation: ['sec-templates', 'sec-sun', 'sec-shots', 'sec-materials'] // S677: sprzedawca w Prezentacji — szablony/materiały + światło/ujęcia
     },
-    toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap'],
+    toolbarHide: ['tool-resize', 'tool-rotate', 'tool-pencil', 'tool-measure', 'tool-offset', 'grid-wrap', 'layer-wrap'],
     modeToolbarHide: {},
     modeToolbarShow: {},
     menuHidden: ['btn-cmd', 'btn-fbx', 'btn-cut-menu', 'btn-assembly-menu', 'btn-drc', 'btn-learn-menu', 'file-import-label'],
@@ -86,7 +86,7 @@ export const PROFILES = {
     kitchenCard: true,
     wardrobeCard: true,
     sections: {},
-    toolbarHide: ['tool-resize', 'tool-pencil', 'tool-measure', 'grid-wrap', 'layer-wrap', 'assist-wrap', 'btn-bw', 'btn-xray', 'btn-cinema', 'btn-shot-png'],
+    toolbarHide: ['tool-resize', 'tool-rotate', 'tool-pencil', 'tool-measure', 'tool-offset', 'grid-wrap', 'layer-wrap', 'assist-wrap', 'btn-bw', 'btn-xray', 'btn-cinema', 'btn-shot-png'],
     modeToolbarHide: {},
     modeToolbarShow: {},
     menuHidden: ['btn-bom', 'btn-shop', 'btn-price-list-menu', 'btn-fbx', 'file-import-label', 'btn-cut-menu', 'btn-assembly-menu', 'btn-cmd', 'btn-drc', 'btn-learn-menu'],

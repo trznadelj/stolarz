@@ -1,6 +1,8 @@
 // Biblioteka podłóg (S197): presety paneli laminowanych (Egger-style), płytek, mikrocementu i jodełki.
 // Moduł czysty (bez three.js): dane presetów + proceduralne tekstury rysowane na canvas 2D.
 // scene.js tworzy z tych canvasów THREE.CanvasTexture (mapa koloru + mapa roughness).
+import * as THREE from 'three';
+import { clamp } from './util.js';
 
 export const GROUPS = [
   { id: 'planks', labelKey: 'floor.group.planks' },
@@ -68,7 +70,11 @@ export const PRESETS = [
     tileMm: 3000, size: 1024, toneVar: 0.04, hueVar: 1.0, cloud: 0.85, roughness: 0.28 },
   { id: 'herringbone', group: 'other', kind: 'herringbone', name: { pl: 'Jodełka dębowa', en: 'Oak herringbone' }, base: '#b98d5f',
     tileMm: 1152, size: 1024, plankW: 192, plankL: 576, toneVar: 0.10, hueVar: 2.6, satVar: 0.08, grain: 0.6, bevel: 0.4, knots: 0.08,
-    roughness: 0.34, rotation: Math.PI / 4 }
+    roughness: 0.34, rotation: Math.PI / 4 },
+  // S381: WOW v2 — jodełka dębowa #A97C50, mniejsza zmienność tonów (spokojne tło dla lastryka i oliwki).
+  { id: 'herringbone-calm', group: 'other', kind: 'herringbone', name: { pl: 'Jodełka dębowa (spokojna)', en: 'Oak herringbone (calm)' }, base: '#a97c50',
+    tileMm: 1152, size: 1024, plankW: 192, plankL: 576, toneVar: 0.045, hueVar: 1.1, satVar: 0.04, grain: 0.55, bevel: 0.35, knots: 0.05,
+    roughness: 0.36, rotation: Math.PI / 4 }
 ];
 
 const PRESET_MAP = new Map(PRESETS.map((p) => [p.id, p]));
@@ -94,7 +100,6 @@ export function presetToFloorType(preset) {
 }
 
 // --- kolory ---
-function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function hexToRgb(hex) {
   const s = String(hex || '').replace('#', '');
   if (s.length === 3) return [parseInt(s[0] + s[0], 16), parseInt(s[1] + s[1], 16), parseInt(s[2] + s[2], 16)];
@@ -690,3 +695,15 @@ export function swatchCanvas(preset, size) {
 }
 
 export function clearFloorCache() { canvasCache.clear(); }
+
+let floorDeferredUsed = false;
+// S621: lekki materiał podłogi na pierwszy render (kolor presetu); pełna tekstura canvas (kolor+roughness) po pierwszej klatce / w idle.
+export function deferredFloorMaterial(w, d, preset, fallbackColor, floorMaterial, getRoomGroup, allow) {
+  if (floorDeferredUsed || !allow || !preset) return null;
+  floorDeferredUsed = true;
+  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(preset.base || fallbackColor || '#b0ada6'), roughness: 0.65, metalness: 0.0 });
+  mat.userData.floorPreset = preset.id; mat.userData.floorPending = true;
+  const upgrade = () => { try { const rg = getRoomGroup && getRoomGroup(); if (!rg) return; const floor = rg.children.find((c) => c && c.userData && c.userData.isGround); if (!floor || !floor.material || !floor.material.userData || !floor.material.userData.floorPending) return; const old = floor.material; floor.material = floorMaterial(w, d); if (old && old.dispose) old.dispose(); } catch (e) {} };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(upgrade, { timeout: 900 }); else if (typeof setTimeout === 'function') setTimeout(upgrade, 120);
+  return mat;
+}

@@ -1,6 +1,7 @@
 // S171: skladanie kuchni na telefonie proste jak gra — kroki, duze kafelki-klocki,
 // bottom sheet z duzymi przyciskami, zwijanie panelu, tapy >= 48 px, brak regresji desktopu/S142.
 import test from 'node:test';
+import { kitchenSource } from './kitchen-src.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './helpers.mjs';
@@ -11,7 +12,7 @@ import { resetStore } from './helpers.mjs';
 
 const read = (p) => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const CSS = read('public/style.css');
-const KITCHEN = read('public/js/kitchen.js');
+const KITCHEN = kitchenSource();
 const s171Start = CSS.indexOf('/* === S171: skladanie kuchni');
 // Blok S171 konczy sie na nastepnym markerze sekcji - inaczej skan wciagalby bloki dopisane pozniej (S245/S250/...)
 const s171Next = s171Start >= 0 ? CSS.indexOf('/* === ', s171Start + 10) : -1;
@@ -107,7 +108,7 @@ test('S171: desktop bez zmian — nowe elementy tylko w media query mobilnym, S1
   // stary desktopowy pasek akcji i paleta zostaja
   assert.ok(KITCHEN.includes('kt-pal-desktop') && KITCHEN.includes('id="kt-undo"') && KITCHEN.includes('id="kt-redo"') && KITCHEN.includes('id="kt-insert"'), 'desktopowy pasek akcji i paleta bez zmian');
   assert.ok(KITCHEN.includes('function afterAddOnMobile') && KITCHEN.includes("mobileTab = 'draw'") && KITCHEN.includes('mobileAddInfo = {') && KITCHEN.includes('revealId = it.id'), 'S142: przeskok do podgladu i migniecie nowej szafki zostaje');
-  assert.ok(KITCHEN.includes('sheetOpen = false;') && KITCHEN.includes('if (!mobileAddInfo || !isNarrowKitchenView())'), 'po dodaniu panel zamkniety, pasek Dodano zostaje');
+  assert.ok(KITCHEN.includes('sheetOpen = false;') && KITCHEN.includes('if (!kState.mobileAddInfo || !isNarrowKitchenView())'), 'po dodaniu panel zamkniety, pasek Dodano zostaje');
 });
 
 test('S171: klucze i18n nowego flow (PL/EN)', () => {

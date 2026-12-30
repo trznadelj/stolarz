@@ -7,6 +7,34 @@ export function openingsSeeOutside(openings) {
   return openings.some((o) => o && (o.type === 'window' || o.type === 'roof'));
 }
 
+// S383: niebo za oknem zamiast płaskiego #6B8197 — pionowy gradient (lazur → błękit → jasny horyzont → zieleń).
+// Używane jako scene.background w ikonach/prezentacji (tekstura rozciągana na ekran).
+let skyTexCache = null;
+export function skyGradientTexture() {
+  if (skyTexCache) return skyTexCache;
+  if (typeof document === 'undefined' || !document.createElement) return new THREE.Color(0xaecde5);
+  const cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 256;
+  const ctx = cv.getContext ? cv.getContext('2d') : null;
+  if (!ctx) return new THREE.Color(0xaecde5);
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, '#7fb2e2');
+  g.addColorStop(0.38, '#a9cdec');
+  g.addColorStop(0.62, '#d9e8f2');
+  g.addColorStop(0.74, '#eef0e2');
+  g.addColorStop(0.86, '#cfdcc0');
+  g.addColorStop(1.0, '#aebf9a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 256);
+  // delikatne chmury (poziome smugi) — niebo żyje, nie jest jednolitą plamą
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  for (const c of [[70, 14, 44], [96, 9, 54], [54, 7, 30]]) { ctx.beginPath(); ctx.ellipse(32, c[0], c[2] * 0.5, c[1] * 0.5, 0, 0, Math.PI * 2); ctx.fill(); }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  skyTexCache = tex;
+  return tex;
+}
+
 // S284: proceduralne studio (softboxy) — środowisko PMREM dla trybu Foto/ikon.
 export function buildStudioEnv(scale) {
   const k = (typeof scale === 'number') ? scale : 1;

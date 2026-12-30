@@ -54,6 +54,7 @@ test('S258: Kuchnia z wyspą — lodówka (kw-fridge) zabudowana w ciągu wysoki
   // żadna szafka górna nie wchodzi w blok wysokich szafek (lodówka do sufitu)
   assert.ok(lay.wallItems.length >= 5, 'co najmniej 5 szafek górnych: ' + lay.wallItems.length);
   lay.wallItems.forEach((w) => {
+    if (w.type && w.type.empty) return; // S719: puste miejsce górne (dawny upperOffset) może zachodzić na słupek
     assert.ok(w.x0 >= tallEnd - 0.5, 'szafka górna ' + w.item.id + ' za blokiem wysokich szafek (' + w.x0 + ' >= ' + tallEnd + ')');
   });
   assert.equal(lay.warnTallOverlap, false, 'brak nachodzenia szafek górnych na wysokie');
@@ -145,12 +146,12 @@ test('S258: Kuchnia z wyspą — przy wyspie 2 hokery barowe (inny model niż 4 
   hokers.forEach((h) => assert.ok(h.z < 600, 'hoker tylko przy wyspie, nie przy stole'));
 });
 
-test('S258: Kuchnia z wyspą — hoker w 3D to inny model niż krzesło (appliance hoker vs mebel z szablonu)', () => {
+test('S258/S599: Kuchnia z wyspą — hoker i krzesło to dekoracje (appliance), bez płyt mebla', () => {
   const tpl = templates.getTemplate('krzeslo');
-  assert.ok(tpl, 'szablon krzesła (mebel) istnieje');
+  assert.ok(tpl, 'szablon krzesła istnieje');
   const chairEls = templates.generateFor('krzeslo', tpl.defaults);
-  assert.ok(chairEls.length > 0, 'krzesło generuje elementy z szablonu');
-  assert.ok(chairEls.every((e) => !e.appliance), 'krzesło nie jest appliance (to płyty/nogi mebla)');
+  assert.ok(chairEls.length > 0, 'krzesło generuje element z szablonu');
+  assert.ok(chairEls.every((e) => e.type === 'appliance' && e.appliance === 'chair' && e.decorFurniture === true), 'S599: krzesło to dekoracja ruchoma (appliance chair), bez płyt/okuć');
   const hd = decorations.decorationById('hoker');
   assert.ok(hd && hd.proc === 'hoker', 'hoker to dekoracja proceduralna (appliance hoker)');
   const g = new THREE.Group();

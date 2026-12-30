@@ -1,0 +1,26 @@
+// S439: wspólny stan interfejsu kreatora kuchni (przeniesiony z kitchen.js; bez zmian zachowania).
+export const kState = {
+  selectedId: null,
+  mobileTab: 'draw',
+  addNotice: null,
+  panelOpen: { suggest: false, advanced: false },
+  bound: false,
+  mobileAddInfo: null,
+  revealId: null,
+  revealTimer: null,
+  mobileMore: false,
+  sheetOpen: false,
+  sheetCollapsed: false,
+  sheetAnim: false,
+  mobileStep: 100,
+  dragId: null,
+  dragZone: null,
+  dragBlocked: false,
+  dropTarget: null,
+  suppressClickUntil: 0,
+  inserting: false,
+  dragResize: null,
+  typedWidth: '',
+  endResizeDragFn: null,
+  cancelResizeDragFn: null
+};

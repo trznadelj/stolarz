@@ -1,3 +1,4 @@
+import { readAppSrc } from './app-src.mjs';
 // S261: autodetekcja najlepszego trybu renderowania na starcie (slaby telefon -> tryb Szybki).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ import {
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => readFile(new URL(p, ROOT), 'utf8');
 const HTML = await read('public/index.html');
-const APP = await read('public/app.js');
+const APP = await readAppSrc();
 
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 6a) AppleWebKit/537.36 Mobile Safari/537.36';
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';

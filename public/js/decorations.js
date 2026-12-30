@@ -25,6 +25,25 @@ export const DECORATIONS = [
   { id: 'obraz-botanika', cat: 'walldecor', labelKey: 'dec.obrazBotanika', icon: '🖼️', proc: 'painting', art: 'botanical', width: 600, height: 780, depth: 42, wallMount: true },
   { id: 'obraz-geometryczny', cat: 'walldecor', labelKey: 'dec.obrazGeometryczny', icon: '🖼️', proc: 'painting', art: 'geometric', width: 600, height: 780, depth: 42, wallMount: true },
   { id: 'obraz-pejzaz', cat: 'walldecor', labelKey: 'dec.obrazPejzaz', icon: '🖼️', proc: 'painting', art: 'landscape', width: 600, height: 780, depth: 42, wallMount: true },
+  // S328: grafiki 2D z print-art.js (canvas 2D → CanvasTexture) — plakaty, gazeta, magazyn, kalendarz, menu, tablica ogłoszeń.
+  // Warianty: art = 'rodzaj#numer' (patrz PRINT_VARIANTS w print-art.js); bez prawdziwych marek/logotypów.
+  { id: 'plakat-filmowy', cat: 'walldecor', labelKey: 'dec.plakatFilmowy', icon: '🎬', proc: 'print', art: 'poster-film#0', frame: 'black', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat filmowy kino poster film movie plakat' },
+  { id: 'plakat-filmowy-2', cat: 'walldecor', labelKey: 'dec.plakatFilmowy2', icon: '🎬', proc: 'print', art: 'poster-film#1', frame: 'black', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat filmowy kino poster film movie plakat' },
+  { id: 'plakat-koncert', cat: 'walldecor', labelKey: 'dec.plakatKoncert', icon: '🎸', proc: 'print', art: 'poster-concert#0', frame: 'black', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat koncertowy koncert muzyka gig poster live' },
+  { id: 'plakat-koncert-2', cat: 'walldecor', labelKey: 'dec.plakatKoncert2', icon: '🎸', proc: 'print', art: 'poster-concert#1', frame: 'black', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat koncertowy koncert muzyka gig poster live' },
+  { id: 'plakat-wystawa', cat: 'walldecor', labelKey: 'dec.plakatWystawa', icon: '🎨', proc: 'print', art: 'poster-exhibition#0', frame: 'wood', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat wystawa galeria sztuka exhibition art poster' },
+  { id: 'plakat-wystawa-2', cat: 'walldecor', labelKey: 'dec.plakatWystawa2', icon: '🎨', proc: 'print', art: 'poster-exhibition#1', frame: 'wood', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat wystawa galeria sztuka exhibition art poster' },
+  { id: 'plakat-typografia', cat: 'walldecor', labelKey: 'dec.plakatTypografia', icon: '🪚', proc: 'print', art: 'poster-type#0', frame: 'wood', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat typograficzny stolarz meble na wymiar typography poster' },
+  { id: 'plakat-typografia-2', cat: 'walldecor', labelKey: 'dec.plakatTypografia2', icon: '🪚', proc: 'print', art: 'poster-type#1', frame: 'black', width: 500, height: 700, depth: 28, wallMount: true, keywords: 'plakat typograficzny stolarz meble na wymiar typography poster' },
+  // S328: gazeta i magazyn leżące na blacie (stos kartek + okładka/pierwsza strona).
+  { id: 'gazeta', cat: 'decor', labelKey: 'dec.gazeta', icon: '📰', proc: 'print', art: 'newspaper#0', width: 420, height: 12, depth: 297, keywords: 'gazeta dziennik newspaper prasa gazetka' },
+  { id: 'magazyn', cat: 'decor', labelKey: 'dec.magazyn', icon: '📖', proc: 'print', art: 'magazine#0', width: 210, height: 12, depth: 280, keywords: 'magazyn czasopismo okładka magazine cover prasa' },
+  // S328: kalendarz ścienny (miesiąc + siatka dni), tablica ogłoszeń i karta dań (stojąca A-frame).
+  { id: 'kalendarz-scienny', cat: 'walldecor', labelKey: 'dec.kalendarzScienny', icon: '📅', proc: 'print', art: 'calendar#0', frame: 'wood', width: 420, height: 600, depth: 26, wallMount: true, keywords: 'kalendarz ścienny calendar miesiąc data' },
+  { id: 'tablica-ogloszen', cat: 'walldecor', labelKey: 'dec.tablicaOgloszen', icon: '📌', proc: 'print', art: 'noticeboard#0', frame: 'wood', width: 800, height: 600, depth: 32, wallMount: true, keywords: 'tablica ogłoszeń korek cork notice board pinezki' },
+  { id: 'menu-kawiarnia', cat: 'decor', labelKey: 'dec.menuKawiarnia', icon: '☕', proc: 'print', art: 'menu#0', width: 150, height: 205, depth: 90, keywords: 'menu karta dań kawiarnia restauracja cennik menu card' },
+  // S374: karta oferty hotelowej (stojąca A-frame, jak menu) — uwaga 20261227-075831-9a07
+  { id: 'oferta-hotelowa', cat: 'decor', labelKey: 'dec.ofertaHotelowa', icon: '🛎️', proc: 'print', art: 'hotel-offer#0', width: 210, height: 287, depth: 90, keywords: 'oferta hotelowa hotel cennik karta pobyt recepcja' },
   { id: 'wazon', cat: 'decor', labelKey: 'dec.wazon', icon: '🏺', model: 'wazon.glb', height: 300, rot: { ry: 90 } },
   // Wazon z kwiatami: S299 — własne bukiety róż w szklanym wazonie (Blender, proceduralne PBR): live = 9 róż, render = 13 róż (gęstszy, tryb Foto/raytrace/eksport).
   { id: 'wazon-kwiaty', cat: 'plants', labelKey: 'dec.wazonKwiaty', icon: '💐', model: 'wazon-kwiaty.glb', renderModel: 'wazon-kwiaty-render.glb', height: 480 },
@@ -81,10 +100,24 @@ export const DECORATIONS = [
   { id: 'mlynek-do-pieprzu', cat: 'kitchenware', labelKey: 'dec.mlynekDoPieprzu', icon: '🧂', model: 'mlynek-do-pieprzu.glb', height: 200, width: 60, depth: 60 },
   { id: 'sloik', cat: 'kitchenware', labelKey: 'dec.sloik', icon: '🫙', model: 'sloik.glb', height: 160, width: 100, depth: 100 },
   { id: 'poduszki', cat: 'textiles', labelKey: 'dec.poduszki', icon: '🛋️', model: 'poduszki.glb', height: 150 },
-  { id: 'dywan', cat: 'textiles', labelKey: 'dec.dywan', icon: '🧶', model: 'dywan.glb', flat: true, width: 1500 },
+  { id: 'dywan', cat: 'textiles', labelKey: 'dec.dywan', icon: '🧶', proc: 'wow-rug', flat: true, width: 1600, height: 15, depth: 2200, color: '#d9cebc' }, // S438: tkany dywan z lnu (cień, splot, lamówka, frędzle)
+    { id: 'dywan-oliwka', cat: 'textiles', labelKey: 'dec.dywanOliwka', icon: '🧶', proc: 'wow-rug', flat: true, width: 1600, height: 15, depth: 2200, color: '#6f7c4d', keywords: 'dywan oliwka tkany splot' }, // S438: wariant oliwkowy
+    { id: 'dywan-kilim', cat: 'textiles', labelKey: 'dec.dywanKilim', icon: '🧶', proc: 'wow-kilim', flat: true, width: 1600, height: 15, depth: 2200, color: '#b5643c', keywords: 'dywan kilim wzorzysty geometryczny terakota oliwka' }, // S438: wzorzysty kilim
   { id: 'laptop', cat: 'electronics', labelKey: 'dec.laptop', icon: '💻', model: 'laptop.glb', height: 200 },
+  // S374: pilot do TV (leżący na blacie) — uwagi 20261227-075831-9a07 i 20261227-080005-c0f7
+  { id: 'pilot', cat: 'electronics', labelKey: 'dec.pilot', icon: '📱', proc: 'pilot', width: 55, height: 18, depth: 175, keywords: 'pilot do tv remote kontrolka sterowanie tv' },
   { id: 'ksiazka', cat: 'office', labelKey: 'dec.ksiazka', icon: '📕', model: 'ksiazka.glb', height: 250 },
-  { id: 'ksiazki', cat: 'office', labelKey: 'dec.ksiazki', icon: '📚', model: 'ksiazki.glb', height: 180 },
+  { id: 'ksiazki', cat: 'office', labelKey: 'dec.ksiazki', icon: '📚', proc: 'wow-books', height: 180, width: 230, depth: 170, keywords: 'ksiazki stos książki mono ecru oliwka grafit' }, // S402: monochromatyczny stos (koniec RGB)
+  // S402: gałąź oliwna w wazonie ecru (zieleń zamiast białych storczyków/róż), misa z oliwkami i ceramiczne dozowniki.
+  { id: 'galaz-oliwna', cat: 'plants', labelKey: 'dec.galazOliwna', icon: '🫒', proc: 'wow-olive-branch', color: '#d8c7ae', width: 300, height: 540, depth: 260, keywords: 'gałąź oliwna oliwka zieleń wazon ecru eukaliptus' },
+  { id: 'miska-oliwki', cat: 'kitchenware', labelKey: 'dec.miskaOliwki', icon: '🫒', proc: 'wow-bowl', fill: 'olives', color: '#d8c7ae', width: 300, height: 130, depth: 300, keywords: 'misa oliwki owoce ecru ceramika' },
+  { id: 'dozownik-grafit', cat: 'bathroom', labelKey: 'dec.dozownikGrafit', icon: '🧴', proc: 'wow-bottle', color: '#3b3c38', width: 110, height: 230, depth: 110, keywords: 'dozownik mydło grafit ceramika łazienka' },
+  { id: 'dozownik-ecru', cat: 'bathroom', labelKey: 'dec.dozownikEcru', icon: '🧴', proc: 'wow-bottle', color: '#d8c7ae', width: 110, height: 230, depth: 110, keywords: 'dozownik mydło ecru ceramika łazienka' },
+  // S739: krwisto-czerwone dekoracje (blood red #8B0000–#A31515) — wazon, misa, świece, kwiaty (proceduralne wow-*)
+  { id: 'wazon-krwisty', cat: 'decor', labelKey: 'dec.wazonKrwisty', icon: '🏺', proc: 'wow-vase', color: '#8b0000', width: 220, height: 400, depth: 220, keywords: 'wazon krwisto-czerwony czerwony bordowy blood red crimson vase ceramika' },
+  { id: 'misa-krwista', cat: 'kitchenware', labelKey: 'dec.misaKrwista', icon: '🥣', proc: 'wow-bowl', color: '#a31515', width: 300, height: 120, depth: 300, keywords: 'misa krwisto-czerwona czerwona bordowa blood red crimson bowl ceramika owoce' },
+  { id: 'swiece-krwiste', cat: 'decor', labelKey: 'dec.swieceKrwiste', icon: '🕯️', proc: 'wow-candle', color: '#8b0000', width: 270, height: 170, depth: 190, keywords: 'swiece swieczki krwisto-czerwone czerwone blood red crimson candle wosk nastroj' },
+  { id: 'kwiaty-krwiste', cat: 'plants', labelKey: 'dec.kwiatyKrwiste', icon: '💐', proc: 'wow-red-flowers', color: '#8b0000', width: 320, height: 560, depth: 280, keywords: 'kwiaty krwisto-czerwone czerwone roze bukiet wazon blood red crimson flowers roses' },
   // S199: lampka.glb - przycięty kabel poniżej podstawy (model stał w powietrzu o wysokość kabla).
   { id: 'lampka', cat: 'lighting', labelKey: 'dec.lampka', icon: '💡', model: 'lampka.glb', height: 450 },
   // S199: nowe lampy dekoracyjne (proceduralne) - kinkiet, lampa podłogowa, lampka salonowa, plafon ring.
@@ -99,10 +132,13 @@ export const DECORATIONS = [
   { id: 'kuchenka-indukcyjna', cat: 'appliances', labelKey: 'dec.kuchenkaIndukcyjna', icon: '🍳', proc: 'cooktop', width: 600, height: 40, depth: 520 },
   { id: 'zlew', cat: 'appliances', labelKey: 'dec.zlew', icon: '🚰', proc: 'sink', width: 560, height: 200, depth: 480 },
   { id: 'lodowka', cat: 'appliances', labelKey: 'dec.lodowka', icon: '🧊', proc: 'fridge', width: 600, height: 1800, depth: 650 },
-  { id: 'okap', cat: 'appliances', labelKey: 'dec.okap', icon: '💨', proc: 'hood', width: 600, height: 950, depth: 520 },
+  { id: 'okap', cat: 'appliances', labelKey: 'dec.okap', icon: '💨', proc: 'hood', keywords: 'okap komin kominowy kominkowy wolnostojacy chimney hood', width: 600, height: 950, depth: 520 },
   { id: 'okap-podszafkowy', cat: 'appliances', labelKey: 'dec.okapPodszafkowy', icon: '💨', proc: 'hoodbuilt', width: 600, height: 62, depth: 460 },
   // S236: okap wyspowy (sufitowy, komin + 4 linki) i hoker barowy do wyspy / półwyspu.
   { id: 'okap-wyspowy', cat: 'appliances', labelKey: 'dec.okapWyspowy', icon: '💨', proc: 'hood-island', keywords: 'okap wyspowy sufitowy wyspa island hood ceiling', width: 900, height: 900, depth: 500 },
+// S496: okap downdraft (wysuwany z blatu) i zlew farmhouse (belfast, widoczny fartuch z przodu).
+{ id: 'okap-downdraft', cat: 'appliances', labelKey: 'dec.okapDowndraft', icon: '⬆️', proc: 'hood-downdraft', keywords: 'okap downdraft wysuwany z blatu kuchenny downdraft hood retractable', width: 900, height: 850, depth: 140 },
+{ id: 'zlew-farmhouse', cat: 'appliances', labelKey: 'dec.zlewFarmhouse', icon: '🚰', proc: 'sink-farmhouse', keywords: 'zlew farmhouse belfast ceramiczny fartuch belfast sink farmhouse apron', width: 600, height: 250, depth: 550 },
   // Elektryka: gniazda i przełączniki (proceduralne, na ścianę)
   { id: 'gniazdko', cat: 'install', labelKey: 'dec.gniazdko', icon: '🔌', proc: 'socket', width: 80, height: 80, depth: 12 },
   { id: 'gniazdko-podwojne', cat: 'install', labelKey: 'dec.gniazdko2', icon: '🔌', proc: 'socket2', width: 160, height: 80, depth: 12 },
@@ -123,6 +159,10 @@ export const DECORATIONS = [
   { id: 'rury-pion', cat: 'install', labelKey: 'dec.ruryPion', icon: '🚰', proc: 'heating-riser', keywords: 'rury rura grzewcza pion riser heating pipe pipes', width: 100, height: 2000, depth: 40, wallMount: true, mountBottom: 0, wallGap: 2 },
   { id: 'rury-poziom', cat: 'install', labelKey: 'dec.ruryPoziom', icon: '🚰', proc: 'heating-pipes-horizontal', keywords: 'rury rura grzewcza pozioma heating pipe pipes horizontal', width: 1000, height: 36, depth: 70 },
   { id: 'kratka-wentylacyjna', cat: 'install', labelKey: 'dec.kratkaWentylacyjna', icon: '💨', proc: 'vent-grille', keywords: 'kratka wentylacyjna wentylacja grille vent ventilation', width: 140, height: 200, depth: 24, wallMount: true, mountTop: 200, wallGap: -8 },
+{ id: 'kratka-wentylacyjna-scienna', cat: 'install', labelKey: 'dec.kratkaWentylacyjnaScienna', icon: '💨', proc: 'vent-grille-wall', keywords: 'kratka wentylacyjna scienna kwadratowa wentylacja grille wall vent', width: 200, height: 150, depth: 24, wallMount: true, mountTop: 200, wallGap: -8 },
+  // S629 (WOW pack): kratki wentylacyjne okrągłe i kwadratowe (ścienne) — uzupełnienie katalogu Dodaj.
+  { id: 'kratka-wentylacyjna-okragla', cat: 'install', labelKey: 'dec.kratkaWentylacyjnaOkragla', icon: '💨', proc: 'vent-grille-round', keywords: 'kratka wentylacyjna okragla scienna rund okragla wentylacja round grille vent', width: 160, height: 160, depth: 24, wallMount: true, mountTop: 200, wallGap: -8 },
+  { id: 'kratka-wentylacyjna-kwadratowa', cat: 'install', labelKey: 'dec.kratkaWentylacyjnaKwadratowa', icon: '💨', proc: 'vent-grille-square', keywords: 'kratka wentylacyjna kwadratowa scienna kwadrat wentylacja square grille vent', width: 160, height: 160, depth: 24, wallMount: true, mountTop: 200, wallGap: -8 },
   { id: 'kratka-sufitowa', cat: 'install', labelKey: 'dec.kratkaSufitowa', icon: '💨', proc: 'vent-ceiling', keywords: 'kratka wentylacyjna sufitowa okragla wentylacja vent ceiling grille', width: 150, height: 34, depth: 150, hanging: true },
   // S161: drobne okucia i akcesoria meblowe (Belmeb): kratka meblowa w drzwiach, gniazda blatowe/USB, żaluzja meblowa Rauvolet.
   { id: 'kratka-meblowa', cat: 'install', labelKey: 'dec.kratkaMeblowa', icon: '▦', proc: 'cabinet-grille', grilleType: 'k1', keywords: 'kratka meblowa wentylacyjna K-1 K-2 K-3 cabinet grille vent damper', width: 64, height: 64, depth: 12 },
@@ -235,7 +275,7 @@ export const DECORATIONS = [
 
 // Lampy (dekoracje świateł): kliknięcie włącza/wyłącza światło (el.lightOn === false → zgaszone).
 export const LAMP_MODELS = ['lampka.glb', 'lampa-sufitowa.glb'];
-export const LAMP_PROCS = ['ceiling-plafond', 'ceiling-chandelier', 'ceiling-pendant', 'ceiling-ring', 'ceiling-globe', 'wall-lamp', 'floor-lamp', 'table-lamp', 'led-strip'];
+export const LAMP_PROCS = ['ceiling-plafond', 'ceiling-chandelier', 'ceiling-pendant', 'ceiling-ring', 'ceiling-globe', 'wall-lamp', 'floor-lamp', 'table-lamp', 'led-strip', 'wow-pendant', 'wow-sconce']; // S381: oprawy WOW v2
 export const CEILING_LAMP_PROCS = ['ceiling-plafond', 'ceiling-chandelier', 'ceiling-pendant', 'ceiling-ring', 'ceiling-globe'];
 export function isLampElement(el) {
   if (!el) return false;

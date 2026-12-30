@@ -4,15 +4,14 @@
 // Warstwy techniczne (GRID, DIMS, LABELS, OPENINGS, FURNITURE...) są domyślnie pomijane,
 // żeby ponowny import pliku wyeksportowanego ze Stolarza nie robił ścian z wymiarów i mebli.
 // Czysta funkcja tekstowa — bez DOM i three.js.
+import { r2 } from './util.js';
 
 const DEFAULT_SKIP_LAYERS = ['GRID', 'DIMS', 'LABELS', 'OPENINGS', 'FURNITURE', 'ANNOTATIONS', 'TEXT', 'DEFPOINTS'];
 
 // $INSUNITS (kod 70): 1=cale, 2=stopy, 4=mm, 5=cm, 6=m, 7=km.
 const UNIT_MM = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 7: 1000000 };
 
-function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
-
-function readPairs(text) {
+export function readPairs(text) {
   const lines = String(text == null ? '' : text).replace(/^\uFEFF/, '').split(/\r?\n/);
   const pairs = [];
   let i = 0;
@@ -27,7 +26,7 @@ function readPairs(text) {
   return pairs;
 }
 
-function unitScaleFromPairs(pairs) {
+export function unitScaleFromPairs(pairs) {
   for (let i = 0; i < pairs.length - 1; i++) {
     if (pairs[i][0] === 9 && String(pairs[i][1]).trim() === '$INSUNITS') {
       for (let j = i + 1; j < Math.min(pairs.length, i + 6); j++) {
@@ -42,7 +41,7 @@ function unitScaleFromPairs(pairs) {
   return { units: 0, scale: 1 };
 }
 
-function entitiesFromPairs(pairs) {
+export function entitiesFromPairs(pairs) {
   const entities = [];
   let inEntities = false;
   let cur = null;
@@ -119,17 +118,17 @@ function blocksFromPairs(pairs) {
   return blocks;
 }
 
-function gFirst(groups, code) {
+export function gFirst(groups, code) {
   for (const g of groups) if (g[0] === code) return g[1];
   return null;
 }
-function gNum(groups, code) {
+export function gNum(groups, code) {
   const v = gFirst(groups, code);
   const n = Number(String(v == null ? '' : v).trim());
   return Number.isFinite(n) ? n : null;
 }
 
-function lwPolylinePoints(groups) {
+export function lwPolylinePoints(groups) {
   const pts = [];
   let last = null;
   for (const [code, val] of groups) {
@@ -144,7 +143,7 @@ function lwPolylinePoints(groups) {
   return pts;
 }
 
-function entityLayer(ent) {
+export function entityLayer(ent) {
   const v = gFirst(ent.groups, 8);
   return v == null ? '0' : String(v).trim();
 }

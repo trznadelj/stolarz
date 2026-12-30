@@ -6,12 +6,12 @@ import { resolveDemoTarget, demoSlugForName } from './demo-link.js';
 export const FEEDBACK_VIEW_STR_MAX = 200;
 export const FEEDBACK_VIEW_MODES = ['presentation', 'construction', 'furniture', 'plan'];
 export const FEEDBACK_VIEW_VIEWS = ['persp', 'iso', 'quad', 'top', 'front', 'side'];
-export const FEEDBACK_VIEW_RENDERS = ['normal', 'fast', 'photo', 'hdri', 'raytrace'];
+export const FEEDBACK_VIEW_RENDERS = ['normal', 'fast', 'photo', 'raytrace'];
 export const FEEDBACK_VIEW_DAYNIGHT = ['day', 'night'];
 export const FEEDBACK_VIEW_PROJ = ['persp', 'ortho'];
 // Kontekst zapisuje 'raytrace' (pathtracer); w app.js to tryb 'ray-*' (domyślnie średni: ray-smooth).
 export const FEEDBACK_RENDER_TO_APP = {
-  normal: 'normal', fast: 'fast', photo: 'photo', hdri: 'hdri', raytrace: 'ray-smooth'
+  normal: 'normal', fast: 'fast', photo: 'photo', raytrace: 'ray-smooth'
 };
 export const FEEDBACK_CHECK_STATUS = 'done';
 

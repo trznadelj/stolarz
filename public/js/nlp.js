@@ -8,6 +8,8 @@
 // Pliki modeli nie należą do repo (patrz .gitignore: *.gguf, *.onnx, public/models-llm/).
 
 import { LANDMARKS, CORNERS, normalizeLandmark, normalizeCorner } from './nlp-geometry.js';
+import * as i18n from './i18n.js';
+import { resolveDecorAlias } from './decor-aliases.js'; // S712: dekoracje w nl (moduł bez three — działa też w eval-ai CLI) // S711: komunikat Dzień/Noc
 
 const PROVIDERS = new Map();
 let activeProvider = null;
@@ -32,6 +34,23 @@ const norm = (s) => String(s || '').toLowerCase()
   .replace(/ą/g, 'a').replace(/ć/g, 'c').replace(/ę/g, 'e').replace(/ł/g, 'l').replace(/ń/g, 'n')
   .replace(/ó/g, 'o').replace(/ś/g, 's').replace(/ź/g, 'z').replace(/ż/g, 'z')
   .replace(/[,.](?=\d{1,2}\b)/g, '.');
+
+// S715: normalizacja wejścia — ucinamy końcową interpunkcję i zbędne spacje (STT często dodaje kropkę).
+function cleanNlInput(text) {
+  return String(text || '').trim().replace(/[\s.,!?;:…]+$/u, '').replace(/\s+/g, ' ').trim();
+}
+// S715: typowe pomyłki STT w słowach komend (po norm — bez polskich znaków).
+function fixNlSttWords(s) {
+  return String(s || '')
+    .replace(/\bnadaj\b/g, 'dodaj')
+    .replace(/\bnadajcie\b/g, 'dodajcie')
+    .replace(/\bdodac\b/g, 'dodaj')
+    .replace(/\blacz\b/g, 'wlacz') // S716: STT „łącz” = „włącz”
+    .replace(/^usun(?=[a-z])/, 'usun ') // S716: STT skleja „usuńczawkę”
+    .replace(/\bczawk\w*/g, 'szafka') // S716: STT „czawka” = szafka
+    .replace(/\boknu\b/g, 'okno')
+    .replace(/\bokna\b/g, 'okno');
+}
 
 function stripQuotes(s) {
   return String(s || '').trim().replace(/^["'„“”\s]+|["'„“”\s]+$/g, '');
@@ -285,11 +304,11 @@ export function looksLikeQuestion(text) {
 function parseFaq(s) {
   const mk = (faq) => ({ intent: 'answer', faq });
   if (/^(pomoc|help|co potrafisz|lista komend|czym jestes|kim jestes|do czego sluzysz|jak dzialasz)\b/.test(s) || /\bco potrafisz\b/.test(s)) return mk('help');
-  if (/(?:jak|gdzie|czy mozna|w jaki sposob).{0,25}(?:dodac|dodawac|wstawic|utworzyc).{0,25}(?:szaf|mebel|meble|szafk|komod|stol|biurk)/.test(s) || /^(?:gdzie|jak).{0,15}szablon/.test(s)) return mk('addFurniture');
+  if (/(?:jak|gdzie|czy mozna|w jaki sposob).{0,25}(?:dodac|dodaj|dodawac|wstawic|utworzyc).{0,25}(?:szaf|mebel|meble|szafk|komod|stol|biurk)/.test(s) || /^(?:gdzie|jak).{0,15}szablon/.test(s)) return mk('addFurniture');
   if (/(?:gdzie|jak|gdzie jest|gdzie znajde).{0,25}(?:lista czesci|liste czesci|lista elementow|liste elementow|listy elementow|\bbom\b|czesci)/.test(s)) return mk('listParts');
   if (/\bco to (?:jest )?(?:drc|kontrola)\b/.test(s) || /\bczym jest (?:drc|kontrola)\b/.test(s) || /^(?:drc|kontrola projektu)\b/.test(s)) return mk('drc');
   if (/(?:jak|gdzie).{0,25}(?:ustawic|zmienic|ustawiam|ustawie).{0,25}(?:pomieszczeni|pokoj|wymiary)/.test(s) || /\bwymiary (?:pokoju|pomieszczenia)\b/.test(s)) return mk('room');
-  if (/(?:jak|gdzie).{0,25}(?:dodac|dodawac|wstawic|sa).{0,20}(?:okno|okna|drzwi|otwor)/.test(s)) return mk('opening');
+  if (/(?:jak|gdzie).{0,25}(?:dodac|dodaj|dodawac|wstawic|sa).{0,20}(?:okno|okna|drzwi|otwor)/.test(s)) return mk('opening');
   if (/(?:jak|gdzie).{0,20}(?:zapisac|zapisz|zapis).{0,20}(?:projekt|plik)?/.test(s) && /(?:zapis|zapisz)/.test(s)) return mk('save');
   if (/(?:jak|gdzie|ile).{0,20}(?:wycen|wycena|rozkroj|ciecie plyt|kosztorys)/.test(s) || /^(?:wycena|rozkroj)\b/.test(s)) return mk('quote');
   return null;
@@ -357,6 +376,8 @@ function parseAddOpening(s) {
     const wall = detectOpeningWallText(rest);
     if (wall) intent.wall = wall;
   }
+  // S715: „dodaj okno” / „dodaj drzwi” bez wskazania ściany -> domyślnie ściana tylna (back)
+  if (!intent.wall && (kind === 'window' || kind === 'door')) intent.wall = 'back';
   const pm = rest.match(/(?:pozycja|pos)\s*(\d{1,3})\s*%?/);
   if (pm) { const p = Number(pm[1]); if (p >= 2 && p <= 98) intent.pos = Math.round(p) / 100; }
   const wm = rest.match(/(?:szerokosc|szerokosci|w)\s*(\d{2,4})/);
@@ -400,6 +421,13 @@ function parseMoveTo(s, ctx) {
     }
   }
 
+  // S715: „pod ścianę” / „przy ścianie” bez kierunku -> domyślnie tył (tylna_sciana)
+  mm = rest.match(/\b(?:pod|przy|do|na)\s+scian\w*\b/);
+  if (mm) {
+    const target = parseTarget(rest.slice(0, mm.index), ctx);
+    return mk(target, { landmark: 'tylna_sciana' });
+  }
+
   // róg / narożnik
   mm = rest.match(/\b(?:w\s+rogu|do\s+rogu|w\s+naro[zż]niku|w\s+kacie|rog\w*|naroznik\w*)\b/);
   if (mm) {
@@ -429,10 +457,62 @@ function parseMoveTo(s, ctx) {
   return null;
 }
 
+// S716: „zmień/ustaw materiał <element> na <materiał>” → set_material (fuzzy materiał w material-resolve.js).
+function parseSetMaterial(s, ctx) {
+  let mm = s.match(/^(?:zmien|ustaw|przestaw|daj|zmienic|ustawic)\s+(?:material|materialy)\s+(.+)$/);
+  if (!mm) {
+    const m2 = s.match(/^(?:material|materialy)\s+(.+)$/);
+    if (m2 && /(?:^|\s)na\s+/.test(m2[1])) mm = m2;
+  }
+  if (!mm) return null;
+  const rest = mm[1].trim();
+  let targetText = '', matText = rest;
+  const naIdx = rest.lastIndexOf(' na ');
+  if (naIdx >= 0) { targetText = rest.slice(0, naIdx).trim(); matText = rest.slice(naIdx + 4).trim(); }
+  else if (/^na\s+/.test(rest)) matText = rest.replace(/^na\s+/, '');
+  matText = matText.replace(/[^a-z0-9\s-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!matText) return null;
+  const out = { intent: 'set_material', material: matText };
+  if (targetText && !/^(?:zaznacz\w*|wybran\w*|tego|tej|te|to|mebla|elementu|aktualn\w*)$/.test(targetText)) {
+    const target = parseTarget(targetText, ctx);
+    if (target) out.target = target;
+  }
+  return out;
+}
+
+// S716: tryby pracy — rzut/plan, mebel/konstrukcja, pokój/ustawianie, prezentacja.
+function parseModeIntent(s) {
+  const verbs = '(?:(?:wlacz|pokaz|przelacz|otworz|ustaw|wybierz)\\s+)?(?:tryb\\s+)?';
+  if (new RegExp('^' + verbs + '(?:rzut|plan)(?:\\s+(?:pracy|widok))?$').test(s)) return { intent: 'mode', mode: 'plan' };
+  if (new RegExp('^' + verbs + '(?:mebel|meble|mebla|konstrukcj\\w*)(?:\\s+(?:pracy|tryb))?$').test(s)) return { intent: 'mode', mode: 'construction' };
+  if (new RegExp('^' + verbs + '(?:pokoj|pokoju|ustawianie|ustawiania)(?:\\s+(?:mebli|mebel))?$').test(s)) return { intent: 'mode', mode: 'furniture' };
+  if (new RegExp('^' + verbs + 'prezentacj\\w*(?:\\s+(?:tryb|pracy))?$').test(s)) return { intent: 'mode', mode: 'presentation' };
+  return null;
+}
+
+// S716: „izometria” / „tryb izometryczny” / „włącz tryb izometryczny” → widok iso.
+function parseIsoView(s) {
+  return /^(?:(?:wlacz|pokaz|przelacz|otworz|ustaw)\s+)?(?:tryb\s+|widok\s+)*(?:izometri\w*|izometryczn\w*|izo)(?:\s+(?:tryb|widok))?$/.test(s)
+    ? { intent: 'view', mode: 'iso' } : null;
+}
+
+// S716: „wyłącz mikrofon” / „stop mikrofon” / „mikrofon stop”.
+function parseMicIntent(s) {
+  if (/^(?:wylacz|zatrzymaj|stop|wstrzymaj|zablokuj|koniec)\s+(?:mikrofon\w*|dyktowanie|dyktowania|nasluch\w*)$/.test(s)
+    || /^(?:mikrofon\w*|dyktowanie)\s+(?:stop|wylacz|off)$/.test(s)) return { intent: 'mic', action: 'stop' };
+  return null;
+}
+
+// S716: „dodaj kuchnię” → kreator kuchni.
+function parseKitchenIntent(s) {
+  return /^(?:dodaj|wstaw|otworz|uruchom|wlacz)\s+(?:(?:nowa|nowe)\s+)?(?:kreator\s+)?kuchni\w*$/.test(s)
+    ? { intent: 'add_kitchen' } : null;
+}
+
 /** Regułowy parser języka naturalnego → intencja (lub null). */
 export function parse(text, ctx) {
-  const raw = stripQuotes(text);
-  let s = norm(raw);
+  const raw = cleanNlInput(stripQuotes(text)); // S715: bez końcowej kropki itp.
+  let s = fixNlSttWords(norm(raw)); // S715: oknu->okno, nadaj->dodaj...
   if (!s) return null;
   s = stripConversationPrefix(s);
   if (!s) return null;
@@ -442,6 +522,21 @@ export function parse(text, ctx) {
   if (faq) return faq;
   if (/^(czesc|czesc!|hej|hejka|witaj|dzien dobry|dobry wieczor|hello|hi)\b/.test(s)) return { intent: 'greeting', kind: 'hello' };
   if (/^(dziekuje|dzieki|dziekuje bardzo|thanks|thank you)\b/.test(s)) return { intent: 'greeting', kind: 'thanks' };
+  // S711: światło / dzień-noc (norm: bez polskich znaków)
+  if (/^(?:zgas|zgas swiatlo|wylacz swiatlo|zrob noc|noc|ciemno|zmierzch|dobranoc|tryb nocny)\b/.test(s)) return { intent: 'light', action: 'night' };
+  if (/^(?:zrob dzien|dzien|zapal swiatlo|wlacz swiatlo|jasno|tryb dzienny|dzienny)\b/.test(s)) return { intent: 'light', action: 'day' };
+
+  // S716: materiał, tryby pracy, izometria, mikrofon, kuchnia
+  let m716 = parseSetMaterial(s, ctx);
+  if (m716) return m716;
+  m716 = parseModeIntent(s);
+  if (m716) return m716;
+  m716 = parseIsoView(s);
+  if (m716) return m716;
+  m716 = parseMicIntent(s);
+  if (m716) return m716;
+  m716 = parseKitchenIntent(s);
+  if (m716) return m716;
 
   // otwórz / zamknij drzwi, szafkę, szufladę
   let m = parseOpenClose(s, ctx);
@@ -498,6 +593,8 @@ export function parse(text, ctx) {
       if (place) out.place = place;
       return out;
     }
+    const decId = resolveDecorAlias(rest); // S712: dodaj kota / kwiatek / donice...
+    if (decId) return { intent: 'add_decor', decor: decId, query: rest };
   }
 
   // podnieś / unieś / opuść / obniż [mebel] o N [cm] → pionowy move (dy)
@@ -576,8 +673,10 @@ export function toCommands(intent, ctx) {
       return intent.target ? ['select ' + intent.target, mv] : [mv];
     }
     case 'add_opening': {
-      const parts = ['opening', intent.kind || 'window'];
-      if (intent.wall) parts.push('wall=' + intent.wall);
+      const kind = intent.kind || 'window';
+      const parts = ['opening', kind];
+      const wall = intent.wall || ((kind === 'window' || kind === 'door') ? 'back' : null); // S715: bez ściany -> back
+      if (wall) parts.push('wall=' + wall);
       if (intent.pos != null) parts.push('pos=' + intent.pos);
       if (intent.w != null) parts.push('w=' + intent.w);
       if (intent.winType) parts.push('winType=' + intent.winType);
@@ -610,6 +709,15 @@ export function toCommands(intent, ctx) {
       return [];
     }
     case 'delete': return intent.target ? ['select ' + intent.target, 'delete'] : ['delete'];
+    case 'light': return intent.action === 'night' ? ['sun 22'] : ['sun on', 'sun 12']; // S711: noc = 22:00, dzień = słońce on + 12:00
+    case 'add_decor': return ['decor ' + intent.decor]; // S712
+    case 'set_material': { // S716: zmień materiał [element] na <materiał>
+      const mc = 'material ' + intent.material;
+      return intent.target ? ['select ' + intent.target, mc] : [mc];
+    }
+    case 'mode': return ['mode ' + intent.mode]; // S716: tryby pracy
+    case 'mic': return ['mikrofon ' + (intent.action || 'stop')]; // S716: wyłącz/stop mikrofon
+    case 'add_kitchen': return ['kuchnia']; // S716: dodaj kuchnię -> kreator
     case 'undo': return ['undo'];
     case 'redo': return ['redo'];
     case 'room': return ['room ' + intent.w + ' ' + (intent.h || 2500) + ' ' + intent.d];
@@ -623,6 +731,11 @@ export function toCommands(intent, ctx) {
 export function run(text, runCommand, opts) {
   const intent = parse(text);
   if (!intent) return null;
+  if (intent.intent === 'light') {
+    const cmds = toCommands(intent, opts && opts.ctx);
+    if (typeof runCommand === 'function') cmds.forEach((c) => runCommand(c));
+    return i18n.t(intent.action === 'night' ? 'nl.night' : 'nl.day');
+  }
   if (intent.intent === 'query') {
     return (opts && opts.onQuery) ? opts.onQuery(intent.text) : null;
   }
@@ -762,6 +875,8 @@ export function validateIntent(obj, opts) {
       if (['front', 'back', 'left', 'right'].indexOf(wall) < 0) return null;
       out.wall = wall;
     }
+    // S715: okno/drzwi bez ściany -> domyślnie back (to samo co parser regułowy)
+    if (!out.wall && (kind === 'window' || kind === 'door')) out.wall = 'back';
     let pos = toNum(obj.pos);
     if (pos != null) {
       if (pos > 1 && pos <= 100) pos = pos / 100;
